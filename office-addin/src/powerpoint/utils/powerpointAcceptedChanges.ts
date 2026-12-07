@@ -3,6 +3,7 @@ import type { DeckFooters } from "./powerpointDeckFooters";
 import type { EvenGroup } from "./powerpointEvenOut";
 import type { LayoutAnalysis } from "./powerpointLayouts";
 import type { EditedSlide } from "./powerpointShapeChanges";
+import type { PowerPointFlag } from "./powerpointWriteGuard";
 
 /**
  * A change this pane checked and staged, kept by the submission's call id so the server's apply
@@ -31,6 +32,8 @@ export interface PowerPointAcceptedChange {
   footers: DeckFooters;
   /** Titles and sublines evened out with the change; the card named the deck's slides it touches. */
   evenOut?: EvenGroup[];
+  /** What the change does not write: the card lists it under "Check this", the result names it. */
+  flags?: PowerPointFlag[];
 }
 
 const MAX_ACCEPTED = 32;

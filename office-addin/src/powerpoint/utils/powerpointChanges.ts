@@ -1,4 +1,12 @@
 import { powerpointLimit } from "./powerpointLimits";
+import {
+  MAX_FLAG_PROPOSED_CHARACTERS,
+  MAX_FLAG_REASON_CHARACTERS,
+  MAX_POWERPOINT_FLAGS,
+  POWERPOINT_FLAG_TARGETS,
+} from "./powerpointWriteGuard";
+
+import type { PowerPointFlagInput } from "./powerpointWriteGuard";
 
 /**
  * The operations of `powerpoint_submit_changes`, frozen once released: the configuration
@@ -201,6 +209,7 @@ export function powerpointRecovery(issues: readonly PowerPointChangeIssue[]): {
 export interface ParsedPowerPointChanges {
   intent: string;
   changes: PowerPointChange[];
+  flags: PowerPointFlagInput[];
 }
 
 export type PowerPointParseResult =
@@ -478,10 +487,106 @@ function parseChange(
   return complete ? (out as PowerPointChange) : undefined;
 }
 
+function parseFlags(value: unknown, issues: Issues): PowerPointFlagInput[] {
+  if (value === undefined || value === null) return [];
+  if (Array.isArray(value) && value.length > MAX_POWERPOINT_FLAGS) {
+    issues.add(
+      "/flags",
+      "too_many_changes",
+      `At most ${MAX_POWERPOINT_FLAGS} flags per call.`,
+    );
+    return [];
+  }
+  const text = (
+    item: unknown,
+    path: string,
+    max: number,
+    allowEmpty: boolean,
+  ): string | undefined => {
+    if (
+      typeof item === "string" &&
+      item.length <= max &&
+      (allowEmpty || item.trim().length > 0)
+    )
+      return item;
+    issues.add(
+      path,
+      "invalid",
+      `Give ${allowEmpty ? "" : "a non-empty "}text of at most ${max} characters.`,
+    );
+    return undefined;
+  };
+  return (
+    list(value, "/flags", issues, "flags", (item, path) => {
+      issues.unknownFields(
+        item,
+        ["slideId", "shapeId", "target", "proposed", "reason"],
+        path,
+      );
+      const slideId = field(
+        "idOrNull",
+        item.slideId ?? null,
+        `${path}/slideId`,
+        issues,
+      );
+      const shapeId = field(
+        "idOrNull",
+        item.shapeId ?? null,
+        `${path}/shapeId`,
+        issues,
+      );
+      if (shapeId && !slideId)
+        issues.add(
+          `${path}/slideId`,
+          "invalid",
+          "A flag that names a shape names its slide too.",
+        );
+      const target = item.target;
+      if (
+        typeof target !== "string" ||
+        !(POWERPOINT_FLAG_TARGETS as readonly string[]).includes(target)
+      )
+        issues.add(
+          `${path}/target`,
+          "invalid",
+          `target must be one of ${POWERPOINT_FLAG_TARGETS.join(", ")}.`,
+        );
+      const proposed = text(
+        item.proposed,
+        `${path}/proposed`,
+        MAX_FLAG_PROPOSED_CHARACTERS,
+        true,
+      );
+      const reason = text(
+        item.reason,
+        `${path}/reason`,
+        MAX_FLAG_REASON_CHARACTERS,
+        false,
+      );
+      return slideId !== undefined &&
+        shapeId !== undefined &&
+        proposed !== undefined &&
+        reason !== undefined &&
+        (POWERPOINT_FLAG_TARGETS as readonly string[]).includes(
+          target as string,
+        )
+        ? {
+            slideId: slideId as string | null,
+            shapeId: shapeId as string | null,
+            target: target as PowerPointFlagInput["target"],
+            proposed,
+            reason: reason.trim(),
+          }
+        : undefined;
+    }) ?? []
+  );
+}
+
 /**
  * The arguments as the schema gives them, with what the schema cannot say: the deployment's
  * operations per call, integer ranges, a non-empty `find`, no line breaks in new text, and no
- * fields it does not know. The backend removes `more_changes`; it is accepted here as well.
+ * fields it does not know. The backend removes `more_changes`; it is accepted here as well. A
+ * call may carry flags alone: changes the pane cannot write, listed for the user to check.
  */
 export function parsePowerPointChanges(input: unknown): PowerPointParseResult {
   const issues = new Issues();
@@ -489,7 +594,12 @@ export function parsePowerPointChanges(input: unknown): PowerPointParseResult {
     issues.add("", "invalid", "Give the arguments as an object.");
     return { ok: false, issues: issues.list };
   }
-  issues.unknownFields(input, ["intent", "changes", "more_changes"], "");
+  issues.unknownFields(
+    input,
+    ["intent", "changes", "flags", "more_changes"],
+    "",
+  );
+  const flags = parseFlags(input.flags, issues);
   const intent = input.intent;
   if (
     typeof intent !== "string" ||
@@ -504,8 +614,12 @@ export function parsePowerPointChanges(input: unknown): PowerPointParseResult {
   const raw = input.changes;
   const changes: PowerPointChange[] = [];
   const maxChanges = powerpointLimit("changes_per_call");
-  if (!Array.isArray(raw) || raw.length === 0)
-    issues.add("/changes", "invalid", "changes lists at least one operation.");
+  if (!Array.isArray(raw) || (raw.length === 0 && flags.length === 0))
+    issues.add(
+      "/changes",
+      "invalid",
+      "changes lists at least one operation, unless flags lists what the user changes by hand.",
+    );
   else if (raw.length > maxChanges)
     issues.add(
       "/changes",
@@ -518,7 +632,7 @@ export function parsePowerPointChanges(input: unknown): PowerPointParseResult {
       if (change) changes.push(change);
     });
   if (issues.list.length > 0) return { ok: false, issues: issues.list };
-  return { ok: true, intent: (intent as string).trim(), changes };
+  return { ok: true, intent: (intent as string).trim(), changes, flags };
 }
 
 /** The action ids of a change: facts about its operations, never a decision. */

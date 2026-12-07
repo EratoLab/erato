@@ -9,6 +9,7 @@ import {
   readEach,
   shownByReads,
 } from "./powerpointShapeRead";
+import { guardedTarget } from "./powerpointWriteGuard";
 
 import type {
   DeckState,
@@ -20,6 +21,7 @@ import type {
 } from "./powerpointChanges";
 import type { Box, Zone } from "./powerpointLayoutFrame";
 import type { LayoutAnalysis } from "./powerpointLayouts";
+import type { PowerPointFlag } from "./powerpointWriteGuard";
 
 export const NO_TEXT_TYPES = new Set([
   "Picture",
@@ -68,6 +70,11 @@ export interface LiveSlideShapes {
   shapes: LiveShape[];
   /** Ids found inside groups, down to the reads' depth. */
   nested: Set<string>;
+  /**
+   * Shapes of the slide's layout and master by id, with their names: read only where a change
+   * names an id the slide itself lacks.
+   */
+  inherited: Map<string, string>;
 }
 
 export interface RangeRead {
@@ -190,24 +197,29 @@ interface Located {
 }
 
 /**
- * The slides the shape operations name, in one run: top-level shapes with box and rotation, the
- * ids inside groups, and for the targets their placeholder type, text, autofit, table cells and
- * the ranges the operations would write, with font and links.
+ * The slides the shape operations and flags name, in one run: top-level shapes with box and
+ * rotation, the ids inside groups, the layout's and master's shapes where a named id is on neither,
+ * and for the targets their placeholder type, text, autofit, table cells and the ranges the
+ * operations would write, with font and links.
  */
 export async function readEditTargets(
   changes: readonly PowerPointChange[],
   slideIds: ReadonlySet<string>,
+  flagged: readonly { slideId: string; shapeId: string }[] = [],
 ): Promise<EditTargets> {
   const shapeChanges = changes
     .filter(isShapeChange)
     .filter((change) => slideIds.has(change.slideId));
+  const named = [...shapeChanges, ...flagged].filter((item) =>
+    slideIds.has(item.slideId),
+  );
   const targets: EditTargets = { slides: new Map(), ranges: new Map() };
-  if (shapeChanges.length === 0) return targets;
+  if (named.length === 0) return targets;
   const wanted = new Map<string, Set<string>>();
-  for (const change of shapeChanges)
+  for (const item of named)
     wanted.set(
-      change.slideId,
-      (wanted.get(change.slideId) ?? new Set()).add(change.shapeId),
+      item.slideId,
+      (wanted.get(item.slideId) ?? new Set()).add(item.shapeId),
     );
 
   return runPowerPoint(async (context) => {
@@ -244,7 +256,11 @@ export async function readEditTargets(
           table: null,
         }),
       );
-      targets.slides.set(slideId, { shapes, nested: new Set() });
+      targets.slides.set(slideId, {
+        shapes,
+        nested: new Set(),
+        inherited: new Map(),
+      });
       list.forEach((proxy, k) =>
         all.push({ slideId, proxy, shape: shapes[k] }),
       );
@@ -281,6 +297,7 @@ export async function readEditTargets(
       });
       groups = next;
     }
+    await readInherited(context, wanted, targets);
 
     const targeted = all.filter(({ slideId, shape }) =>
       wanted.get(slideId)?.has(shape.id),
@@ -306,6 +323,41 @@ export async function readEditTargets(
     await readTables(context, targeted, shapeChanges);
     await readRanges(context, targeted, shapeChanges, targets);
     return targets;
+  });
+}
+
+/** The layout's and master's shapes of slides where a named id is neither on the slide nor in a group. */
+async function readInherited(
+  context: PowerPoint.RequestContext,
+  wanted: ReadonlyMap<string, ReadonlySet<string>>,
+  targets: EditTargets,
+) {
+  const missing = [...wanted].flatMap(([slideId, ids]) => {
+    const slide = targets.slides.get(slideId);
+    return slide &&
+      [...ids].some(
+        (id) => !slide.nested.has(id) && !slide.shapes.some((s) => s.id === id),
+      )
+      ? [slideId]
+      : [];
+  });
+  const sources = missing.flatMap((slideId) => {
+    const slide = context.presentation.slides.getItem(slideId);
+    return [
+      { slideId, shapes: slide.layout.shapes },
+      { slideId, shapes: slide.slideMaster.shapes },
+    ];
+  });
+  const lists = await readEach(context, sources, ({ shapes }) => {
+    shapes.load("items/id,items/name");
+    return () => shapes.items.map(({ id, name }) => ({ id, name }));
+  });
+  sources.forEach(({ slideId }, i) => {
+    const list = lists[i];
+    const inherited = targets.slides.get(slideId)?.inherited;
+    if (failed(list) || !inherited) return;
+    for (const { id, name } of list)
+      if (!inherited.has(id)) inherited.set(id, name);
   });
 }
 
@@ -413,7 +465,36 @@ export interface ShapeCheckContext {
   slideExists: (slideId: string, path: string) => boolean;
   add: (path: string, code: PowerPointChangeCode, message: string) => void;
   warn: (warning: ValidationWarning) => void;
+  /** Takes a write the pane cannot make, for the user to check by hand. */
+  flag: (flag: PowerPointFlag) => void;
 }
+
+/** What an operation would have written, as its flag shows it. */
+function proposedOf(change: ShapeChange): { old: string | null; text: string } {
+  switch (change.op) {
+    case "replace_text":
+      return { old: change.find, text: change.replace };
+    case "set_paragraph":
+      return { old: change.old, text: change.text };
+    case "fill_placeholder":
+      return { old: null, text: change.paragraphs.join("\n") };
+    case "edit_table":
+      return {
+        old: null,
+        text: change.cells
+          .map((cell) => `(${cell.row}, ${cell.column}): ${cell.text}`)
+          .join("; "),
+      };
+    default:
+      return { old: null, text: "" };
+  }
+}
+
+const LAYOUT_TEXT_WRITES = new Set([
+  "replace_text",
+  "set_paragraph",
+  "fill_placeholder",
+]);
 
 const READ_SLIDE = "Read the slide again for the current ids and text.";
 const LEAVE_OUT =
@@ -505,8 +586,46 @@ export function validateShapeChange(
     return null;
   };
   if (!ctx.slideExists(change.slideId, `${path}/slideId`)) return null;
+  const position =
+    ctx.deck.slides.findIndex((slide) => slide.id === change.slideId) + 1;
+  const flagged = (
+    target: PowerPointFlag["target"],
+    name: string,
+  ): ShapeDraftOp | null => {
+    const { old, text } = proposedOf(change);
+    ctx.flag({
+      path,
+      slideId: change.slideId,
+      position,
+      shapeId: change.shapeId,
+      shape: name,
+      target,
+      old,
+      proposed: text,
+      reason: null,
+    });
+    return null;
+  };
+  const inherited = ctx.targets.slides
+    .get(change.slideId)
+    ?.inherited.get(change.shapeId);
+  const onSlide = ctx.targets.slides
+    .get(change.slideId)
+    ?.shapes.some((item) => item.id === change.shapeId);
+  if (inherited !== undefined && !onSlide) {
+    if (LAYOUT_TEXT_WRITES.has(change.op))
+      return flagged("layout_text", inherited);
+    add(
+      `${path}/shapeId`,
+      "shape_not_found",
+      "This shape belongs to the slide's layout or master, not to the slide, so the pane cannot change it.",
+    );
+    return null;
+  }
   const shape = resolve(change.shapeId, `${path}/shapeId`);
   if (!shape) return null;
+  const guarded = guardedTarget(change.op, shape);
+  if (guarded) return flagged(guarded, shape.name);
   const base = { index, slideId: change.slideId, shape };
   const warnRange = (start: number, length: number) => {
     const read = ctx.targets.ranges.get(

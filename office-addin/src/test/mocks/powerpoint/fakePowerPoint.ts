@@ -651,14 +651,40 @@ export function installFakePowerPoint(deck: FakeDeck): FakePowerPointHost {
       state,
       { id: () => slide.id },
       {
-        layout: fake(state, {
-          name: () => slide.layout ?? "Title and Content",
-          id: () => slide.layoutId ?? layoutOfSlide(slide)?.layout.id ?? "",
-        }),
-        slideMaster: fake(state, {
-          name: () => slide.master ?? "Office Theme",
-          id: () => slide.masterId ?? layoutOfSlide(slide)?.master.id ?? "",
-        }),
+        layout: fake(
+          state,
+          {
+            name: () => slide.layout ?? "Title and Content",
+            id: () => slide.layoutId ?? layoutOfSlide(slide)?.layout.id ?? "",
+          },
+          {
+            get shapes() {
+              return collection(
+                state,
+                (layoutOfSlide(slide)?.layout.shapes ?? []).map((shape) =>
+                  shapeProxy(shape),
+                ),
+              );
+            },
+          },
+        ),
+        slideMaster: fake(
+          state,
+          {
+            name: () => slide.master ?? "Office Theme",
+            id: () => slide.masterId ?? layoutOfSlide(slide)?.master.id ?? "",
+          },
+          {
+            get shapes() {
+              return collection(
+                state,
+                (layoutOfSlide(slide)?.master.shapes ?? []).map((shape) =>
+                  shapeProxy(shape),
+                ),
+              );
+            },
+          },
+        ),
         shapes,
         // Assumed, not measured: the title moves to the layout's title box, and the layout's
         // placeholders the slide lacks come in empty (the Mac run of 2026-12-01 saw the subline).

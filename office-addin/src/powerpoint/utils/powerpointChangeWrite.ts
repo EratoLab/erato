@@ -37,6 +37,7 @@ import {
   slideMoves,
 } from "./powerpointSlideOrder";
 import { unknownFace } from "./powerpointTextMetrics";
+import { flagOut, flagWarning } from "./powerpointWriteGuard";
 
 import type { PowerPointAcceptedChange } from "./powerpointAcceptedChanges";
 import type { DraftOp, LayoutRef } from "./powerpointChangeValidation";
@@ -114,6 +115,8 @@ export interface PowerPointApplyResult {
   layoutsAdded?: { master: string; layout: string }[];
   /** Placeholders of created slides the change left off: unfilled, or a footer the deck does not carry. */
   leftOff?: { slide: number; name: string; type: string }[];
+  /** Changes the pane did not write, for the user to make by hand. */
+  flags?: ReturnType<typeof flagOut>[];
 }
 
 interface CreatedSlide {
@@ -1335,6 +1338,9 @@ async function verify(
           : false;
   const undoSteps = committed + (landed ? 1 : 0);
   const verified = leftOut.length === 0 && !writeError;
+  const flags = draft.flags ?? [];
+  const flagged = flagWarning(flags);
+  if (flagged) warnings.unshift(flagged);
   const status: PowerPointApplyStatus = unsure
     ? "unconfirmed"
     : verified
@@ -1349,7 +1355,9 @@ async function verify(
     left_out: listed(leftOut),
     warnings,
     undo_steps: undoSteps,
-    needs_follow_up: !verified || followUp,
+    // The model names each flag to the user, so the answer goes on after a clean apply.
+    needs_follow_up: !verified || followUp || flags.length > 0,
+    ...(flags.length > 0 ? { flags: listed(flags).map(flagOut) } : {}),
     reason: writeError
       ? `host_error:${writeError.phase}`
       : verified

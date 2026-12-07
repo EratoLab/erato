@@ -546,12 +546,23 @@ const WARNING_RANK: Record<ValidationWarning["kind"], number> = {
  * phrases, then further warnings, go in while they fit, and the rest are counted. `shown` are
  * the warnings the summary names.
  */
+export function powerpointFlagsText(count: number): string {
+  return t({
+    id: "officeAddin.powerpoint.changes.flags",
+    message: plural(count, {
+      one: "PowerPoint cannot make # change from here: check it by hand.",
+      other: "PowerPoint cannot make # changes from here: check them by hand.",
+    }),
+  });
+}
+
 export function powerpointApprovalPreview({
   intent,
   ops,
   deck,
   warnings,
   undoSteps,
+  flags = 0,
   actions,
   presentationName,
   mac,
@@ -562,6 +573,8 @@ export function powerpointApprovalPreview({
   deck: DeckState;
   warnings: readonly ValidationWarning[];
   undoSteps: number;
+  /** Writes the pane does not make, listed for the user to check by hand. */
+  flags?: number;
   actions: string[];
   presentationName: string;
   mac: boolean;
@@ -569,15 +582,22 @@ export function powerpointApprovalPreview({
 }): { preview: PowerPointApprovalPreview; shown: ValidationWarning[] } {
   const positions = new Map(deck.slides.map((slide, i) => [slide.id, i + 1]));
   const titles = new Map(deck.slides.map((slide) => [slide.id, slide.title]));
-  const head = `${sentence(cap(intent.replace(/\s+/g, " "), MAX_INTENT_CHARACTERS))} ${t(
-    {
-      id: "officeAddin.powerpoint.changes.count",
-      message: plural(changedSlideCount(ops), {
-        one: "Change # slide:",
-        other: "Change # slides:",
-      }),
-    },
-  )}`;
+  const intentText = sentence(
+    cap(intent.replace(/\s+/g, " "), MAX_INTENT_CHARACTERS),
+  );
+  const head =
+    ops.length === 0
+      ? `${intentText} ${t({
+          id: "officeAddin.powerpoint.changes.nothingWritten",
+          message: "Nothing in the presentation changes.",
+        })}`
+      : `${intentText} ${t({
+          id: "officeAddin.powerpoint.changes.count",
+          message: plural(changedSlideCount(ops), {
+            one: "Change # slide:",
+            other: "Change # slides:",
+          }),
+        })}`;
   const ranked = [...warnings].sort(
     (a, b) => WARNING_RANK[a.kind] - WARNING_RANK[b.kind],
   );
@@ -586,8 +606,9 @@ export function powerpointApprovalPreview({
   );
   const undo = [
     ...notes.map(noteText),
-    powerpointUndoText(undoSteps, mac),
+    ...(undoSteps > 0 ? [powerpointUndoText(undoSteps, mac)] : []),
   ].join(" ");
+  const flagged = flags > 0 ? powerpointFlagsText(flags) : "";
   const full = ops.map((op) => phrase(op, positions, titles, deck.masters));
   const short = ops.map((op) =>
     phrase(op, positions, titles, deck.masters, true),
@@ -608,6 +629,7 @@ export function powerpointApprovalPreview({
         : "";
     const unshown = ranked.length - shown;
     const tail = [
+      flagged,
       ...warningTexts.slice(0, shown),
       unshown > 0
         ? t({
@@ -622,7 +644,9 @@ export function powerpointApprovalPreview({
     ]
       .filter(Boolean)
       .join(" ");
-    return `${head} ${listed}${more}. ${tail}`;
+    return phrases.length === 0
+      ? `${head} ${tail}`
+      : `${head} ${listed}${more}. ${tail}`;
   };
   const fits = (text: string) => text.length <= MAX_SUMMARY_CHARACTERS;
   const goes = ops.flatMap((op, i) => (GOES.has(op.op) ? [i] : []));

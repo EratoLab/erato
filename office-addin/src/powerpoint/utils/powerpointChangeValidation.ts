@@ -51,6 +51,10 @@ import type {
 import type { SlidePlacement } from "./powerpointSlideOrder";
 import type { TemplateCopy } from "./powerpointTemplateTool";
 import type { FitOutcome } from "./powerpointTextFit";
+import type {
+  PowerPointFlag,
+  PowerPointFlagInput,
+} from "./powerpointWriteGuard";
 
 const SAME_SIZE_PT = 1;
 const MAX_TITLE_CHARACTERS = 120;
@@ -438,6 +442,8 @@ export type ValidationResult =
       warnings: ValidationWarning[];
       /** The top-level shapes of every slide a shape operation edits, as checked. */
       editedSlides: Map<string, EditedSlide>;
+      /** Writes the pane cannot make: operations turned into flags, then the model's own. */
+      flags: PowerPointFlag[];
     }
   | { ok: false; issues: PowerPointChangeIssue[] };
 
@@ -465,6 +471,7 @@ function keyedPlaceholders(placeholders: readonly LayoutPlaceholder[]) {
  */
 export function validatePowerPointChanges({
   changes,
+  flags: flagInputs = [],
   deck,
   analyses,
   files,
@@ -473,6 +480,7 @@ export function validatePowerPointChanges({
   deckFile = new Map(),
 }: {
   changes: readonly PowerPointChange[];
+  flags?: readonly PowerPointFlagInput[];
   deck: DeckState;
   analyses: ReadonlyMap<string, LayoutAnalysis>;
   files: ReadonlyMap<string, FileCheck>;
@@ -724,6 +732,7 @@ export function validatePowerPointChanges({
 
   const ops: DraftOp[] = [];
   const warnings: ValidationWarning[] = [];
+  const flags: PowerPointFlag[] = [];
   const shapeContext = {
     deck,
     targets,
@@ -731,6 +740,7 @@ export function validatePowerPointChanges({
     slideExists,
     add,
     warn: (warning: ValidationWarning) => warnings.push(warning),
+    flag: (flag: PowerPointFlag) => flags.push(flag),
   };
   changes.forEach((change, index) => {
     const path = `/changes/${index}`;
@@ -962,6 +972,45 @@ export function validatePowerPointChanges({
     add,
   );
 
+  flagInputs.forEach((input, i) => {
+    const path = `/flags/${i}`;
+    if (
+      input.slideId !== null &&
+      !slideExists(input.slideId, `${path}/slideId`)
+    )
+      return;
+    let shape: string | null = null;
+    if (input.slideId !== null && input.shapeId !== null) {
+      const slide = targets.slides.get(input.slideId);
+      const found =
+        slide?.shapes.find((item) => item.id === input.shapeId)?.name ??
+        slide?.inherited.get(input.shapeId) ??
+        (slide?.nested.has(input.shapeId) ? "" : undefined);
+      if (found === undefined) {
+        add(
+          `${path}/shapeId`,
+          "shape_not_found",
+          "No shape on this slide has this id. Read the slide again for the current ids, or leave shapeId null.",
+        );
+        return;
+      }
+      shape = found || null;
+    }
+    flags.push({
+      path,
+      slideId: input.slideId,
+      position: input.slideId
+        ? (slides.get(input.slideId)?.position ?? null)
+        : null,
+      shapeId: input.shapeId,
+      shape,
+      target: input.target,
+      old: null,
+      proposed: input.proposed,
+      reason: input.reason,
+    });
+  });
+
   const placements = placementsOf(ops);
   const beforeIds = deck.slides.map((slide) => slide.id);
   const intended = intendedOrder(beforeIds, placements);
@@ -1002,5 +1051,5 @@ export function validatePowerPointChanges({
       shapes: targets.slides.get(op.slideId)?.shapes ?? [],
     });
   }
-  return { ok: true, ops, warnings, editedSlides };
+  return { ok: true, ops, warnings, editedSlides, flags };
 }

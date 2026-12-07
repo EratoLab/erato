@@ -169,8 +169,8 @@ describe.each([
     fileUrl: "/Users/someone/Documents/review.pptx",
     copyUrl: "/Users/someone/Documents/review copy.pptx",
     install: installPowerPointComponentRegistrations,
-    // The "+" menu's slide picture row.
-    registryKeys: ["ChatAddMenuExtraContent"],
+    // The "+" menu's slide picture row, and the change card's "Check this" list.
+    registryKeys: ["ChatAddMenuExtraContent", "ApprovalItemCard"],
   },
 ])(
   "$host task pane composition",

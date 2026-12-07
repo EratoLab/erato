@@ -34,6 +34,7 @@ import {
 } from "./powerpointShapeChanges";
 import { jsonBytes } from "./powerpointShapeRead";
 import { templateCopiesOf } from "./powerpointTemplateTool";
+import { flagOut, flagWarning } from "./powerpointWriteGuard";
 
 import type { CardNote } from "./powerpointApprovalPreview";
 import type {
@@ -298,7 +299,7 @@ export function createPowerPointSubmissionExecutor({
       );
     const parsed = parsePowerPointChanges(input);
     if (!parsed.ok) return reject(parsed.issues);
-    const { changes, intent } = parsed;
+    const { changes, intent, flags: flagInputs } = parsed;
     const titled = new Set(
       changes.flatMap((change) =>
         change.op === "delete_slide" || change.op === "replace_slide"
@@ -320,6 +321,9 @@ export function createPowerPointSubmissionExecutor({
       targets = await readEditTargets(
         changes,
         new Set(deck.slides.map((slide) => slide.id)),
+        flagInputs.flatMap(({ slideId, shapeId }) =>
+          slideId && shapeId ? [{ slideId, shapeId }] : [],
+        ),
       );
     } catch {
       return terminal(
@@ -393,6 +397,7 @@ export function createPowerPointSubmissionExecutor({
     );
     const validated = validatePowerPointChanges({
       changes,
+      flags: flagInputs,
       deck,
       analyses,
       files,
@@ -403,7 +408,7 @@ export function createPowerPointSubmissionExecutor({
         : new Map(),
     });
     if (!validated.ok) return reject(validated.issues);
-    const { ops, warnings, editedSlides } = validated;
+    const { ops, warnings, editedSlides, flags } = validated;
     // The layouts slides keep from their file are known only now; their analyses serve the checks.
     const mapped = [...new Set(ops.flatMap(opLayouts).map(({ id }) => id))];
     if (mapped.some((id) => !analyses.has(id)))
@@ -448,7 +453,8 @@ export function createPowerPointSubmissionExecutor({
       evenOut,
     );
     const positions = new Map(before.map((id, i) => [id, i + 1]));
-    const modelWarnings: string[] = [];
+    const flagged = flagWarning(flags);
+    const modelWarnings: string[] = flagged ? [flagged] : [];
     for (const warning of warnings) {
       const text = powerpointModelWarning(
         warning,
@@ -463,6 +469,7 @@ export function createPowerPointSubmissionExecutor({
       deck,
       warnings,
       undoSteps,
+      flags: flags.length,
       actions: powerpointChangeActions(changes),
       presentationName: presentationName(),
       mac: mac(),
@@ -517,15 +524,17 @@ export function createPowerPointSubmissionExecutor({
       ),
       footers,
       evenOut,
+      flags,
     });
     return {
       ok: true,
       result: {
         draft_id: context.toolCallId,
         status: "awaiting_user",
-        changes: changes.length,
+        changes: ops.length,
         undo_steps: undoSteps,
         warnings: modelWarnings,
+        ...(flags.length > 0 ? { flags: flags.map(flagOut) } : {}),
         note: POWERPOINT_NOTHING_CHANGED_YET,
         approval_preview: preview,
       },

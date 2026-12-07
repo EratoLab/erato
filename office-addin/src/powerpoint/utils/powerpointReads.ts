@@ -21,6 +21,7 @@ import {
   readShapeContent,
   shapeLoadPaths,
 } from "./powerpointShapeRead";
+import { POWERPOINT_NOT_WRITABLE } from "./powerpointWriteGuard";
 
 import type { PowerPointReadSupport } from "./powerpointReadSupport";
 import type { PowerPointShapeOut } from "./powerpointShapeRead";
@@ -80,6 +81,7 @@ function envelope(support: PowerPointReadSupport, overview = false) {
     neverReadable: fileRoute
       ? POWERPOINT_NEVER_READABLE_WITH_FILE
       : POWERPOINT_NEVER_READABLE,
+    ...(support.writes ? { notWritable: POWERPOINT_NOT_WRITABLE } : {}),
     ...(fileRoute && overview
       ? { onlyInSlideReads: POWERPOINT_FILE_CONTENT }
       : undefined),
