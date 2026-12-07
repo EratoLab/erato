@@ -6,7 +6,9 @@ import {
   fakeMessageCompose,
   fakeMessageRead,
   installMailboxRequirements,
+  FakeSeriesTime,
   installMasterCategories,
+  installSeriesTime,
   uninstallMailboxRequirements,
 } from "../../../test/mocks/outlook/fakeItem";
 import {
@@ -126,6 +128,26 @@ describe("parseOutlookItemChanges", () => {
       },
       add_categories: { op: "add_categories", categories: ["Follow up"] },
       remove_categories: { op: "remove_categories", categories: ["Done"] },
+      set_time: { op: "set_time", start: "2026-12-10T10:00:00+01:00" },
+      set_location: { op: "set_location", location: "Room 4" },
+      add_locations: {
+        op: "add_locations",
+        locations: [{ type: "room", id: "room-4@example.com" }],
+      },
+      remove_locations: {
+        op: "remove_locations",
+        locations: [{ type: "custom", id: "Lobby" }],
+      },
+      set_recurrence: {
+        op: "set_recurrence",
+        recurrence: {
+          type: "weekday",
+          startDate: "2026-12-09",
+          startTime: "09:00",
+          durationMinutes: 15,
+        },
+      },
+      set_sensitivity: { op: "set_sensitivity", sensitivity: "private" },
     };
     const schemaOps = schema.properties.changes.items.anyOf.flatMap(
       (option) => {
@@ -669,5 +691,203 @@ describe("categories", () => {
     expect(
       !result.ok && result.validationErrors?.map(({ code }) => code),
     ).toEqual(["not_compose"]);
+  });
+});
+
+describe("appointment fields", () => {
+  const WEEKLY = {
+    type: "weekly",
+    interval: 2,
+    days: ["tue", "thu"],
+    startDate: "2026-12-08",
+    endDate: "2027-03-30",
+    startTime: "10:00",
+    durationMinutes: 30,
+    timeZone: "W. Europe Standard Time",
+  };
+
+  beforeEach(() => installSeriesTime());
+
+  it("moves the start and keeps the duration", async () => {
+    const item = open(fakeAppointmentCompose());
+    const checked = await check({
+      changes: [{ op: "set_time", start: "2026-12-10T14:00:00Z" }],
+    });
+    expect(checked.ok && checked.result).toMatchObject({
+      approval_preview: {
+        title: "Change this appointment",
+        summary: expect.stringMatching(/^Time: .+ \(was .+\)$/),
+        actions: ["outlook.change_appointment"],
+      },
+    });
+
+    await approve();
+
+    expect(item.state.start.toISOString()).toBe("2026-12-10T14:00:00.000Z");
+    expect(item.state.end.toISOString()).toBe("2026-12-10T14:30:00.000Z");
+  });
+
+  it("refuses an end before the start and a time on a series", async () => {
+    open(fakeAppointmentCompose());
+    const inverted = await check({
+      changes: [
+        {
+          op: "set_time",
+          start: "2026-12-10T14:00:00Z",
+          end: "2026-12-10T13:00:00Z",
+        },
+      ],
+    });
+    expect(!inverted.ok && inverted.validationErrors?.[0]?.code).toBe(
+      "end_before_start",
+    );
+
+    open(
+      fakeAppointmentCompose({
+        state: { recurrence: { recurrenceType: "daily" } },
+      }),
+    );
+    const onSeries = await check(
+      { changes: [{ op: "set_time", end: "2026-12-09T10:00:00Z" }] },
+      "call-2",
+    );
+    expect(!onSeries.ok && onSeries.validationErrors?.[0]?.code).toBe(
+      "series_time",
+    );
+  });
+
+  it("sets the location and rooms", async () => {
+    const item = open(
+      fakeAppointmentCompose({
+        state: { rooms: [{ type: "custom", id: "Lobby" }] },
+      }),
+    );
+    const checked = await check({
+      changes: [
+        { op: "set_location", location: "Room 4" },
+        {
+          op: "add_locations",
+          locations: [{ type: "room", id: "room-4@example.com" }],
+        },
+        {
+          op: "remove_locations",
+          locations: [{ type: "custom", id: "lobby" }],
+        },
+      ],
+    });
+    expect(checked.ok && checked.result).toMatchObject({
+      approval_preview: {
+        summary:
+          "Location: Room 4 (was none); Rooms and locations: add room-4@example.com, remove Lobby",
+      },
+    });
+
+    await approve();
+
+    expect(item.state.location).toBe("Room 4");
+    expect(item.state.rooms).toEqual([
+      { type: "room", id: "room-4@example.com" },
+    ]);
+  });
+
+  it("writes a series pattern through Office.js's SeriesTime", async () => {
+    const item = open(fakeAppointmentCompose());
+    const checked = await check({
+      changes: [{ op: "set_recurrence", recurrence: WEEKLY }],
+    });
+    expect(checked.ok && checked.result).toMatchObject({
+      approval_preview: {
+        summary:
+          "Repeats every 2 weeks on Tue, Thu, 10:00 for 30 min, from Dec 8, 2026 until Mar 30, 2027 (W. Europe Standard Time)",
+      },
+    });
+
+    await approve();
+
+    const pattern = item.state.recurrence as {
+      seriesTime: FakeSeriesTime;
+    } & Record<string, unknown>;
+    expect(pattern.seriesTime).toBeInstanceOf(FakeSeriesTime);
+    expect({ ...pattern.seriesTime }).toEqual({
+      startDate: "2026-12-08",
+      endDate: "2027-03-30",
+      startTime: "10:0",
+      duration: 30,
+    });
+    expect(pattern).toMatchObject({
+      recurrenceType: "weekly",
+      recurrenceProperties: { interval: 2, days: ["tue", "thu"] },
+      recurrenceTimeZone: { name: "W. Europe Standard Time" },
+    });
+  });
+
+  it("refuses a pattern Office.js would refuse, and one on an occurrence", async () => {
+    const parsed = parseOutlookItemChanges({
+      changes: [
+        {
+          op: "set_recurrence",
+          recurrence: { ...WEEKLY, days: null },
+        },
+        {
+          op: "set_recurrence",
+          recurrence: {
+            ...WEEKLY,
+            type: "monthly",
+            days: null,
+            dayOfMonth: 3,
+            weekNumber: "first",
+            dayOfWeek: "mon",
+          },
+        },
+        {
+          op: "set_recurrence",
+          recurrence: { ...WEEKLY, type: "daily" },
+        },
+      ],
+    });
+    expect(
+      !parsed.ok && parsed.issues.map(({ path, code }) => [path, code]),
+    ).toEqual([
+      ["/changes/0/recurrence/days", "type"],
+      ["/changes/1/recurrence", "day_rule"],
+      ["/changes/2/recurrence/days", "not_for_type"],
+    ]);
+
+    open(fakeAppointmentCompose({ seriesId: "series-1" }));
+    const onOccurrence = await check({
+      changes: [{ op: "set_recurrence", recurrence: WEEKLY }],
+    });
+    expect(!onOccurrence.ok && onOccurrence.validationErrors?.[0]?.code).toBe(
+      "occurrence",
+    );
+  });
+
+  it("sets the sensitivity from Mailbox 1.14", async () => {
+    const change = {
+      changes: [{ op: "set_sensitivity", sensitivity: "private" }],
+    };
+    const item = open(fakeAppointmentCompose());
+    const tooOld = await check(change);
+    expect(!tooOld.ok && tooOld.validationErrors?.[0]?.code).toBe(
+      "not_supported",
+    );
+
+    installMailboxRequirements("1.14");
+    const checked = await check(change, "call-2");
+    expect(checked.ok && checked.result).toMatchObject({
+      approval_preview: { summary: "Sensitivity: Private (was Normal)" },
+    });
+    await approve("call-2");
+    expect(item.state.sensitivity).toBe("private");
+  });
+
+  it("refuses appointment fields on an email", async () => {
+    open(fakeMessageCompose());
+    const result = await check({
+      changes: [{ op: "set_location", location: "Room 4" }],
+    });
+    expect(!result.ok && result.validationErrors?.[0]?.code).toBe(
+      "not_appointment",
+    );
   });
 });

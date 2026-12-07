@@ -829,6 +829,26 @@ msgid "officeAddin.outlook.changes.categories"
 msgstr ""
 
 #. js-lingui-explicit-id
+#: src/outlook/utils/outlookAppointmentChanges.ts
+msgid "officeAddin.outlook.changes.day.day"
+msgstr ""
+
+#. js-lingui-explicit-id
+#: src/outlook/utils/outlookAppointmentChanges.ts
+msgid "officeAddin.outlook.changes.day.weekday"
+msgstr ""
+
+#. js-lingui-explicit-id
+#: src/outlook/utils/outlookAppointmentChanges.ts
+msgid "officeAddin.outlook.changes.day.weekendDay"
+msgstr ""
+
+#. js-lingui-explicit-id
+#: src/outlook/utils/outlookAppointmentChanges.ts
+msgid "officeAddin.outlook.changes.dayOfMonth"
+msgstr ""
+
+#. js-lingui-explicit-id
 #: src/outlook/utils/outlookItemChangeCheck.ts
 msgid "officeAddin.outlook.changes.field.bcc"
 msgstr ""
@@ -854,13 +874,98 @@ msgid "officeAddin.outlook.changes.field.to"
 msgstr ""
 
 #. js-lingui-explicit-id
+#: src/outlook/utils/outlookAppointmentChanges.ts
+msgid "officeAddin.outlook.changes.location"
+msgstr ""
+
+#. js-lingui-explicit-id
+#: src/outlook/utils/outlookAppointmentChanges.ts
+msgid "officeAddin.outlook.changes.locations"
+msgstr ""
+
+#. js-lingui-explicit-id
 #: src/outlook/utils/outlookItemChangeCheck.ts
 msgid "officeAddin.outlook.changes.more"
 msgstr ""
 
 #. js-lingui-explicit-id
+#: src/outlook/utils/outlookAppointmentChanges.ts
+msgid "officeAddin.outlook.changes.none"
+msgstr ""
+
+#. js-lingui-explicit-id
+#: src/outlook/utils/outlookAppointmentChanges.ts
+msgid "officeAddin.outlook.changes.nthDay"
+msgstr ""
+
+#. js-lingui-explicit-id
 #: src/outlook/utils/outlookItemChangeCheck.ts
 msgid "officeAddin.outlook.changes.remove"
+msgstr ""
+
+#. js-lingui-explicit-id
+#: src/outlook/utils/outlookAppointmentChanges.ts
+msgid "officeAddin.outlook.changes.repeat.daily"
+msgstr ""
+
+#. js-lingui-explicit-id
+#: src/outlook/utils/outlookAppointmentChanges.ts
+msgid "officeAddin.outlook.changes.repeat.monthly"
+msgstr ""
+
+#. js-lingui-explicit-id
+#: src/outlook/utils/outlookAppointmentChanges.ts
+msgid "officeAddin.outlook.changes.repeat.weekday"
+msgstr ""
+
+#. js-lingui-explicit-id
+#: src/outlook/utils/outlookAppointmentChanges.ts
+msgid "officeAddin.outlook.changes.repeat.weekly"
+msgstr ""
+
+#. js-lingui-explicit-id
+#: src/outlook/utils/outlookAppointmentChanges.ts
+msgid "officeAddin.outlook.changes.repeat.yearly"
+msgstr ""
+
+#. js-lingui-explicit-id
+#: src/outlook/utils/outlookAppointmentChanges.ts
+msgid "officeAddin.outlook.changes.repeatsOpen"
+msgstr ""
+
+#. js-lingui-explicit-id
+#: src/outlook/utils/outlookAppointmentChanges.ts
+msgid "officeAddin.outlook.changes.repeatsUntil"
+msgstr ""
+
+#. js-lingui-explicit-id
+#: src/outlook/utils/outlookAppointmentChanges.ts
+msgid "officeAddin.outlook.changes.sensitivity"
+msgstr ""
+
+#. js-lingui-explicit-id
+#: src/outlook/utils/outlookAppointmentChanges.ts
+msgid "officeAddin.outlook.changes.sensitivity.confidential"
+msgstr ""
+
+#. js-lingui-explicit-id
+#: src/outlook/utils/outlookAppointmentChanges.ts
+msgid "officeAddin.outlook.changes.sensitivity.normal"
+msgstr ""
+
+#. js-lingui-explicit-id
+#: src/outlook/utils/outlookAppointmentChanges.ts
+msgid "officeAddin.outlook.changes.sensitivity.personal"
+msgstr ""
+
+#. js-lingui-explicit-id
+#: src/outlook/utils/outlookAppointmentChanges.ts
+msgid "officeAddin.outlook.changes.sensitivity.private"
+msgstr ""
+
+#. js-lingui-explicit-id
+#: src/outlook/utils/outlookAppointmentChanges.ts
+msgid "officeAddin.outlook.changes.time"
 msgstr ""
 
 #. js-lingui-explicit-id
@@ -871,6 +976,31 @@ msgstr ""
 #. js-lingui-explicit-id
 #: src/outlook/utils/outlookItemChangeCheck.ts
 msgid "officeAddin.outlook.changes.titleEmail"
+msgstr ""
+
+#. js-lingui-explicit-id
+#: src/outlook/utils/outlookAppointmentChanges.ts
+msgid "officeAddin.outlook.changes.week.first"
+msgstr ""
+
+#. js-lingui-explicit-id
+#: src/outlook/utils/outlookAppointmentChanges.ts
+msgid "officeAddin.outlook.changes.week.fourth"
+msgstr ""
+
+#. js-lingui-explicit-id
+#: src/outlook/utils/outlookAppointmentChanges.ts
+msgid "officeAddin.outlook.changes.week.last"
+msgstr ""
+
+#. js-lingui-explicit-id
+#: src/outlook/utils/outlookAppointmentChanges.ts
+msgid "officeAddin.outlook.changes.week.second"
+msgstr ""
+
+#. js-lingui-explicit-id
+#: src/outlook/utils/outlookAppointmentChanges.ts
+msgid "officeAddin.outlook.changes.week.third"
 msgstr ""
 
 #. js-lingui-explicit-id

@@ -86,6 +86,100 @@
                 }
               }
             }
+          },
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["op"],
+            "properties": {
+              "op": {
+                "type": "string",
+                "const": "set_time"
+              },
+              "start": {
+                "type": ["string", "null"],
+                "maxLength": 40
+              },
+              "end": {
+                "type": ["string", "null"],
+                "maxLength": 40
+              }
+            }
+          },
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["op", "location"],
+            "properties": {
+              "op": {
+                "type": "string",
+                "const": "set_location"
+              },
+              "location": {
+                "type": "string",
+                "maxLength": 255
+              }
+            }
+          },
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["op", "locations"],
+            "properties": {
+              "op": {
+                "type": "string",
+                "enum": ["add_locations", "remove_locations"]
+              },
+              "locations": {
+                "type": "array",
+                "minItems": 1,
+                "maxItems": 10,
+                "items": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": ["type", "id"],
+                  "properties": {
+                    "type": {
+                      "type": "string",
+                      "enum": ["room", "custom"]
+                    },
+                    "id": {
+                      "type": "string",
+                      "maxLength": 255
+                    }
+                  }
+                }
+              }
+            }
+          },
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["op", "recurrence"],
+            "properties": {
+              "op": {
+                "type": "string",
+                "const": "set_recurrence"
+              },
+              "recurrence": {
+                "$ref": "#/$defs/recurrence"
+              }
+            }
+          },
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["op", "sensitivity"],
+            "properties": {
+              "op": {
+                "type": "string",
+                "const": "set_sensitivity"
+              },
+              "sensitivity": {
+                "type": "string",
+                "enum": ["normal", "personal", "private", "confidential"]
+              }
+            }
           }
         ]
       }
@@ -128,6 +222,99 @@
             "type": ["string", "null"],
             "maxLength": 255
           }
+        }
+      }
+    },
+    "recurrence": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "startDate", "startTime", "durationMinutes"],
+      "properties": {
+        "type": {
+          "type": "string",
+          "enum": ["daily", "weekday", "weekly", "monthly", "yearly"]
+        },
+        "interval": {
+          "type": ["integer", "null"],
+          "minimum": 1,
+          "maximum": 99
+        },
+        "days": {
+          "type": ["array", "null"],
+          "minItems": 1,
+          "maxItems": 7,
+          "items": {
+            "type": "string",
+            "enum": ["mon", "tue", "wed", "thu", "fri", "sat", "sun"]
+          }
+        },
+        "dayOfMonth": {
+          "type": ["integer", "null"],
+          "minimum": 1,
+          "maximum": 31
+        },
+        "weekNumber": {
+          "type": ["string", "null"],
+          "enum": ["first", "second", "third", "fourth", "last", null]
+        },
+        "dayOfWeek": {
+          "type": ["string", "null"],
+          "enum": [
+            "mon",
+            "tue",
+            "wed",
+            "thu",
+            "fri",
+            "sat",
+            "sun",
+            "weekday",
+            "weekendDay",
+            "day",
+            null
+          ]
+        },
+        "month": {
+          "type": ["string", "null"],
+          "enum": [
+            "jan",
+            "feb",
+            "mar",
+            "apr",
+            "may",
+            "jun",
+            "jul",
+            "aug",
+            "sep",
+            "oct",
+            "nov",
+            "dec",
+            null
+          ]
+        },
+        "firstDayOfWeek": {
+          "type": ["string", "null"],
+          "enum": ["mon", "tue", "wed", "thu", "fri", "sat", "sun", null]
+        },
+        "startDate": {
+          "type": "string",
+          "maxLength": 10
+        },
+        "endDate": {
+          "type": ["string", "null"],
+          "maxLength": 10
+        },
+        "startTime": {
+          "type": "string",
+          "maxLength": 5
+        },
+        "durationMinutes": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 1440
+        },
+        "timeZone": {
+          "type": ["string", "null"],
+          "maxLength": 64
         }
       }
     }

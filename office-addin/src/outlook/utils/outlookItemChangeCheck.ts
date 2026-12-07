@@ -1,6 +1,11 @@
 import { t } from "@lingui/core/macro";
 
 import {
+  appointmentPhrase,
+  appointmentRefusal,
+  appointmentSteps,
+} from "./outlookAppointmentChanges";
+import {
   downloadAttachmentFile,
   fetchChatAttachments,
   formatBytes,
@@ -20,9 +25,11 @@ import {
 } from "./outlookItemAccess";
 import {
   OUTLOOK_ITEM_CHANGE_ACTIONS,
+  isAppointmentChange,
   parseOutlookItemChanges,
 } from "./outlookItemChanges";
 
+import type { AppointmentStep } from "./outlookAppointmentChanges";
 import type {
   ItemRecipient,
   LiveOutlookItem,
@@ -50,7 +57,8 @@ export type ItemChangeStep =
       remove: ItemRecipient[];
     }
   | { kind: "attachment"; name: string; bytes: Uint8Array }
-  | { kind: "categories"; add: string[]; remove: string[] };
+  | { kind: "categories"; add: string[]; remove: string[] }
+  | AppointmentStep;
 
 type RecipientChange = Extract<OutlookItemChange, { field: RecipientField }>;
 
@@ -144,6 +152,8 @@ function refusal(
   live: LiveOutlookItem,
   path: string,
 ): ItemChangeIssue | null {
+  if (isAppointmentChange(change))
+    return appointmentRefusal(change, live, path);
   if (change.op === "add_categories" || change.op === "remove_categories") {
     if (!mailboxSupports("1.8"))
       return notSupported(path, "change categories", "1.8");
@@ -338,6 +348,7 @@ function stepPhrases(steps: readonly ItemChangeStep[]): string[] {
   const files: Extract<ItemChangeStep, { kind: "attachment" }>[] = [];
   for (const step of steps)
     if (step.kind === "recipients") phrases.push(recipientPhrase(step));
+    else if (step.kind === "attachment") files.push(step);
     else if (step.kind === "categories")
       phrases.push(
         addRemovePhrase(
@@ -349,7 +360,7 @@ function stepPhrases(steps: readonly ItemChangeStep[]): string[] {
           step.remove.join(", "),
         ),
       );
-    else files.push(step);
+    else phrases.push(appointmentPhrase(step, addRemovePhrase));
   if (files.length > 0) phrases.push(attachmentPhrase(files));
   return phrases;
 }
@@ -358,6 +369,11 @@ const STEP_ACTIONS: Record<ItemChangeStep["kind"], OutlookItemChangeAction> = {
   recipients: OUTLOOK_ITEM_CHANGE_ACTIONS.recipients,
   attachment: OUTLOOK_ITEM_CHANGE_ACTIONS.attachments,
   categories: OUTLOOK_ITEM_CHANGE_ACTIONS.categories,
+  time: OUTLOOK_ITEM_CHANGE_ACTIONS.appointment,
+  location: OUTLOOK_ITEM_CHANGE_ACTIONS.appointment,
+  locations: OUTLOOK_ITEM_CHANGE_ACTIONS.appointment,
+  recurrence: OUTLOOK_ITEM_CHANGE_ACTIONS.appointment,
+  sensitivity: OUTLOOK_ITEM_CHANGE_ACTIONS.appointment,
 };
 
 export interface ItemChangePreview {
@@ -464,6 +480,16 @@ export function createOutlookItemChangeSubmission({
       const categories = categoryStep(parsed.changes, master, held);
       if (categories.issues.length > 0) return reject(categories.issues);
       if (categories.step) steps.push(categories.step);
+    }
+    if (parsed.changes.some(isAppointmentChange)) {
+      let appointment: Awaited<ReturnType<typeof appointmentSteps>>;
+      try {
+        appointment = await appointmentSteps(parsed.changes, open);
+      } catch {
+        return reject([unreadable], "cannot_continue");
+      }
+      if (appointment.issues.length > 0) return reject(appointment.issues);
+      steps.push(...appointment.steps);
     }
     const wantedFiles = parsed.changes.flatMap((change, index) =>
       change.op === "add_attachments"

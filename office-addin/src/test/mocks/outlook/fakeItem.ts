@@ -140,11 +140,124 @@ export function fakeMessageCompose(
   };
 }
 
+/** Office.js's SeriesTime, as far as a pattern written through it is concerned. */
+export class FakeSeriesTime {
+  startDate = "";
+  endDate: string | null = null;
+  startTime = "";
+  duration = 0;
+  setStartDate(date: string) {
+    this.startDate = date;
+  }
+  setEndDate(date: string) {
+    this.endDate = date;
+  }
+  setStartTime(hours: number, minutes: number) {
+    this.startTime = `${hours}:${minutes}`;
+  }
+  setDuration(minutes: number) {
+    this.duration = minutes;
+  }
+}
+
+export function installSeriesTime() {
+  (Office as unknown as Record<string, unknown>).SeriesTime = FakeSeriesTime;
+}
+
+export interface FakeAppointmentState {
+  start: Date;
+  end: Date;
+  location: string;
+  rooms: { id: string; type: string }[];
+  recurrence: unknown;
+  sensitivity: string;
+}
+
 export function fakeAppointmentCompose(
-  fields: { required?: FakeAddress[]; optional?: FakeAddress[] } = {},
+  fields: {
+    required?: FakeAddress[];
+    optional?: FakeAddress[];
+    state?: Partial<FakeAppointmentState>;
+    seriesId?: string;
+  } = {},
 ) {
   const attachments = fakeAttachments();
+  const state: FakeAppointmentState = {
+    start: new Date("2026-12-09T09:00:00Z"),
+    end: new Date("2026-12-09T09:30:00Z"),
+    location: "",
+    rooms: [],
+    recurrence: null,
+    sensitivity: "normal",
+    ...fields.state,
+  };
+  const value = <T>(get: () => T, set: (next: T) => void) => ({
+    getAsync: vi.fn((...args: unknown[]) => succeed(lastCallback(args), get())),
+    setAsync: vi.fn((next: T, ...args: unknown[]) => {
+      set(next);
+      succeed(lastCallback<void>(args), undefined);
+    }),
+  });
   return {
+    state,
+    seriesId: fields.seriesId ?? "",
+    start: value(
+      () => state.start,
+      (next: Date) => {
+        const duration = state.end.getTime() - state.start.getTime();
+        state.start = next;
+        state.end = new Date(next.getTime() + duration);
+      },
+    ),
+    end: value(
+      () => state.end,
+      (next: Date) => {
+        state.end = next;
+      },
+    ),
+    location: value(
+      () => state.location,
+      (next: string) => {
+        state.location = next;
+      },
+    ),
+    recurrence: value(
+      () => state.recurrence,
+      (next: unknown) => {
+        state.recurrence = next;
+      },
+    ),
+    sensitivity: value(
+      () => state.sensitivity,
+      (next: string) => {
+        state.sensitivity = next;
+      },
+    ),
+    enhancedLocation: {
+      getAsync: vi.fn((...args: unknown[]) =>
+        succeed(
+          lastCallback(args),
+          state.rooms.map((room) => ({
+            locationIdentifier: room,
+            displayName: room.id,
+          })),
+        ),
+      ),
+      addAsync: vi.fn(
+        (add: { id: string; type: string }[], ...args: unknown[]) => {
+          state.rooms = [...state.rooms, ...add];
+          succeed(lastCallback<void>(args), undefined);
+        },
+      ),
+      removeAsync: vi.fn(
+        (remove: { id: string; type: string }[], ...args: unknown[]) => {
+          state.rooms = state.rooms.filter(
+            (room) => !remove.some((gone) => gone.id === room.id),
+          );
+          succeed(lastCallback<void>(args), undefined);
+        },
+      ),
+    },
     itemType: "appointment",
     subject: { getAsync: vi.fn(), setAsync: vi.fn() },
     requiredAttendees: fakeRecipients(fields.required),

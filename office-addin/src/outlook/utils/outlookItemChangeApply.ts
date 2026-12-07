@@ -1,3 +1,7 @@
+import {
+  appointmentStepName,
+  writeAppointmentStep,
+} from "./outlookAppointmentChanges";
 import { withPausedSelectionPolling } from "./outlookComposeWrite";
 import {
   ITEM_CALL_TIMEOUT_MS,
@@ -63,6 +67,8 @@ function stepName(step: ItemChangeStep): string {
       return `attachment ${step.name}`;
     case "categories":
       return "categories";
+    default:
+      return appointmentStepName(step);
   }
 }
 
@@ -70,41 +76,51 @@ async function writeStep(
   live: LiveOutlookItem,
   step: ItemChangeStep,
 ): Promise<void> {
-  if (step.kind === "categories") {
-    if (step.add.length > 0) await changeItemCategories(live, "add", step.add);
-    if (step.remove.length > 0)
-      await changeItemCategories(live, "remove", step.remove);
-    return;
+  switch (step.kind) {
+    case "categories":
+      if (step.add.length > 0)
+        await changeItemCategories(live, "add", step.add);
+      if (step.remove.length > 0)
+        await changeItemCategories(live, "remove", step.remove);
+      return;
+    case "attachment": {
+      const item = live.item as
+        | Office.MessageCompose
+        | Office.AppointmentCompose;
+      await callOfficeAsync<string>(
+        (callback) =>
+          item.addFileAttachmentFromBase64Async(
+            bytesToBase64(step.bytes),
+            step.name,
+            { isInline: false },
+            callback,
+          ),
+        // Large files upload before Outlook answers.
+        { timeoutMs: ITEM_CALL_TIMEOUT_MS * 8 },
+      );
+      return;
+    }
+    case "recipients": {
+      const recipients = recipientsOf(live, step.field);
+      if (!recipients) throw new Error("This item has no such field.");
+      const before = await readRecipients(recipients);
+      const add = step.add.filter(
+        (entry) => !before.some((held) => sameAddress(held.email, entry.email)),
+      );
+      if (step.remove.length === 0) {
+        if (add.length > 0) await addRecipients(recipients, add);
+        return;
+      }
+      const kept = before.filter(
+        (held) =>
+          !step.remove.some((gone) => sameAddress(gone.email, held.email)),
+      );
+      await setRecipients(recipients, [...kept, ...add]);
+      return;
+    }
+    default:
+      return writeAppointmentStep(live, step);
   }
-  if (step.kind === "attachment") {
-    const item = live.item as Office.MessageCompose | Office.AppointmentCompose;
-    await callOfficeAsync<string>(
-      (callback) =>
-        item.addFileAttachmentFromBase64Async(
-          bytesToBase64(step.bytes),
-          step.name,
-          { isInline: false },
-          callback,
-        ),
-      // Large files upload before Outlook answers.
-      { timeoutMs: ITEM_CALL_TIMEOUT_MS * 8 },
-    );
-    return;
-  }
-  const recipients = recipientsOf(live, step.field);
-  if (!recipients) throw new Error("This item has no such field.");
-  const before = await readRecipients(recipients);
-  const add = step.add.filter(
-    (entry) => !before.some((held) => sameAddress(held.email, entry.email)),
-  );
-  if (step.remove.length === 0) {
-    if (add.length > 0) await addRecipients(recipients, add);
-    return;
-  }
-  const kept = before.filter(
-    (held) => !step.remove.some((gone) => sameAddress(gone.email, held.email)),
-  );
-  await setRecipients(recipients, [...kept, ...add]);
 }
 
 function errorText(error: unknown): string {
