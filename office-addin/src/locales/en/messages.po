@@ -1540,6 +1540,11 @@ msgstr "on slide {position} add a table of {rows} × {columns} cells (“{text}�
 
 #. js-lingui-explicit-id
 #: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.addTextBox"
+msgstr "on slide {position} add a text box “{text}”"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
 msgid "officeAddin.powerpoint.changes.addUntitled"
 msgstr "add a slide {place} (layout {layout})"
 
@@ -1562,6 +1567,16 @@ msgstr "at the end"
 #: src/powerpoint/utils/powerpointApprovalPreview.ts
 msgid "officeAddin.powerpoint.changes.atStart"
 msgstr "at the start"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.bringForward"
+msgstr "bring “{name}” on slide {position} forward"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.bringToFront"
+msgstr "bring “{name}” on slide {position} to the front"
 
 #. js-lingui-explicit-id
 #: src/powerpoint/utils/powerpointApprovalPreview.ts
@@ -1594,6 +1609,11 @@ msgstr "{count, plural, one {on slide {position} delete column {columns} of “{
 #: src/powerpoint/utils/powerpointApprovalPreview.ts
 msgid "officeAddin.powerpoint.changes.deleteRows"
 msgstr "{count, plural, one {on slide {position} delete row {rows} of “{name}”} other {on slide {position} delete rows {rows} of “{name}”}}"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.deleteShape"
+msgstr "delete “{name}” on slide {position}"
 
 #. js-lingui-explicit-id
 #: src/powerpoint/utils/powerpointApprovalPreview.ts
@@ -1875,6 +1895,11 @@ msgstr "Nothing in the presentation changes."
 
 #. js-lingui-explicit-id
 #: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.placedAndTurned"
+msgstr "{placed}, turned to {degrees}°"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
 msgid "officeAddin.powerpoint.changes.removeText"
 msgstr "on slide {position} remove “{from}”"
 
@@ -1911,6 +1936,16 @@ msgstr "on slide {position} rewrite “{from}” as “{to}” at indent level {
 
 #. js-lingui-explicit-id
 #: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.sendBackward"
+msgstr "send “{name}” on slide {position} backward"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.sendToBack"
+msgstr "send “{name}” on slide {position} to the back"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
 msgid "officeAddin.powerpoint.changes.splitCell"
 msgstr "on slide {position} split the cell in row {row}, column {column} of “{name}” into {rows} × {columns} cells"
 
@@ -1939,6 +1974,11 @@ msgstr "Change “{name}”"
 #: src/powerpoint/utils/powerpointApprovalPreview.ts
 msgid "officeAddin.powerpoint.changes.titleUnnamed"
 msgstr "Change the presentation"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.turnShape"
+msgstr "turn “{name}” on slide {position} to {degrees}°"
 
 #. js-lingui-explicit-id
 #: src/powerpoint/utils/powerpointApprovalPreview.ts

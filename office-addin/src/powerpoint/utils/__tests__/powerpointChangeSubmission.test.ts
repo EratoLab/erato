@@ -723,6 +723,9 @@ describe("powerpoint change parsing", () => {
       "set_link",
       "edit_table_structure",
       "add_table",
+      "add_text_box",
+      "delete_shape",
+      "set_z_order",
     ]);
     expect(Object.values(POWERPOINT_CHANGE_ACTIONS)).toEqual([
       "powerpoint.change_slides",

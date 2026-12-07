@@ -29,6 +29,9 @@ export const POWERPOINT_CHANGE_OPS = [
   "set_link",
   "edit_table_structure",
   "add_table",
+  "add_text_box",
+  "delete_shape",
+  "set_z_order",
 ] as const;
 export type PowerPointChangeOp = (typeof POWERPOINT_CHANGE_OPS)[number];
 
@@ -55,6 +58,8 @@ export const MAX_INDENT_LEVEL = 9;
 const MAX_FONT_SIZE_PT = 400;
 const MAX_FONT_NAME_CHARACTERS = 64;
 const COLOR = /^#[0-9A-Fa-f]{6}$/;
+export const Z_ORDERS = ["front", "back", "forward", "backward"] as const;
+export type PowerPointZOrder = (typeof Z_ORDERS)[number];
 export const TABLE_ACTIONS = [
   "add_rows",
   "add_columns",
@@ -122,6 +127,8 @@ export type PowerPointChange =
       x: (typeof X_PLACES)[number] | null;
       y: (typeof Y_PLACES)[number] | null;
       gap: number | null;
+      /** Degrees clockwise; null keeps the rotation. */
+      rotation: number | null;
     }
   | {
       op: "edit_table";
@@ -214,6 +221,22 @@ export type PowerPointChange =
       top: number | null;
       width: number | null;
       height: number | null;
+    }
+  | {
+      op: "add_text_box";
+      slideId: string;
+      paragraphs: string[];
+      left: number | null;
+      top: number | null;
+      width: number | null;
+      height: number | null;
+    }
+  | { op: "delete_shape"; slideId: string; shapeId: string }
+  | {
+      op: "set_z_order";
+      slideId: string;
+      shapeId: string;
+      position: PowerPointZOrder;
     };
 
 export type PowerPointChangeCode =
@@ -341,7 +364,9 @@ type FieldKind =
   | "countOrNull"
   | "tableRows"
   | "tableColumns"
-  | "valuesOrNull";
+  | "valuesOrNull"
+  | "degreesOrNull"
+  | "zOrder";
 
 const NULLABLE: ReadonlySet<FieldKind> = new Set([
   "idOrNull",
@@ -361,6 +386,7 @@ const NULLABLE: ReadonlySet<FieldKind> = new Set([
   "tipOrNull",
   "countOrNull",
   "valuesOrNull",
+  "degreesOrNull",
   "xOrNull",
   "yOrNull",
 ]);
@@ -393,6 +419,7 @@ const FIELDS: Record<PowerPointChangeOp, Record<string, FieldKind>> = {
     x: "xOrNull",
     y: "yOrNull",
     gap: "pointsOrNull",
+    rotation: "degreesOrNull",
   },
   edit_table: { slideId: "id", shapeId: "id", cells: "cells" },
   add_slide: { layoutId: "id", afterSlideId: "id", fill: "fill" },
@@ -456,6 +483,16 @@ const FIELDS: Record<PowerPointChangeOp, Record<string, FieldKind>> = {
     width: "pointsOrNull",
     height: "pointsOrNull",
   },
+  add_text_box: {
+    slideId: "id",
+    paragraphs: "paragraphs",
+    left: "pointsOrNull",
+    top: "pointsOrNull",
+    width: "pointsOrNull",
+    height: "pointsOrNull",
+  },
+  delete_shape: { slideId: "id", shapeId: "id" },
+  set_z_order: { slideId: "id", shapeId: "id", position: "zOrder" },
 };
 
 const LINE_BREAK = /[\r\n\v\u2028\u2029]/;
@@ -699,6 +736,28 @@ function field(
           ? (cell as PowerPointCellChange)
           : undefined;
       });
+    case "degreesOrNull":
+      if (
+        typeof value === "number" &&
+        Number.isFinite(value) &&
+        value > -360 &&
+        value < 360
+      )
+        return value;
+      issues.add(
+        path,
+        "invalid",
+        "Give a rotation in degrees above -360 and below 360, or null.",
+      );
+      return undefined;
+    case "zOrder":
+      if (
+        typeof value === "string" &&
+        (Z_ORDERS as readonly string[]).includes(value)
+      )
+        return value;
+      issues.add(path, "invalid", `Give one of ${Z_ORDERS.join(", ")}.`);
+      return undefined;
     case "tableAction":
       if (
         typeof value === "string" &&
@@ -746,9 +805,7 @@ function field(
         const texts = row.map((cell, j) =>
           cellText(cell, `${path}/${i}/${j}`, issues),
         );
-        return texts.every((text) => text !== undefined)
-          ? (texts)
-          : undefined;
+        return texts.every((text) => text !== undefined) ? texts : undefined;
       });
       return rows.every((row) => row !== undefined) ? rows : undefined;
     }

@@ -1266,6 +1266,11 @@ msgstr "在第 {position} 张幻灯片上添加一个 {rows} × {columns} 的表
 
 #. js-lingui-explicit-id
 #: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.addTextBox"
+msgstr "在第 {position} 张幻灯片上添加文本框“{text}”"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
 msgid "officeAddin.powerpoint.changes.addUntitled"
 msgstr "{place}添加一张幻灯片（版式：{layout}）"
 
@@ -1288,6 +1293,16 @@ msgstr "在末尾"
 #: src/powerpoint/utils/powerpointApprovalPreview.ts
 msgid "officeAddin.powerpoint.changes.atStart"
 msgstr "在开头"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.bringForward"
+msgstr "将第 {position} 张幻灯片上的“{name}”上移一层"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.bringToFront"
+msgstr "将第 {position} 张幻灯片上的“{name}”置于顶层"
 
 #. js-lingui-explicit-id
 #: src/powerpoint/utils/powerpointApprovalPreview.ts
@@ -1320,6 +1335,11 @@ msgstr "{count, plural, other {删除第 {position} 张幻灯片上“{name}”�
 #: src/powerpoint/utils/powerpointApprovalPreview.ts
 msgid "officeAddin.powerpoint.changes.deleteRows"
 msgstr "{count, plural, other {删除第 {position} 张幻灯片上“{name}”的第 {rows} 行}}"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.deleteShape"
+msgstr "删除第 {position} 张幻灯片上的“{name}”"
 
 #. js-lingui-explicit-id
 #: src/powerpoint/utils/powerpointApprovalPreview.ts
@@ -1601,6 +1621,11 @@ msgstr "演示文稿中没有任何更改。"
 
 #. js-lingui-explicit-id
 #: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.placedAndTurned"
+msgstr "{placed}，旋转到 {degrees}°"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
 msgid "officeAddin.powerpoint.changes.removeText"
 msgstr "删除第 {position} 张幻灯片上的“{from}”"
 
@@ -1637,6 +1662,16 @@ msgstr "将第 {position} 张幻灯片上的“{from}”改写为“{to}”，�
 
 #. js-lingui-explicit-id
 #: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.sendBackward"
+msgstr "将第 {position} 张幻灯片上的“{name}”下移一层"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.sendToBack"
+msgstr "将第 {position} 张幻灯片上的“{name}”置于底层"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
 msgid "officeAddin.powerpoint.changes.splitCell"
 msgstr "将第 {position} 张幻灯片上“{name}”第 {row} 行第 {column} 列的单元格拆分为 {rows} × {columns} 个单元格"
 
@@ -1665,6 +1700,11 @@ msgstr "更改“{name}”"
 #: src/powerpoint/utils/powerpointApprovalPreview.ts
 msgid "officeAddin.powerpoint.changes.titleUnnamed"
 msgstr "更改演示文稿"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.turnShape"
+msgstr "将第 {position} 张幻灯片上的“{name}”旋转到 {degrees}°"
 
 #. js-lingui-explicit-id
 #: src/powerpoint/utils/powerpointApprovalPreview.ts

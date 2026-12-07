@@ -21,6 +21,7 @@ import type {
   PowerPointChange,
   PowerPointChangeCode,
   PowerPointTableAction,
+  PowerPointZOrder,
 } from "./powerpointChanges";
 import type { Box, Zone } from "./powerpointLayoutFrame";
 import type { LayoutAnalysis } from "./powerpointLayouts";
@@ -73,6 +74,8 @@ export interface LiveShape {
   holds: string | null;
   box: Box;
   rotation: number;
+  /** Its place in the z-order among its siblings; null where not read. */
+  z: number | null;
   /** Raw text (\r between paragraphs); null where the shape has no text frame or was not read. */
   raw: string | null;
   autoSize: string | null;
@@ -184,12 +187,21 @@ export type ShapeDraftOp =
       screenTip: string | null;
     })
   | (ShapeOpBase & { op: "fill_placeholder"; text: string })
+  | (ShapeOpBase & { op: "delete_shape" })
+  | (ShapeOpBase & {
+      op: "set_z_order";
+      position: PowerPointZOrder;
+      /** The slide's other top-level shapes' z-order as checked, by id. */
+      others: Record<string, number>;
+    })
   | (ShapeOpBase & {
       op: "place_shape";
       box: Box;
       write: Partial<Box>;
       /** The shape `box` was computed against, as checked. */
       reference: { id: string; name: string; box: Box } | null;
+      /** The new rotation in degrees; null keeps it. */
+      rotation: number | null;
       /** Keys of the overlap and keep-out warnings the card's summary showed. */
       announced: string[];
     })
@@ -278,6 +290,7 @@ const SHAPE_PATHS = [
   "width",
   "height",
   "rotation",
+  "zOrderPosition",
 ]
   .map((field) => `items/${field}`)
   .join(",");
@@ -303,6 +316,7 @@ function liveShape(proxy: PowerPoint.Shape, path: string[]): LiveShape {
       height: points(proxy.height),
     },
     rotation: proxy.rotation ?? 0,
+    z: proxy.zOrderPosition ?? null,
     raw: null,
     autoSize: null,
     table: null,
@@ -1058,6 +1072,39 @@ export function validateShapeChange(
       return editTable(change, index, shape, add, ctx.warn, () => ok);
     case "edit_table_structure":
       return tableStructure(change, index, shape, add);
+    case "delete_shape":
+      return { ...base, op: "delete_shape" };
+    case "set_z_order": {
+      const others = (ctx.targets.slides.get(change.slideId)?.shapes ?? [])
+        .filter((other) => other.id !== shape.id && other.z !== null)
+        .map((other) => [other.id, other.z!] as const);
+      if (shape.z === null) {
+        add(
+          `${path}/shapeId`,
+          "unsupported_text",
+          `PowerPoint did not tell this shape's place in the z-order: ${LEAVE_OUT}`,
+        );
+        return null;
+      }
+      const above = others.some(([, z]) => z > shape.z!);
+      const below = others.some(([, z]) => z < shape.z!);
+      const front =
+        change.position === "front" || change.position === "forward";
+      if (front ? !above : !below) {
+        add(
+          `${path}/position`,
+          "invalid",
+          `This shape is already at the ${front ? "front" : "back"}: leave this operation out.`,
+        );
+        return null;
+      }
+      return {
+        ...base,
+        op: "set_z_order",
+        position: change.position,
+        others: Object.fromEntries(others),
+      };
+    }
   }
 }
 
@@ -1270,14 +1317,6 @@ function placeShape(
 ): ShapeDraftOp | null {
   const path = `/changes/${index}`;
   const size = ctx.deck.slideSize;
-  if (shape.rotation) {
-    add(
-      `${path}/shapeId`,
-      "rotated",
-      `This shape is rotated, and the pane cannot place rotated shapes yet: ${LEAVE_OUT}`,
-    );
-    return null;
-  }
   const relative = change.relativeTo !== null;
   if (relative && (change.left !== null || change.top !== null))
     add(
@@ -1298,11 +1337,12 @@ function placeShape(
     add(`${path}/x`, "invalid", "Give x, y or both with relativeTo.");
   if (
     !relative &&
+    change.rotation === null &&
     [change.left, change.top, change.width, change.height].every(
       (value) => value === null,
     )
   )
-    add(path, "invalid", "Give a new position or size.");
+    add(path, "invalid", "Give a new position, size or rotation.");
   const line = shape.type === "Line";
   for (const side of ["width", "height"] as const) {
     const value = change[side];
@@ -1379,12 +1419,14 @@ function placeShape(
     width: points(width),
     height: points(height),
   };
+  // A turned shape's corners reach past its frame; the frame is what Office.js places.
+  const reach = rotatedBounds(box, change.rotation ?? shape.rotation);
   if (
     size &&
-    (box.left < -EDGE_TOLERANCE_PT ||
-      box.top < -EDGE_TOLERANCE_PT ||
-      box.left + box.width > size.width + EDGE_TOLERANCE_PT ||
-      box.top + box.height > size.height + EDGE_TOLERANCE_PT)
+    (reach.left < -EDGE_TOLERANCE_PT ||
+      reach.top < -EDGE_TOLERANCE_PT ||
+      reach.left + reach.width > size.width + EDGE_TOLERANCE_PT ||
+      reach.top + reach.height > size.height + EDGE_TOLERANCE_PT)
   ) {
     add(
       path,
@@ -1399,11 +1441,18 @@ function placeShape(
     ...(change.width !== null ? { width: box.width } : {}),
     ...(change.height !== null && !grow ? { height: box.height } : {}),
   };
-  if (Object.keys(write).length === 0) {
+  const rotation =
+    change.rotation !== null &&
+    normalizedDegrees(change.rotation) !== normalizedDegrees(shape.rotation)
+      ? normalizedDegrees(change.rotation)
+      : null;
+  if (Object.keys(write).length === 0 && rotation === null) {
     add(
-      `${path}/height`,
+      change.rotation !== null ? `${path}/rotation` : `${path}/height`,
       "invalid",
-      "PowerPoint sets this box's height from its text, so this changes nothing.",
+      change.rotation !== null
+        ? "The shape is already turned so: this changes nothing."
+        : "PowerPoint sets this box's height from its text, so this changes nothing.",
     );
     return null;
   }
@@ -1457,7 +1506,27 @@ function placeShape(
     reference: against
       ? { id: against.id, name: against.name, box: against.box }
       : null,
+    rotation,
     announced: [],
+  };
+}
+
+/** Degrees in [0, 360). */
+export const normalizedDegrees = (degrees: number) =>
+  Math.round((((degrees % 360) + 360) % 360) * 10) / 10;
+
+/** The box a shape's frame covers once turned about its centre. */
+export function rotatedBounds(box: Box, degrees: number): Box {
+  const turn = (normalizedDegrees(degrees) * Math.PI) / 180;
+  const cos = Math.abs(Math.cos(turn));
+  const sin = Math.abs(Math.sin(turn));
+  const width = box.width * cos + box.height * sin;
+  const height = box.width * sin + box.height * cos;
+  return {
+    left: box.left + (box.width - width) / 2,
+    top: box.top + (box.height - height) / 2,
+    width,
+    height,
   };
 }
 
@@ -1811,90 +1880,83 @@ export function shapeConflicts(
       (other) => other.slideId === op.slideId && other.shape.id === op.shape.id,
     );
     earlier.push(op);
-    const path = `/changes/${op.index}`;
-    const written = rewrites(op);
-    const formatted = formats(op);
-    if (written !== undefined || formatted.length > 0) {
-      const textClash = same.some((other) => {
-        const theirs = rewrites(other);
-        if (theirs === undefined || written === undefined) return false;
-        if (theirs === null || written === null) return true;
-        return written.some((a) => theirs.some((b) => overlaps(a, b)));
-      });
-      const formatClash = same.some((other) => {
-        const theirs = rewrites(other);
-        const theirFormats = formats(other);
-        if (formatted.length > 0)
-          return (
-            theirs === null ||
-            formatted.some(
-              (a) =>
-                (theirs ?? []).some((b) => overlaps(a, b)) ||
-                theirFormats.some((b) => overlaps(a, b)),
-            )
-          );
+    const conflict = conflictOf(op, same);
+    if (conflict) add(`/changes/${op.index}`, "conflict", conflict);
+  }
+}
+
+/** Why `op` cannot go with the earlier operations of the call on the same shape; null where it can. */
+function conflictOf(
+  op: ShapeDraftOp,
+  same: readonly ShapeDraftOp[],
+): string | null {
+  if (op.op === "delete_shape")
+    return same.length > 0
+      ? "Another operation of this change already changes this shape: delete it in a call of its own."
+      : null;
+  if (same.some((other) => other.op === "delete_shape"))
+    return "Another operation of this change deletes this shape: leave this one out.";
+  const written = rewrites(op);
+  const formatted = formats(op);
+  if (written !== undefined || formatted.length > 0) {
+    const textClash = same.some((other) => {
+      const theirs = rewrites(other);
+      if (theirs === undefined || written === undefined) return false;
+      if (theirs === null || written === null) return true;
+      return written.some((a) => theirs.some((b) => overlaps(a, b)));
+    });
+    if (textClash)
+      return "Another operation of this change already changes this text: put both into one operation.";
+    const formatClash = same.some((other) => {
+      const theirs = rewrites(other);
+      const theirFormats = formats(other);
+      if (formatted.length > 0)
         return (
-          theirFormats.length > 0 &&
-          (written === null ||
-            (written ?? []).some((a) =>
+          theirs === null ||
+          formatted.some(
+            (a) =>
+              (theirs ?? []).some((b) => overlaps(a, b)) ||
               theirFormats.some((b) => overlaps(a, b)),
-            ))
+          )
         );
-      });
-      if (textClash)
-        add(
-          path,
-          "conflict",
-          "Another operation of this change already changes this text: put both into one operation.",
-        );
-      else if (formatClash)
-        add(
-          path,
-          "conflict",
-          "Another operation of this change already formats or rewrites this text: format it in a later call.",
-        );
-    } else if (
-      op.op === "set_alt_text" ||
-      (op.op === "set_link" && op.range === null)
-    ) {
-      if (
-        same.some(
-          (other) =>
-            other.op === op.op &&
-            (other.op !== "set_link" || other.range === null),
-        )
+      return (
+        theirFormats.length > 0 &&
+        (written === null ||
+          (written ?? []).some((a) => theirFormats.some((b) => overlaps(a, b))))
+      );
+    });
+    return formatClash
+      ? "Another operation of this change already formats or rewrites this text: format it in a later call."
+      : null;
+  }
+  switch (op.op) {
+    case "set_z_order":
+      return same.some((other) => other.op === "set_z_order")
+        ? "Another operation of this change already moves this shape in the z-order."
+        : null;
+    case "set_alt_text":
+    case "set_link":
+      return same.some(
+        (other) =>
+          other.op === op.op &&
+          (other.op !== "set_link" || other.range === null),
       )
-        add(
-          path,
-          "conflict",
-          "Another operation of this change already sets this for the same shape: put both into one operation.",
-        );
-    } else if (op.op === "place_shape") {
-      if (same.some((other) => other.op === "place_shape"))
-        add(
-          path,
-          "conflict",
-          "This shape is already placed by another operation of this change.",
-        );
-    } else if (op.op === "edit_table_structure") {
-      if (
-        same.some(
-          (other) =>
-            other.op === "edit_table" || other.op === "edit_table_structure",
-        )
+        ? "Another operation of this change already sets this for the same shape: put both into one operation."
+        : null;
+    case "place_shape":
+      return same.some((other) => other.op === "place_shape")
+        ? "This shape is already placed by another operation of this change."
+        : null;
+    case "edit_table_structure":
+      return same.some(
+        (other) =>
+          other.op === "edit_table" || other.op === "edit_table_structure",
       )
-        add(
-          path,
-          "conflict",
-          "Another operation of this change already changes this table: change its structure in a call of its own, and its cells in the next.",
-        );
-    } else if (op.op === "edit_table") {
+        ? "Another operation of this change already changes this table: change its structure in a call of its own, and its cells in the next."
+        : null;
+    case "edit_table": {
       if (same.some((other) => other.op === "edit_table_structure"))
-        add(
-          path,
-          "conflict",
-          "Another operation of this change already changes this table's structure: change its cells in the next call.",
-        );
+        return "Another operation of this change already changes this table's structure: change its cells in the next call.";
       const cells = new Set(
         same.flatMap((other) =>
           other.op === "edit_table"
@@ -1902,13 +1964,12 @@ export function shapeConflicts(
             : [],
         ),
       );
-      if (op.cells.some((cell) => cells.has(cellKey(cell.row, cell.column))))
-        add(
-          path,
-          "conflict",
-          "Another operation of this change already changes one of these cells.",
-        );
+      return op.cells.some((cell) => cells.has(cellKey(cell.row, cell.column)))
+        ? "Another operation of this change already changes one of these cells."
+        : null;
     }
+    default:
+      return null;
   }
 }
 

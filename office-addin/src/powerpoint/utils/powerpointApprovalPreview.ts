@@ -731,20 +731,77 @@ function phrase(
       const name = quote(op.shape.name);
       const moves = "left" in op.write || "top" in op.write;
       const sizes = "width" in op.write || "height" in op.write;
-      if (moves && sizes)
-        return t({
-          id: "officeAddin.powerpoint.changes.moveAndResizeShape",
-          message: `move and resize “${name}” on slide ${position}`,
-        });
-      return moves
+      const degrees = op.rotation ?? 0;
+      const placed =
+        moves && sizes
+          ? t({
+              id: "officeAddin.powerpoint.changes.moveAndResizeShape",
+              message: `move and resize “${name}” on slide ${position}`,
+            })
+          : moves
+            ? t({
+                id: "officeAddin.powerpoint.changes.moveShape",
+                message: `move “${name}” on slide ${position}`,
+              })
+            : sizes
+              ? t({
+                  id: "officeAddin.powerpoint.changes.resizeShape",
+                  message: `resize “${name}” on slide ${position}`,
+                })
+              : null;
+      if (op.rotation === null) return placed ?? "";
+      return placed
         ? t({
-            id: "officeAddin.powerpoint.changes.moveShape",
-            message: `move “${name}” on slide ${position}`,
+            id: "officeAddin.powerpoint.changes.placedAndTurned",
+            message: `${placed}, turned to ${degrees}°`,
           })
         : t({
-            id: "officeAddin.powerpoint.changes.resizeShape",
-            message: `resize “${name}” on slide ${position}`,
+            id: "officeAddin.powerpoint.changes.turnShape",
+            message: `turn “${name}” on slide ${position} to ${degrees}°`,
           });
+    }
+    case "delete_shape": {
+      const position = positions.get(op.slideId) ?? 0;
+      const name = quote(op.shape.name);
+      return t({
+        id: "officeAddin.powerpoint.changes.deleteShape",
+        message: `delete “${name}” on slide ${position}`,
+      });
+    }
+    case "set_z_order": {
+      const position = positions.get(op.slideId) ?? 0;
+      const name = quote(op.shape.name);
+      switch (op.position) {
+        case "front":
+          return t({
+            id: "officeAddin.powerpoint.changes.bringToFront",
+            message: `bring “${name}” on slide ${position} to the front`,
+          });
+        case "back":
+          return t({
+            id: "officeAddin.powerpoint.changes.sendToBack",
+            message: `send “${name}” on slide ${position} to the back`,
+          });
+        case "forward":
+          return t({
+            id: "officeAddin.powerpoint.changes.bringForward",
+            message: `bring “${name}” on slide ${position} forward`,
+          });
+        case "backward":
+          return t({
+            id: "officeAddin.powerpoint.changes.sendBackward",
+            message: `send “${name}” on slide ${position} backward`,
+          });
+      }
+      return "";
+    }
+    case "add_text_box": {
+      const position = positions.get(op.slideId) ?? 0;
+      const text = quote(op.text.replace(/\s+/g, " ").trim());
+      return t({
+        id: "officeAddin.powerpoint.changes.addTextBox",
+        message: `on slide ${position} add a text box “${text}”`,
+      });
     }
     case "edit_table": {
       const position = positions.get(op.slideId) ?? 0;

@@ -370,18 +370,27 @@ export type DraftOp =
   | ShapeDraftOp;
 
 /** A new shape on an existing slide; PowerPoint names it only once it is written. */
-export type AddShapeOp = {
-  op: "add_table";
-  index: number;
-  slideId: string;
-  rows: number;
-  columns: number;
-  values: string[][] | null;
-  box: Partial<Box>;
-};
+export type AddShapeOp =
+  | {
+      op: "add_table";
+      index: number;
+      slideId: string;
+      rows: number;
+      columns: number;
+      values: string[][] | null;
+      box: Partial<Box>;
+    }
+  | {
+      op: "add_text_box";
+      index: number;
+      slideId: string;
+      /** Paragraphs joined with \n. */
+      text: string;
+      box: Partial<Box>;
+    };
 
 export const isAddShapeOp = (op: { op: string }): op is AddShapeOp =>
-  op.op === "add_table";
+  op.op === "add_table" || op.op === "add_text_box";
 
 /** The deck layouts an operation puts slides on. */
 export const opLayouts = (op: DraftOp): LayoutRef[] =>
@@ -420,6 +429,9 @@ export function placementOf(op: DraftOp): SlidePlacement | null {
     case "set_link":
     case "edit_table_structure":
     case "add_table":
+    case "add_text_box":
+    case "delete_shape":
+    case "set_z_order":
       return null;
   }
 }
@@ -1038,7 +1050,7 @@ export function validatePowerPointChanges({
           );
           return;
         }
-        const box = newShapeBox(change, `${path}`);
+        const box = newShapeBox(change, path);
         if (box)
           ops.push({
             op: "add_table",
@@ -1047,6 +1059,24 @@ export function validatePowerPointChanges({
             rows: change.rows,
             columns: change.columns,
             values: change.values,
+            box,
+          });
+        return;
+      }
+      case "add_text_box": {
+        if (!slideExists(change.slideId, `${path}/slideId`)) return;
+        const text = change.paragraphs.join("\n");
+        if (!text.trim()) {
+          add(`${path}/paragraphs`, "invalid", "Give the text of the new box.");
+          return;
+        }
+        const box = newShapeBox(change, path);
+        if (box)
+          ops.push({
+            op: "add_text_box",
+            index,
+            slideId: change.slideId,
+            text,
             box,
           });
         return;

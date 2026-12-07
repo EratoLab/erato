@@ -388,7 +388,7 @@ describe("powerpoint_submit_changes: text and shape operations", () => {
     ]);
   });
 
-  it("refuses boxes off the slide, rotated shapes, resized lines and mixed placement", async () => {
+  it("refuses boxes off the slide, resized lines and mixed placement", async () => {
     const answer = await submit([
       place("6", { left: 900 }),
       place("9", { left: 10 }),
@@ -398,7 +398,6 @@ describe("powerpoint_submit_changes: text and shape operations", () => {
     ]);
     expect(codes(answer)).toEqual([
       ["/changes/0", "box_off_slide"],
-      ["/changes/1/shapeId", "rotated"],
       ["/changes/2/width", "not_resizable"],
       ["/changes/3/left", "invalid"],
       ["/changes/4/relativeTo", "shape_not_found"],

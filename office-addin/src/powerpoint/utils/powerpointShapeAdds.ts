@@ -32,6 +32,7 @@ const addOps = (draft: PowerPointAcceptedChange) =>
 
 const SHAPE_TYPE: Record<AddShapeOp["op"], string> = {
   add_table: "Table",
+  add_text_box: "TextBox",
 };
 
 /** The ids on each slide that gets a new shape, read before the write to tell the new ones apart. */
@@ -62,10 +63,12 @@ export function queueShapeAdds(
   let queued = 0;
   for (const op of addOps(draft)) {
     const shapes = context.presentation.slides.getItem(op.slideId).shapes;
-    shapes.addTable(op.rows, op.columns, {
-      ...(op.values ? { values: op.values } : {}),
-      ...op.box,
-    });
+    if (op.op === "add_table")
+      shapes.addTable(op.rows, op.columns, {
+        ...(op.values ? { values: op.values } : {}),
+        ...op.box,
+      });
+    else shapes.addTextBox(op.text, op.box);
     queued += 1;
   }
   return queued;
@@ -134,33 +137,32 @@ export async function verifyShapeAdds(
   const placed = ops.flatMap((op, i) =>
     found[i] ? [{ op, shape: found[i] }] : [],
   );
-  const contents = await readEach(context, placed, ({ shape }) => {
+  const contents = await readEach(context, placed, ({ op, shape }) => {
+    if (op.op === "add_text_box") {
+      const range = shape.proxy
+        .getTextFrameOrNullObject()
+        .textRange.load("text");
+      return () => normalizePowerPointText(range.text) === op.text;
+    }
     const table = shape.proxy.getTable().load("rowCount,columnCount,values");
-    return () => ({
-      rows: table.rowCount,
-      columns: table.columnCount,
-      values: table.values,
-    });
-  });
-  ops.forEach((op, i) => {
-    const shape = found[i];
-    const at = placed.findIndex((item) => item.op === op);
-    const read = at >= 0 ? contents[at] : undefined;
-    const right =
-      !!shape &&
-      !!read &&
-      !failed(read) &&
-      read.rows === op.rows &&
-      read.columns === op.columns &&
+    return () =>
+      table.rowCount === op.rows &&
+      table.columnCount === op.columns &&
       (op.values === null ||
-        read.values.every((row, r) =>
+        table.values.every((row, r) =>
           row.every(
             (cell, c) =>
               normalizePowerPointText(cell) === (op.values?.[r]?.[c] ?? ""),
           ),
         ));
+  });
+  ops.forEach((op, i) => {
+    const shape = found[i];
+    const at = placed.findIndex((item) => item.op === op);
+    const right = at >= 0 && contents[at] === true;
+    const what = op.op === "add_table" ? "new table" : "new text box";
     if (!shape) {
-      out.leftOut.push(`${where(op.slideId)}: new table not found`);
+      out.leftOut.push(`${where(op.slideId)}: ${what} not found`);
       return;
     }
     out.newShapes.push({
@@ -170,10 +172,10 @@ export async function verifyShapeAdds(
       type: shape.shapeType,
     });
     if (right)
-      out.changed.push(`${where(op.slideId)}: new table “${shape.name}”`);
+      out.changed.push(`${where(op.slideId)}: ${what} “${shape.name}”`);
     else
       out.leftOut.push(
-        `${where(op.slideId)}: new table “${shape.name}” not as intended`,
+        `${where(op.slideId)}: ${what} “${shape.name}” not as intended`,
       );
   });
   slideIds.forEach((slideId, i) => {

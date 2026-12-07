@@ -1540,6 +1540,11 @@ msgstr "auf Folie {position} eine Tabelle mit {rows} × {columns} Zellen einfüg
 
 #. js-lingui-explicit-id
 #: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.addTextBox"
+msgstr "auf Folie {position} ein Textfeld „{text}“ einfügen"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
 msgid "officeAddin.powerpoint.changes.addUntitled"
 msgstr "eine Folie {place} hinzufügen (Layout {layout})"
 
@@ -1562,6 +1567,16 @@ msgstr "am Ende"
 #: src/powerpoint/utils/powerpointApprovalPreview.ts
 msgid "officeAddin.powerpoint.changes.atStart"
 msgstr "am Anfang"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.bringForward"
+msgstr "„{name}“ auf Folie {position} eine Ebene nach vorne bringen"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.bringToFront"
+msgstr "„{name}“ auf Folie {position} in den Vordergrund bringen"
 
 #. js-lingui-explicit-id
 #: src/powerpoint/utils/powerpointApprovalPreview.ts
@@ -1594,6 +1609,11 @@ msgstr "{count, plural, one {auf Folie {position} Spalte {columns} von „{name}
 #: src/powerpoint/utils/powerpointApprovalPreview.ts
 msgid "officeAddin.powerpoint.changes.deleteRows"
 msgstr "{count, plural, one {auf Folie {position} Zeile {rows} von „{name}“ löschen} other {auf Folie {position} Zeilen {rows} von „{name}“ löschen}}"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.deleteShape"
+msgstr "„{name}“ auf Folie {position} löschen"
 
 #. js-lingui-explicit-id
 #: src/powerpoint/utils/powerpointApprovalPreview.ts
@@ -1875,6 +1895,11 @@ msgstr "In der Präsentation ändert sich nichts."
 
 #. js-lingui-explicit-id
 #: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.placedAndTurned"
+msgstr "{placed}, gedreht auf {degrees}°"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
 msgid "officeAddin.powerpoint.changes.removeText"
 msgstr "auf Folie {position} „{from}“ entfernen"
 
@@ -1911,6 +1936,16 @@ msgstr "auf Folie {position} „{from}“ als „{to}“ auf Gliederungsebene {l
 
 #. js-lingui-explicit-id
 #: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.sendBackward"
+msgstr "„{name}“ auf Folie {position} eine Ebene nach hinten senden"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.sendToBack"
+msgstr "„{name}“ auf Folie {position} in den Hintergrund senden"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
 msgid "officeAddin.powerpoint.changes.splitCell"
 msgstr "auf Folie {position} die Zelle in Zeile {row}, Spalte {column} von „{name}“ in {rows} × {columns} Zellen teilen"
 
@@ -1939,6 +1974,11 @@ msgstr "„{name}“ ändern"
 #: src/powerpoint/utils/powerpointApprovalPreview.ts
 msgid "officeAddin.powerpoint.changes.titleUnnamed"
 msgstr "Die Präsentation ändern"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.turnShape"
+msgstr "„{name}“ auf Folie {position} auf {degrees}° drehen"
 
 #. js-lingui-explicit-id
 #: src/powerpoint/utils/powerpointApprovalPreview.ts

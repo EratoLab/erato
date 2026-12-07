@@ -157,7 +157,9 @@ export type FakeWriteKind =
   | "link"
   | "alt"
   | "table"
-  | "addShape";
+  | "addShape"
+  | "zorder"
+  | "rotation";
 
 export interface FakeFile {
   bytes: Uint8Array;
@@ -824,6 +826,29 @@ export function installFakePowerPoint(deck: FakeDeck): FakePowerPointHost {
           queueWrite("link", () => {
             spec.shapeLink = options;
           }),
+        setZOrder: (position: string) =>
+          queueWrite("zorder", () => {
+            const siblings = owner?.shapes ?? [spec];
+            const zOf = (shape: FakeShape) => shape.z ?? 0;
+            const others = siblings
+              .filter((shape) => shape !== spec)
+              .map(zOf)
+              .sort((a, b) => a - b);
+            const z = zOf(spec);
+            const above = others.filter((value) => value > z);
+            const below = others.filter((value) => value < z);
+            if (position === "BringToFront")
+              spec.z = Math.max(z, ...others) + 1;
+            else if (position === "SendToBack")
+              spec.z = Math.min(z, ...others) - 1;
+            else if (position === "BringForward" && above.length > 0)
+              spec.z = (above[0] + (above[1] ?? above[0] + 2)) / 2;
+            else if (position === "SendBackward" && below.length > 0)
+              spec.z =
+                (below[below.length - 1] +
+                  (below[below.length - 2] ?? below[below.length - 1] - 2)) /
+                2;
+          }),
         delete: () => {
           host.shapeDeletes.push(spec.id);
           if (!owner) fail("fake: shape delete outside a slide");
@@ -840,6 +865,10 @@ export function installFakePowerPoint(deck: FakeDeck): FakePowerPointHost {
         top: box("top"),
         width: box("width"),
         height: box("height"),
+        rotation: (value: unknown) =>
+          queueWrite("rotation", () => {
+            spec.rotation = Number(value);
+          }),
         altTextTitle: alt("altTextTitle"),
         altTextDescription: alt("altTextDescription"),
         isDecorative: alt("isDecorative"),
@@ -889,6 +918,23 @@ export function installFakePowerPoint(deck: FakeDeck): FakePowerPointHost {
     const owner = { shapes: slide.shapes, proxies: shapeProxies };
     shapeProxies.push(...slide.shapes.map((shape) => shapeProxy(shape, owner)));
     const shapes = Object.assign(collection(state, shapeProxies), {
+      addTextBox: (text: string, options: PowerPoint.ShapeAddOptions = {}) => {
+        host.shapeAdds.push({ slideId: slide.id, kind: "textBox" });
+        queueWrite("addShape", () => {
+          const added: FakeShape = {
+            id: String(nextShapeId++),
+            name: `TextBox ${slide.shapes.length + 1}`,
+            type: "TextBox",
+            text: text.replace(/\n/g, "\r"),
+            left: options.left ?? 100,
+            top: options.top ?? 100,
+            width: options.width ?? 200,
+            height: options.height ?? 40,
+          };
+          slide.shapes.push(added);
+          shapeProxies.push(shapeProxy(added, owner));
+        });
+      },
       addTable: (
         rows: number,
         columns: number,

@@ -10,6 +10,7 @@ import {
   isShapeDraftOp,
   liveShapeProxy,
   newOverlap,
+  normalizedDegrees,
   plannedTexts,
   shapeKey,
   shiftedStart,
@@ -26,7 +27,10 @@ import type {
   PowerPointSlideChecks,
   PowerPointSlideReport,
 } from "./powerpointChangeWrite";
-import type { PowerPointAlignment } from "./powerpointChanges";
+import type {
+  PowerPointAlignment,
+  PowerPointZOrder,
+} from "./powerpointChanges";
 import type { Box, Size } from "./powerpointLayoutFrame";
 import type { ShapeRead } from "./powerpointLayouts";
 import type {
@@ -338,6 +342,13 @@ export function queueShapeWrites(
       const value = op.write[side];
       if (value !== undefined) proxy[side] = value;
     }
+    if (op.rotation !== null) proxy.rotation = op.rotation;
+    queued += 1;
+  }
+  for (const op of shapeOps(draft)) {
+    const proxy = targets.proxies.get(opKey(op));
+    if (op.op !== "set_z_order" || !proxy) continue;
+    proxy.setZOrder(Z_ORDER[op.position]);
     queued += 1;
   }
   for (const op of shapeOps(draft)) {
@@ -354,8 +365,22 @@ export function queueShapeWrites(
     queueTableStructure(proxy.getTable(), op);
     queued += 1;
   }
+  // Last: no other operation of the call touches a shape it deletes.
+  for (const op of shapeOps(draft)) {
+    const proxy = targets.proxies.get(opKey(op));
+    if (op.op !== "delete_shape" || !proxy) continue;
+    proxy.delete();
+    queued += 1;
+  }
   return queued;
 }
+
+const Z_ORDER: Record<PowerPointZOrder, PowerPoint.ShapeZOrder> = {
+  front: "BringToFront" as PowerPoint.ShapeZOrder,
+  back: "SendToBack" as PowerPoint.ShapeZOrder,
+  forward: "BringForward" as PowerPoint.ShapeZOrder,
+  backward: "SendBackward" as PowerPoint.ShapeZOrder,
+};
 
 type TableStructureOp = Extract<ShapeDraftOp, { op: "edit_table_structure" }>;
 
@@ -587,16 +612,42 @@ export async function verifyShapes(
   });
   await verifyInPlace(context, ops, planned, after, where, out);
 
+  const turned = ops.filter(
+    (op) =>
+      op.op === "place_shape" && op.rotation !== null && after.has(opKey(op)),
+  );
+  const rotations = await readEach(context, turned, (op) => {
+    const proxy = after.get(opKey(op))!.proxy.load("rotation");
+    return () => proxy.rotation;
+  });
   for (const op of ops) {
     if (op.op !== "place_shape") continue;
     const shape = after.get(opKey(op));
-    if (shape && near(shape.box, op.box, op.shape.autoSize !== GROW_TO_FIT))
+    const at = turned.indexOf(op);
+    const rotation = at >= 0 ? rotations[at] : undefined;
+    const turnedRight =
+      op.rotation === null ||
+      (typeof rotation === "number" &&
+        Math.abs(normalizedDegrees(rotation) - op.rotation) < 0.5);
+    if (
+      shape &&
+      turnedRight &&
+      near(shape.box, op.box, op.shape.autoSize !== GROW_TO_FIT)
+    )
       out.changed.push(`${where(op.slideId)}: “${op.shape.name}” placed`);
     else
       out.leftOut.push(
         `${where(op.slideId)}: “${op.shape.name}” not where intended`,
       );
   }
+  for (const op of ops)
+    if (op.op === "delete_shape")
+      if (after.has(opKey(op)))
+        out.leftOut.push(
+          `${where(op.slideId)}: “${op.shape.name}” not deleted`,
+        );
+      else out.changed.push(`${where(op.slideId)}: “${op.shape.name}” deleted`);
+  await verifyZOrder(context, ops, where, out);
 
   const cells = ops.flatMap((op) =>
     op.op === "edit_table" && after.has(opKey(op))
@@ -660,6 +711,46 @@ export async function verifyShapes(
     });
   });
   return out;
+}
+
+/** front and back: past every other shape; forward and backward: past more or fewer than before. */
+async function verifyZOrder(
+  context: PowerPoint.RequestContext,
+  ops: readonly ShapeDraftOp[],
+  where: (slideId: string) => string,
+  out: ShapeVerification,
+) {
+  const moved = ops.flatMap((op) => (op.op === "set_z_order" ? [op] : []));
+  const slideIds = [...new Set(moved.map((op) => op.slideId))];
+  const lists = await readEach(context, slideIds, (slideId) => {
+    const shapes = context.presentation.slides
+      .getItem(slideId)
+      .shapes.load("items/id,items/zOrderPosition");
+    return () =>
+      new Map(shapes.items.map((shape) => [shape.id, shape.zOrderPosition]));
+  });
+  for (const op of moved) {
+    const list = lists[slideIds.indexOf(op.slideId)];
+    const z = list && !failed(list) ? list.get(op.shape.id) : undefined;
+    const others = Object.entries(op.others).flatMap(([id, before]) => {
+      const now = list && !failed(list) ? list.get(id) : undefined;
+      return now === undefined ? [] : [{ before, now }];
+    });
+    const below = (zOf: number, key: "before" | "now") =>
+      others.filter((other) => other[key] < zOf).length;
+    const right =
+      z !== undefined &&
+      (op.position === "front"
+        ? below(z, "now") === others.length
+        : op.position === "back"
+          ? below(z, "now") === 0
+          : op.position === "forward"
+            ? below(z, "now") > below(op.shape.z ?? 0, "before")
+            : below(z, "now") < below(op.shape.z ?? 0, "before"));
+    const what = `${where(op.slideId)}: “${op.shape.name}” moved ${op.position === "front" || op.position === "back" ? "to the " : ""}${op.position}`;
+    if (right) out.changed.push(what);
+    else out.leftOut.push(`${what} not as intended`);
+  }
 }
 
 async function verifyTables(
