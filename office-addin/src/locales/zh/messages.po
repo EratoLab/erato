@@ -620,11 +620,6 @@ msgid "officeAddin.outlook.changes.locations"
 msgstr ""
 
 #. js-lingui-explicit-id
-#: src/outlook/utils/outlookItemChangeCheck.ts
-msgid "officeAddin.outlook.changes.more"
-msgstr ""
-
-#. js-lingui-explicit-id
 #: src/outlook/utils/outlookAppointmentChanges.ts
 msgid "officeAddin.outlook.changes.none"
 msgstr ""

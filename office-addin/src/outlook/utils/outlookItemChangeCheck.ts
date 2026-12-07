@@ -79,7 +79,6 @@ export const OUTLOOK_NOTHING_CHANGED_YET =
   "Nothing is changed until the user decides.";
 const MAX_STAGED = 16;
 const MAX_SUMMARY_CHARS = 480;
-const MAX_LISTED_RECIPIENTS = 6;
 
 const staged = new Map<string, StagedItemChange>();
 
@@ -296,13 +295,8 @@ function fieldLabel(field: RecipientField): string {
   }
 }
 
-function listed(entries: readonly ItemRecipient[]): string {
-  const shown = entries.slice(0, MAX_LISTED_RECIPIENTS).map(recipientLabel);
-  const more = entries.length - shown.length;
-  return more > 0
-    ? `${shown.join(", ")} ${t({ id: "officeAddin.outlook.changes.more", message: `(+${more} more)` })}`
-    : shown.join(", ");
-}
+const listed = (entries: readonly ItemRecipient[]) =>
+  entries.map(recipientLabel).join(", ");
 
 function addRemovePhrase(label: string, added: string, removed: string) {
   const parts: string[] = [];
@@ -382,10 +376,11 @@ export interface ItemChangePreview {
   actions: OutlookItemChangeAction[];
 }
 
+/** The card's text, or null when it cannot show every address, file and value. */
 export function itemChangePreview(
   kind: OutlookItemKind,
   steps: readonly ItemChangeStep[],
-): ItemChangePreview {
+): ItemChangePreview | null {
   const title =
     kind === "appointment_compose"
       ? t({
@@ -396,9 +391,8 @@ export function itemChangePreview(
           id: "officeAddin.outlook.changes.titleEmail",
           message: "Change this email",
         });
-  let summary = stepPhrases(steps).join("; ");
-  if (summary.length > MAX_SUMMARY_CHARS)
-    summary = `${summary.slice(0, MAX_SUMMARY_CHARS - 1).trimEnd()}…`;
+  const summary = stepPhrases(steps).join("; ");
+  if ([...summary].length > MAX_SUMMARY_CHARS) return null;
   return {
     title,
     summary,
@@ -533,6 +527,15 @@ export function createOutlookItemChangeSubmission({
         ],
         "cannot_continue",
       );
+    const preview = itemChangePreview(open.kind, steps);
+    if (!preview)
+      return reject([
+        issue(
+          "/changes",
+          "card_too_long",
+          `The approval card shows about ${MAX_SUMMARY_CHARS} characters and must name every change. Send fewer changes in this call and tell the user which ones are left.`,
+        ),
+      ]);
     stage({
       callId: context.toolCallId,
       messageId: context.messageId,
@@ -547,7 +550,7 @@ export function createOutlookItemChangeSubmission({
         status: "awaiting_user",
         changes: steps.length,
         note: OUTLOOK_NOTHING_CHANGED_YET,
-        approval_preview: itemChangePreview(open.kind, steps),
+        approval_preview: preview,
       },
     };
   };

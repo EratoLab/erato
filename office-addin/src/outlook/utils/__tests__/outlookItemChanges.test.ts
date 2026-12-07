@@ -272,6 +272,22 @@ describe("the check", () => {
     });
   });
 
+  it("refuses a change the card cannot show in full", async () => {
+    open(fakeMessageCompose());
+    const recipients = Array.from({ length: 20 }, (_, index) => ({
+      email: `participant.number.${index}@example.com`,
+      name: `Participant Number ${index}`,
+    }));
+
+    const result = await check({
+      changes: [{ op: "add_recipients", field: "bcc", recipients }],
+    });
+
+    expect(!result.ok && result.validationErrors?.[0]?.code).toBe(
+      "card_too_long",
+    );
+  });
+
   it("ends the attempt when the item already looks like that", async () => {
     open(fakeMessageCompose({ cc: [LEE] }));
 

@@ -884,11 +884,6 @@ msgid "officeAddin.outlook.changes.locations"
 msgstr "Räume und Orte"
 
 #. js-lingui-explicit-id
-#: src/outlook/utils/outlookItemChangeCheck.ts
-msgid "officeAddin.outlook.changes.more"
-msgstr "(+{more} weitere)"
-
-#. js-lingui-explicit-id
 #: src/outlook/utils/outlookAppointmentChanges.ts
 msgid "officeAddin.outlook.changes.none"
 msgstr "keiner"
