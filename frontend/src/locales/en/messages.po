@@ -3295,6 +3295,11 @@ msgstr "Offending text"
 
 #. js-lingui-explicit-id
 #: src/components/ui/Message/messageErrorCopy.ts
+msgid "chat.message.error.variant.prompt_injection.other_source.cta"
+msgstr "If the text came from your message, edit it. If it came from a tool result or a file, you can continue: that content is now left out."
+
+#. js-lingui-explicit-id
+#: src/components/ui/Message/messageErrorCopy.ts
 msgid "chat.message.error.variant.rate_limit"
 msgstr "Rate limit or quota exceeded. This can also happen if your input is too large."
 
@@ -12434,6 +12439,11 @@ msgstr "Running"
 #: src/components/ui/Trace/steps/ToolUseStep.tsx
 msgid "trace.tool.waiting.review"
 msgstr "Review in the Erato desktop app"
+
+#. js-lingui-explicit-id
+#: src/components/ui/Trace/steps/ToolUseStep.tsx
+msgid "trace.tool.withheld"
+msgstr "Not shown to the assistant: this result matched a prompt injection guardrail ({patternId}). The chat went on without it."
 
 #. js-lingui-explicit-id
 #: src/components/ui/Message/ImageLightbox.tsx

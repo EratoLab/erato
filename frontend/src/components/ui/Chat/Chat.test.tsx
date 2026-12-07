@@ -743,6 +743,7 @@ describe("Chat surface composition", () => {
             filter_details: {
               pattern_id: "ignore-previous-instructions",
               matched_text: "Ignore previous instructions",
+              source: { kind: "user_text", role: "user", part_index: 0 },
             },
           },
         },
@@ -755,6 +756,56 @@ describe("Chat surface composition", () => {
       "true",
     );
   });
+
+  // A tool result or file that matched is withheld and the chat goes on; an
+  // old row without a source is scanned again on the next send.
+  it.each([
+    [
+      "a tool result",
+      {
+        kind: "tool_result" as const,
+        role: "tool",
+        part_index: 0,
+        tool_name: "search_web",
+        tool_call_id: "call-1",
+      },
+    ],
+    ["a row from before the source was recorded", undefined],
+  ])(
+    "does not disable the composer when the guardrail matched %s",
+    (_name, source) => {
+      mockRuns([]);
+
+      renderChat({
+        messages: {
+          "assistant-error": {
+            id: "assistant-error",
+            content: [],
+            role: "assistant",
+            sender: "assistant",
+            authorId: "assistant-1",
+            createdAt: "2026-08-25T12:00:00.000Z",
+            status: "error",
+            error: {
+              error_type: "content_filter",
+              error_description: "blocked",
+              filter_details: {
+                pattern_id: "ignore-previous-instructions",
+                matched_text: "Ignore previous instructions",
+                ...(source ? { source } : {}),
+              },
+            },
+          },
+        },
+        messageOrder: ["assistant-error"],
+      });
+
+      expect(screen.getByTestId("chat-input-stub")).toHaveAttribute(
+        "data-disabled",
+        "false",
+      );
+    },
+  );
 
   it("does not disable the composer for a non-prompt content filter", () => {
     mockRuns([]);
@@ -1309,6 +1360,7 @@ describe("Chat shared items", () => {
             filter_details: {
               pattern_id: "ignore-previous-instructions",
               matched_text: "Ignore previous instructions",
+              source: { kind: "user_text", role: "user", part_index: 0 },
             },
           },
         },

@@ -408,6 +408,18 @@ const PlainToolUseStep = ({
     [part.status, part.result_details],
   );
   const progress = progressText(part.progress_message);
+  const patternId = part.result_details?.withheld?.pattern_id;
+  const withheldNotice = patternId !== undefined && (
+    <p
+      className="text-xs text-theme-fg-muted"
+      data-testid="tool-result-withheld"
+    >
+      {t({
+        id: "trace.tool.withheld",
+        message: `Not shown to the assistant: this result matched a prompt injection guardrail (${patternId}). The chat went on without it.`,
+      })}
+    </p>
+  );
 
   // The sidecar's on-device steps are the step's body: rows like the main
   // line, each with its own toggle for its own details. This step's toggle
@@ -533,6 +545,12 @@ const PlainToolUseStep = ({
                 eratoFailure={eratoFailure}
               />
               {tag}
+              {withheldNotice}
+            </div>
+          ) : withheldNotice ? (
+            <div className="space-y-1">
+              {tag}
+              {withheldNotice}
             </div>
           ) : (
             tag

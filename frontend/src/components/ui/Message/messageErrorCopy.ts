@@ -76,6 +76,18 @@ export const getErrorCta = (
   filterDetails?: MessageErrorFilterDetails | null,
 ) => {
   if (errorType === "content_filter") {
+    // Only the user's own text needs an edit; anything else is left out of the
+    // next turn. A row from before the source was recorded could be either.
+    if (
+      isPromptInjectionFilterDetails(filterDetails) &&
+      filterDetails.source?.kind !== "user_text"
+    ) {
+      return t({
+        id: "chat.message.error.variant.prompt_injection.other_source.cta",
+        message:
+          "If the text came from your message, edit it. If it came from a tool result or a file, you can continue: that content is now left out.",
+      });
+    }
     if (isPromptInjectionFilterDetails(filterDetails)) {
       return t({
         id: "chat.message.error.variant.prompt_injection.cta",

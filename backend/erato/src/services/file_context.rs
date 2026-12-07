@@ -76,6 +76,19 @@ impl PlannedAttachment {
     }
 }
 
+const FILE_HEADER: &str = "File:\n";
+const VIRTUAL_FILE_HEADER: &str = "Virtual inline file:\n";
+
+/// The file name of a text part this module rendered, `None` for any other
+/// text. The guardrail uses it to tell file content from the user's words.
+pub(crate) fn rendered_file_name(text: &str) -> Option<&str> {
+    let rest = text
+        .strip_prefix(FILE_HEADER)
+        .or_else(|| text.strip_prefix(VIRTUAL_FILE_HEADER))?;
+    let name = rest.strip_prefix("file name: ")?;
+    Some(name.split('\n').next().unwrap_or(name))
+}
+
 impl Attachment {
     fn bypasses_limits(&self, config: &FileContextConfig) -> bool {
         (self.requested_in_full || config.native_file_formats_bypass_limit && self.image.is_some())
@@ -85,10 +98,10 @@ impl Attachment {
     fn header(&self) -> String {
         match &self.uri {
             Some(uri) => format!(
-                "File:\nfile name: {}\nfile reference: {uri}\nfile_id: erato_file_id:{}\n",
+                "{FILE_HEADER}file name: {}\nfile reference: {uri}\nfile_id: erato_file_id:{}\n",
                 self.filename, self.id
             ),
-            None => format!("Virtual inline file:\nfile name: {}\n", self.filename),
+            None => format!("{VIRTUAL_FILE_HEADER}file name: {}\n", self.filename),
         }
     }
 

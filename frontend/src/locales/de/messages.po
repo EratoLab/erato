@@ -3295,6 +3295,11 @@ msgstr "Beanstandeter Text"
 
 #. js-lingui-explicit-id
 #: src/components/ui/Message/messageErrorCopy.ts
+msgid "chat.message.error.variant.prompt_injection.other_source.cta"
+msgstr "Wenn der Text aus Ihrer Nachricht stammt, bearbeiten Sie sie. Wenn er aus einem Tool-Ergebnis oder einer Datei stammt, können Sie fortfahren: Dieser Inhalt wird jetzt weggelassen."
+
+#. js-lingui-explicit-id
+#: src/components/ui/Message/messageErrorCopy.ts
 msgid "chat.message.error.variant.rate_limit"
 msgstr "Anfragelimit oder Kontingent überschritten. Das kann auch passieren, wenn deine Eingabe zu groß ist."
 
@@ -12434,6 +12439,11 @@ msgstr "Wird ausgeführt"
 #: src/components/ui/Trace/steps/ToolUseStep.tsx
 msgid "trace.tool.waiting.review"
 msgstr "In der Erato-Desktop-App prüfen"
+
+#. js-lingui-explicit-id
+#: src/components/ui/Trace/steps/ToolUseStep.tsx
+msgid "trace.tool.withheld"
+msgstr "Dem Assistenten nicht gezeigt: Dieses Ergebnis hat eine Prompt-Injection-Guardrail ausgelöst ({patternId}). Der Chat lief ohne es weiter."
 
 #. js-lingui-explicit-id
 #: src/components/ui/Message/ImageLightbox.tsx
