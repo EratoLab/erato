@@ -13,6 +13,7 @@ import {
   newOverlap,
   normalizedDegrees,
   plannedTexts,
+  readShapeLinks,
   shapeKey,
   shiftedStart,
   zonesOf,
@@ -48,7 +49,15 @@ const MAX_CHECKS = 10;
 export interface ShapeTargets {
   proxies: Map<string, PowerPoint.Shape>;
   autoSize: Map<string, string | null>;
+  /** The links on a whole shape that a set_link removes, by shape key. */
+  shapeLinks: Map<string, PowerPoint.Hyperlink[]>;
 }
+
+export const noShapeTargets = (): ShapeTargets => ({
+  proxies: new Map(),
+  autoSize: new Map(),
+  shapeLinks: new Map(),
+});
 
 const shapeOps = (draft: PowerPointAcceptedChange) =>
   draft.ops.filter(isShapeDraftOp);
@@ -76,7 +85,7 @@ export async function recheckShapes(
   context: PowerPoint.RequestContext,
   draft: PowerPointAcceptedChange,
 ): Promise<{ leftOut: string[]; targets: ShapeTargets }> {
-  const targets: ShapeTargets = { proxies: new Map(), autoSize: new Map() };
+  const targets = noShapeTargets();
   const ops = shapeOps(draft);
   const leftOut = new Set<string>();
   if (ops.length === 0) return { leftOut: [], targets };
@@ -248,6 +257,26 @@ export async function recheckShapes(
     )
       changed(op);
   });
+  const unlinked = ops.filter(
+    (op) =>
+      op.op === "set_link" &&
+      !op.range &&
+      op.address === null &&
+      targets.proxies.has(opKey(op)),
+  );
+  const links = await readShapeLinks(
+    context,
+    unlinked.map((op) => ({ slideId: op.slideId, shapeId: op.shape.id })),
+  );
+  unlinked.forEach((op, i) => {
+    const list = links[i];
+    if (!list || list.length === 0) changed(op);
+    else
+      targets.shapeLinks.set(
+        opKey(op),
+        list.map(({ link }) => link),
+      );
+  });
   return { leftOut: [...leftOut], targets };
 }
 
@@ -293,7 +322,9 @@ function queueInPlace(
         address: op.address ?? "",
         ...(op.screenTip !== null ? { screenTip: op.screenTip } : {}),
       };
-      if (!op.range) proxy.setHyperlink(link);
+      if (!op.range && op.address !== null) proxy.setHyperlink(link);
+      else if (!op.range)
+        for (const own of targets.shapeLinks.get(opKey(op)) ?? []) own.delete();
       else if (op.address !== null) range(op.range).setHyperlink(link);
       // Last first, so the indices of the ones still to go stay put.
       else
@@ -896,6 +927,11 @@ async function verifyInPlace(
       ? [op]
       : [],
   );
+  const whole = checked.filter((op) => op.op === "set_link" && !op.range);
+  const shapeLinks = await readShapeLinks(
+    context,
+    whole.map((op) => ({ slideId: op.slideId, shapeId: op.shape.id })),
+  );
   const reads = await readEach(context, checked, (op) => {
     const edits =
       planned.find(
@@ -936,14 +972,12 @@ async function verifyInPlace(
     }
     if (op.op === "set_link") {
       if (!op.range) {
-        const links = context.presentation.slides
-          .getItem(op.slideId)
-          .hyperlinks.load("items/address,items/type");
+        const links = shapeLinks[whole.indexOf(op)];
         return () =>
-          links.items.some(
-            (link) =>
-              link.type === "Shape" && sameAddress(link.address, op.address),
-          );
+          !!links &&
+          (op.address === null
+            ? links.length === 0
+            : links.some((link) => sameAddress(link.address, op.address)));
       }
       const links = at(op.range).hyperlinks;
       const count = links.getCount();

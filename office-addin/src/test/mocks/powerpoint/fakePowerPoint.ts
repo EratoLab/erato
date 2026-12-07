@@ -1024,17 +1024,32 @@ export function installFakePowerPoint(deck: FakeDeck): FakePowerPointHost {
             allShapes(slide.shapes).flatMap((shape) => [
               ...(shape.shapeLink
                 ? [
-                    fake(state, {
-                      address: () => shape.shapeLink!.address,
-                      type: () => "Shape",
-                    }),
+                    fake(
+                      state,
+                      {
+                        address: () => shape.shapeLink!.address,
+                        type: () => "Shape",
+                      },
+                      {
+                        getLinkedShapeOrNullObject: () =>
+                          fake(state, { id: () => shape.id }),
+                        delete: () =>
+                          queueWrite("link", () => {
+                            delete shape.shapeLink;
+                          }),
+                      },
+                    ),
                   ]
                 : []),
               ...(shape.links ?? []).map((link) =>
-                fake(state, {
-                  address: () => link.address ?? "",
-                  type: () => "TextRange",
-                }),
+                fake(
+                  state,
+                  {
+                    address: () => link.address ?? "",
+                    type: () => "TextRange",
+                  },
+                  { getLinkedShapeOrNullObject: nullShape },
+                ),
               ),
             ]),
           );

@@ -33,6 +33,7 @@ import {
   readEach,
 } from "./powerpointShapeRead";
 import {
+  noShapeTargets,
   queueAutoFit,
   queueShapeWrites,
   recheckShapes,
@@ -637,7 +638,7 @@ export async function writePowerPointChange(
             ? await recheckShapes(context, draft)
             : {
                 leftOut: [],
-                targets: { proxies: new Map(), autoSize: new Map() },
+                targets: noShapeTargets(),
               };
         leftOut.push(...recheck.leftOut);
         const addBefore =

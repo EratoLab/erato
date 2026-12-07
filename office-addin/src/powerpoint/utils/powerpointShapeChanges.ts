@@ -117,6 +117,8 @@ export interface EditTargets {
   ranges: Map<string, RangeRead | null>;
   /** Per paragraph of a shape whose paragraphs are reordered, by shape key; null where unread. */
   paragraphs?: Map<string, ParagraphLook[] | null>;
+  /** How many links a shape has on the whole shape, where a change removes them; null where unread. */
+  shapeLinks?: Map<string, number | null>;
 }
 
 /** What moves with a paragraph's text and what stays at its place. */
@@ -506,7 +508,58 @@ export async function readEditTargets(
     await readTables(context, targeted, shapeChanges);
     await readRanges(context, targeted, shapeChanges, targets);
     await readParagraphLooks(context, targeted, shapeChanges, targets);
+    const unlinked = shapeChanges.filter(
+      (change) =>
+        change.op === "set_link" &&
+        change.find === null &&
+        change.address === null,
+    );
+    const links = await readShapeLinks(context, unlinked);
+    targets.shapeLinks = new Map(
+      unlinked.map((change, i) => [
+        shapeKey(change.slideId, change.shapeId),
+        links[i]?.length ?? null,
+      ]),
+    );
     return targets;
+  });
+}
+
+/**
+ * Per shape, the links PowerPoint lists on the whole shape (PowerPointApi 1.10); null where the
+ * slide's links were not handed over.
+ */
+export async function readShapeLinks(
+  context: PowerPoint.RequestContext,
+  items: readonly { slideId: string; shapeId: string }[],
+): Promise<({ link: PowerPoint.Hyperlink; address: string }[] | null)[]> {
+  const slideIds = [...new Set(items.map((item) => item.slideId))];
+  const lists = await readEach(context, slideIds, (slideId) => {
+    const links = context.presentation.slides
+      .getItem(slideId)
+      .hyperlinks.load("items/address,items/type");
+    return () => links.items.filter((link) => link.type === "Shape");
+  });
+  const linked = slideIds.flatMap((slideId, i) => {
+    const list = lists[i];
+    return failed(list) ? [] : list.map((link) => ({ slideId, link }));
+  });
+  const owners = await readEach(context, linked, ({ link }) => {
+    const shape = link.getLinkedShapeOrNullObject().load("id");
+    return () => (shape.isNullObject ? null : shape.id);
+  });
+  return items.map(({ slideId, shapeId }) => {
+    const own = linked.flatMap((item, k) =>
+      item.slideId === slideId ? [{ ...item, owner: owners[k] }] : [],
+    );
+    if (
+      failed(lists[slideIds.indexOf(slideId)]) ||
+      own.some((item) => failed(item.owner))
+    )
+      return null;
+    return own
+      .filter((item) => item.owner === shapeId)
+      .map(({ link }) => ({ link, address: link.address }));
   });
 }
 
@@ -1528,11 +1581,22 @@ function setLink(
     screenTip: change.screenTip,
   };
   if (change.find === null) {
-    if (change.address === null) {
+    const links = ctx.targets.shapeLinks?.get(
+      shapeKey(change.slideId, shape.id),
+    );
+    if (change.address === null && (links === null || links === undefined)) {
       add(
-        `${path}/find`,
+        `${path}/shapeId`,
+        "unsupported_text",
+        `PowerPoint did not hand over this shape's links: ${LEAVE_OUT}`,
+      );
+      return null;
+    }
+    if (change.address === null && links === 0) {
+      add(
+        `${path}/address`,
         "invalid",
-        "To remove a link, give find with the linked text.",
+        "This shape has no link on the whole shape to remove. To remove a link on its text, give find with the linked text.",
       );
       return null;
     }

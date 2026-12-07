@@ -140,6 +140,28 @@ describe("set_link", () => {
     ]);
   });
 
+  it("removes the link of a whole picture, and reads that shape's links alone back", async () => {
+    const deck = linkDeck();
+    shape(deck, "30").shapeLink = { address: "https://intranet.example/team" };
+    shape(deck, "9").shapeLink = { address: "https://intranet.example/team" };
+    const { host, receipt, result } = await stageAndApply(deck, [
+      link("30", null, null),
+    ]);
+    expect(receipt.approval_preview.summary).toContain(
+      "on slide 2 remove the link from “Team photo”",
+    );
+    expect(host.writeSyncs).toEqual([["link"]]);
+    expect(shape(deck, "30").shapeLink).toBeUndefined();
+    expect(shape(deck, "9").shapeLink).toEqual({
+      address: "https://intranet.example/team",
+    });
+    expect(result).toMatchObject({
+      status: "applied",
+      verified: true,
+      changed: ["slide 2: link removed from “Team photo”"],
+    });
+  });
+
   it("refuses unsafe addresses, removals with nothing to remove and overlaps", async () => {
     const parsed = (
       await submitChange(linkDeck(), [
@@ -177,7 +199,7 @@ describe("set_link", () => {
     ]);
     expect(issueCodes(answer)).toEqual([
       ["/changes/0/address", "invalid"],
-      ["/changes/1/find", "invalid"],
+      ["/changes/1/address", "invalid"],
       ["/changes/2", "invalid"],
       ["/changes/4", "conflict"],
       ["/changes/6", "conflict"],
