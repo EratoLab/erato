@@ -2,6 +2,7 @@ import { registerClientToolExecutor } from "@erato/frontend/library";
 
 import { createPowerPointApplyExecutor } from "./powerpointApplyCall";
 import { createPowerPointSubmissionExecutor } from "./powerpointChangeSubmission";
+import { readPowerPointDeck } from "./powerpointDeckRead";
 import { readPowerPointLayouts } from "./powerpointLayouts";
 import {
   readPowerPointPresentation,
@@ -23,6 +24,7 @@ import type {
 export const POWERPOINT_NAMESPACE = "powerpoint";
 
 /** Model-facing names: frozen once a configuration package references them. */
+export const POWERPOINT_READ_DECK_TOOL = "powerpoint_read_deck";
 export const POWERPOINT_READ_PRESENTATION_TOOL = "powerpoint_read_presentation";
 export const POWERPOINT_READ_SLIDE_TOOL = "powerpoint_read_slide";
 export const POWERPOINT_READ_SELECTION_TOOL = "powerpoint_read_selection";
@@ -39,7 +41,7 @@ const inclusionOff = (): Promise<ClientToolExecutionResult> =>
 const viewSlide = slidePictureTool();
 
 /**
- * The PowerPoint pane's tools: four reads, given `view` the slide picture, and where the host can
+ * The PowerPoint pane's tools: five reads, given `view` the slide picture, and where the host can
  * write the change submission with the server's apply call and, given `template`, the template
  * file. A tool is registered only where the
  * host can do it, and listed to the server only for a send that included the presentation. It
@@ -75,6 +77,11 @@ export function registerPowerPointClientTools({
   };
 }): () => void {
   const tools: [string, boolean, ClientToolExecutor][] = [
+    [
+      POWERPOINT_READ_DECK_TOOL,
+      support.slides,
+      (input, context) => readPowerPointDeck(support, input, context),
+    ],
     [
       POWERPOINT_READ_PRESENTATION_TOOL,
       support.slides,

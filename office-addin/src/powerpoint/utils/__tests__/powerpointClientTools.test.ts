@@ -10,6 +10,7 @@ import {
 } from "../../../test/mocks/powerpoint/fakePowerPoint";
 import {
   POWERPOINT_APPLY_CHANGES_TOOL,
+  POWERPOINT_READ_DECK_TOOL,
   POWERPOINT_READ_LAYOUTS_TOOL,
   POWERPOINT_READ_PRESENTATION_TOOL,
   POWERPOINT_READ_SELECTION_TOOL,
@@ -77,6 +78,7 @@ describe("PowerPoint client tool registration", () => {
       listed: () => true,
     });
     expect(mocks.registered.map((entry) => entry.name)).toEqual([
+      POWERPOINT_READ_DECK_TOOL,
       POWERPOINT_READ_PRESENTATION_TOOL,
       POWERPOINT_READ_SLIDE_TOOL,
       POWERPOINT_READ_LAYOUTS_TOOL,
@@ -104,6 +106,7 @@ describe("PowerPoint client tool registration", () => {
       false,
       false,
       false,
+      false,
     ]);
     listed = true;
     expect(mocks.registered.every((entry) => entry.isAvailable())).toBe(true);
@@ -117,6 +120,7 @@ describe("PowerPoint client tool registration", () => {
       listed: () => true,
     });
     for (const name of [
+      POWERPOINT_READ_DECK_TOOL,
       POWERPOINT_READ_PRESENTATION_TOOL,
       POWERPOINT_READ_SLIDE_TOOL,
       POWERPOINT_READ_SELECTION_TOOL,
