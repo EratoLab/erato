@@ -1,12 +1,12 @@
 import { fetchTokenUsageEstimate } from "@erato/frontend/library";
 import {
   wordImageAssetMetadata,
-  wordSourceDetails,
   MAX_WORD_SCOPE_BYTES,
 } from "@erato/frontend/word-review";
 
 import { wordAuthoringContract } from "./wordAuthoringContract";
 import { wordReadableSourceBlock } from "./wordAuthoringReadData";
+import { wordReadableStoryDetails } from "./wordFieldTypes";
 
 import type { TokenUsageRequest } from "@erato/frontend/library";
 import type { WordAuthoringSnapshot } from "@erato/frontend/word-review";
@@ -50,7 +50,7 @@ export async function checkWordAuthoringBudget(
             ? snapshot.stories?.map(
                 ({ xml, part: _part, nativeId: _nativeId, ...s }) => ({
                   ...s,
-                  ...wordSourceDetails(xml, `story_${s.id}`),
+                  ...wordReadableStoryDetails(xml, `story_${s.id}`),
                 }),
               )
             : undefined,

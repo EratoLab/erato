@@ -13,6 +13,7 @@ import {
   parseWordOutline,
   WORD_OUTLINE_TITLE_CHARS,
 } from "./wordOutlineFormat";
+import { wordPlanFlagsOf } from "./wordPlanFlags";
 import { wordReplayRecordRead } from "./wordReplayRecord";
 
 import type {
@@ -24,6 +25,7 @@ import type {
 import type { WordEdit } from "./wordEditPlan";
 import type { WordImageAsset, WordImageAssetIssue } from "./wordImageAssetData";
 import type { WordParsedOutline } from "./wordOutlineFormat";
+import type { WordPlanFlag } from "./wordPlanFlags";
 import type { WordSectionSource, WordStorySource } from "./wordStories";
 import type { ContentPart } from "@/lib/generated/v1betaApi/v1betaApiSchemas";
 import type { Message } from "@/types/chat";
@@ -635,6 +637,8 @@ export interface WordHistoryPlan {
   plan: WordDocumentPlan;
   /** See {@link wordPlanNotInProposal}. */
   notInProposal: string[];
+  /** Changes the add-in did not stage, for "Check this". */
+  flags: WordPlanFlag[];
 }
 
 /**
@@ -706,11 +710,13 @@ function historyPlanOf(
 ): WordHistoryPlan | undefined {
   const toolCallId = part.tool_call_id;
   if (!toolCallId) return undefined;
+  // The receipt holds the complete plan when the host expanded or guarded what the model sent.
   const plan =
-    object(part.input) &&
-    ("draft_id" in part.input ||
-      "table_cell" in part.input ||
-      "scoped_edit" in part.input)
+    object(result.plan) ||
+    (object(part.input) &&
+      ("draft_id" in part.input ||
+        "table_cell" in part.input ||
+        "scoped_edit" in part.input))
       ? result.plan
       : part.input;
   if (
@@ -730,7 +736,15 @@ function historyPlanOf(
     notInProposal: oneOfMessage
       ? wordPlanNotInProposal(content)
       : notInProposalOf(result),
+    flags: wordPlanFlagsOf(result),
   };
+}
+
+/** The changes the accepted submission of a message did not stage. */
+export function wordPlanFlags(
+  content: readonly ContentPart[] | undefined,
+): WordPlanFlag[] {
+  return wordPlanFlagsOf(acceptedSubmission(content)?.result);
 }
 
 /** The parts a smaller accepted retry left out, as the add-in's receipt names them; an empty name
@@ -852,6 +866,7 @@ export interface WordHistoryProposal {
   documentName?: string;
   /** See {@link wordPlanNotInProposal}; only for a proposal read from a message's content. */
   notInProposal?: string[];
+  flags?: WordPlanFlag[];
 }
 
 /**
@@ -885,6 +900,7 @@ export function wordHistoryProposal(
     ...(accepted?.notInProposal.length
       ? { notInProposal: accepted.notInProposal }
       : {}),
+    ...(accepted?.flags.length ? { flags: accepted.flags } : {}),
   };
 }
 

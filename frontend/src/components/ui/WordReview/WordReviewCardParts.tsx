@@ -18,7 +18,9 @@ import "./wordReview.css";
 
 import { storyLabel, wordNotChangedText } from "./wordPlanLabels";
 
+import type { WordPlanFlag } from "@/lib/wordReview/wordPlanFlags";
 import type { WordPlanRisk } from "@/lib/wordReview/wordPlanReview";
+import type { WordStoryType } from "@/lib/wordReview/wordStories";
 import type { ComponentProps, ReactNode, RefObject } from "react";
 
 /** The set with `key` added or removed, as the reviews keep their open rows. */
@@ -255,6 +257,153 @@ export function WordCheckFirst({
               </Button>
             ) : (
               wordPlanRiskLabel(risk)
+            )}
+          </li>
+        ))}
+      </ul>
+    </Alert>
+  );
+}
+
+const STORY_REF = /^story_(header|footer|footnote|endnote|comment)?/;
+
+/** Where a flag points, in words: what is there now, a story's kind or a generic place, never a ref. */
+function wordPlanFlagPlace(flag: WordPlanFlag): string {
+  if (flag.excerpt) return `“${flag.excerpt}”`;
+  const story = STORY_REF.exec(flag.ref);
+  if (story)
+    return story[1]
+      ? storyLabel(story[1] as WordStoryType)
+      : t({
+          id: "officeAddin.word.checkThis.place.story",
+          message: "A header, footer or note",
+        });
+  if (flag.change === "layout")
+    return t({
+      id: "officeAddin.word.checkThis.place.layout",
+      message: "Page layout",
+    });
+  if (flag.change === "insert")
+    return t({
+      id: "officeAddin.word.checkThis.place.newText",
+      message: "New text",
+    });
+  return t({
+    id: "officeAddin.word.checkThis.place.document",
+    message: "This document",
+  });
+}
+
+export function wordPlanFlagLabel(flag: WordPlanFlag): string {
+  const where = wordPlanFlagPlace(flag);
+  // A table of figures is a TOC field to Word; "TOF" is only the add-in's name for it.
+  const field = flag.field === "TOF" ? "TOC" : (flag.field ?? "");
+  switch (flag.kind) {
+    case "field-result":
+      return t({
+        id: "officeAddin.word.checkThis.fieldResult",
+        message: `${where}: Word works out this ${field} field itself, so the new text was not typed in.`,
+      });
+    case "field-update":
+      return field === "TOC"
+        ? t({
+            id: "officeAddin.word.checkThis.tableOfContentsUpdate",
+            message: `${where}: this table of contents may be out of date. Update it in Word (References > Update Table).`,
+          })
+        : t({
+            id: "officeAddin.word.checkThis.fieldUpdate",
+            message: `${where}: this ${field} field may be out of date. Update it in Word (on Windows or Mac: select it and press F9).`,
+          });
+    case "host-unsupported":
+      return t({
+        id: "officeAddin.word.checkThis.hostUnsupported",
+        message: `${where}: this version of Word cannot make this change without replacing the whole document, so it was left out.`,
+      });
+    case "chart":
+      return t({
+        id: "officeAddin.word.checkThis.chart",
+        message: `${where}: a chart or a picture of one. Change its data in Word.`,
+      });
+    case "revision":
+      return t({
+        id: "officeAddin.word.checkThis.revision",
+        message: `${where}: has tracked changes that are not accepted or rejected yet.`,
+      });
+    case "locked-control":
+      return t({
+        id: "officeAddin.word.checkThis.lockedControl",
+        message: `${where}: a locked content control.`,
+      });
+    case "embedded-object":
+      return t({
+        id: "officeAddin.word.checkThis.embeddedObject",
+        message: `${where}: SmartArt, an embedded object or text inside a picture.`,
+      });
+    case "tracked-change":
+      return t({
+        id: "officeAddin.word.checkThis.trackedChange",
+        message: `${where}: Track Changes is on, and this change cannot be recorded as a tracked change.`,
+      });
+  }
+}
+
+function wordPlanFlagProposal(flag: WordPlanFlag): string | undefined {
+  const proposed = flag.proposed ?? "";
+  switch (flag.change) {
+    case "delete":
+      return t({
+        id: "officeAddin.word.checkThis.proposedDelete",
+        message: "Proposed: delete it",
+      });
+    case "move":
+      return t({
+        id: "officeAddin.word.checkThis.proposedMove",
+        message: "Proposed: move it",
+      });
+    case "insert":
+      return proposed
+        ? t({
+            id: "officeAddin.word.checkThis.proposedInsert",
+            message: `Proposed new text: ${proposed}`,
+          })
+        : undefined;
+    case "layout":
+      return t({
+        id: "officeAddin.word.checkThis.proposedLayout",
+        message: "Proposed: change the page layout",
+      });
+    default:
+      return proposed
+        ? t({
+            id: "officeAddin.word.checkThis.proposed",
+            message: `Proposed: ${proposed}`,
+          })
+        : undefined;
+  }
+}
+
+/** Changes the add-in did not stage, with what was proposed, for the user to make in Word. */
+export function WordCheckThis({ flags }: { flags: readonly WordPlanFlag[] }) {
+  if (flags.length === 0) return null;
+  return (
+    <Alert
+      type="info"
+      role="status"
+      title={t({
+        id: "officeAddin.word.checkThis.title",
+        message: "Check this",
+      })}
+      className="word-review__aside my-3 [overflow-wrap:anywhere]"
+      data-testid="word-plan-check-this"
+    >
+      <ul className="word-review__risks">
+        {flags.map((flag, i) => (
+          <li key={`${flag.ref}:${flag.target ?? ""}:${i}`}>
+            {wordPlanFlagLabel(flag)}
+            {wordPlanFlagProposal(flag) && (
+              <span className="block text-theme-fg-muted">
+                {wordPlanFlagProposal(flag)}
+              </span>
             )}
           </li>
         ))}

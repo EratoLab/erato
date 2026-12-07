@@ -51,10 +51,34 @@ export function isAcceptedWordSubmission(part: ContentPart): boolean {
   )
     return false;
   return (
+    output.result.nothing_to_apply !== true &&
     output.result.draft_id === part.tool_call_id &&
     output.result.snapshot === part.input.snapshot &&
     output.result.action === WORD_SUBMIT_PLAN_ACTION
   );
+}
+
+/**
+ * The receipt of the message's latest `submit_document_plan` call that staged nothing: every change
+ * it proposed is one the user makes in Word, listed under its flags.
+ */
+export function wordNothingToApplyReceipt(
+  content: readonly ContentPart[] | undefined,
+): Record<string, unknown> | undefined {
+  for (const part of [...(content ?? [])].reverse()) {
+    if (
+      part.content_type !== "tool_use" ||
+      part.tool_name !== WORD_SUBMIT_PLAN_TOOL ||
+      part.status !== "success" ||
+      !object(part.output) ||
+      !object(part.output.submission) ||
+      part.output.submission.status !== "accepted"
+    )
+      continue;
+    const result = part.output.result;
+    if (object(result) && result.nothing_to_apply === true) return result;
+  }
+  return undefined;
 }
 
 /** A `submit_document_plan` attempt that failed or that the host sent back for a retry. */

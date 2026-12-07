@@ -4411,6 +4411,17 @@ msgid "officeAddin.word.authoring.failed"
 msgstr "La réécriture n’a pas pu être appliquée. Le document n’a pas été modifié."
 
 #. js-lingui-explicit-id
+#: src/word/utils/wordAuthoringMessages.ts
+msgid "officeAddin.word.authoring.fieldsToUpdate"
+msgstr ""
+
+#. js-lingui-explicit-id
+#. placeholder {0}: fields.updated
+#: src/word/utils/wordAuthoringMessages.ts
+msgid "officeAddin.word.authoring.fieldsUpdated"
+msgstr ""
+
+#. js-lingui-explicit-id
 #: src/word/components/wordPlanLabels.ts
 #~ msgid "officeAddin.word.authoring.firstPage"
 #~ msgstr "Première page"
@@ -7435,6 +7446,46 @@ msgstr "{skipped} ignorées · {failed} écritures non confirmées"
 #: src/word/components/WordHostCardRenderer.tsx
 msgid "officeAddin.word.review.writeFailed"
 msgstr "Word s’est arrêté pendant l’application. Certaines modifications peuvent déjà figurer dans le document. Vérifiez-le avant de continuer."
+
+#. js-lingui-explicit-id
+#: src/word/utils/wordRevisionTools.ts
+msgid "officeAddin.word.revisions.accept"
+msgstr ""
+
+#. js-lingui-explicit-id
+#: src/word/utils/wordRevisionTools.ts
+msgid "officeAddin.word.revisions.changed"
+msgstr ""
+
+#. js-lingui-explicit-id
+#: src/word/utils/wordRevisionTools.ts
+msgid "officeAddin.word.revisions.deleted"
+msgstr ""
+
+#. js-lingui-explicit-id
+#: src/word/utils/wordRevisionTools.ts
+msgid "officeAddin.word.revisions.formatted"
+msgstr ""
+
+#. js-lingui-explicit-id
+#: src/word/utils/wordRevisionTools.ts
+msgid "officeAddin.word.revisions.inserted"
+msgstr ""
+
+#. js-lingui-explicit-id
+#: src/word/utils/wordRevisionTools.ts
+msgid "officeAddin.word.revisions.more"
+msgstr ""
+
+#. js-lingui-explicit-id
+#: src/word/utils/wordRevisionTools.ts
+msgid "officeAddin.word.revisions.outsideBody"
+msgstr ""
+
+#. js-lingui-explicit-id
+#: src/word/utils/wordRevisionTools.ts
+msgid "officeAddin.word.revisions.reject"
+msgstr ""
 
 #. js-lingui-explicit-id
 #: src/word/components/WordRichBlockPreview.tsx

@@ -11,6 +11,10 @@
 //! request unless the result needs it (it did not fully apply, or the host
 //! asks for a follow-up) or the submission said more steps follow
 //! (`more_steps_key`).
+//!
+//! A receipt with `nothing_to_apply: true` accepts the submission without an
+//! operation, as when the host keeps every change for the user to make by
+//! hand: nothing is applied and the model goes on to answer.
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 
@@ -213,6 +217,11 @@ pub fn read_preview(result: &Value, apply: &ClientToolConfig) -> ApplyPreview {
         actions,
         decide_on_screen: preview.get("decide_on_screen") == Some(&Value::Bool(true)),
     }
+}
+
+/// Whether an accepted submission's receipt stages nothing to apply.
+pub fn stages_nothing(result: &Value) -> bool {
+    result.get("nothing_to_apply") == Some(&Value::Bool(true))
 }
 
 /// The chained call's input: which accepted proposal to apply.
@@ -1070,6 +1079,19 @@ mod tests {
             gate(ClientToolApproval::UserDecision, None, false, none),
             Gate::Ordinary
         );
+    }
+
+    #[test]
+    fn only_a_literal_true_stages_nothing() {
+        assert!(stages_nothing(&json!({"nothing_to_apply":true,"flags":[]})));
+        for receipt in [
+            json!({"draft_id":"d-1"}),
+            json!({"nothing_to_apply":false}),
+            json!({"nothing_to_apply":"true"}),
+            json!(null),
+        ] {
+            assert!(!stages_nothing(&receipt), "{receipt}");
+        }
     }
 
     #[test]

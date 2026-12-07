@@ -1,5 +1,7 @@
 import {
+  isWordNothingToApply,
   MAX_PLAN_BYTES,
+  MAX_WORD_PLAN_FLAGS,
   MAX_WORD_SCOPE_BYTES,
   wordSourceReadRefs,
   normalizeWordDocumentPlan,
@@ -43,6 +45,7 @@ import {
   compileWordDocumentPlan,
   verifyWordPlanOutput,
 } from "./wordDocumentXml";
+import { wordStaleFieldFlags } from "./wordFieldUpdate";
 import { wordHostPlatform } from "./wordHostPlatform";
 import { wordInPlaceFallbacks } from "./wordInPlacePlan";
 import { routeWordDocumentPlan, wordPlanReadScope } from "./wordInPlaceRoute";
@@ -67,6 +70,11 @@ import {
   wordScopedIssues,
   WordScopedSubmissionError,
 } from "./wordScopedSubmission";
+import {
+  guardWordDocumentPlan,
+  wordCrossReferenceIssues,
+  wordGuardOutcome,
+} from "./wordWriteGuard";
 
 import type { WordPartsAssembly, WordPartsDraft } from "./wordDocumentParts";
 import type { WordDocumentReadSession } from "./wordDocumentReadTool";
@@ -175,11 +183,20 @@ function accepted(
   input: unknown,
   context: ClientToolCallContext,
 ): ClientToolExecutionResult {
-  if (!result.ok || !object(result.result) || !object(input)) return result;
+  if (
+    !result.ok ||
+    !object(result.result) ||
+    !object(input) ||
+    isWordNothingToApply(result.result)
+  )
+    return result;
   const receipt = result.result;
   const snapshot = session.snapshotForSubmission(context);
   const expanded =
-    "draft_id" in input || "table_cell" in input || "scoped_edit" in input;
+    "draft_id" in input ||
+    "table_cell" in input ||
+    "scoped_edit" in input ||
+    "plan" in receipt;
   const complete = expanded ? receipt.plan : input;
   if (!snapshot || !object(complete) || complete.snapshot !== snapshot.token)
     return result;
@@ -516,7 +533,9 @@ function createSubmissionExecutor(
         );
       }
       let result = prepared;
-      if (prepared.ok) {
+      if (prepared.ok && isWordNothingToApply(prepared.result)) {
+        // Nothing was staged, so the request may still propose a change it can write.
+      } else if (prepared.ok) {
         session.drafts.accept(context.toolCallId);
         const expanded =
           "draft_id" in input ||
@@ -580,7 +599,11 @@ function createSubmissionExecutor(
             ...prepared,
             result: {
               ...(prepared.result as object),
-              ...(expanded ? { plan: value } : {}),
+              ...(expanded
+                ? {
+                    plan: (prepared.result as { plan?: unknown }).plan ?? value,
+                  }
+                : {}),
               ...(finish
                 ? {
                     rows: wordPartRows(finish.draft, snapshot, {
@@ -778,14 +801,34 @@ export async function prepareWordDocumentSubmission(
     return { ok: false, error: "Expected JSON plan arguments." };
   }
   const parsed = parseWordDocumentPlan(content, issues);
-  const plan = parsed && normalizeWordDocumentPlan(parsed, snapshot);
-  const invalid = !plan || validateWordDocumentPlan(plan, snapshot, issues);
+  const submitted = parsed && normalizeWordDocumentPlan(parsed, snapshot);
+  const invalid =
+    !submitted || validateWordDocumentPlan(submitted, snapshot, issues);
   if (invalid)
     return {
       ok: false,
       error: "Document plan validation failed.",
       validationErrors: origins ? wordScopedIssues(issues, origins) : issues,
     };
+  const references = wordCrossReferenceIssues(submitted, snapshot);
+  if (references.length)
+    return {
+      ok: false,
+      error: "Document plan validation failed.",
+      validationErrors: origins
+        ? wordScopedIssues(references, origins)
+        : references,
+    };
+  const { plan, flags: guarded } = guardWordDocumentPlan(submitted, snapshot);
+  const ended = guarded.length
+    ? wordGuardOutcome(plan, snapshot, guarded)
+    : null;
+  if (ended) return ended;
+  const fieldFlags = wordStaleFieldFlags(plan, snapshot);
+  const flags = [
+    ...guarded.slice(0, MAX_WORD_PLAN_FLAGS - fieldFlags.length),
+    ...fieldFlags,
+  ].slice(0, MAX_WORD_PLAN_FLAGS);
   try {
     const compiled = compileWordDocumentPlan(plan, snapshot);
     const prepared = captureWordAuthoringSnapshot(
@@ -883,9 +926,17 @@ export async function prepareWordDocumentSubmission(
       draft_id: context.toolCallId,
       snapshot: plan.snapshot,
       action: WORD_SUBMIT_PLAN_ACTION,
+      ...(flags.length ? { flags, flags_note: WORD_FLAGS_NOTE } : {}),
+      ...(guarded.length ? { plan: wordPlanJson(plan) } : {}),
     },
   };
 }
+
+const WORD_FLAGS_NOTE =
+  "The card lists these under Check this. A field-update flag is a field Word will not update here after Apply; every other flag is a change kept as it was, with what you proposed. The rest is staged.";
+
+const wordPlanJson = (plan: WordDocumentPlan): unknown =>
+  JSON.parse(wordPlanContentJson(plan));
 
 interface WordScopedWholeDocument {
   reasons: string[];

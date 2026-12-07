@@ -1,3 +1,5 @@
+import { wordReadableObjects } from "./wordFieldTypes";
+
 import type {
   WordAuthoringSnapshot,
   WordSourceBlock,
@@ -70,8 +72,13 @@ export function wordReadableSourceBlock(
     paragraphOrdinal: _ordinal,
     outlineLevel: _outlineLevel,
     runs: capturedRuns,
-    ...block
+    objects,
+    ...rest
   } = source;
+  const block = {
+    ...rest,
+    ...(objects ? { objects: wordReadableObjects(objects) } : {}),
+  };
   const runs = capturedRuns && joinedRuns(capturedRuns);
   if (
     runs?.length === 1 &&

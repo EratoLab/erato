@@ -407,6 +407,33 @@ export function wordTrackedApplyText(): string {
   });
 }
 
+/** What Word recalculated after the write, and which fields the user should still update. */
+export function wordFieldUpdateText(fields: {
+  updated: number;
+  stale: readonly string[];
+}): string {
+  const updated = fields.updated
+    ? t({
+        id: "officeAddin.word.authoring.fieldsUpdated",
+        message: plural(fields.updated, {
+          one: "Word updated # field.",
+          other: "Word updated # fields.",
+        }),
+      })
+    : "";
+  // A table of figures is a TOC field to Word; "TOF" is only the add-in's name for it.
+  const types = [
+    ...new Set(fields.stale.map((type) => (type === "TOF" ? "TOC" : type))),
+  ].join(", ");
+  const stale = types
+    ? t({
+        id: "officeAddin.word.authoring.fieldsToUpdate",
+        message: `Update these fields in Word (on Windows or Mac: select them and press F9): ${types}.`,
+      })
+    : "";
+  return [updated, stale].filter(Boolean).join(" ");
+}
+
 /** Only visible adjustments have text; list bookkeeping is not something a reader can see. */
 export function wordApplyAdjustmentText(
   adjustment: WordApplyAdjustment,

@@ -5713,6 +5713,101 @@ msgid "officeAddin.word.checkFirst.title"
 msgstr "Zuerst prüfen"
 
 #. js-lingui-explicit-id
+#: src/components/ui/WordReview/WordReviewCardParts.tsx
+msgid "officeAddin.word.checkThis.chart"
+msgstr "{where}: ein Diagramm oder ein Bild davon. Ändern Sie die Daten in Word."
+
+#. js-lingui-explicit-id
+#: src/components/ui/WordReview/WordReviewCardParts.tsx
+msgid "officeAddin.word.checkThis.embeddedObject"
+msgstr "{where}: SmartArt, ein eingebettetes Objekt oder Text in einem Bild."
+
+#. js-lingui-explicit-id
+#: src/components/ui/WordReview/WordReviewCardParts.tsx
+msgid "officeAddin.word.checkThis.fieldResult"
+msgstr "{where}: Word berechnet dieses {field}-Feld selbst, deshalb wurde der neue Text nicht eingetippt."
+
+#. js-lingui-explicit-id
+#: src/components/ui/WordReview/WordReviewCardParts.tsx
+msgid "officeAddin.word.checkThis.fieldUpdate"
+msgstr "{where}: dieses {field}-Feld ist möglicherweise veraltet. Aktualisieren Sie es in Word (unter Windows oder Mac: markieren und F9 drücken)."
+
+#. js-lingui-explicit-id
+#: src/components/ui/WordReview/WordReviewCardParts.tsx
+msgid "officeAddin.word.checkThis.hostUnsupported"
+msgstr "{where}: Diese Word-Version kann diese Änderung nicht vornehmen, ohne das ganze Dokument zu ersetzen, daher wurde sie ausgelassen."
+
+#. js-lingui-explicit-id
+#: src/components/ui/WordReview/WordReviewCardParts.tsx
+msgid "officeAddin.word.checkThis.lockedControl"
+msgstr "{where}: ein gesperrtes Inhaltssteuerelement."
+
+#. js-lingui-explicit-id
+#: src/components/ui/WordReview/WordReviewCardParts.tsx
+msgid "officeAddin.word.checkThis.place.document"
+msgstr "Dieses Dokument"
+
+#. js-lingui-explicit-id
+#: src/components/ui/WordReview/WordReviewCardParts.tsx
+msgid "officeAddin.word.checkThis.place.layout"
+msgstr "Seitenlayout"
+
+#. js-lingui-explicit-id
+#: src/components/ui/WordReview/WordReviewCardParts.tsx
+msgid "officeAddin.word.checkThis.place.newText"
+msgstr "Neuer Text"
+
+#. js-lingui-explicit-id
+#: src/components/ui/WordReview/WordReviewCardParts.tsx
+msgid "officeAddin.word.checkThis.place.story"
+msgstr "Eine Kopf- oder Fußzeile oder Notiz"
+
+#. js-lingui-explicit-id
+#: src/components/ui/WordReview/WordReviewCardParts.tsx
+msgid "officeAddin.word.checkThis.proposed"
+msgstr "Vorgeschlagen: {proposed}"
+
+#. js-lingui-explicit-id
+#: src/components/ui/WordReview/WordReviewCardParts.tsx
+msgid "officeAddin.word.checkThis.proposedDelete"
+msgstr "Vorgeschlagen: löschen"
+
+#. js-lingui-explicit-id
+#: src/components/ui/WordReview/WordReviewCardParts.tsx
+msgid "officeAddin.word.checkThis.proposedInsert"
+msgstr "Vorgeschlagener neuer Text: {proposed}"
+
+#. js-lingui-explicit-id
+#: src/components/ui/WordReview/WordReviewCardParts.tsx
+msgid "officeAddin.word.checkThis.proposedLayout"
+msgstr "Vorgeschlagen: Seitenlayout ändern"
+
+#. js-lingui-explicit-id
+#: src/components/ui/WordReview/WordReviewCardParts.tsx
+msgid "officeAddin.word.checkThis.proposedMove"
+msgstr "Vorgeschlagen: verschieben"
+
+#. js-lingui-explicit-id
+#: src/components/ui/WordReview/WordReviewCardParts.tsx
+msgid "officeAddin.word.checkThis.revision"
+msgstr "{where}: enthält Überarbeitungen, die noch nicht angenommen oder abgelehnt sind."
+
+#. js-lingui-explicit-id
+#: src/components/ui/WordReview/WordReviewCardParts.tsx
+msgid "officeAddin.word.checkThis.tableOfContentsUpdate"
+msgstr "{where}: dieses Inhaltsverzeichnis ist möglicherweise veraltet. Aktualisieren Sie es in Word (Referenzen > Tabelle aktualisieren)."
+
+#. js-lingui-explicit-id
+#: src/components/ui/WordReview/WordReviewCardParts.tsx
+msgid "officeAddin.word.checkThis.title"
+msgstr "Bitte prüfen"
+
+#. js-lingui-explicit-id
+#: src/components/ui/WordReview/WordReviewCardParts.tsx
+msgid "officeAddin.word.checkThis.trackedChange"
+msgstr "{where}: „Änderungen nachverfolgen“ ist aktiv, und diese Änderung lässt sich nicht als Überarbeitung aufzeichnen."
+
+#. js-lingui-explicit-id
 #: src/components/ui/WordReview/wordPlanLabels.ts
 msgid "officeAddin.word.layout.boundary"
 msgstr "Endet nach"

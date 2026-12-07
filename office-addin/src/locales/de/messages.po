@@ -4411,6 +4411,17 @@ msgid "officeAddin.word.authoring.failed"
 msgstr "Die Überarbeitung konnte nicht angewendet werden. Das Dokument wurde nicht verändert."
 
 #. js-lingui-explicit-id
+#: src/word/utils/wordAuthoringMessages.ts
+msgid "officeAddin.word.authoring.fieldsToUpdate"
+msgstr "Aktualisieren Sie diese Felder in Word (unter Windows oder Mac: markieren und F9 drücken): {types}."
+
+#. js-lingui-explicit-id
+#. placeholder {0}: fields.updated
+#: src/word/utils/wordAuthoringMessages.ts
+msgid "officeAddin.word.authoring.fieldsUpdated"
+msgstr "{0, plural, one {Word hat # Feld aktualisiert.} other {Word hat # Felder aktualisiert.}}"
+
+#. js-lingui-explicit-id
 #: src/word/components/wordPlanLabels.ts
 #~ msgid "officeAddin.word.authoring.firstPage"
 #~ msgstr "Erste Seite"
@@ -7435,6 +7446,46 @@ msgstr "{skipped} übersprungen · {failed} Schreibvorgänge unbestätigt"
 #: src/word/components/WordHostCardRenderer.tsx
 msgid "officeAddin.word.review.writeFailed"
 msgstr "Word wurde beim Anwenden unterbrochen. Einige Änderungen können bereits im Dokument sein. Prüfe das Dokument, bevor du fortfährst."
+
+#. js-lingui-explicit-id
+#: src/word/utils/wordRevisionTools.ts
+msgid "officeAddin.word.revisions.accept"
+msgstr "{n, plural, one {# Überarbeitung annehmen} other {# Überarbeitungen annehmen}}"
+
+#. js-lingui-explicit-id
+#: src/word/utils/wordRevisionTools.ts
+msgid "officeAddin.word.revisions.changed"
+msgstr "geändert"
+
+#. js-lingui-explicit-id
+#: src/word/utils/wordRevisionTools.ts
+msgid "officeAddin.word.revisions.deleted"
+msgstr "gelöscht"
+
+#. js-lingui-explicit-id
+#: src/word/utils/wordRevisionTools.ts
+msgid "officeAddin.word.revisions.formatted"
+msgstr "formatiert"
+
+#. js-lingui-explicit-id
+#: src/word/utils/wordRevisionTools.ts
+msgid "officeAddin.word.revisions.inserted"
+msgstr "eingefügt"
+
+#. js-lingui-explicit-id
+#: src/word/utils/wordRevisionTools.ts
+msgid "officeAddin.word.revisions.more"
+msgstr "{rest, plural, one {und # weitere} other {und # weitere}}"
+
+#. js-lingui-explicit-id
+#: src/word/utils/wordRevisionTools.ts
+msgid "officeAddin.word.revisions.outsideBody"
+msgstr "{outside, plural, one {(# Überarbeitung in Fuß- und Endnoten, Kopf- oder Fußzeilen ist nicht enthalten.)} other {(# Überarbeitungen in Fuß- und Endnoten, Kopf- oder Fußzeilen sind nicht enthalten.)}}"
+
+#. js-lingui-explicit-id
+#: src/word/utils/wordRevisionTools.ts
+msgid "officeAddin.word.revisions.reject"
+msgstr "{n, plural, one {# Überarbeitung ablehnen} other {# Überarbeitungen ablehnen}}"
 
 #. js-lingui-explicit-id
 #: src/word/components/WordRichBlockPreview.tsx

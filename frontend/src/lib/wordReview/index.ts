@@ -18,6 +18,7 @@ export * from "./wordNativeContent";
 export * from "./wordNoteAnchors";
 export * from "./wordOutlineFormat";
 export * from "./wordPlanDiagnostics";
+export * from "./wordPlanFlags";
 export * from "./wordPlanComments";
 export * from "./wordPartsProgress";
 export * from "./wordPlainText";

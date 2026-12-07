@@ -313,6 +313,92 @@ describe("Word chats shown outside Word", () => {
     await expectRejectedAttempts();
   });
 
+  it("lists the changes of a plan with nothing to apply under Check this, with no failure note", async () => {
+    const nothing = {
+      content_type: "tool_use",
+      tool_name: "submit_document_plan",
+      tool_call_id: "submit-nothing",
+      status: "success",
+      input: { snapshot: "snap-1" },
+      output: {
+        status: "success",
+        submission: { status: "accepted" },
+        submission_outcome: {
+          status: "accepted",
+          attempts_used: 2,
+          max_attempts: 5,
+        },
+        result: {
+          snapshot: "snap-1",
+          nothing_to_apply: true,
+          flags: [
+            {
+              kind: "field-result",
+              ref: "b2",
+              field: "REF",
+              excerpt: "4.2",
+              proposed: "See section 3.2",
+            },
+          ],
+        },
+      },
+    } as unknown as ContentPart;
+    const rejected = {
+      ...nothing,
+      tool_call_id: "submit-first",
+      status: "error",
+      output: {
+        status: "error",
+        submission: { status: "retry", attempts_remaining: 4 },
+        validation_errors: [{ path: "", code: "x", message: "x" }],
+      },
+    } as unknown as ContentPart;
+    const content = [rejected, nothing, text("Change 4.2 in Word.")];
+    expect(content.some(isAcceptedWordSubmission)).toBe(false);
+    renderChat(wordConversation(content));
+
+    const list = await screen.findByTestId("word-plan-check-this");
+    expect(list).toHaveTextContent(
+      "“4.2”: Word works out this REF field itself",
+    );
+    expect(list).toHaveTextContent("Proposed: See section 3.2");
+    expect(screen.queryByTestId("word-history-not-accepted")).toBeNull();
+    expect(screen.queryByTestId("word-history-plan")).toBeNull();
+  });
+
+  it("lists them in the Word pane too, where the host draws the cards", async () => {
+    componentRegistry.HostCardCodeBlock = function NoCard() {
+      return null;
+    };
+    const nothing = {
+      content_type: "tool_use",
+      tool_name: "submit_document_plan",
+      tool_call_id: "submit-nothing",
+      status: "success",
+      input: { snapshot: "snap-1" },
+      output: {
+        status: "success",
+        submission: { status: "accepted" },
+        result: {
+          snapshot: "snap-1",
+          nothing_to_apply: true,
+          flags: [{ kind: "chart", ref: "b2", proposed: "42" }],
+        },
+      },
+    } as unknown as ContentPart;
+    renderChat(wordConversation([nothing]), {
+      hostArtifact: {
+        facetId: "word_document_authoring",
+        renderMode: "suggestions",
+        cardFenceLanguages: ["erato-word-document-plan"],
+      },
+    });
+
+    expect(await screen.findByTestId("word-plan-check-this")).toHaveTextContent(
+      "Proposed: 42",
+    );
+  });
+
   it("says nothing about attempts while the answer still streams", () => {
     renderChat(messagesOf(noAccepted), { isStreaming: true });
     expect(screen.queryByTestId("word-history-not-accepted")).toBeNull();
