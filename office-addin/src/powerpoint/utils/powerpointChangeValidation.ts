@@ -1,6 +1,7 @@
 import {
   END,
   isRoundTripOp,
+  MAX_CHART_POINTS,
   MAX_POWERPOINT_ISSUES,
   START,
 } from "./powerpointChanges";
@@ -999,6 +1000,26 @@ export function validatePowerPointChanges({
   ): RoundTripDraftOp | null => {
     const path = `/changes/${index}`;
     if (!slideExists(change.slideId, `${path}/slideId`)) return null;
+    if (change.op === "set_chart_data") {
+      const cut = [
+        ...(change.categories ?? []).map(
+          (label, i) => [`${path}/categories/${i}`, label] as const,
+        ),
+        ...(change.series ?? []).map(
+          (s, i) => [`${path}/series/${i}/name`, s.name] as const,
+        ),
+        ...(change.addSeries ?? []).map(
+          (s, i) => [`${path}/addSeries/${i}/name`, s.name] as const,
+        ),
+      ].filter(([, text]) => text !== null && CUT_MARK.test(text));
+      for (const [at] of cut)
+        add(
+          at,
+          "invalid",
+          "This text ends in the read's cut mark: give the whole text, or leave it out.",
+        );
+      if (cut.length > 0) return null;
+    }
     const { slideId } = change;
     const position = slides.get(slideId)!.position;
     const flag = (shape: string | null) => {
@@ -1094,6 +1115,20 @@ export function validatePowerPointChanges({
         }
         if (refusal?.code === "chart_shape_mismatch") {
           add(path, "invalid", `${sentenceCase(refusal.message)}.`);
+          return null;
+        }
+        const points = fact?.ok
+          ? Math.max(
+              fact.snapshot.categories.length,
+              ...fact.snapshot.series.map((s) => s.values.length),
+            )
+          : 0;
+        if (change.categories && points > MAX_CHART_POINTS) {
+          add(
+            `${path}/categories`,
+            "invalid",
+            `The chart has ${points} points and the reads show the first ${MAX_CHART_POINTS}, so its category list cannot be given whole: leave categories out.`,
+          );
           return null;
         }
         const name = fact?.ok ? fact.name : "";

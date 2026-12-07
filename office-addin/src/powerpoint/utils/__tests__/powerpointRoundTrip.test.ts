@@ -484,6 +484,52 @@ describe("set_chart_data through the slide round trip", () => {
     );
   });
 
+  it("refuses a category list for a chart longer than the reads show, and labels the read cut", async () => {
+    const deck = roundTripDeck();
+    const days = Array.from({ length: 365 }, (_, i) => `Day ${i + 1}`);
+    deck.slideExports![S2] = buildSlideExport({
+      sldId: 257,
+      charts: [
+        {
+          ...PIPELINE,
+          table: false,
+          categories: days,
+          series: PIPELINE.series.map((s) => ({
+            name: s.name,
+            values: days.map((_, i) => i),
+          })),
+        },
+      ],
+    });
+    const shown = days.slice(0, 200);
+    const cut = await submitChange(deck, [
+      {
+        op: "set_chart_data",
+        slideId: S2,
+        shapeId: "4",
+        categories: shown,
+        series: [0, 1].map((index) => ({
+          index,
+          values: shown.map((_, i) => i + 1),
+        })),
+      },
+    ]);
+    expect(issueCodes(cut.answer)).toEqual([
+      ["/changes/0/categories", "invalid"],
+    ]);
+    const marked = await submitChange(roundTripDeck(), [
+      {
+        op: "set_chart_data",
+        slideId: S2,
+        shapeId: "4",
+        series: [{ index: 0, name: "Pipeline…[cut: 12 more characters]" }],
+      },
+    ]);
+    expect(issueCodes(marked.answer)).toEqual([
+      ["/changes/0/series/0/name", "invalid"],
+    ]);
+  });
+
   it("asks for whole lists where the categories change", async () => {
     const { answer } = await submitChange(roundTripDeck(), [
       {
