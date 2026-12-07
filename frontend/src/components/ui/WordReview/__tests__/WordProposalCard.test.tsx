@@ -104,7 +104,7 @@ describe("WordProposalCard", () => {
             kind: "field-result",
             ref: "b2",
             field: "REF",
-            old: "4.2",
+            excerpt: "4.2",
             proposed: "See section 3.2",
           },
           { kind: "tracked-change", ref: "b1", change: "delete" },
@@ -131,7 +131,7 @@ describe("WordProposalCard", () => {
           {
             kind: "chart",
             ref: "b2",
-            old: "Revenue by quarter",
+            excerpt: "Revenue by quarter",
             proposed: "Q3 revenue 238.6",
           },
         ]}

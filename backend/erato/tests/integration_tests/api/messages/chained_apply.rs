@@ -1143,7 +1143,7 @@ async fn a_receipt_with_nothing_to_apply_goes_on_without_an_apply_or_a_correctio
         pool,
         vec![submit("call_one", Some(false)), Step::Text("EXPLAINED")],
         vec![json!({"result":{"snapshot":"s1","nothing_to_apply":true,
-            "flags":[{"target":"chart","ref":"b2","proposed":"42"}]}})],
+            "flags":[{"kind":"chart","ref":"b2","proposed":"42"}]}})],
         Options::default(),
     )
     .await;

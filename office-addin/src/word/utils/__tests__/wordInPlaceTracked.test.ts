@@ -1151,7 +1151,7 @@ describe("Track Changes gates", { timeout: 60_000 }, () => {
       {
         kind: "tracked-change",
         ref: refOf(read, QUESTIONS),
-        old: QUESTIONS,
+        excerpt: QUESTIONS,
         change: "replace",
       },
     ]);

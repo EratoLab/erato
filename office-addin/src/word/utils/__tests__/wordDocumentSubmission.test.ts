@@ -201,7 +201,7 @@ describe("structured Word submissions", () => {
             kind: "field-result",
             ref: "b2",
             field: "REF",
-            old: "4.2",
+            excerpt: "4.2",
             proposed: "See section 3.2",
           },
         ],
@@ -263,7 +263,7 @@ describe("structured Word submissions", () => {
         kind: "field-update",
         ref: "b2",
         field: "REF",
-        old: "See section 4.2",
+        excerpt: "See section 4.2",
       },
     ]);
     expect(receipt.plan).toBeUndefined();

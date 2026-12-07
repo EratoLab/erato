@@ -206,7 +206,7 @@ export function wordStaleFieldFlags(
       kind: "field-update",
       ref: holder?.ref ?? "",
       field,
-      ...(text ? { old: text } : {}),
+      ...(text ? { excerpt: text } : {}),
     };
   });
 }

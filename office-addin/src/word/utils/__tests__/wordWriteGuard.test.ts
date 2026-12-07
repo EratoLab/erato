@@ -147,9 +147,9 @@ describe("the Word write guard", () => {
       {
         kind: "field-result",
         ref: "b2",
-        object: "field-1",
+        target: "field-1",
         field: "REF",
-        old: "4.2",
+        excerpt: "4.2",
         proposed: "See section 3.2 for the rollout.",
       },
     ]);
@@ -288,7 +288,7 @@ describe("the Word write guard", () => {
       {
         kind: "revision",
         ref: "b2",
-        old: "Budget is approved for 2027",
+        excerpt: "Budget is approved for 2027",
         proposed: "Budget is approved.",
       },
       { kind: "revision", ref: "b4", change: "delete" },
@@ -336,13 +336,13 @@ describe("the Word write guard", () => {
         snapshot,
       ).flags,
     ).toMatchObject([
-      { kind: "locked-control", object: "control-1", proposed: "C-2001" },
+      { kind: "locked-control", target: "control-1", proposed: "C-2001" },
     ]);
     const retyped = planOf(snapshot, [
       { kind: "replace", source: ["b1"], blocks: [text("n1", "C-2001")] },
     ]);
     expect(guardWordDocumentPlan(retyped, snapshot).flags).toMatchObject([
-      { kind: "locked-control", old: "Contract number" },
+      { kind: "locked-control", excerpt: "Contract number" },
     ]);
   });
 
@@ -377,7 +377,7 @@ describe("the Word write guard", () => {
         chart,
       ).flags,
     ).toMatchObject([
-      { kind: "chart", object: "drawing-1", old: "Revenue by quarter" },
+      { kind: "chart", target: "drawing-1", excerpt: "Revenue by quarter" },
     ]);
     const picture = handSnapshot(
       `<w:p><w:r><w:drawing><wp:inline><wp:extent cx="100" cy="100"/><wp:docPr id="2" name="Picture 2" descr="Q3 revenue 236.1"/><a:graphic><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture"><a:blip/></a:graphicData></a:graphic></wp:inline></w:drawing></w:r></w:p>`,
@@ -393,7 +393,7 @@ describe("the Word write guard", () => {
         picture,
       ).flags;
     expect(alt("Q3 revenue 238.6")).toMatchObject([
-      { kind: "chart", object: "image-1", proposed: "Q3 revenue 238.6" },
+      { kind: "chart", target: "image-1", proposed: "Q3 revenue 238.6" },
     ]);
     expect(alt("Revenue 236.1 in Q3")).toEqual([]);
   });
@@ -494,7 +494,7 @@ describe("a field result retyped through a deletion", () => {
         kind: "field-result",
         ref: "b2",
         field: "REF",
-        old: "4.2",
+        excerpt: "4.2",
         proposed: retyped,
       }),
       expect.objectContaining({ kind: "field-result", field: "PAGEREF" }),

@@ -336,7 +336,7 @@ describe("Word chats shown outside Word", () => {
               kind: "field-result",
               ref: "b2",
               field: "REF",
-              old: "4.2",
+              excerpt: "4.2",
               proposed: "See section 3.2",
             },
           ],

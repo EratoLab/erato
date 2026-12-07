@@ -284,9 +284,9 @@ export function guardWordDocumentPlan(
     flags.push({
       kind: hazard.kind,
       ref,
-      ...(hazard.target ? { object: hazard.target } : {}),
+      ...(hazard.target ? { target: hazard.target } : {}),
       ...(hazard.field ? { field: hazard.field } : {}),
-      ...(hazard.excerpt ? { old: hazard.excerpt } : {}),
+      ...(hazard.excerpt ? { excerpt: hazard.excerpt } : {}),
       ...extra,
     });
 
@@ -514,7 +514,7 @@ export function guardWordDocumentPlan(
   }
   const seen = new Set<string>();
   const unique = flags.filter((f) => {
-    const key = [f.kind, f.ref, f.object, f.field, f.change].join("\u0000");
+    const key = [f.kind, f.ref, f.target, f.field, f.change].join("\u0000");
     if (seen.has(key)) return false;
     seen.add(key);
     return true;
@@ -738,7 +738,7 @@ function guardInPlaceOnly(
     flags.push({
       kind,
       ref,
-      ...(text(ref) ? { old: text(ref) } : {}),
+      ...(text(ref) ? { excerpt: text(ref) } : {}),
       ...(change ? { change } : {}),
       ...(proposed ? { proposed: proposedText(proposed) } : {}),
     });

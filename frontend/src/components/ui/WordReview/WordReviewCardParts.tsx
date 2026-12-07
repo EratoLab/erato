@@ -269,7 +269,7 @@ const STORY_REF = /^story_(header|footer|footnote|endnote|comment)?/;
 
 /** Where a flag points, in words: what is there now, a story's kind or a generic place, never a ref. */
 function wordPlanFlagPlace(flag: WordPlanFlag): string {
-  if (flag.old) return `“${flag.old}”`;
+  if (flag.excerpt) return `“${flag.excerpt}”`;
   const story = STORY_REF.exec(flag.ref);
   if (story)
     return story[1]
@@ -398,7 +398,7 @@ export function WordCheckThis({ flags }: { flags: readonly WordPlanFlag[] }) {
     >
       <ul className="word-review__risks">
         {flags.map((flag, i) => (
-          <li key={`${flag.ref}:${flag.object ?? ""}:${i}`}>
+          <li key={`${flag.ref}:${flag.target ?? ""}:${i}`}>
             {wordPlanFlagLabel(flag)}
             {wordPlanFlagProposal(flag) && (
               <span className="block text-theme-fg-muted">
