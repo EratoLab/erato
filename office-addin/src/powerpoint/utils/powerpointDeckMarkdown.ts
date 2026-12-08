@@ -578,14 +578,16 @@ function notesLines(slide: DeckSlide, ctx: DeckRenderContext): string[] {
           `Speaker notes, chart data, SmartArt text and hidden flag of this slide: not read (${inlineDeckText(file.reason)})`,
         ];
   }
+  // "read-only" as in the measured layout: without it a cheaper model wrote notes 14 times in the
+  // benchmark (results-shipped.md). If the package ever offers set_notes, word this from the support.
   if (file.notes === null)
     return [
-      `Speaker notes [speaker_notes] ${at}: unknown (PowerPoint's slide export holds none; it may still have some)`,
+      `Speaker notes, read-only [speaker_notes] ${at}: unknown (PowerPoint's slide export holds none; it may still have some)`,
     ];
   if (!file.notes.trim()) return [];
   const saved = file.route === "file" && !file.current ? ", as last saved" : "";
   return [
-    `Speaker notes${saved} [speaker_notes] ${at}:`,
+    `Speaker notes${saved}, read-only [speaker_notes] ${at}:`,
     ...capTextBytes(file.notes, MAX_NOTES_BYTES)
       .split(/\r\n|\r|\n|\v/)
       .filter((line) => line.trim())

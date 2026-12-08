@@ -347,13 +347,13 @@ describe("rendering a slide", () => {
       saved: new Map(),
     });
     expect(renderSlideBlock(slide([], [], notes("One\nTwo")), ctx())).toContain(
-      "Speaker notes, as last saved [speaker_notes] {256/notes}:\n> One\n> Two",
+      "Speaker notes, as last saved, read-only [speaker_notes] {256/notes}:\n> One\n> Two",
     );
     expect(
       renderSlideBlock(slide([], [], notes("One", true)), ctx()),
-    ).toContain("Speaker notes [speaker_notes] {256/notes}:\n> One");
+    ).toContain("Speaker notes, read-only [speaker_notes] {256/notes}:\n> One");
     expect(renderSlideBlock(slide([], [], notes(null)), ctx())).toContain(
-      "Speaker notes [speaker_notes] {256/notes}: unknown",
+      "Speaker notes, read-only [speaker_notes] {256/notes}: unknown",
     );
     expect(renderSlideBlock(slide([], [], notes("")), ctx())).not.toContain(
       "Speaker notes",

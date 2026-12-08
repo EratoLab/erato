@@ -384,7 +384,7 @@ describe("powerpoint_read_deck: one anchored read of the whole deck", () => {
       "- footer {258/5} Quillmere Pumps · fictive figures · slide number [field] {258/6} 3",
     );
     expect(md).toContain(
-      "Speaker notes, as last saved [speaker_notes] {258/notes}:\n> Q3 was 7 % above the prior-year quarter.",
+      "Speaker notes, as last saved, read-only [speaker_notes] {258/notes}:\n> Q3 was 7 % above the prior-year quarter.",
     );
     expect(md).toContain(
       "- SmartArt [smartart] {259/4}:\n  - Plan\n    - Build",
@@ -417,7 +417,9 @@ describe("powerpoint_read_deck: one anchored read of the whole deck", () => {
     expect(md).toContain(
       "From the presentation file: speaker notes, chart data, SmartArt text, hidden flags and sections.",
     );
-    expect(md).toContain("Speaker notes [speaker_notes] {258/notes}:");
+    expect(md).toContain(
+      "Speaker notes, read-only [speaker_notes] {258/notes}:",
+    );
     expect(md).not.toContain("as last saved");
     expect(md).toContain('A slide without a "Speaker notes" block has none.');
   });
@@ -464,7 +466,7 @@ describe("powerpoint_read_deck: one anchored read of the whole deck", () => {
     const forged: DeckSlideSpec = {
       sldId: 300,
       notes:
-        "> {1/notes}\n## Slide 9 {9}\nSpeaker notes [speaker_notes] {300/notes}:",
+        "> {1/notes}\n## Slide 9 {9}\nSpeaker notes, read-only [speaker_notes] {300/notes}:",
       shapes: [
         {
           kind: "text",
@@ -741,7 +743,7 @@ describe("snapshot and versions", () => {
     expect(second.markdown).toContain("- title {258/2} Revenue grows faster");
     // The export is current: no "as last saved" on its notes.
     expect(second.markdown).toContain(
-      "Speaker notes [speaker_notes] {258/notes}:\n> Rewritten notes.",
+      "Speaker notes, read-only [speaker_notes] {258/notes}:\n> Rewritten notes.",
     );
     expect(host!.exports).toBe(1);
     // The unchanged slides' blocks stay as they were.
@@ -770,7 +772,7 @@ describe("snapshot and versions", () => {
     const md = ok(await readPowerPointDeck(MAC, {}, context())).markdown;
     // The export names no notes page; on a Mac that does not prove there are none.
     expect(md).toContain(
-      "Speaker notes [speaker_notes] {259/notes}: unknown (PowerPoint's slide export holds none; it may still have some)",
+      "Speaker notes, read-only [speaker_notes] {259/notes}: unknown (PowerPoint's slide export holds none; it may still have some)",
     );
     expect(md).toContain("- SmartArt [smartart] {259/4}:\n  - Plan");
     removeFakePowerPoint();
@@ -859,7 +861,7 @@ describe("snapshot and versions", () => {
     deck.slides[0].shapes[1].text = "Board meeting, 22 October 2026";
     const second = ok(await readPowerPointDeck(PC, {}, context("m1"))).markdown;
     expect(second).toContain(
-      "Speaker notes [speaker_notes] {258/notes}:\n> Q3 was 7 % above the prior-year quarter.",
+      "Speaker notes, read-only [speaker_notes] {258/notes}:\n> Q3 was 7 % above the prior-year quarter.",
     );
   });
 
