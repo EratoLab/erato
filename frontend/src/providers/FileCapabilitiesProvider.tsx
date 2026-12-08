@@ -7,6 +7,11 @@ import type { FileCapability } from "@/lib/generated/v1betaApi/v1betaApiSchemas"
 interface FileCapabilitiesContextType {
   capabilities: FileCapability[];
   isLoading: boolean;
+  /**
+   * The answer has come. Unlike `!isLoading` it stays false while the request
+   * waits for the network, when nothing is known about the types yet.
+   */
+  isLoaded?: boolean;
   error: unknown;
 }
 
@@ -36,9 +41,10 @@ export function FileCapabilitiesProvider({
     () => ({
       capabilities,
       isLoading,
+      isLoaded: data !== undefined,
       error,
     }),
-    [capabilities, isLoading, error],
+    [capabilities, isLoading, data, error],
   );
 
   return (
