@@ -2450,6 +2450,11 @@ msgid "chat.facets.loadError"
 msgstr "Failed to load tools for this workspace."
 
 #. js-lingui-explicit-id
+#: src/components/ui/Chat/ChatInput.tsx
+msgid "chat.facets.loadErrorSendWaits"
+msgstr "Failed to load tools for this workspace. You can send once they load."
+
+#. js-lingui-explicit-id
 #: src/components/ui/Chat/ComposerToolChips.tsx
 #: src/components/ui/Chat/FacetSelector.tsx
 msgid "chat.facetSelector.deselectFacet.title"
@@ -3509,6 +3514,11 @@ msgid "chat.messageEditor.submit"
 msgstr "Submit"
 
 #. js-lingui-explicit-id
+#: src/components/ui/Chat/ChatInput.tsx
+msgid "chat.models.loadErrorSendWaits"
+msgstr "Failed to load the models. You can send once they load."
+
+#. js-lingui-explicit-id
 #: src/components/ui/Assistant/AssistantWelcomeScreen.tsx
 #: src/components/ui/Chat/DelegatedRunsSection.tsx
 #: src/pages/ScheduledItemFormPage.tsx
@@ -3520,6 +3530,11 @@ msgstr "New Chat"
 #: src/utils/chatSendErrorMessage.ts
 msgid "chat.send.error.actionFacetArgTooLarge"
 msgstr "This draft is too long for the AI to process ({actualKb} KB / {maxKb} KB max). Try shortening it, or select only the new portion of your reply and use the rewrite action."
+
+#. js-lingui-explicit-id
+#: src/components/ui/Chat/ChatInput.tsx
+msgid "chat.sendEssentials.retry"
+msgstr "Retry"
 
 #. js-lingui-explicit-id
 #: src/components/ui/Chat/Chat.tsx

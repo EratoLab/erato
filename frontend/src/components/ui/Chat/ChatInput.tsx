@@ -861,6 +861,9 @@ export const ChatInput = ({
     setSelectedModel: setInternalSelectedModel,
     isSelectionReady: internalIsSelectionReady,
     isModelsLoading,
+    isModelsLoaded,
+    modelsError,
+    refetchModels,
   } = useActiveModelSelection({
     initialModel,
   });
@@ -1202,6 +1205,7 @@ export const ChatInput = ({
     data: facetsData,
     error: facetsError,
     isLoading: isFacetsLoading,
+    refetch: refetchFacets,
   } = useFacets({});
   // A send needs the tools: a covering app's start waits for them.
   useStartHold("facets", isFacetsLoading);
@@ -1209,6 +1213,16 @@ export const ChatInput = ({
   const fileFetchOptionsRef = useRef(fileFetchOptions);
   const availableFacets = useMemo(() => facetsData?.facets ?? [], [facetsData]);
   const globalFacetSettings = facetsData?.global_facet_settings;
+
+  // A send waits for the models and the tools. Without them it would go out
+  // with the server's first model and no tools, and say nothing of it. Typing
+  // goes on meanwhile; a list that failed shows its error with a retry. An
+  // empty list of models is an answer: the server picks, as before.
+  const modelsReady =
+    isSelectionReady || (isModelsLoaded && availableModels.length === 0);
+  const facetsReady = facetsData !== undefined;
+  const sendEssentialsReady = modelsReady && facetsReady;
+  const modelsFailed = !modelsReady && Boolean(modelsError);
 
   const [selectedFacetIds, setSelectedFacetIds] = useState<string[]>([]);
 
@@ -2299,6 +2313,7 @@ export const ChatInput = ({
       isPendingResponse ||
       compaction.isPending ||
       // Refused before the handler clears the draft, so it survives.
+      !sendEssentialsReady ||
       isComposerBlocked ||
       hasIncompleteAudioTranscription ||
       isDictating ||
@@ -3126,6 +3141,7 @@ export const ChatInput = ({
   // Use isPendingResponse instead of isStreaming to disable immediately when send is clicked
   const canSendMessage =
     (message.trim() || attachedFiles.length > 0) &&
+    sendEssentialsReady &&
     !isLoading &&
     !isPendingResponse &&
     !disabled &&
@@ -4214,10 +4230,55 @@ export const ChatInput = ({
     id: "chat.audio_failed",
     message: "Audio unavailable. Your text response is still available.",
   });
-  const facetsErrorText = t({
-    id: "chat.facets.loadError",
-    message: "Failed to load tools for this workspace.",
+  // Tools that came once and failed to refresh hold no send.
+  const facetsErrorText = !facetsReady
+    ? t({
+        id: "chat.facets.loadErrorSendWaits",
+        message:
+          "Failed to load tools for this workspace. You can send once they load.",
+      })
+    : t({
+        id: "chat.facets.loadError",
+        message: "Failed to load tools for this workspace.",
+      });
+  const modelsErrorText = t({
+    id: "chat.models.loadErrorSendWaits",
+    message: "Failed to load the models. You can send once they load.",
   });
+  const retryLoadLabel = t({
+    id: "chat.sendEssentials.retry",
+    message: "Retry",
+  });
+  const retryModels = () => refetchModels();
+  const retryFacets = () => void refetchFacets();
+  /* eslint-disable lingui/no-unlocalized-strings -- the notices' ids */
+  const essentialsNotices: ComposerNotice[] = [
+    ...(modelsFailed
+      ? [
+          {
+            id: "modelsError",
+            tone: "error" as const,
+            text: modelsErrorText,
+            actions: [
+              { id: "retry", label: retryLoadLabel, onSelect: retryModels },
+            ],
+          },
+        ]
+      : []),
+    ...(facetsError
+      ? [
+          {
+            id: "facetsError",
+            tone: "error" as const,
+            text: facetsErrorText,
+            actions: [
+              { id: "retry", label: retryLoadLabel, onSelect: retryFacets },
+            ],
+          },
+        ]
+      : []),
+  ];
+  /* eslint-enable lingui/no-unlocalized-strings */
   const speechShown = isAudioMode && speechEnabled;
   const canSendNow = Boolean(canSendMessage) && !isSendDisabled;
   const dictationDisabled =
@@ -4272,9 +4333,7 @@ export const ChatInput = ({
           },
         ]
       : []),
-    ...(facetsError
-      ? [{ id: "facetsError", tone: "error" as const, text: facetsErrorText }]
-      : []),
+    ...essentialsNotices,
     // A warning that tells one and has no place above goes last, not lost.
     ...Object.entries(reportedNotices).flatMap(([source, notice]) =>
       notice && !PLACED_NOTICES.has(source) ? [notice] : [],
@@ -5329,11 +5388,26 @@ export const ChatInput = ({
               )}
             </div>
           </div>
-          {facetsError && (
-            <Alert type="error" className="mb-1">
-              {facetsErrorText}
+          {essentialsNotices.map((notice) => (
+            <Alert
+              key={notice.id}
+              type="error"
+              className="mb-1"
+              action={notice.actions?.map((action) => (
+                <Button
+                  key={action.id}
+                  type="button"
+                  variant="secondary"
+                  size="sm"
+                  onClick={action.onSelect}
+                >
+                  {action.label}
+                </Button>
+              ))}
+            >
+              {notice.text}
             </Alert>
-          )}
+          ))}
         </div>
       </form>
       {/* The picker leaves the caret in the field, so nothing else tells a

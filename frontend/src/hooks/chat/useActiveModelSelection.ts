@@ -23,10 +23,17 @@ export function useActiveModelSelection({
 }: UseActiveModelSelectionParams = {}) {
   // Fetch available models
   const {
-    data: availableModels = [],
+    data: modelsData,
     isLoading: isModelsLoading,
     error: modelsError,
+    refetch,
   } = useAvailableModels({});
+  const availableModels = useMemo(() => modelsData ?? [], [modelsData]);
+  // Kept through a failed refetch: a list that came once still counts.
+  const isModelsLoaded = modelsData !== undefined;
+  const refetchModels = useCallback(() => {
+    void refetch();
+  }, [refetch]);
   const { profile, isLoading: isProfileLoading } = useProfile();
 
   // Local selection state
@@ -119,7 +126,12 @@ export function useActiveModelSelection({
 
     // States
     isModelsLoading,
+    /** The list has come in once: an empty one is an answer too. */
+    isModelsLoaded,
     modelsError,
     isSelectionReady,
+
+    /** Asks for the list again, e.g. after it failed to load. */
+    refetchModels,
   };
 }

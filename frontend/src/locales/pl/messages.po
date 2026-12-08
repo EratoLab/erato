@@ -2450,6 +2450,11 @@ msgid "chat.facets.loadError"
 msgstr "Nie udało się załadować narzędzi dla tego obszaru roboczego."
 
 #. js-lingui-explicit-id
+#: src/components/ui/Chat/ChatInput.tsx
+msgid "chat.facets.loadErrorSendWaits"
+msgstr "Nie udało się załadować narzędzi dla tego obszaru roboczego. Wysyłanie będzie możliwe po ich załadowaniu."
+
+#. js-lingui-explicit-id
 #: src/components/ui/Chat/ComposerToolChips.tsx
 #: src/components/ui/Chat/FacetSelector.tsx
 msgid "chat.facetSelector.deselectFacet.title"
@@ -3509,6 +3514,11 @@ msgid "chat.messageEditor.submit"
 msgstr "Wyślij"
 
 #. js-lingui-explicit-id
+#: src/components/ui/Chat/ChatInput.tsx
+msgid "chat.models.loadErrorSendWaits"
+msgstr "Nie udało się załadować modeli. Wysyłanie będzie możliwe po ich załadowaniu."
+
+#. js-lingui-explicit-id
 #: src/components/ui/Assistant/AssistantWelcomeScreen.tsx
 #: src/components/ui/Chat/DelegatedRunsSection.tsx
 #: src/pages/ScheduledItemFormPage.tsx
@@ -3520,6 +3530,11 @@ msgstr "Nowy Czat"
 #: src/utils/chatSendErrorMessage.ts
 msgid "chat.send.error.actionFacetArgTooLarge"
 msgstr "Ta wersja robocza jest zbyt długa, aby AI mogła ją przetworzyć ({actualKb} KB / {maxKb} KB maks.). Skróć ją lub zaznacz tylko nową część swojej odpowiedzi i użyj akcji przepisywania."
+
+#. js-lingui-explicit-id
+#: src/components/ui/Chat/ChatInput.tsx
+msgid "chat.sendEssentials.retry"
+msgstr "Spróbuj ponownie"
 
 #. js-lingui-explicit-id
 #: src/components/ui/Chat/Chat.tsx

@@ -407,15 +407,18 @@ vi.mock("../Feedback/Alert", () => ({
     dismissible,
     onDismiss,
     geometryVariant: _geometryVariant,
+    action,
     ...props
   }: {
     children: ReactNode;
     dismissible?: boolean;
     onDismiss?: () => void;
     geometryVariant?: string;
+    action?: ReactNode;
   } & HTMLAttributes<HTMLDivElement>) => (
-    <div {...props}>
+    <div data-ui="alert" {...props}>
       {children}
+      {action}
       {dismissible && onDismiss && (
         <button type="button" aria-label="Dismiss" onClick={onDismiss}>
           dismiss
@@ -705,6 +708,198 @@ describe("ChatInput", () => {
     });
     view.rerender(ui());
     expect(startHolds()).toEqual([]);
+  });
+
+  describe("a send waits for the models and the tools", () => {
+    const model = { chat_provider_id: "model-a", model_display_name: "A" };
+    const loadedModels = {
+      availableModels: [model],
+      selectedModel: model,
+      setSelectedModel: vi.fn(),
+      isSelectionReady: true,
+      isModelsLoading: false,
+      isModelsLoaded: true,
+      modelsError: null,
+      refetchModels: vi.fn(),
+    };
+    const loadingModels = {
+      ...loadedModels,
+      availableModels: [],
+      selectedModel: null,
+      isSelectionReady: false,
+      isModelsLoading: true,
+      isModelsLoaded: false,
+    };
+    const loadedFacets = {
+      data: { facets: [], global_facet_settings: undefined },
+      error: null,
+      isLoading: false,
+      refetch: vi.fn(),
+    };
+    const loadingFacets = {
+      ...loadedFacets,
+      data: undefined,
+      isLoading: true,
+    };
+
+    const renderComposer = async () => {
+      // A submit that goes unless the composer says it is busy or disabled.
+      mockUseChatInputHandlers.mockReturnValue({
+        attachedFiles: [],
+        fileError: null,
+        setFileError: vi.fn(),
+        handleFilesUploaded: vi.fn(),
+        handleRemoveFile: vi.fn(),
+        handleRemoveAllFiles: vi.fn(),
+        setAttachedFiles: vi.fn(),
+        createSubmitHandler:
+          (
+            message: string,
+            _files: unknown,
+            send: (text: string) => void,
+            busy: boolean,
+            disabled: boolean,
+            clear: () => void,
+          ) =>
+          (event: FormEvent) => {
+            event.preventDefault();
+            if (busy || disabled) return;
+            send(message.trim());
+            clear();
+          },
+      });
+      const onSendMessage = vi.fn();
+      const queryClient = new QueryClient({
+        defaultOptions: { queries: { retry: false } },
+      });
+      const { i18n } = await import("@lingui/core");
+      const ui = () => (
+        <QueryClientProvider client={queryClient}>
+          <I18nProvider i18n={i18n}>
+            <ChatInput onSendMessage={onSendMessage} />
+          </I18nProvider>
+        </QueryClientProvider>
+      );
+      const view = render(ui());
+      const field = screen.getByPlaceholderText("Type a message...");
+      fireEvent.change(field, { target: { value: "Hello" } });
+      return {
+        ...view,
+        field,
+        onSendMessage,
+        rerender: () => view.rerender(ui()),
+        send: () => fireEvent.submit(field.closest("form")!),
+        sendButton: () => screen.getByTestId("chat-input-send-message"),
+      };
+    };
+
+    it("keeps send off while they load, lets the person type, and sends with them once in", async () => {
+      mockUseActiveModelSelection.mockReturnValue(loadingModels);
+      mockUseFacets.mockReturnValue(loadingFacets);
+      const composer = await renderComposer();
+
+      expect(composer.field).toHaveValue("Hello");
+      expect(composer.sendButton()).toBeDisabled();
+      composer.send();
+      expect(composer.onSendMessage).not.toHaveBeenCalled();
+      expect(composer.field).toHaveValue("Hello");
+
+      // The models alone are not enough: the tools would go as none.
+      mockUseActiveModelSelection.mockReturnValue(loadedModels);
+      composer.rerender();
+      expect(composer.sendButton()).toBeDisabled();
+
+      mockUseFacets.mockReturnValue(loadedFacets);
+      composer.rerender();
+      expect(composer.sendButton()).toBeEnabled();
+      composer.send();
+      expect(composer.onSendMessage).toHaveBeenCalledWith(
+        "Hello",
+        undefined,
+        "model-a",
+        [],
+        [],
+      );
+    });
+
+    it("waits for a model to be chosen, not only for the list", async () => {
+      mockUseActiveModelSelection.mockReturnValue({
+        ...loadedModels,
+        selectedModel: null,
+        isSelectionReady: false,
+      });
+      mockUseFacets.mockReturnValue(loadedFacets);
+      const composer = await renderComposer();
+
+      expect(composer.sendButton()).toBeDisabled();
+    });
+
+    it("sends when the models came as an empty list, as before", async () => {
+      mockUseActiveModelSelection.mockReturnValue({
+        ...loadedModels,
+        availableModels: [],
+        selectedModel: null,
+        isSelectionReady: false,
+      });
+      mockUseFacets.mockReturnValue(loadedFacets);
+      const composer = await renderComposer();
+
+      expect(composer.sendButton()).toBeEnabled();
+    });
+
+    it("shows the models' error with a retry and keeps send off", async () => {
+      const refetchModels = vi.fn();
+      mockUseActiveModelSelection.mockReturnValue({
+        ...loadingModels,
+        isModelsLoading: false,
+        modelsError: new Error("down"),
+        refetchModels,
+      });
+      mockUseFacets.mockReturnValue(loadedFacets);
+      const composer = await renderComposer();
+
+      const alert = screen
+        .getByText("Failed to load the models. You can send once they load.")
+        .closest<HTMLElement>('[data-ui="alert"]')!;
+      expect(composer.sendButton()).toBeDisabled();
+      fireEvent.click(within(alert).getByRole("button", { name: "Retry" }));
+      expect(refetchModels).toHaveBeenCalledTimes(1);
+    });
+
+    it("shows the tools' error with a retry and keeps send off", async () => {
+      const refetch = vi.fn().mockResolvedValue({});
+      mockUseActiveModelSelection.mockReturnValue(loadedModels);
+      mockUseFacets.mockReturnValue({
+        ...loadingFacets,
+        isLoading: false,
+        error: new Error("down"),
+        refetch,
+      });
+      const composer = await renderComposer();
+
+      const alert = screen
+        .getByText(
+          "Failed to load tools for this workspace. You can send once they load.",
+        )
+        .closest<HTMLElement>('[data-ui="alert"]')!;
+      expect(composer.sendButton()).toBeDisabled();
+      fireEvent.click(within(alert).getByRole("button", { name: "Retry" }));
+      expect(refetch).toHaveBeenCalledTimes(1);
+    });
+
+    it("still sends with tools that came once when a later refresh failed", async () => {
+      mockUseActiveModelSelection.mockReturnValue(loadedModels);
+      mockUseFacets.mockReturnValue({
+        ...loadedFacets,
+        error: new Error("down"),
+      });
+      const composer = await renderComposer();
+
+      expect(
+        screen.getByText("Failed to load tools for this workspace."),
+      ).toBeInTheDocument();
+      expect(composer.sendButton()).toBeEnabled();
+    });
   });
 
   it("clears the shared upload error when the file error alert is dismissed", async () => {
@@ -1516,16 +1711,8 @@ describe("ChatInput", () => {
       availableModels = models,
       audioMode,
       centered,
-    }: {
-      touch: boolean;
-      enforceTools?: boolean;
-      availableModels?: typeof models;
-      audioMode?: boolean;
-      centered?: boolean;
-    }) => {
-      mockUseIsMobile.mockReturnValue(true);
-      mockUseIsNarrowTouchScreen.mockReturnValue(touch);
-      mockUseFacets.mockReturnValue({
+      selectionReady = true,
+      facets = {
         data: {
           facets: [
             { id: "search", display_name: "Search", default_enabled: true },
@@ -1534,7 +1721,20 @@ describe("ChatInput", () => {
           global_facet_settings: undefined,
         },
         error: null,
-      });
+      },
+    }: {
+      touch: boolean;
+      enforceTools?: boolean;
+      availableModels?: typeof models;
+      audioMode?: boolean;
+      centered?: boolean;
+      selectionReady?: boolean;
+      /** What `useFacets` answers. */
+      facets?: object;
+    }) => {
+      mockUseIsMobile.mockReturnValue(true);
+      mockUseIsNarrowTouchScreen.mockReturnValue(touch);
+      mockUseFacets.mockReturnValue(facets);
       const onModelChange = vi.fn();
       const queryClient = new QueryClient({
         defaultOptions: { queries: { retry: false } },
@@ -1548,7 +1748,7 @@ describe("ChatInput", () => {
               controlledAvailableModels={availableModels}
               controlledSelectedModel={availableModels[0]}
               onControlledSelectedModelChange={onModelChange as never}
-              controlledIsModelSelectionReady
+              controlledIsModelSelectionReady={selectionReady}
               enforceSelectedFacetIds={enforceTools}
               controlledIsAudioMode={inAudioMode}
               onControlledIsAudioModeChange={
@@ -1627,6 +1827,76 @@ describe("ChatInput", () => {
         ),
       );
       expect(startHolds()).toEqual([]);
+    });
+
+    it("keeps the app's bar's send off while the models failed to load, with a retry", async () => {
+      const refetchModels = vi.fn();
+      mockUseActiveModelSelection.mockReturnValue({
+        availableModels: [],
+        selectedModel: null,
+        setSelectedModel: vi.fn(),
+        isSelectionReady: false,
+        isModelsLoading: false,
+        isModelsLoaded: false,
+        modelsError: new Error("down"),
+        refetchModels,
+      });
+      const request = installHostShell(
+        { composerBar: 1, systemMenus: 1 },
+        shellAnswers({
+          "composerBar.set": { set: true },
+          "composerBar.setText": { set: true },
+          "composerBar.hide": null,
+        }),
+      );
+      onTestFinished(removeHostShell);
+      await renderPhoneComposer({ touch: true, selectionReady: false });
+      const { composerBar } = mockChatInputAddControls.mock.calls.at(
+        -1,
+      )?.[0] as { composerBar?: { onAddMenu: (add: unknown) => void } };
+      act(() =>
+        composerBar?.onAddMenu({
+          menu: ADD_MENU_FIXTURES.tools,
+          entries: describeAddMenu(ADD_MENU_FIXTURES.tools),
+          busy: false,
+          disabled: false,
+          choose: vi.fn(),
+          toggle: vi.fn(),
+        }),
+      );
+      act(() =>
+        emitHostShellEvent("composerBar.text", {
+          text: "Hello",
+          selection: { start: 5, end: 5 },
+        }),
+      );
+      type Bar = {
+        buttons: { kind: string; disabled?: boolean }[];
+        notices?: { id: string; actions?: { id: string }[] }[];
+      };
+      const lastBar = () =>
+        request.mock.calls
+          .filter(([method]) => method === "composerBar.set")
+          .at(-1)?.[1] as Bar | undefined;
+      await waitFor(() =>
+        expect(lastBar()?.notices).toContainEqual(
+          expect.objectContaining({
+            id: "modelsError",
+            actions: [expect.objectContaining({ id: "retry" })],
+          }),
+        ),
+      );
+      expect(
+        lastBar()?.buttons.find((button) => button.kind === "send"),
+      ).toMatchObject({ disabled: true });
+
+      act(() =>
+        emitHostShellEvent("composerBar.noticeAction", {
+          noticeId: "modelsError",
+          actionId: "retry",
+        }),
+      );
+      expect(refetchModels).toHaveBeenCalledTimes(1);
     });
 
     it("hands the composer to an app's bar that offers one, keeping the page's in its place", async () => {
