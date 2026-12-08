@@ -328,6 +328,32 @@ describe("AssistantChatSpacePage", () => {
     expect(useGetChatAssistant).toHaveBeenCalledWith(skipToken);
   });
 
+  it("keeps the assistant shown when asking again fails for another reason", () => {
+    (useGetAssistant as Mock).mockReturnValue({
+      data: assistant,
+      error: null,
+      isError: false,
+      isLoading: false,
+      isFetching: true,
+      isFetchedAfterMount: false,
+    });
+    const view = renderPage("/a/assistant-1");
+    expect(screen.getByTestId("chat")).toBeInTheDocument();
+
+    // The retries are spent on a server error: the page in use stays.
+    (useGetAssistant as Mock).mockReturnValue({
+      data: assistant,
+      error: { status: 500 },
+      isError: true,
+      isLoading: false,
+      isFetching: false,
+      isFetchedAfterMount: true,
+    });
+    view.rerenderPage();
+    expect(screen.getByTestId("chat")).toBeInTheDocument();
+    expect(screen.queryByTestId("alert")).not.toBeInTheDocument();
+  });
+
   it("shows an error when the assistant landing page cannot load the assistant", () => {
     (useGetAssistant as Mock).mockReturnValue({
       data: undefined,

@@ -237,8 +237,10 @@ export default function AssistantChatSpacePage() {
     );
   }
 
-  // Error state
-  if (assistantError || !assistant) {
+  // Error state. An assistant already shown stays when asking again fails
+  // for a reason other than its being gone (a dropped connection, a server
+  // error): the person may be typing or in a first turn in it.
+  if (!assistant || assistantError?.status === 404) {
     return (
       <div className="flex size-full flex-col">
         <div className="flex flex-1 items-center justify-center p-6">
