@@ -177,12 +177,15 @@ function liveActivityLabel(
       }),
     };
   }
+  // A reasoning section names itself; "Thinking…" only covers the waits.
+  if (latest?.kind === "reasoning" && !maskReasoningText) {
+    const latestLine = latest.segment.title;
+    return {
+      label: t({ id: "trace.header.current_step", message: `${latestLine}…` }),
+    };
+  }
   return {
     label: t({ id: "trace.thinking.placeholder", message: "Thinking…" }),
-    detail:
-      latest?.kind === "reasoning" && !maskReasoningText
-        ? latest.segment.title
-        : undefined,
   };
 }
 

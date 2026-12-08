@@ -513,10 +513,8 @@ describe("Trace — live header in compact mode", () => {
     );
 
     live([plan, search("success"), check]);
-    expect(header()).toHaveAccessibleName("Thinking…");
-    expect(screen.getByTestId("trace-live-detail")).toHaveTextContent(
-      "Checking the mails",
-    );
+    expect(header()).toHaveAccessibleName("Checking the mails…");
+    expect(screen.queryByTestId("trace-live-detail")).toBeNull();
     expect(screen.getByTestId("trace-live-counts")).toHaveTextContent(
       /3 steps/,
     );
@@ -532,6 +530,13 @@ describe("Trace — live header in compact mode", () => {
       call("b", { status: "in_progress", tool_name: "get_sidecar_document" }),
     ]);
     expect(header()).toHaveAccessibleName("Get sidecar document…");
+    expect(screen.getByTestId("trace-live-counts")).toHaveTextContent(
+      /4 steps/,
+    );
+
+    // Between steps, while nothing streams yet, it is waiting on the model.
+    live([plan, search("success"), check, call("b")]);
+    expect(header()).toHaveAccessibleName("Thinking…");
     expect(screen.getByTestId("trace-live-counts")).toHaveTextContent(
       /4 steps/,
     );
