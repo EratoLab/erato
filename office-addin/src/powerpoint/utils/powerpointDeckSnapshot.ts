@@ -17,6 +17,7 @@ import {
   withPresentationFile,
 } from "./powerpointFile";
 import { FILE_UNMODELED, fileMismatch } from "./powerpointFileContent";
+import { holdDeckFile } from "./powerpointHeldDeckFile";
 import {
   missingSlideParts,
   pptxShapesById,
@@ -127,7 +128,11 @@ interface SlideRef {
 export interface DeckFileReader {
   key: string;
   read(zip: OfficeZip, list: PptxSlideEntry[]): Promise<unknown>;
-  header?(value: unknown): string | null;
+  /** `common` the footer and date the header names as on most slides. */
+  header?(
+    value: unknown,
+    common: { footer: string | null; date: string | null },
+  ): string | null;
 }
 
 export interface DeckSnapshot {
@@ -671,7 +676,7 @@ function finish(
     common: render.common,
     extraLines: (input.readers ?? []).flatMap((reader) => {
       if (!reader.header || !parts.extras.has(reader.key)) return [];
-      const line = reader.header(parts.extras.get(reader.key));
+      const line = reader.header(parts.extras.get(reader.key), render.common);
       return line ? [line] : [];
     }),
     profile,
@@ -935,12 +940,24 @@ let builds = 0;
 
 export function forgetDeckSnapshotForTests(): void {
   cached = null;
+  holdDeckFile(null);
   queue = Promise.resolve();
 }
 
-/** Keeps `snapshot` for the request's later calls; the write path resolves its short ids by it. */
+/**
+ * Keeps `snapshot` for the request's later calls; the write path resolves its short ids by it, and
+ * the overview takes what its file readers gave.
+ */
 function hold(snapshot: DeckSnapshot): void {
   cached = snapshot;
+  holdDeckFile({
+    messageId: snapshot.messageId,
+    support: snapshot.support,
+    values: snapshot.extras,
+    current: () =>
+      snapshot.identity === currentPowerPointIdentity() &&
+      snapshot.version === deckVersion(),
+  });
   noteDeckReadSlides(
     snapshot.identity,
     snapshot.order.map((ref) => ref.id),
@@ -949,7 +966,9 @@ function hold(snapshot: DeckSnapshot): void {
 
 /** Drops the held snapshot if it is `key`: a read that overlapped a write must not be served again. */
 export function forgetDeckSnapshot(key: string): void {
-  if (cached?.key === key) cached = null;
+  if (cached?.key !== key) return;
+  cached = null;
+  holdDeckFile(null);
 }
 
 export interface DeckSnapshotResult {

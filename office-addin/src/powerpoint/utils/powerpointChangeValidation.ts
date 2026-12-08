@@ -197,6 +197,8 @@ export interface DraftFile {
   layouts: (PptxSlideLayoutRef | null)[];
   /** Each slide's placeholder types (Office.js wording); null where the slide could not be read. */
   placeholders: (string[] | null)[];
+  /** Each slide's footer text; null where it has no footer or could not be read. */
+  footers?: (string | null)[];
   /** Each slide's text placeholders with their own size and box; null where not read. */
   texts?: (FileText[] | null)[];
 }
@@ -265,6 +267,7 @@ export async function checkGeneratedFile(
     const layouts = await readPptxSlideLayouts(zip, parts).catch(() => []);
     const titles: string[] = [];
     const placeholders: (string[] | null)[] = [];
+    const footers: (string | null)[] = [];
     const texts: (FileText[] | null)[] = [];
     for (const part of parts) {
       const slide = await readPptxSlide(zip, part).catch(() => null);
@@ -303,12 +306,9 @@ export async function checkGeneratedFile(
             )
           : null,
       );
-      placeholders.push(
-        await readPptxSlidePlaceholders(zip, part).then(
-          (list) => list.map(({ type }) => type),
-          () => null,
-        ),
-      );
+      const own = await readPptxSlidePlaceholders(zip, part).catch(() => null);
+      placeholders.push(own && own.map(({ type }) => type));
+      footers.push(own?.find(({ type }) => type === "Footer")?.text ?? null);
     }
     return {
       ok: true,
@@ -322,6 +322,7 @@ export async function checkGeneratedFile(
         slideSize,
         layouts,
         placeholders,
+        footers,
         texts,
       },
     };

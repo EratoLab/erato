@@ -1,8 +1,17 @@
-import { footerDecision, packageFooter } from "./powerpointFooterRule";
+import {
+  deckFooter,
+  footerDecision,
+  hiddenOnlyFooters,
+  packageFooter,
+  sampleTexts,
+} from "./powerpointFooterRule";
+import { powerpointLimit } from "./powerpointLimits";
 import {
   layoutTwin,
+  readPptxFooterPart,
+  readPptxHiddenSlides,
   readPptxLayouts,
-  readPptxSlidePlaceholders,
+  readPptxSlideSummary,
 } from "./powerpointPackage";
 import { escapeXml } from "../../utils/escapeXml";
 import {
@@ -17,9 +26,17 @@ import {
 } from "../../utils/officeXml";
 import { writeOfficeZip } from "../../utils/officeZipWriter";
 
-import type { FooterDecision, SlideFooter } from "./powerpointFooterRule";
+import type {
+  DeckFooter,
+  FooterDecision,
+  SlideFooter,
+} from "./powerpointFooterRule";
 import type { Box } from "./powerpointLayoutFrame";
-import type { PptxLayoutTwin } from "./powerpointPackage";
+import type {
+  PptxFooterPart,
+  PptxLayoutTwin,
+  PptxSlidePlaceholder,
+} from "./powerpointPackage";
 import type { OfficeZip } from "../../utils/officeZipReader";
 
 const P = "http://schemas.openxmlformats.org/presentationml/2006/main";
@@ -33,8 +50,8 @@ const HDPHOTO =
   "http://schemas.microsoft.com/office/2007/relationships/hdphoto";
 
 const MAX_XML_PART_BYTES = 16 * 1024 * 1024;
-/** Slides whose footer is read for the declared footer, from the start of the deck. */
-const MAX_FOOTER_SLIDES = 200;
+/** Slides per master whose footers are read, hidden ones too, from the start of the deck. */
+export const MAX_FOOTER_SLIDES = 200;
 const XML_HEAD = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\r\n';
 
 const TYPES = {
@@ -158,22 +175,6 @@ async function readRels(zip: OfficeZip, part: string): Promise<Relationship[]> {
   });
 }
 
-const placeholderType = (shape: Element) => {
-  const nv = Array.from(shape.children).find((c) =>
-    c.localName.startsWith("nv"),
-  );
-  const ph = child(child(nv, P, "nvPr"), P, "ph");
-  return ph ? (ph.getAttribute("type") ?? "obj") : null;
-};
-
-const spTree = (root: Element) => child(child(root, P, "cSld"), P, "spTree");
-
-/** Every p:sp of a shape tree, inside groups too. */
-function allShapes(root: Element): Element[] {
-  const tree = spTree(root);
-  return tree ? Array.from(tree.getElementsByTagNameNS(P, "sp")) : [];
-}
-
 export interface TemplateLayout {
   part: string;
   /** p:sldLayoutId/@id, the number before "#" in an Office.js layout id. */
@@ -191,8 +192,13 @@ export interface TemplateFileBuild {
   mediaReplaced: { part: string; bytes: number }[];
   /** The footer handed to the design tools as `deck.footer`. */
   footer: string | null;
-  footerDecision: FooterDecision;
+  masterFooter: MasterFooter;
 }
+
+/** The custom properties the design tools read the deck's footer from. */
+export const FOOTER_PROPERTY = "deck.footer";
+export const HIDDEN_FOOTERS_PROPERTY = "deck.footer.hidden";
+const MAX_HIDDEN_FOOTERS = 50;
 
 export interface TemplateFileLimits {
   maxPictureBytes: number;
@@ -256,15 +262,97 @@ async function masterLayouts(
   return layouts;
 }
 
-/** The footers of the master's first slides whose layout has a footer placeholder, in deck order. */
-async function slideFooters(
+/** What a master's slides and layouts in the file say about the footer of the deck's slides. */
+export interface MasterFooter {
+  decision: FooterDecision;
+  footer: DeckFooter;
+  /** The date the visible slides show, decided as the footer is. */
+  date: FooterDecision;
+  /** The layouts' and the master's own footer texts that no visible slide shows (`sampleTexts`). */
+  samples: string[];
+  /** The footer texts only hidden slides carry. */
+  hiddenOnly: string[];
+  /** The slides PowerPoint hides, by sldId: the whole deck's, past the slides read for the footer. */
+  hidden: string[];
+  /** The line of the first visible slide with a title-slide title; null without one. */
+  title: string | null;
+  /** A content layout (a title, no title-slide title) shows a footer placeholder. */
+  contentFooter: boolean;
+  /** The visible slides read on this master. */
+  visible: number;
+  /**
+   * Layout parts whose footer placeholder the <p:hf> settings hide, although the visible slides on
+   * the layout mostly carry a footer (or, where no visible slide is on it, a content layout that
+   * inherits the master's settings, while the visible slides decide a footer text): new slides on
+   * them show the deck's footer as its slides do.
+   */
+  footerLayouts: string[];
+}
+
+const firstLine = (text: string | undefined) =>
+  (text ?? "")
+    .split("\n")
+    .map((line) => line.replace(/\s+/g, " ").trim())
+    .find(Boolean) ?? "";
+
+/** The first line of a title slide's subtitle, else of its title. */
+function titleLine(placeholders: readonly PptxSlidePlaceholder[]): string {
+  const of = (type: string) =>
+    firstLine(
+      placeholders.find((p) => p.type === type && firstLine(p.text))?.text,
+    );
+  return of("Subtitle") || of("CenterTitle");
+}
+
+const slideFooter = (
+  placeholder: PptxSlidePlaceholder,
+  hidden: boolean,
+): SlideFooter => ({
+  text: placeholder.text,
+  ...(placeholder.hasField ? { field: true } : {}),
+  ...(hidden ? { hidden: true } : {}),
+});
+
+/** A layout with a title and a content area: not a title layout. */
+const isContentLayout = (layout: PptxFooterPart) =>
+  layout.type !== "title" &&
+  layout.placeholders.includes("title") &&
+  !layout.placeholders.includes("ctrTitle");
+
+/**
+ * The master's footer from the footer placeholders of its first slides in deck order: hidden ones
+ * and the layouts' and master's own footer texts no visible slide shows never count; where the
+ * visible slides do not tell, the line of the first visible slide with a title-slide title, where a
+ * content layout shows a footer.
+ */
+async function readMasterFooter(
   zip: OfficeZip,
   presentation: PresentationParts,
-  layoutParts: ReadonlySet<string>,
-): Promise<SlideFooter[]> {
-  const withFooter = new Map<string, boolean>();
+  masterPart: string,
+  layoutParts: readonly string[],
+  hidden: readonly string[],
+): Promise<MasterFooter> {
+  const parts = new Map<string, PptxFooterPart | null>();
+  for (const part of [masterPart, ...layoutParts])
+    parts.set(part, await readPptxFooterPart(zip, part).catch(() => null));
+  const own = [...parts.values()].flatMap((part) => (part ? [part] : []));
+  const ownFooters = own.flatMap(({ footer }) => (footer ? [footer] : []));
+  const ownDates = own.flatMap(({ date }) => (date ? [date] : []));
+  const masterHf = parts.get(masterPart)?.hfFooter ?? null;
+  const shows = (layout: PptxFooterPart) =>
+    layout.placeholders.includes("ftr") &&
+    (layout.hfFooter ?? masterHf) === true;
+  const contentFooter = layoutParts.some((part) => {
+    const layout = parts.get(part);
+    return !!layout && isContentLayout(layout) && shows(layout);
+  });
   const footers: SlideFooter[] = [];
+  const dates: SlideFooter[] = [];
+  /** By layout part: its visible slides, and those that carry a footer. */
+  const onLayouts = new Map<string, { visible: number; carrying: number }>();
+  let title: string | null = null;
   let read = 0;
+  let visible = 0;
   for (const entry of children(
     child(presentation.root, P, "sldIdLst"),
     P,
@@ -278,69 +366,68 @@ async function slideFooters(
     const layout = (await readRels(zip, rel.target)).find(
       (item) => !item.external && typeEnds(item, "slideLayout"),
     )?.target;
-    if (!layout || !layoutParts.has(layout)) continue;
+    if (!layout || !parts.has(layout) || layout === masterPart) continue;
     read += 1;
-    if (!withFooter.has(layout))
-      withFooter.set(
-        layout,
-        allShapes((await readXml(zip, layout)).documentElement).some(
-          (shape) => placeholderType(shape) === "ftr",
-        ),
-      );
-    if (!withFooter.get(layout)) continue;
-    const footer = (await readPptxSlidePlaceholders(zip, rel.target)).find(
-      (placeholder) => placeholder.type === "Footer",
-    );
-    footers.push(
-      footer
-        ? { text: footer.text, ...(footer.hasField ? { field: true } : {}) }
-        : { text: null },
-    );
+    const slide = await readPptxSlideSummary(zip, rel.target).catch(() => null);
+    if (!slide) continue;
+    const find = (type: string) =>
+      slide.placeholders.find((placeholder) => placeholder.type === type);
+    for (const placeholder of slide.placeholders)
+      if (placeholder.type === "Footer")
+        footers.push(slideFooter(placeholder, slide.hidden));
+      else if (placeholder.type === "Date")
+        dates.push(slideFooter(placeholder, slide.hidden));
+    if (slide.hidden) continue;
+    visible += 1;
+    const on = onLayouts.get(layout) ?? { visible: 0, carrying: 0 };
+    on.visible += 1;
+    if (
+      slide.placeholders.some(
+        (p) => p.type === "Footer" && (p.hasField || p.text.trim()),
+      )
+    )
+      on.carrying += 1;
+    onLayouts.set(layout, on);
+    if (title === null && firstLine(find("CenterTitle")?.text))
+      title = titleLine(slide.placeholders);
   }
-  return footers;
+  const samples = sampleTexts(ownFooters, footers);
+  const decision = footerDecision(footers, samples);
+  const footerLayouts =
+    decision.kind === "text"
+      ? layoutParts.filter((part) => {
+          const layout = parts.get(part);
+          if (!layout?.placeholders.includes("ftr") || shows(layout))
+            return false;
+          const on = onLayouts.get(part);
+          return on
+            ? on.carrying * 2 > on.visible
+            : layout.hfFooter === null && isContentLayout(layout);
+        })
+      : [];
+  return {
+    decision,
+    footer: deckFooter(decision, title, contentFooter),
+    date: footerDecision(dates, sampleTexts(ownDates, dates)),
+    samples,
+    hiddenOnly: hiddenOnlyFooters(footers),
+    hidden: [...hidden],
+    title,
+    contentFooter,
+    visible,
+    footerLayouts,
+  };
 }
 
-/** Writes `text` into every footer placeholder of the part, or empties them where null. */
-function setFooters(doc: Document, text: string | null) {
-  for (const shape of allShapes(doc.documentElement)) {
-    if (placeholderType(shape) !== "ftr") continue;
-    let body = child(shape, P, "txBody");
-    if (!body) {
-      body = doc.createElementNS(P, "p:txBody");
-      body.appendChild(doc.createElementNS(A, "a:bodyPr"));
-      shape.appendChild(body);
-    }
-    const paragraphs = children(body, A, "p");
-    const pPr = child(paragraphs[0], A, "pPr");
-    const rPr = paragraphs
-      .flatMap((p) => children(p, A, "r"))
-      .map((run) => child(run, A, "rPr"))
-      .find(Boolean);
-    paragraphs.forEach((p) => body.removeChild(p));
-    for (const line of (text ?? "").split("\n")) {
-      const paragraph = doc.createElementNS(A, "a:p");
-      if (pPr) paragraph.appendChild(pPr.cloneNode(true));
-      if (line) {
-        const run = doc.createElementNS(A, "a:r");
-        if (rPr) run.appendChild(rPr.cloneNode(true));
-        const t = doc.createElementNS(A, "a:t");
-        t.textContent = line;
-        run.appendChild(t);
-        paragraph.appendChild(run);
-      }
-      body.appendChild(paragraph);
-    }
-  }
-}
-
-/** Each asked master's footer decision, from the footers of its slides in the file. */
+/** Each asked master's footer by its sldMasterId, every master's where `sldMasterIds` is null. */
 export async function readDeclaredFooters(
   zip: OfficeZip,
-  sldMasterIds: readonly string[],
-): Promise<Map<string, FooterDecision>> {
+  sldMasterIds: readonly string[] | null,
+): Promise<Map<string, MasterFooter>> {
   const presentation = await presentationParts(zip);
-  const wanted = new Set(sldMasterIds);
-  const footers = new Map<string, FooterDecision>();
+  const wanted = sldMasterIds && new Set(sldMasterIds);
+  const footers = new Map<string, MasterFooter>();
+  const hidden = [...(await readPptxHiddenSlides(zip))];
   for (const entry of children(
     child(presentation.root, P, "sldMasterIdLst"),
     P,
@@ -350,7 +437,12 @@ export async function readDeclaredFooters(
     const rel = presentation.rels.find(
       (item) => item.id === entry.getAttributeNS(R, "id"),
     );
-    if (!wanted.has(id) || !rel || rel.external || !zip.has(rel.target))
+    if (
+      (wanted && !wanted.has(id)) ||
+      !rel ||
+      rel.external ||
+      !zip.has(rel.target)
+    )
       continue;
     const root = (await readXml(zip, rel.target)).documentElement;
     const layouts = await masterLayouts(
@@ -361,12 +453,12 @@ export async function readDeclaredFooters(
     ).catch(() => []);
     footers.set(
       id,
-      footerDecision(
-        await slideFooters(
-          zip,
-          presentation,
-          new Set(layouts.map((layout) => layout.part)),
-        ),
+      await readMasterFooter(
+        zip,
+        presentation,
+        rel.target,
+        layouts.map((layout) => layout.part),
+        hidden,
       ),
     );
   }
@@ -497,11 +589,40 @@ const extensionOf = (part: string) =>
   /\.([^./]+)$/.exec(part)?.[1]?.toLowerCase() ?? "";
 
 /**
+ * Turns on a layout's footer flag in the copy (`MasterFooter.footerLayouts`): its own <p:hf> loses
+ * `ftr="0"`; without one it gets the master's settings with the footer on, or only the footer where
+ * the master has none, so the date and slide number stay as they were.
+ */
+function showFooterPlaceholder(layout: Document, master: Element) {
+  const root = layout.documentElement;
+  let hf = child(root, P, "hf");
+  if (!hf) {
+    hf = layout.createElementNS(P, "p:hf");
+    const inherited = child(master, P, "hf");
+    if (inherited)
+      for (const attribute of Array.from(inherited.attributes))
+        hf.setAttributeNS(
+          attribute.namespaceURI,
+          attribute.name,
+          attribute.value,
+        );
+    else for (const flag of ["hdr", "dt", "sldNum"]) hf.setAttribute(flag, "0");
+    // <p:hf> comes after the transition and timing, before extLst.
+    root.insertBefore(hf, child(root, P, "extLst"));
+  }
+  hf.removeAttribute("ftr");
+}
+
+/**
  * A package of the chosen master's design only: presentation settings, the master with its layouts
  * (part names and sldLayoutIdLst unchanged), their theme, table styles and pictures. No slides,
- * notes, comments, authors, other masters, custom XML, labels, fonts or macros. `deck.footer` and
- * the copy's footer placeholders carry the footer the master's slides decide; where they decide
- * none the copy's footers are emptied, and where they do not tell they stay as they are.
+ * notes, comments, authors, other masters, custom XML, labels, fonts or macros. `deck.footer`
+ * declares the footer the visible slides carry (`readMasterFooter`, `packageFooter`), never a
+ * title slide's line, and `deck.footer.hidden` lists, one per line,
+ * the footer texts only hidden slides carry, which the copy has no slides to tell. The copy's
+ * footer placeholders keep their own text, which the design tools take for a sample. Where the
+ * deck's <p:hf> settings hide the footer placeholder its visible slides carry, the copy's layouts
+ * show it (`showFooterPlaceholder`), so new slides carry the declared footer as the slides do.
  */
 export async function buildTemplateFile(
   zip: OfficeZip,
@@ -547,12 +668,17 @@ export async function buildTemplateFile(
     }
   }
   const layoutParts = new Set(layouts.map((layout) => layout.part));
-  const decision = footerDecision(
-    await slideFooters(zip, presentation, layoutParts),
+  const masterFooter = await readMasterFooter(
+    zip,
+    presentation,
+    masterPart,
+    [...layoutParts],
+    [...(await readPptxHiddenSlides(zip))],
   );
-  const footer = packageFooter(decision);
-  const copyFooters =
-    footer !== null ? footer : decision.kind === "none" ? null : undefined;
+  const footer = packageFooter(masterFooter.footer);
+  const hiddenFooters = masterFooter.hiddenOnly
+    .filter((text) => text.length <= powerpointLimit("characters_per_footer"))
+    .slice(0, MAX_HIDDEN_FOOTERS);
 
   const themeRel = masterRels.find(
     (rel) => !rel.external && typeEnds(rel, "theme") && zip.has(rel.target),
@@ -576,6 +702,12 @@ export async function buildTemplateFile(
       rels: await readRels(zip, layout.part),
       contentType: TYPES.slideLayout,
     });
+  if (footer !== null) {
+    const showing = new Set(masterFooter.footerLayouts);
+    for (const item of kept)
+      if (showing.has(item.part))
+        showFooterPlaceholder(item.doc, masterDoc.documentElement);
+  }
   if (themeRel)
     kept.push({
       part: themeRel.target,
@@ -671,8 +803,6 @@ export async function buildTemplateFile(
     }
     removeDroppedReferences(item.doc, dropped);
     item.rels = rels;
-    if (item.contentType !== TYPES.theme && copyFooters !== undefined)
-      setFooters(item.doc, copyFooters);
   }
 
   const presentationDoc = presentation.doc;
@@ -748,7 +878,18 @@ export async function buildTemplateFile(
     });
   };
   const sourceDefaults = await contentTypeDefaults(zip);
-  const footerProperty = footer !== null;
+  const properties: [string, string][] = [
+    ...(footer !== null ? [[FOOTER_PROPERTY, footer] as [string, string]] : []),
+    ...(hiddenFooters.length > 0
+      ? [
+          [HIDDEN_FOOTERS_PROPERTY, hiddenFooters.join("\n")] as [
+            string,
+            string,
+          ],
+        ]
+      : []),
+  ];
+  const footerProperty = properties.length > 0;
   files.push({
     name: "_rels/.rels",
     data: text(
@@ -802,7 +943,12 @@ export async function buildTemplateFile(
     files.push({
       name: "docProps/custom.xml",
       data: text(
-        `${XML_HEAD}<Properties xmlns="http://schemas.openxmlformats.org/officeDocument/2006/custom-properties" xmlns:vt="http://schemas.openxmlformats.org/officeDocument/2006/docPropsVTypes"><property fmtid="{D5CDD505-2E9C-101B-9397-08002B2CF9AE}" pid="2" name="deck.footer"><vt:lpwstr>${escapeXml(footer)}</vt:lpwstr></property></Properties>`,
+        `${XML_HEAD}<Properties xmlns="http://schemas.openxmlformats.org/officeDocument/2006/custom-properties" xmlns:vt="http://schemas.openxmlformats.org/officeDocument/2006/docPropsVTypes">${properties
+          .map(
+            ([name, value], i) =>
+              `<property fmtid="{D5CDD505-2E9C-101B-9397-08002B2CF9AE}" pid="${i + 2}" name="${name}"><vt:lpwstr>${escapeXml(value)}</vt:lpwstr></property>`,
+          )
+          .join("")}</Properties>`,
       ),
     });
     overrides.set("docProps/custom.xml", TYPES.custom);
@@ -872,7 +1018,7 @@ export async function buildTemplateFile(
       .sort()
       .map((part) => ({ part, bytes: sizes.get(part) ?? 0 })),
     footer,
-    footerDecision: decision,
+    masterFooter,
   };
 }
 

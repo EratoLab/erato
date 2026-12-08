@@ -283,8 +283,8 @@ chat_provider_ids = ["test-token-limit"]
 # kb_per_inserted_file = 5120     # the PPTX file of one insert_slides or replace_slide (1-51200)
 # template_file_timeout_ms = 45000 # powerpoint_template_file's own deadline, reading and upload (1-600000)
 # template_copies_per_pane = 32   # template copies one pane remembers to upload an unchanged master once (1-200)
-# footer_evidence_slides = 3      # slides on footer layouts a master needs before they decide new slides' footer (1-200)
-# footer_majority_percent = 50    # a footer, or none, is decided by more than this share of them (1-99)
+# footer_evidence_slides = 3      # below this many footers on a master's visible slides, an added slide takes the previous slide's footer first (1-200)
+# footer_majority_percent = 50    # a footer, or none, is decided by more than this share of those footers (1-99)
 # characters_per_footer = 200     # the longest decided footer the design tools get (1-2000)
 #
 # # How the PowerPoint pane fits text into the slides a change creates, and

@@ -2166,6 +2166,11 @@ msgstr "Placeholders the new slides leave empty are left off."
 
 #. js-lingui-explicit-id
 #: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.note.titleFooter"
+msgstr "New slides get a footer from the title slide."
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
 #~ msgid "officeAddin.powerpoint.changes.nothingWritten"
 #~ msgstr "Nothing in the presentation changes."
 

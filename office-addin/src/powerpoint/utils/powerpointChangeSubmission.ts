@@ -19,15 +19,20 @@ import {
   powerpointChangeActions,
   powerpointRecovery,
 } from "./powerpointChanges";
-import { noDeckFooters, readDeckFooters } from "./powerpointDeckFooters";
+import {
+  footerPlan,
+  noDeckFooters,
+  readDeckFooters,
+} from "./powerpointDeckFooters";
 import { deckReadSlideIds } from "./powerpointDeckVersion";
 import { planDeckEvenOut } from "./powerpointEvenOut";
 import { currentPowerPointPresentationName } from "./powerpointFacet";
 import { POWERPOINT_FILE_LIMITS, withPresentationFile } from "./powerpointFile";
+import { notTheDecks } from "./powerpointFooterRule";
 import { downloadChatFile, plainFileId } from "./powerpointGeneratedFile";
 import { layoutAnalyses, layoutAnalysesForRequest } from "./powerpointLayouts";
 import { powerpointEvenOut } from "./powerpointLimits";
-import { layoutTwin, readPptxLayouts } from "./powerpointPackage";
+import { layoutTwin, officeFileId, readPptxLayouts } from "./powerpointPackage";
 import {
   checkRoundTrips,
   expandShortSlideIds,
@@ -79,6 +84,7 @@ export const POWERPOINT_NOTHING_TO_APPLY_NOTE =
 /** The receipt's warnings stay well inside the 512 bytes the replayed receipt keeps. */
 const MAX_WARNING_BYTES = 300;
 const MAX_ANSWERS = 32;
+const MAX_QUOTED_FOOTER = 30;
 
 /** The open presentation's URL; null for a deck never saved. */
 export function currentPowerPointIdentity(): string | null {
@@ -182,11 +188,15 @@ const reject = (
 const terminal = (code: PowerPointChangeCode, message: string) =>
   reject([{ path: "", code, message }]);
 
-/** The receipt's lines for the model: the flags, then the checks' warnings while they fit. */
+/**
+ * The receipt's lines for the model: the flags, then the checks' warnings, the footer lines of
+ * created slides and the round trips' notes while they fit.
+ */
 function receiptWarnings(
   flags: readonly PowerPointFlag[],
   warnings: readonly ValidationWarning[],
   positions: ReadonlyMap<string, number>,
+  footerLines: readonly string[],
   patchNotes: readonly string[],
 ): string[] {
   const flagged = flagWarning(flags);
@@ -195,6 +205,7 @@ function receiptWarnings(
     ...warnings.map((warning) =>
       powerpointModelWarning(warning, positions.get(warning.slideId) ?? 0),
     ),
+    ...footerLines,
     ...new Set(patchNotes),
   ]) {
     if (jsonBytes([...lines, text]) > MAX_WARNING_BYTES) break;
@@ -202,9 +213,6 @@ function receiptWarnings(
   }
   return lines;
 }
-
-/** The number before "#" in an Office.js layout id is its sldLayoutId in the file. */
-const fileLayoutId = (id: string) => /^(\d+)(?:#|$)/.exec(id)?.[1];
 
 /** Every deck layout as the presentation file has it; empty where the file is not read. */
 async function readDeckFileLayouts(
@@ -215,7 +223,7 @@ async function readDeckFileLayouts(
   if (!support.presentationFile) return new Map();
   const ids = new Map(
     [...deck.layouts.keys()].flatMap((id) => {
-      const own = fileLayoutId(id);
+      const own = officeFileId(id);
       return own ? [[own, id] as const] : [];
     }),
   );
@@ -246,6 +254,56 @@ async function readDeckFileLayouts(
   }
 }
 
+const NOT_THE_DECKS = {
+  sample: "it is the layouts' own sample text",
+  hidden: "only the deck's hidden slides carry it",
+};
+
+/**
+ * Rule 1's exception on created slides: an add_slide's Footer fill, or an inserted slide's footer,
+ * that is a sample text or one only hidden slides carry is not the deck's. The fill is dropped and
+ * the slide follows the deck's footer (`footerPlan`); one line per text tells the model.
+ */
+function dropFootersNotTheDecks(
+  ops: readonly DraftOp[],
+  before: readonly string[],
+  footers: DeckFooters,
+): string[] {
+  const dropped = new Map<string, "sample" | "hidden">();
+  for (const op of ops) {
+    if (op.op === "add_slide") {
+      const { sources } = footers.masters.get(op.layout.masterId) ?? {};
+      for (const fill of op.fill) {
+        const why =
+          fill.placeholder.type === "Footer" && notTheDecks(fill.text, sources);
+        if (!why) continue;
+        dropped.set(fill.text, why);
+        fill.text = "";
+        delete fill.fit;
+      }
+    } else if (op.op === "insert_slides" || op.op === "replace_slide")
+      opLayouts(op).forEach((layout, k) => {
+        const text = op.file.footers?.[k];
+        const why =
+          text &&
+          notTheDecks(text, footers.masters.get(layout.masterId)?.sources);
+        if (
+          why &&
+          footerPlan(footers, layout.masterId, anchorSlideOf(op, before), text)
+        )
+          dropped.set(text, why);
+      });
+  }
+  return [...dropped].map(([text, why]) => {
+    const line = text.replace(/\s+/g, " ").trim();
+    const shown =
+      line.length > MAX_QUOTED_FOOTER
+        ? `${line.slice(0, MAX_QUOTED_FOOTER - 1)}…`
+        : line;
+    return `New slides: footer "${shown}" left out, as ${NOT_THE_DECKS[why]}; they follow the deck's footer. Give the deck's own footer line to change it.`;
+  });
+}
+
 /** The slides a round trip replaces with an updated copy. */
 function copiesNote(
   ops: readonly DraftOp[],
@@ -264,8 +322,11 @@ function copiesNote(
 /** What the card says about created slides beyond their phrases: footers and the tidy-up. */
 function cardNotes(plans: readonly CreatedSlidePlan[]): CardNote[] {
   const notes: CardNote[] = [];
-  if (plans.some(({ footer }) => footer && "write" in footer))
-    notes.push("footer");
+  const written = plans.flatMap(({ footer }) =>
+    footer && "write" in footer ? [footer] : [],
+  );
+  if (written.some((footer) => !footer.titleSlide)) notes.push("footer");
+  else if (written.length > 0) notes.push("titleFooter");
   else if (plans.some(({ footer }) => footer && "leaveOff" in footer))
     notes.push("noFooter");
   if (plans.some(({ leftOff }) => leftOff)) notes.push("tidy");
@@ -336,8 +397,9 @@ function fitNotes(
 }
 
 /**
- * The live footers of the masters slides are created on, where the file says the slides' footer
- * holds a field: that one is kept, as plain text would replace the field.
+ * The live footers of the masters slides are created on, told apart from hidden slides and sample
+ * texts by the file; where the file says the slides' footer holds a field, that one is kept, as
+ * plain text would replace the field.
  */
 async function readCreatedFooters(
   ops: readonly DraftOp[],
@@ -351,18 +413,29 @@ async function readCreatedFooters(
       ? [op]
       : [],
   );
+  const read = new Map(
+    [...analyses.values()].flatMap((analysis) =>
+      analysis.masterFooter
+        ? [[analysis.master.id, analysis.masterFooter] as const]
+        : [],
+    ),
+  );
   const footers = await readDeckFooters(
     new Set(created.flatMap((op) => opLayouts(op).map((l) => l.masterId))),
     new Set(created.flatMap((op) => anchorSlideOf(op, before) ?? [])),
+    read.size > 0
+      ? {
+          hidden: new Set([...read.values()].flatMap(({ hidden }) => hidden)),
+          masters: read,
+        }
+      : null,
   );
-  for (const analysis of analyses.values()) {
-    const master = footers.masters.get(analysis.master.id);
-    if (
-      master &&
-      analysis.masterFooter?.kind === "keep" &&
-      analysis.masterFooter.field
-    )
-      master.decision = analysis.masterFooter;
+  for (const [id, file] of read) {
+    const master = footers.masters.get(id);
+    if (master && file.decision.kind === "keep" && file.decision.field) {
+      master.decision = file.decision;
+      master.footer = file.footer;
+    }
   }
   return footers;
 }
@@ -596,7 +669,7 @@ export function createPowerPointSubmissionExecutor({
         result: {
           nothing_to_apply: true,
           flags: flags.map(flagOut),
-          warnings: receiptWarnings(flags, warnings, positions, []),
+          warnings: receiptWarnings(flags, warnings, positions, [], []),
           note: POWERPOINT_NOTHING_TO_APPLY_NOTE,
         },
       };
@@ -623,6 +696,7 @@ export function createPowerPointSubmissionExecutor({
     } catch {
       // Created slides keep their footers as PowerPoint made them.
     }
+    const footerLines = dropFootersNotTheDecks(ops, before, footers);
     let evenOut: EvenGroup[] = [];
     if (powerpointEvenOut())
       try {
@@ -661,6 +735,7 @@ export function createPowerPointSubmissionExecutor({
       flags,
       warnings,
       positions,
+      footerLines,
       patchNotes,
     );
     const { preview, shown } = powerpointApprovalPreview({

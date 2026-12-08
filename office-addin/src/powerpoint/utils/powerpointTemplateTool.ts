@@ -1,11 +1,13 @@
 import { readDeckFooters } from "./powerpointDeckFooters";
 import { powerpointFileFailure, withPresentationFile } from "./powerpointFile";
+import { footerKey, templateFooterOut } from "./powerpointFooterRule";
 import {
   placeholdersOf,
   readAllLayouts,
   readShapes,
 } from "./powerpointLayouts";
 import { powerpointLimit } from "./powerpointLimits";
+import { officeFileId } from "./powerpointPackage";
 import { invalid } from "./powerpointReads";
 import { powerpointErrorText, runPowerPoint } from "./powerpointRun";
 import { capText } from "./powerpointShapeRead";
@@ -77,9 +79,6 @@ export const templateCopiesOf = (chatId: string | null | undefined) =>
 export function forgetTemplateCopiesForTests() {
   copies.length = 0;
 }
-
-/** The number before "#" in an Office.js master or layout id is its id in the file. */
-const fileId = (id: string) => /^(\d+)(?:#|$)/.exec(id)?.[1];
 
 const quoted = (name: string) => `"${capText(name, MAX_NAME_CHARACTERS)}"`;
 
@@ -226,7 +225,7 @@ function staleLayouts(
   );
   const inDeck = new Map(
     live.layouts.flatMap((layout) => {
-      const id = fileId(layout.id);
+      const id = officeFileId(layout.id);
       return id ? [[id, layout.name] as const] : [];
     }),
   );
@@ -235,7 +234,7 @@ function staleLayouts(
   for (const [id, name] of inFile) if (!inDeck.has(id)) names.add(name);
   for (const layout of live.layouts) {
     const saved = build.layouts.find(
-      (item) => item.sldLayoutId === fileId(layout.id),
+      (item) => item.sldLayoutId === officeFileId(layout.id),
     );
     const shown = placeholders.get(layout.id);
     if (saved && shown && geometryDiffers(saved, shown)) names.add(layout.name);
@@ -244,7 +243,7 @@ function staleLayouts(
 }
 
 const decisionKey = (decision: FooterDecision) =>
-  decision.kind === "text" ? `text:${decision.text}` : decision.kind;
+  decision.kind === "text" ? `text:${footerKey(decision.text)}` : decision.kind;
 
 const fail = (why: string): ClientToolExecutionResult => ({
   ok: false,
@@ -324,7 +323,7 @@ export function templateFileTool({
             "/masterId",
             "No slide master has this id. Call powerpoint_read_layouts for the current master ids, or pass null.",
           );
-    const sldMasterId = fileId(master.id);
+    const sldMasterId = officeFileId(master.id);
     if (!sldMasterId)
       return fail(
         "this PowerPoint does not tell which master of the presentation file is the open one.",
@@ -361,6 +360,10 @@ export function templateFileTool({
         footers = await readDeckFooters(
           new Set([master.id]),
           new Set(),
+          {
+            hidden: new Set(build.masterFooter.hidden),
+            masters: new Map([[master.id, build.masterFooter]]),
+          },
           left(),
         );
       } catch {
@@ -368,12 +371,13 @@ export function templateFileTool({
       }
       const stale = staleLayouts(build, master, shown);
       const liveFooter = footers?.masters.get(master.id)?.decision;
+      const savedFooter = build.masterFooter.decision;
       if (
         stale.length === 0 &&
         liveFooter &&
         liveFooter.kind !== "keep" &&
-        build.footerDecision.kind !== "keep" &&
-        decisionKey(liveFooter) !== decisionKey(build.footerDecision)
+        savedFooter.kind !== "keep" &&
+        decisionKey(liveFooter) !== decisionKey(savedFooter)
       )
         return staleLine("the slides' footer differs");
       if (stale.length > 0) {
@@ -428,7 +432,7 @@ export function templateFileTool({
     }
     const liveIds = new Map(
       master.layouts.flatMap((layout) => {
-        const id = fileId(layout.id);
+        const id = officeFileId(layout.id);
         return id ? [[id, layout.id] as const] : [];
       }),
     );
@@ -463,7 +467,7 @@ export function templateFileTool({
       ...(build.mediaReplaced.length > MAX_LISTED_MEDIA
         ? { mediaReplacedCount: build.mediaReplaced.length }
         : {}),
-      footerDeclared: build.footer !== null,
+      footer: templateFooterOut(build.masterFooter.footer, build.footer),
     };
     rememberCopy({
       chatId,

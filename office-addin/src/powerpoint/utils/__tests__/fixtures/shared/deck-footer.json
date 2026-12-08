@@ -1,0 +1,803 @@
+{
+  "version": 2,
+  "description": "The deck's footer and date (contract 2026-12-04, 3.2 rules 1 and 2, amended 2026-12-05). Texts compare with white space and line breaks collapsed and case ignored. `majority` cases give the non-empty footer text that more than half of `texts` carry (one per footer placeholder of the VISIBLE slides, empty ones counted, so a tie is none), spelled as the first text that carries it with white space collapsed; texts equal to one of `samples` leave before counting; else none (null). `rule` cases give the footer by the rule: 1 `request` ('' is none) unless only hidden slides carry it (`slides` with `hidden`, or `hiddenTexts`, which a client without the slides names in the deck.footer.hidden property: one text per line, a text's own line breaks written as spaces) or it equals a sample text (`replaced` says which: 'hidden' or 'sample'). A sample is a text of `samples` (the layouts' and masters' own footer texts) that no visible slide shows and the property does not declare; 2 the deck.footer `property` unless only hidden slides carry it, else the `majority` of the visible slides' texts; 3 where `contentShowsFooter`, the title slide's `titleLine` (the first line of its subtitle, else of its title); 4 none (null). `source` is given, property, slides, title or none. `date` cases give the date by rules 1 and 2: the `request` ('today', any case, is the date field) unless only hidden slides carry it or it equals one of `samples` (the layouts' and masters' literal date texts) that no visible slide shows, else the date the deck `declared` (a deck_file's deck.date or its visible slides' date), else none (null: the date field). Each source other than given is named in an adjusted line so the model can override it; a footer of none is a warning where the content layouts show a footer.",
+  "majority": [
+    {
+      "texts": [
+        "Fleet programme",
+        "Fleet programme",
+        "Other line"
+      ],
+      "expected": "Fleet programme"
+    },
+    {
+      "texts": [
+        "B line",
+        "A line"
+      ],
+      "expected": null
+    },
+    {
+      "texts": [
+        "",
+        "  ",
+        ""
+      ],
+      "expected": null
+    },
+    {
+      "texts": [
+        " Fleet   programme ",
+        "Fleet programme",
+        "Other"
+      ],
+      "expected": "Fleet programme"
+    },
+    {
+      "texts": [],
+      "expected": null
+    },
+    {
+      "texts": [
+        "Presentation title",
+        "Fleet programme",
+        "Fleet programme"
+      ],
+      "expected": "Fleet programme"
+    },
+    {
+      "texts": [
+        "Source: fictive survey 2025",
+        "",
+        ""
+      ],
+      "expected": null
+    },
+    {
+      "texts": [
+        "Fleet programme",
+        ""
+      ],
+      "expected": null
+    },
+    {
+      "texts": [
+        "Fleet programme"
+      ],
+      "expected": "Fleet programme"
+    },
+    {
+      "texts": [
+        "Presentation title",
+        "Presentation\nTitle",
+        "Fleet programme"
+      ],
+      "samples": [
+        "Presentation title"
+      ],
+      "expected": "Fleet programme"
+    },
+    {
+      "texts": [
+        "PRESENTATION  TITLE",
+        "Fleet programme",
+        ""
+      ],
+      "samples": [
+        "Presentation title"
+      ],
+      "expected": null
+    },
+    {
+      "texts": [
+        "Presentation title",
+        "Presentation title"
+      ],
+      "samples": [
+        "Presentation title"
+      ],
+      "expected": null
+    },
+    {
+      "texts": [
+        "Fleet Programme",
+        "fleet programme",
+        "Fleet Programme",
+        "Other line",
+        "Another line"
+      ],
+      "expected": "Fleet Programme"
+    },
+    {
+      "texts": [
+        "Fleet Programme",
+        "Fleet programme",
+        "FLEET PROGRAMME",
+        "Fleet programme"
+      ],
+      "expected": "Fleet Programme"
+    },
+    {
+      "texts": [
+        "Fleet\nprogramme",
+        "Fleet programme",
+        "Other line"
+      ],
+      "expected": "Fleet programme"
+    }
+  ],
+  "rule": [
+    {
+      "name": "hidden example slides, no footer given: the title slide line",
+      "slides": [
+        {
+          "hidden": true,
+          "texts": [
+            "Presentation title"
+          ]
+        },
+        {
+          "hidden": true,
+          "texts": [
+            "Working notes"
+          ]
+        },
+        {
+          "hidden": true,
+          "texts": [
+            "Presentation\nTitle"
+          ]
+        },
+        {
+          "hidden": true,
+          "texts": [
+            "Working notes"
+          ]
+        },
+        {
+          "hidden": false,
+          "texts": [
+            ""
+          ]
+        }
+      ],
+      "samples": [
+        "Presentation title"
+      ],
+      "titleLine": "Board review",
+      "contentShowsFooter": true,
+      "expected": {
+        "text": "Board review",
+        "source": "title"
+      }
+    },
+    {
+      "name": "a footer only hidden slides carry is replaced",
+      "request": "Working notes",
+      "slides": [
+        {
+          "hidden": true,
+          "texts": [
+            "Presentation title"
+          ]
+        },
+        {
+          "hidden": true,
+          "texts": [
+            "Working notes"
+          ]
+        },
+        {
+          "hidden": true,
+          "texts": [
+            "Presentation\nTitle"
+          ]
+        },
+        {
+          "hidden": true,
+          "texts": [
+            "Working notes"
+          ]
+        },
+        {
+          "hidden": false,
+          "texts": [
+            ""
+          ]
+        }
+      ],
+      "samples": [
+        "Presentation title"
+      ],
+      "titleLine": "Board review",
+      "contentShowsFooter": true,
+      "expected": {
+        "text": "Board review",
+        "source": "title",
+        "replaced": {
+          "text": "Working notes",
+          "why": "hidden"
+        }
+      }
+    },
+    {
+      "name": "a sample text given is replaced, line breaks and case aside",
+      "request": "presentation\ntitle",
+      "slides": [
+        {
+          "hidden": true,
+          "texts": [
+            "Presentation title"
+          ]
+        },
+        {
+          "hidden": true,
+          "texts": [
+            "Working notes"
+          ]
+        },
+        {
+          "hidden": true,
+          "texts": [
+            "Presentation\nTitle"
+          ]
+        },
+        {
+          "hidden": true,
+          "texts": [
+            "Working notes"
+          ]
+        },
+        {
+          "hidden": false,
+          "texts": [
+            ""
+          ]
+        }
+      ],
+      "samples": [
+        "Presentation title"
+      ],
+      "titleLine": "Board review",
+      "contentShowsFooter": true,
+      "expected": {
+        "text": "Board review",
+        "source": "title",
+        "replaced": {
+          "text": "presentation\ntitle",
+          "why": "sample"
+        }
+      }
+    },
+    {
+      "name": "no title slide: none",
+      "slides": [
+        {
+          "hidden": true,
+          "texts": [
+            "Presentation title"
+          ]
+        },
+        {
+          "hidden": true,
+          "texts": [
+            "Working notes"
+          ]
+        },
+        {
+          "hidden": true,
+          "texts": [
+            "Presentation\nTitle"
+          ]
+        },
+        {
+          "hidden": true,
+          "texts": [
+            "Working notes"
+          ]
+        },
+        {
+          "hidden": false,
+          "texts": [
+            ""
+          ]
+        }
+      ],
+      "samples": [
+        "Presentation title"
+      ],
+      "contentShowsFooter": true,
+      "expected": {
+        "text": null,
+        "source": "none"
+      }
+    },
+    {
+      "name": "no footer on the content layouts: none",
+      "slides": [
+        {
+          "hidden": true,
+          "texts": [
+            "Presentation title"
+          ]
+        },
+        {
+          "hidden": true,
+          "texts": [
+            "Working notes"
+          ]
+        },
+        {
+          "hidden": true,
+          "texts": [
+            "Presentation\nTitle"
+          ]
+        },
+        {
+          "hidden": true,
+          "texts": [
+            "Working notes"
+          ]
+        },
+        {
+          "hidden": false,
+          "texts": [
+            ""
+          ]
+        }
+      ],
+      "samples": [
+        "Presentation title"
+      ],
+      "titleLine": "Board review",
+      "contentShowsFooter": false,
+      "expected": {
+        "text": null,
+        "source": "none"
+      }
+    },
+    {
+      "name": "the request wins",
+      "request": "Fleet programme",
+      "slides": [
+        {
+          "hidden": true,
+          "texts": [
+            "Presentation title"
+          ]
+        },
+        {
+          "hidden": true,
+          "texts": [
+            "Working notes"
+          ]
+        },
+        {
+          "hidden": true,
+          "texts": [
+            "Presentation\nTitle"
+          ]
+        },
+        {
+          "hidden": true,
+          "texts": [
+            "Working notes"
+          ]
+        },
+        {
+          "hidden": false,
+          "texts": [
+            ""
+          ]
+        }
+      ],
+      "samples": [
+        "Presentation title"
+      ],
+      "titleLine": "Board review",
+      "contentShowsFooter": true,
+      "expected": {
+        "text": "Fleet programme",
+        "source": "given"
+      }
+    },
+    {
+      "name": "'' is none",
+      "request": "",
+      "property": "Declared",
+      "slides": [
+        {
+          "hidden": false,
+          "texts": [
+            "Slides"
+          ]
+        }
+      ],
+      "contentShowsFooter": true,
+      "expected": {
+        "text": "",
+        "source": "given"
+      }
+    },
+    {
+      "name": "the property",
+      "property": "Declared",
+      "slides": [
+        {
+          "hidden": false,
+          "texts": [
+            "Slides"
+          ]
+        }
+      ],
+      "contentShowsFooter": true,
+      "expected": {
+        "text": "Declared",
+        "source": "property"
+      }
+    },
+    {
+      "name": "the property declares, a layout's own text too (the client that set it read the slides)",
+      "property": "Fleet programme",
+      "samples": [
+        "Fleet programme"
+      ],
+      "titleLine": "Board review",
+      "contentShowsFooter": true,
+      "expected": {
+        "text": "Fleet programme",
+        "source": "property"
+      }
+    },
+    {
+      "name": "a property only hidden slides carry declares nothing",
+      "property": "Working notes",
+      "hiddenTexts": [
+        "Working notes"
+      ],
+      "slides": [
+        {
+          "hidden": false,
+          "texts": [
+            "Slides"
+          ]
+        }
+      ],
+      "titleLine": "Board review",
+      "contentShowsFooter": true,
+      "expected": {
+        "text": "Slides",
+        "source": "slides"
+      }
+    },
+    {
+      "name": "a layout's text the property declares is no sample for the request",
+      "request": "Fleet programme",
+      "property": "Fleet programme",
+      "samples": [
+        "Fleet programme"
+      ],
+      "contentShowsFooter": true,
+      "expected": {
+        "text": "Fleet programme",
+        "source": "given"
+      }
+    },
+    {
+      "name": "visible slides win over hidden ones",
+      "slides": [
+        {
+          "hidden": true,
+          "texts": [
+            "Working notes"
+          ]
+        },
+        {
+          "hidden": true,
+          "texts": [
+            "Working notes"
+          ]
+        },
+        {
+          "hidden": true,
+          "texts": [
+            "Working notes"
+          ]
+        },
+        {
+          "hidden": false,
+          "texts": [
+            "Fleet programme"
+          ]
+        },
+        {
+          "hidden": false,
+          "texts": [
+            "Fleet programme"
+          ]
+        }
+      ],
+      "contentShowsFooter": true,
+      "expected": {
+        "text": "Fleet programme",
+        "source": "slides"
+      }
+    },
+    {
+      "name": "a layout's text the visible slides show is the deck's footer, not a sample",
+      "slides": [
+        {
+          "hidden": false,
+          "texts": [
+            "Fleet programme"
+          ]
+        },
+        {
+          "hidden": false,
+          "texts": [
+            "Fleet programme"
+          ]
+        }
+      ],
+      "samples": [
+        "Fleet programme"
+      ],
+      "titleLine": "Board review",
+      "contentShowsFooter": true,
+      "expected": {
+        "text": "Fleet programme",
+        "source": "slides"
+      }
+    },
+    {
+      "name": "a layout's text a visible slide shows, given: the request",
+      "request": "fleet  programme",
+      "slides": [
+        {
+          "hidden": false,
+          "texts": [
+            "Fleet programme"
+          ]
+        },
+        {
+          "hidden": true,
+          "texts": [
+            "Presentation title"
+          ]
+        }
+      ],
+      "samples": [
+        "Fleet programme",
+        "Presentation title"
+      ],
+      "titleLine": "Board review",
+      "contentShowsFooter": true,
+      "expected": {
+        "text": "fleet  programme",
+        "source": "given"
+      }
+    },
+    {
+      "name": "a layout's text no visible slide shows, given: replaced",
+      "request": "Fleet programme",
+      "slides": [
+        {
+          "hidden": false,
+          "texts": [
+            ""
+          ]
+        }
+      ],
+      "samples": [
+        "Fleet programme"
+      ],
+      "titleLine": "Board review",
+      "contentShowsFooter": true,
+      "expected": {
+        "text": "Board review",
+        "source": "title",
+        "replaced": {
+          "text": "Fleet programme",
+          "why": "sample"
+        }
+      }
+    },
+    {
+      "name": "a tie is none",
+      "slides": [
+        {
+          "hidden": false,
+          "texts": [
+            "A line"
+          ]
+        },
+        {
+          "hidden": false,
+          "texts": [
+            "B line"
+          ]
+        }
+      ],
+      "contentShowsFooter": false,
+      "expected": {
+        "text": null,
+        "source": "none"
+      }
+    },
+    {
+      "name": "texts a client names as hidden-only (deck.footer.hidden: a copy without slides)",
+      "request": "Working notes",
+      "hiddenTexts": [
+        "Working notes"
+      ],
+      "titleLine": "Board review",
+      "contentShowsFooter": true,
+      "expected": {
+        "text": "Board review",
+        "source": "title",
+        "replaced": {
+          "text": "Working notes",
+          "why": "hidden"
+        }
+      }
+    },
+    {
+      "name": "a hidden-only footer on two lines, named with its line break as a space",
+      "request": "Working\nNotes",
+      "hiddenTexts": [
+        "Working notes"
+      ],
+      "titleLine": "Board review",
+      "contentShowsFooter": true,
+      "expected": {
+        "text": "Board review",
+        "source": "title",
+        "replaced": {
+          "text": "Working\nNotes",
+          "why": "hidden"
+        }
+      }
+    }
+  ],
+  "date": [
+    {
+      "name": "no date given: the date field",
+      "expected": {
+        "text": null,
+        "source": "none"
+      }
+    },
+    {
+      "name": "the request wins",
+      "request": "4 Dec 2026",
+      "samples": [
+        "01.01.2026"
+      ],
+      "expected": {
+        "text": "4 Dec 2026",
+        "source": "given"
+      }
+    },
+    {
+      "name": "'today' is the date field, whatever the template shows",
+      "request": "Today",
+      "samples": [
+        "today"
+      ],
+      "expected": {
+        "text": "Today",
+        "source": "given"
+      }
+    },
+    {
+      "name": "a layout's literal date given is replaced",
+      "request": "01.01.2026",
+      "samples": [
+        "01.01.2026"
+      ],
+      "expected": {
+        "text": null,
+        "source": "none",
+        "replaced": {
+          "text": "01.01.2026",
+          "why": "sample"
+        }
+      }
+    },
+    {
+      "name": "a layout's literal date a visible slide shows, given: the request",
+      "request": "01.01.2026",
+      "samples": [
+        "01.01.2026"
+      ],
+      "slides": [
+        {
+          "hidden": false,
+          "texts": [
+            "01.01.2026"
+          ]
+        }
+      ],
+      "expected": {
+        "text": "01.01.2026",
+        "source": "given"
+      }
+    },
+    {
+      "name": "a date only hidden slides carry is replaced",
+      "request": "3 May 2027",
+      "slides": [
+        {
+          "hidden": true,
+          "texts": [
+            "3 May 2027"
+          ]
+        },
+        {
+          "hidden": false,
+          "texts": []
+        }
+      ],
+      "expected": {
+        "text": null,
+        "source": "none",
+        "replaced": {
+          "text": "3 May 2027",
+          "why": "hidden"
+        }
+      }
+    },
+    {
+      "name": "a date a visible slide shows too is the request",
+      "request": "3 May 2027",
+      "slides": [
+        {
+          "hidden": true,
+          "texts": [
+            "3 May 2027"
+          ]
+        },
+        {
+          "hidden": false,
+          "texts": [
+            "3 May 2027"
+          ]
+        }
+      ],
+      "expected": {
+        "text": "3 May 2027",
+        "source": "given"
+      }
+    },
+    {
+      "name": "the date the deck declares",
+      "declared": {
+        "text": "4 Dec 2026",
+        "source": "property"
+      },
+      "expected": {
+        "text": "4 Dec 2026",
+        "source": "property"
+      }
+    },
+    {
+      "name": "a replaced date gives way to the one the deck declares",
+      "request": "01.01.2026",
+      "samples": [
+        "01.01.2026"
+      ],
+      "declared": {
+        "text": "4 Dec 2026",
+        "source": "slides"
+      },
+      "expected": {
+        "text": "4 Dec 2026",
+        "source": "slides",
+        "replaced": {
+          "text": "01.01.2026",
+          "why": "sample"
+        }
+      }
+    }
+  ]
+}

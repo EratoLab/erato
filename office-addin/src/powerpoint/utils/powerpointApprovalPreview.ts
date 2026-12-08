@@ -13,6 +13,7 @@ import type { FontWrite } from "./powerpointShapeChanges";
 /** What a change does to the slides it creates beyond their phrases. */
 export type CardNote =
   | "footer"
+  | "titleFooter"
   | "noFooter"
   | "tidy"
   /** Slides whose notes, chart data or hidden state change: each is replaced by an updated copy. */
@@ -141,6 +142,11 @@ function noteText(note: CardNote): string {
       return t({
         id: "officeAddin.powerpoint.changes.note.footer",
         message: "New slides get the footer the deck's slides carry.",
+      });
+    case "titleFooter":
+      return t({
+        id: "officeAddin.powerpoint.changes.note.titleFooter",
+        message: "New slides get a footer from the title slide.",
       });
     case "noFooter":
       return t({

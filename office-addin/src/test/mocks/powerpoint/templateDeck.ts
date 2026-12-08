@@ -89,6 +89,8 @@ export interface TemplateDeckLayout {
   shapes: string[];
   /** Extra relationships of the layout part: [id, type, target]. */
   rels?: [string, string, string, boolean?][];
+  /** The layout's own <p:hf> element, e.g. `<p:hf ftr="0"/>`. */
+  hf?: string;
 }
 
 export interface TemplateDeckOptions {
@@ -104,6 +106,14 @@ export interface TemplateDeckOptions {
   layouts?: TemplateDeckLayout[];
   /** Layout of each slide by sldLayoutId; the content layout where absent. */
   slideLayouts?: number[];
+  /** Slides (0-based) PowerPoint hides (show="0"), such as a template's example slides. */
+  hiddenSlides?: number[];
+  /** Subtitle text per slide; null or absent: no subtitle placeholder. */
+  subtitles?: (string | null)[];
+  /** Title text per slide in place of the default one. */
+  titles?: string[];
+  /** The first master's <p:hf> element; "" for none. */
+  masterHf?: string;
 }
 
 export const MASTER_1 = 2147483648;
@@ -184,6 +194,7 @@ export function templateDeckParts(
     photoBytes = 600 * 1024,
     emfBytes = 40 * 1024,
     layouts = DEFAULT_LAYOUTS,
+    masterHf = '<p:hf hdr="0" dt="0"/>',
   } = options;
   const parts = new Map<string, Uint8Array>();
   const text = (name: string, xml: string) =>
@@ -359,7 +370,7 @@ export function templateDeckParts(
       .join("")}</p:sldLayoutIdLst>`;
   text(
     "ppt/slideMasters/slideMaster1.xml",
-    `<p:sldMaster ${ROOT}><p:cSld><p:bg><p:bgRef idx="1001"><a:schemeClr val="bg1"/></p:bgRef></p:bg>${tree(masterShapes("Presentation title"))}<p:custDataLst><p:tags r:id="rIdTags"/></p:custDataLst></p:cSld><p:clrMap bg1="lt1" tx1="dk1" bg2="lt2" tx2="dk2" accent1="accent1" accent2="accent2" accent3="accent3" accent4="accent4" accent5="accent5" accent6="accent6" hlink="hlink" folHlink="folHlink"/>${layoutList(layouts.map((l) => l.sldLayoutId))}<p:hf hdr="0" dt="0"/></p:sldMaster>`,
+    `<p:sldMaster ${ROOT}><p:cSld><p:bg><p:bgRef idx="1001"><a:schemeClr val="bg1"/></p:bgRef></p:bg>${tree(masterShapes("Presentation title"))}<p:custDataLst><p:tags r:id="rIdTags"/></p:custDataLst></p:cSld><p:clrMap bg1="lt1" tx1="dk1" bg2="lt2" tx2="dk2" accent1="accent1" accent2="accent2" accent3="accent3" accent4="accent4" accent5="accent5" accent6="accent6" hlink="hlink" folHlink="folHlink"/>${layoutList(layouts.map((l) => l.sldLayoutId))}${masterHf}</p:sldMaster>`,
   );
   text(
     "ppt/slideMasters/_rels/slideMaster1.xml.rels",
@@ -394,7 +405,7 @@ export function templateDeckParts(
   layouts.forEach((layout, i) => {
     text(
       `ppt/slideLayouts/slideLayout${i + 1}.xml`,
-      `<p:sldLayout ${ROOT}${layout.type ? ` type="${layout.type}"` : ""} preserve="1"><p:cSld name="${layout.name}">${tree(layout.shapes)}</p:cSld><p:clrMapOvr><a:masterClrMapping/></p:clrMapOvr></p:sldLayout>`,
+      `<p:sldLayout ${ROOT}${layout.type ? ` type="${layout.type}"` : ""} preserve="1"><p:cSld name="${layout.name}">${tree(layout.shapes)}</p:cSld><p:clrMapOvr><a:masterClrMapping/></p:clrMapOvr>${layout.hf ?? ""}</p:sldLayout>`,
     );
     text(
       `ppt/slideLayouts/_rels/slideLayout${i + 1}.xml.rels`,
@@ -441,17 +452,22 @@ export function templateDeckParts(
       0,
       layouts.findIndex((l) => l.sldLayoutId === layoutId),
     );
+    const subtitle = options.subtitles?.[i];
+    const show = options.hiddenSlides?.includes(i) ? ' show="0"' : "";
     text(
       `ppt/slides/slide${n}.xml`,
-      `<p:sld ${ROOT}><p:cSld>${tree([
+      `<p:sld ${ROOT}${show}><p:cSld>${tree([
         placeholder(
           2,
           "Title 1",
-          "title",
+          layouts[layoutIndex]?.type === "title" ? "ctrTitle" : "title",
           null,
           null,
-          `${SECRET_TEXTS[0]} ${n}`,
+          options.titles?.[i] ?? `${SECRET_TEXTS[0]} ${n}`,
         ),
+        ...(typeof subtitle === "string"
+          ? [placeholder(3, "Subtitle 2", "subTitle", 1, null, subtitle)]
+          : []),
         ...(footer === null
           ? []
           : options.fieldFooters?.includes(i)

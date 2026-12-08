@@ -868,5 +868,6 @@ export const DECK_LINE_PREFIXES = [
   "Sections: ",
   "Footer on most slides: ",
   "Date on most slides: ",
+  "Deck footer: ",
   `${STYLE_LABEL}: `,
 ];

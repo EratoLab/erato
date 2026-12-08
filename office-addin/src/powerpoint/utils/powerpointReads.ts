@@ -1,4 +1,9 @@
-import { POWERPOINT_FILE_LIMITS } from "./powerpointFile";
+import { quotedDeckText } from "./powerpointDeckText";
+import {
+  POWERPOINT_FILE_LIMITS,
+  powerpointFileFailure,
+  withPresentationFile,
+} from "./powerpointFile";
 import {
   POWERPOINT_FILE_CONTENT,
   SAVED_FILE_NOTE,
@@ -7,6 +12,9 @@ import {
   slideFileFields,
   withFileContent,
 } from "./powerpointFileContent";
+import { deckDateOut, deckFooterOut, footerKey } from "./powerpointFooterRule";
+import { heldDeckFileValue } from "./powerpointHeldDeckFile";
+import { officeFileId } from "./powerpointPackage";
 import { SLIDE_NUMBER, slideToRead } from "./powerpointRoundTrip";
 import { powerpointErrorText, runPowerPoint } from "./powerpointRun";
 import {
@@ -22,11 +30,17 @@ import {
   readShapeContent,
   shapeLoadPaths,
 } from "./powerpointShapeRead";
+import { readDeclaredFooters } from "./powerpointTemplateFile";
 import { powerpointNotWritable } from "./powerpointWriteGuard";
 
+import type { DeckFileReader } from "./powerpointDeckSnapshot";
 import type { PowerPointReadSupport } from "./powerpointReadSupport";
 import type { PowerPointShapeOut } from "./powerpointShapeRead";
-import type { ClientToolExecutionResult } from "@erato/frontend/library";
+import type { MasterFooter } from "./powerpointTemplateFile";
+import type {
+  ClientToolCallContext,
+  ClientToolExecutionResult,
+} from "@erato/frontend/library";
 
 /** Each result's JSON stays under this, like a Word read page. */
 export const POWERPOINT_READ_MAX_BYTES = 20 * 1024;
@@ -71,7 +85,13 @@ export function powerpointHostLimits(support: PowerPointReadSupport): string[] {
     .map(([, what]) => what);
 }
 
-function envelope(support: PowerPointReadSupport, overview = false) {
+const HIDDEN_FLAG = "whether a slide is hidden";
+
+function envelope(
+  support: PowerPointReadSupport,
+  overview = false,
+  hiddenRead = false,
+) {
   const hostLimits = powerpointHostLimits(support);
   const fileRoute = hasFileRoute(support);
   return {
@@ -86,8 +106,129 @@ function envelope(support: PowerPointReadSupport, overview = false) {
       ? { notWritable: powerpointNotWritable(support) }
       : {}),
     ...(fileRoute && overview
-      ? { onlyInSlideReads: POWERPOINT_FILE_CONTENT }
+      ? {
+          onlyInSlideReads: POWERPOINT_FILE_CONTENT.filter(
+            (what) => !hiddenRead || what !== HIDDEN_FLAG,
+          ),
+        }
       : undefined),
+  };
+}
+
+const DECK_FILE_NOTE =
+  "The hidden flags, deckFooter and deckDate come from the presentation file as PowerPoint handed it over. That may be the last saved version: call them the version last saved.";
+
+type DeckFile =
+  | { masters: Map<string, MasterFooter>; hidden: Set<string> }
+  | { unknown: string };
+
+/** The deck read's file reader for each master's footer and the hidden slides (`deckFootersReader`). */
+const DECK_FOOTERS_KEY = "deckFooters";
+
+const deckFileOf = (masters: Map<string, MasterFooter>): DeckFile => ({
+  masters,
+  hidden: new Set([...masters.values()].flatMap(({ hidden }) => hidden)),
+});
+
+/**
+ * Which slides are hidden and each master's footer and date, from the presentation file; only
+ * where the pane reads the whole file (Windows and Mac), as the web takes too long for an overview.
+ * A deck read of the same request that nothing changed since read them already: its file is not
+ * read again.
+ */
+async function readDeckFile(
+  support: PowerPointReadSupport,
+  messageId: string | null,
+): Promise<DeckFile> {
+  if (!support.templateFile)
+    return {
+      unknown:
+        "this PowerPoint does not hand the presentation file to an overview, so hidden slides cannot be told apart; read the slides",
+    };
+  const held = heldDeckFileValue(support, messageId, DECK_FOOTERS_KEY);
+  if (held instanceof Map) return deckFileOf(held as Map<string, MasterFooter>);
+  try {
+    return deckFileOf(
+      await withPresentationFile(
+        Date.now() + POWERPOINT_FILE_LIMITS.fileDeadlineMs,
+        (zip) => readDeclaredFooters(zip, null),
+      ),
+    );
+  } catch (error) {
+    return {
+      unknown: `the presentation file was not read (${powerpointFileFailure(error)})`,
+    };
+  }
+}
+
+/** The deck read's header line naming the deck's footer (DECK_LINE_PREFIXES has it too). */
+const DECK_FOOTER_LINE = "Deck footer: ";
+/** Characters of the deck's footer the header line quotes, as for "Footer on most slides". */
+const MAX_HEADER_FOOTER = 200;
+
+/**
+ * Reads each master's footer by the footer source rule while the deck read has the file open, and
+ * names the footer of the master most visible slides use in the read's header, as the overview's
+ * deckFooter does; not where it is the one the header names as on most slides.
+ */
+export const deckFootersReader: DeckFileReader = {
+  key: DECK_FOOTERS_KEY,
+  read: (zip) => readDeclaredFooters(zip, null),
+  header(value, common) {
+    if (!(value instanceof Map)) return null;
+    const masters = [...(value as Map<string, MasterFooter>).values()].filter(
+      (master) => master.visible > 0,
+    );
+    const [main] = masters.sort((a, b) => b.visible - a.visible);
+    if (!main) return null;
+    const { text, from } = deckFooterOut(main.footer);
+    if (
+      main.footer.source === "slides" &&
+      text !== null &&
+      common.footer !== null &&
+      footerKey(common.footer) === footerKey(text)
+    )
+      return null;
+    const capped =
+      text && text.length > MAX_HEADER_FOOTER
+        ? `${text.slice(0, MAX_HEADER_FOOTER - 1)}…`
+        : text;
+    const shown =
+      capped !== null
+        ? `"${quotedDeckText(capped)}"`
+        : main.footer.field
+          ? "a field"
+          : "none";
+    const which =
+      masters.length > 1 ? " (on the master most visible slides use)" : "";
+    return `${DECK_FOOTER_LINE}${shown}${which} — ${from}`;
+  },
+};
+
+/** The deck's footer and date: those of the master most visible slides use. */
+function deckFooterFields(
+  file: DeckFile,
+  slides: readonly PowerPoint.Slide[],
+): Record<string, unknown> {
+  if ("unknown" in file) return { deckFooter: { unknown: file.unknown } };
+  const counts = new Map<string, { name: string; count: number }>();
+  for (const slide of slides) {
+    if (file.hidden.has(officeFileId(slide.id) ?? "")) continue;
+    const id = officeFileId(slide.slideMaster.id) ?? "";
+    const entry = counts.get(id) ?? { name: slide.slideMaster.name, count: 0 };
+    entry.count += 1;
+    counts.set(id, entry);
+  }
+  const [main] = [...counts].sort(([, a], [, b]) => b.count - a.count);
+  const footer = main && file.masters.get(main[0]);
+  if (!footer)
+    return {
+      deckFooter: { unknown: "no visible slide is on a master the file has" },
+    };
+  const master = counts.size > 1 ? { master: main[1].name } : {};
+  return {
+    deckFooter: { ...deckFooterOut(footer.footer), ...master },
+    deckDate: { ...deckDateOut(footer.date), ...master },
   };
 }
 
@@ -172,16 +313,19 @@ function selectedSlideList<T>(all: readonly T[]) {
 export function readPowerPointPresentation(
   support: PowerPointReadSupport,
   rawInput: unknown,
+  toolContext?: ClientToolCallContext,
 ): Promise<ClientToolExecutionResult> {
   const startSlide = optionalInteger(asInput(rawInput), "startSlide", 1);
   if (typeof startSlide !== "number") return Promise.resolve(startSlide);
-  return guarded(() =>
-    runPowerPoint(async (context) => {
+  return guarded(async () => {
+    const file = await readDeckFile(support, toolContext?.messageId ?? null);
+    return runPowerPoint(async (context) => {
       const { presentation } = context;
       const slides = presentation.slides.load(
-        "items/id,items/layout/name,items/slideMaster/name",
+        "items/id,items/layout/name,items/slideMaster/id,items/slideMaster/name",
       );
       await context.sync();
+      const hidden = "hidden" in file ? file.hidden : null;
 
       const unread: string[] = [];
       const [selected] = support.selection
@@ -213,14 +357,19 @@ export function readPowerPointPresentation(
         position: order.get(slide.id) ?? start + i + 1,
         layout: slide.layout.name,
         master: slide.slideMaster.name,
+        ...(hidden?.has(officeFileId(slide.id) ?? "") ? { hidden: true } : {}),
         ...(headings[i] ? { heading: headings[i] } : {}),
       }));
 
       const selection =
         selected && !failed(selected) ? selectedSlideList(selected) : null;
       const result: Record<string, unknown> = {
-        ...envelope(support, true),
+        ...envelope(support, true, !!hidden),
         slideCount: slides.items.length,
+        ...deckFooterFields(file, slides.items),
+        ...(hidden && !support.fileIsCurrent
+          ? { deckFile: DECK_FILE_NOTE }
+          : {}),
         headingSource: support.placeholderRole
           ? "the slide's title placeholder"
           : "the topmost placeholder with text: this host cannot tell which shape is the title, so it may be something else",
@@ -239,8 +388,8 @@ export function readPowerPointPresentation(
       const next = start + taken;
       if (next < slides.items.length) result.nextStartSlide = next + 1;
       return { ok: true, result };
-    }),
-  );
+    });
+  });
 }
 
 /** Full tier: the title placeholder's text. Basic tier: the topmost placeholder that has text. */

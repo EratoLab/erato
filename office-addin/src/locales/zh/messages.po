@@ -1892,6 +1892,11 @@ msgstr "新幻灯片中留空的占位符将被省略。"
 
 #. js-lingui-explicit-id
 #: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.note.titleFooter"
+msgstr "新幻灯片的页脚取自标题幻灯片。"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
 #~ msgid "officeAddin.powerpoint.changes.nothingWritten"
 #~ msgstr "演示文稿中没有任何更改。"
 

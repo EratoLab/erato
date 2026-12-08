@@ -5,6 +5,7 @@ import { describe, expect, it, onTestFinished, vi } from "vitest";
 
 import { setPowerPointLimits } from "../../../test/mocks/powerpoint/limits";
 import {
+  DEFAULT_LAYOUTS,
   MASTER_1,
   MASTER_2,
   SECRET_TEXTS,
@@ -38,6 +39,20 @@ async function build(
   const xml = async (name: string) =>
     parseOfficeXml(new TextDecoder().decode(await zip.read(name, 1 << 24)));
   return { result, zip, xml };
+}
+
+/** The copy's custom properties by name. */
+async function properties(zip: Awaited<ReturnType<typeof build>>["zip"]) {
+  if (!zip.has("docProps/custom.xml")) return {};
+  const root = parseOfficeXml(
+    new TextDecoder().decode(await zip.read("docProps/custom.xml", 1e6)),
+  ).documentElement;
+  return Object.fromEntries(
+    Array.from(root.getElementsByTagName("property")).map((property) => [
+      property.getAttribute("name"),
+      property.textContent,
+    ]),
+  );
 }
 
 describe("officeRelativeTarget", () => {
@@ -162,22 +177,110 @@ describe("buildTemplateFile", () => {
     });
   });
 
-  it("declares the footer most slides on the master carry, and writes it into the copy's footers", async () => {
-    const { result, xml } = await build(await templateDeck());
+  it("declares the footer most slides on the master carry, and leaves the copy's footers their own text", async () => {
+    const { result, zip, xml } = await build(await templateDeck());
     expect(result.footer).toBe("Fictive board · Q3");
-    const custom = (await xml("docProps/custom.xml")).documentElement;
-    const property = custom.getElementsByTagName("property")[0];
-    expect(property.getAttribute("name")).toBe("deck.footer");
-    expect(property.textContent).toBe("Fictive board · Q3");
+    expect(await properties(zip)).toEqual({
+      "deck.footer": "Fictive board · Q3",
+    });
+    // The design tools take a layout's own footer text for a sample, never for the deck's footer.
     for (const part of [
       "ppt/slideMasters/slideMaster1.xml",
-      "ppt/slideLayouts/slideLayout1.xml",
       "ppt/slideLayouts/slideLayout2.xml",
     ]) {
       const text = new XMLSerializer().serializeToString(await xml(part));
-      expect(text).toContain("Fictive board · Q3");
-      expect(text).not.toContain("Presentation title");
+      expect(text).toContain("Presentation title");
+      expect(text).not.toContain("Fictive board · Q3");
     }
+  });
+
+  describe("where the deck's Header & Footer settings hide the footer its slides carry", () => {
+    const hfOf = async (
+      xml: Awaited<ReturnType<typeof build>>["xml"],
+      part: string,
+    ) => {
+      const hf = (await xml(part)).getElementsByTagName("p:hf")[0];
+      return hf
+        ? Object.fromEntries(
+            Array.from(hf.attributes).map((a) => [a.name, a.value]),
+          )
+        : null;
+    };
+    const HIDING_MASTER = '<p:hf hdr="0" ftr="0" dt="0"/>';
+
+    it("shows the footer placeholder in the copy's layouts, so new slides carry the declared footer", async () => {
+      const { result, zip, xml } = await build(
+        await templateDeck({ masterHf: HIDING_MASTER }),
+      );
+      expect(result.footer).toBe("Fictive board · Q3");
+      expect(await properties(zip)).toEqual({
+        "deck.footer": "Fictive board · Q3",
+      });
+      // The content layout the slides are on takes the master's settings with the footer on.
+      expect(await hfOf(xml, "ppt/slideLayouts/slideLayout2.xml")).toEqual({
+        hdr: "0",
+        dt: "0",
+      });
+      // The title layout has no visible slide, and new title slides stay as the deck has them.
+      expect(await hfOf(xml, "ppt/slideLayouts/slideLayout1.xml")).toBeNull();
+      expect(await hfOf(xml, "ppt/slideMasters/slideMaster1.xml")).toEqual({
+        hdr: "0",
+        ftr: "0",
+        dt: "0",
+      });
+      expect(result.masterFooter.footerLayouts).toEqual([
+        "ppt/slideLayouts/slideLayout2.xml",
+      ]);
+      // The pane reads the copy as the design tools do: the content layout shows its footer.
+      const layouts = await readPptxLayouts(zip, ["2147483650", "2147483649"]);
+      expect(layouts.layouts.get("2147483650")?.shownFooters).toContain(
+        "Footer",
+      );
+      expect(layouts.layouts.get("2147483649")?.shownFooters).not.toContain(
+        "Footer",
+      );
+    });
+
+    it("turns on only the footer of a layout's own settings, and only where its visible slides carry one", async () => {
+      const [title, content, ...rest] = DEFAULT_LAYOUTS;
+      const { xml } = await build(
+        await templateDeck({
+          layouts: [
+            { ...title, hf: '<p:hf ftr="0"/>' },
+            { ...content, hf: '<p:hf sldNum="0" ftr="0"/>' },
+            ...rest,
+          ],
+          footers: [
+            "",
+            "Fictive board · Q3",
+            "Fictive board · Q3",
+            "Fictive board · Q3",
+          ],
+          slideLayouts: [2147483649, 2147483650, 2147483650, 2147483650],
+          subtitles: ["Fictive fleet review", null, null, null],
+        }),
+      );
+      expect(await hfOf(xml, "ppt/slideLayouts/slideLayout2.xml")).toEqual({
+        sldNum: "0",
+      });
+      expect(await hfOf(xml, "ppt/slideLayouts/slideLayout1.xml")).toEqual({
+        ftr: "0",
+      });
+    });
+
+    it("leaves the settings as they are where the visible slides declare no footer", async () => {
+      for (const deck of [
+        { footers: ["", "", " "] },
+        { footers: ["Notes", "Notes", ""], hiddenSlides: [0, 1] },
+      ]) {
+        const { result, xml } = await build(
+          await templateDeck({ ...deck, masterHf: HIDING_MASTER }),
+        );
+        expect(result.footer).toBeNull();
+        expect(result.masterFooter.footerLayouts).toEqual([]);
+        expect(await hfOf(xml, "ppt/slideLayouts/slideLayout2.xml")).toBeNull();
+      }
+    });
   });
 
   it("writes every XML part with one declaration, as hosts that serialize a document's own do", async () => {
@@ -200,40 +303,22 @@ describe("buildTemplateFile", () => {
     }
   });
 
-  it("empties the copy's footers and declares none where the master's slides carry none", async () => {
-    const { result, zip, xml } = await build(
-      await templateDeck({ footers: [null, " ", null] }),
-    );
-    expect(result.footer).toBeNull();
-    expect(zip.has("docProps/custom.xml")).toBe(false);
-    const master = new XMLSerializer().serializeToString(
-      await xml("ppt/slideMasters/slideMaster1.xml"),
-    );
-    expect(master).not.toContain("Presentation title");
-    const rels = new TextDecoder().decode(await zip.read("_rels/.rels", 1e6));
-    expect(rels).not.toContain("custom-properties");
-  });
-
-  it("keeps the copy's footers where too few slides tell, the most common holds a field, or it is too long", async () => {
-    const keeps = async (deck: Uint8Array) => {
-      const { result, zip, xml } = await build(deck);
+  it("declares no footer where the slides carry none or no footer placeholder, the most common holds a field, or it is too long", async () => {
+    const declaresNone = async (deck: Uint8Array) => {
+      const { result, zip } = await build(deck);
       expect(result.footer).toBeNull();
       expect(zip.has("docProps/custom.xml")).toBe(false);
-      expect(
-        new XMLSerializer().serializeToString(
-          await xml("ppt/slideLayouts/slideLayout1.xml"),
-        ),
-      ).toContain("Presentation title");
     };
-    await keeps(await templateDeck({ footers: [null] }));
-    await keeps(
+    await declaresNone(await templateDeck({ footers: [null, " ", null] }));
+    await declaresNone(await templateDeck({ footers: [null] }));
+    await declaresNone(
       await templateDeck({
         footers: ["12/4/2026", "12/4/2026", "12/4/2026"],
         fieldFooters: [0, 1, 2],
       }),
     );
     onTestFinished(setPowerPointLimits({ characters_per_footer: 10 }));
-    await keeps(await templateDeck());
+    await declaresNone(await templateDeck());
   });
 
   it("replaces pictures above the size limit with a plain fill of the same format and name", async () => {
@@ -316,6 +401,62 @@ describe("buildTemplateFile", () => {
           .map((a) => a.value),
     ))
       expect(rels).toContain(`Id="${id}"`);
+  });
+
+  it("counts no hidden example slide or sample text, and names those texts for the design tools", async () => {
+    const { result, zip, xml } = await build(
+      await templateDeck({
+        footers: [
+          "Presentation title",
+          "Notes",
+          "Presentation\ntitle",
+          "Notes",
+          "",
+        ],
+        hiddenSlides: [0, 1, 2, 3],
+        slideLayouts: [
+          2147483650, 2147483650, 2147483650, 2147483650, 2147483649,
+        ],
+        subtitles: [null, null, null, null, ""],
+        titles: ["", "", "", "", ""],
+      }),
+    );
+    expect(result.masterFooter).toMatchObject({
+      decision: { kind: "none" },
+      footer: { text: null, source: "none" },
+      hidden: ["256", "257", "258", "259"],
+    });
+    expect(result.footer).toBeNull();
+    expect(await properties(zip)).toEqual({
+      "deck.footer.hidden": "Presentation title\nNotes",
+    });
+    expect(
+      new XMLSerializer().serializeToString(
+        await xml("ppt/slideLayouts/slideLayout2.xml"),
+      ),
+    ).not.toContain("Notes");
+  });
+
+  it("takes the title slide's subtitle for the deck's footer where the visible slides do not tell, and leaves it undeclared", async () => {
+    const { result, zip, xml } = await build(
+      await templateDeck({
+        footers: ["", "Notes"],
+        hiddenSlides: [1],
+        slideLayouts: [2147483649, 2147483650],
+        subtitles: ["  Fictive fleet review\nQ3 board", null],
+      }),
+    );
+    expect(result.masterFooter.footer).toEqual({
+      text: "Fictive fleet review",
+      source: "title slide",
+    });
+    expect(result.footer).toBeNull();
+    expect(await properties(zip)).toEqual({ "deck.footer.hidden": "Notes" });
+    expect(
+      new XMLSerializer().serializeToString(
+        await xml("ppt/slideLayouts/slideLayout2.xml"),
+      ),
+    ).toContain("Presentation title");
   });
 
   it("builds the second master alone when asked", async () => {

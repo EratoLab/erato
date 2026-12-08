@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 
 import * as CFB from "cfb";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
   installFakePowerPoint,
@@ -21,9 +21,18 @@ import {
   sp,
   table,
 } from "../../../test/mocks/powerpoint/pptxFixture";
+import {
+  MASTER_1,
+  templateDeck,
+} from "../../../test/mocks/powerpoint/templateDeck";
+import { readPowerPointDeck } from "../powerpointDeckRead";
+import { forgetDeckSnapshotForTests } from "../powerpointDeckSnapshot";
 import { powerpointTierText } from "../powerpointFacet";
 import { POWERPOINT_FILE_LIMITS } from "../powerpointFile";
-import { SAVED_FILE_NOTE } from "../powerpointFileContent";
+import {
+  HIDDEN_SLIDE_FOOTERS,
+  SAVED_FILE_NOTE,
+} from "../powerpointFileContent";
 import { powerpointReadSupport } from "../powerpointReadSupport";
 import {
   POWERPOINT_READ_MAX_BYTES,
@@ -31,6 +40,7 @@ import {
   readPowerPointSelection,
   readPowerPointSlide,
 } from "../powerpointReads";
+import { MAX_FOOTER_SLIDES } from "../powerpointTemplateFile";
 
 import type {
   FakeDeck,
@@ -233,6 +243,210 @@ const byId = (shapes: PowerPointShapeOut[], id: string) =>
   shapes.find((shape) => shape.id === id)!;
 const bytes = (value: unknown) =>
   new TextEncoder().encode(JSON.stringify(value)).length;
+
+describe("the deck's footer", () => {
+  /** A template's hidden example slides with sample footers, then the deck's own slides. */
+  async function exampleDeck(footers: string[], hiddenSlides: number[]) {
+    const master = `${MASTER_1}#4101`;
+    return {
+      slides: footers.map((footer, i) => ({
+        id: `${256 + i}#${i + 1}`,
+        layout: "Title and Content",
+        masterId: master,
+        master: "Fictive Nordwind",
+        shapes: [
+          {
+            id: "4",
+            type: "Placeholder",
+            role: "Footer",
+            top: 500,
+            left: 300,
+            text: footer,
+          },
+        ],
+      })),
+      file: {
+        bytes: await templateDeck({ photoBytes: 1000, footers, hiddenSlides }),
+      },
+    } satisfies FakeDeck;
+  }
+
+  it("marks hidden slides in the overview and reports one deck footer, which hidden slides and sample texts do not make", async () => {
+    host = installFakePowerPoint(
+      await exampleDeck(
+        [
+          "Presentation title",
+          "Notes",
+          "Presentation\ntitle",
+          "Notes",
+          "Fictive board",
+          "Fictive board",
+          "Fictive board",
+        ],
+        [0, 1, 2, 3],
+      ),
+    );
+    const overview = ok(await readPowerPointPresentation(on("Mac"), {}));
+    expect(
+      (overview.slides as { hidden?: boolean }[]).map((row) => !!row.hidden),
+    ).toEqual([true, true, true, true, false, false, false]);
+    expect(overview.deckFooter).toEqual({
+      text: "Fictive board",
+      from: "the footer most of the visible slides carry",
+    });
+    expect(overview.deckDate).toMatchObject({ text: null });
+    expect(overview.onlyInSlideReads).not.toContain(
+      "whether a slide is hidden",
+    );
+    expect(overview.deckFile).toContain("last saved");
+  });
+
+  describe("with the deck read", () => {
+    beforeEach(() => {
+      forgetDeckSnapshotForTests();
+      vi.spyOn(console, "info").mockImplementation(() => {});
+    });
+    afterEach(() => {
+      forgetDeckSnapshotForTests();
+      vi.restoreAllMocks();
+    });
+    const MAC = on("Mac");
+    const request = (messageId: string, n: number) => ({
+      toolCallId: `call-${n}`,
+      messageId,
+      chatId: "chat",
+    });
+    const markdown = (read: ClientToolExecutionResult) => {
+      if (!read.ok) throw new Error(read.error);
+      return (read.result as { markdown: string }).markdown;
+    };
+
+    it("names the deck footer the overview gives, and the overview after it reads no file again", async () => {
+      host = installFakePowerPoint(
+        await exampleDeck(
+          ["Notes", "Notes", "", "Fictive board", "Fictive board"],
+          [0, 1],
+        ),
+      );
+      // Two of the three visible slides carry it: no line "on most slides", the deck's footer all
+      // the same.
+      const md = markdown(await readPowerPointDeck(MAC, {}, request("m1", 1)));
+      expect(md).not.toContain("Footer on most slides");
+      expect(md).toContain(
+        'Deck footer: "Fictive board" — the footer most of the visible slides carry',
+      );
+      expect(host.fileOpens).toBe(1);
+      const overview = ok(
+        await readPowerPointPresentation(MAC, {}, request("m1", 2)),
+      );
+      expect(overview.deckFooter).toEqual({
+        text: "Fictive board",
+        from: "the footer most of the visible slides carry",
+      });
+      expect(
+        (overview.slides as { hidden?: boolean }[]).map((row) => !!row.hidden),
+      ).toEqual([true, true, false, false, false]);
+      expect(host.fileOpens).toBe(1);
+      // Another request reads the file anew.
+      await readPowerPointPresentation(MAC, {}, request("m2", 3));
+      expect(host.fileOpens).toBe(2);
+    });
+
+    it("leaves the line out where it is the footer on most slides, and says none where no slide gives one", async () => {
+      host = installFakePowerPoint(
+        await exampleDeck(
+          ["Fictive board", "Fictive board", "Fictive board", "Notes"],
+          [3],
+        ),
+      );
+      const md = markdown(await readPowerPointDeck(MAC, {}, request("m1", 1)));
+      expect(md).toContain('Footer on most slides: "Fictive board"');
+      expect(md).not.toContain("Deck footer:");
+      removeFakePowerPoint();
+      forgetDeckSnapshotForTests();
+      host = installFakePowerPoint(
+        await exampleDeck(["Notes", "Notes", "Notes", ""], [0, 1, 2]),
+      );
+      expect(
+        markdown(await readPowerPointDeck(MAC, {}, request("m2", 2))),
+      ).toContain("Deck footer: none — nothing: the visible slides carry");
+    });
+
+    it("names a footer with a field as such", async () => {
+      const footers = ["12/4/2026", "12/4/2026", "12/4/2026"];
+      host = installFakePowerPoint({
+        ...(await exampleDeck(footers, [])),
+        file: {
+          bytes: await templateDeck({
+            photoBytes: 1000,
+            footers,
+            fieldFooters: [0, 1, 2],
+          }),
+        },
+      });
+      expect(
+        markdown(await readPowerPointDeck(MAC, {}, request("m1", 1))),
+      ).toContain(
+        "Deck footer: a field — most of the visible slides carry a footer with a field",
+      );
+    });
+  });
+
+  it("marks a hidden slide past the slides read for the deck's footer", async () => {
+    const footers = Array.from(
+      { length: MAX_FOOTER_SLIDES + 3 },
+      () => "Fictive board",
+    );
+    host = installFakePowerPoint(
+      await exampleDeck(footers, [MAX_FOOTER_SLIDES + 1]),
+    );
+    const overview = ok(
+      await readPowerPointPresentation(on("Mac"), {
+        startSlide: MAX_FOOTER_SLIDES,
+      }),
+    );
+    expect(
+      (overview.slides as { position: number; hidden?: boolean }[])
+        .filter((row) => row.hidden)
+        .map((row) => row.position),
+    ).toEqual([MAX_FOOTER_SLIDES + 2]);
+  });
+
+  it("reports no deck footer where only hidden example slides carry one", async () => {
+    host = installFakePowerPoint(
+      await exampleDeck(["Notes", "Notes", "Notes", ""], [0, 1, 2]),
+    );
+    const overview = ok(await readPowerPointPresentation(on("PC"), {}));
+    expect(overview.deckFooter).toEqual({
+      text: null,
+      from: expect.stringContaining("give a footer"),
+    });
+    expect(overview).not.toHaveProperty("deckFile");
+  });
+
+  it("says the deck footer is unknown where the overview gets no file", async () => {
+    host = installFakePowerPoint(deck());
+    const overview = ok(await readPowerPointPresentation(FULL, {}));
+    expect(overview.deckFooter).toEqual({ unknown: expect.any(String) });
+    expect(overview.onlyInSlideReads).toContain("whether a slide is hidden");
+    expect(host.fileOpens).toBe(0);
+  });
+
+  it("says a hidden slide's footer is not the deck's", async () => {
+    host = installFakePowerPoint(
+      await exampleDeck(["Notes", "Fictive board"], [0]),
+    );
+    const hidden = ok(
+      await readPowerPointSlide(on("PC"), { slideId: "256#1" }),
+    );
+    expect(hidden.slide).toMatchObject({
+      hidden: true,
+      footers: HIDDEN_SLIDE_FOOTERS,
+    });
+    const shown = ok(await readPowerPointSlide(on("PC"), { slideId: "257#2" }));
+    expect(shown.slide).not.toHaveProperty("footers");
+  });
+});
 
 describe("full tier: the one-slide export", () => {
   it("adds notes, the hidden flag, chart data and SmartArt text", async () => {
