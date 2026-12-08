@@ -1268,8 +1268,6 @@ export function powerpointApprovalPreview({
     ]
       .filter(Boolean)
       .join(" ");
-    // A change of flags alone writes nothing: the card names the intent and the flags.
-    if (phrases.length === 0) return `${intentText} ${tail}`;
     return `${head} ${listed}${more}. ${tail}`;
   };
   const fits = (text: string) => text.length <= MAX_SUMMARY_CHARACTERS;

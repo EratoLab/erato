@@ -20,7 +20,10 @@ import {
   createPowerPointApplyExecutor,
   resetPowerPointApplyForTests,
 } from "../powerpointApplyCall";
-import { createPowerPointSubmissionExecutor } from "../powerpointChangeSubmission";
+import {
+  createPowerPointSubmissionExecutor,
+  POWERPOINT_NOTHING_TO_APPLY_NOTE,
+} from "../powerpointChangeSubmission";
 import { forgetLayoutAnalysesForTests } from "../powerpointLayouts";
 import { powerpointReadSupport } from "../powerpointReadSupport";
 import {
@@ -214,7 +217,7 @@ describe("PowerPoint write guard", () => {
     expect(applied.warnings?.[0]).toContain("3 changes are not written");
   });
 
-  it("stages a call whose every change is a flag as a change that writes nothing, with no correction", async () => {
+  it("accepts a call whose every change is a flag with nothing to apply: no card, no draft, no correction", async () => {
     const deck = guardDeck();
     const { answer, host } = await submit(deck, {
       changes: [replace("40", "236.1", "238.6")],
@@ -235,50 +238,46 @@ describe("PowerPoint write guard", () => {
         },
       ],
     });
-    const result = receipt(answer);
-    expect(result).toMatchObject({ changes: 0, undo_steps: 0 });
-    expect(result.flags).toEqual([
-      {
-        from: "/changes/0",
-        slide: 2,
-        kind: "chart",
-        shape: "Revenue chart",
-        excerpt: "236.1",
-        proposed: "238.6",
+    expect(answer).toEqual({
+      ok: true,
+      result: {
+        nothing_to_apply: true,
+        flags: [
+          {
+            from: "/changes/0",
+            slide: 2,
+            kind: "chart",
+            shape: "Revenue chart",
+            excerpt: "236.1",
+            proposed: "238.6",
+          },
+          {
+            from: "/flags/0",
+            slide: 2,
+            kind: "speaker_notes",
+            proposed: "Q3 revenue rose to 238.6 million.",
+            reason: "The notes still name the old figure.",
+          },
+          {
+            from: "/flags/1",
+            kind: "header_footer",
+            proposed: "Show the slide number on every slide.",
+            reason: "The new slides have none.",
+          },
+        ],
+        warnings: [
+          "3 changes are not written but listed for the user to check by hand: chart on slide 2, speaker notes on slide 2, header footer.",
+        ],
+        note: POWERPOINT_NOTHING_TO_APPLY_NOTE,
       },
-      {
-        from: "/flags/0",
-        slide: 2,
-        kind: "speaker_notes",
-        proposed: "Q3 revenue rose to 238.6 million.",
-        reason: "The notes still name the old figure.",
-      },
-      {
-        from: "/flags/1",
-        kind: "header_footer",
-        proposed: "Show the slide number on every slide.",
-        reason: "The new slides have none.",
-      },
-    ]);
-    expect(result.approval_preview).toMatchObject({
-      summary:
-        "Update the Q3 figures. PowerPoint cannot make 3 changes from here: check them by hand.",
-      actions: ["powerpoint.change_slides"],
     });
-
-    const applied = await apply();
     expect(host.writeSyncs).toEqual([]);
-    expect(applied).toMatchObject({
-      status: "applied",
-      verified: true,
-      undo_steps: 0,
-      needs_follow_up: false,
-    });
-    expect(applied.flags).toHaveLength(3);
-    expect(applied.changed).toEqual([]);
+    // Nothing was staged: an apply the server should never send finds no change to write.
+    expect(await apply()).toMatchObject({ status: "stale" });
+    expect(host.writeSyncs).toEqual([]);
   });
 
-  it("stages flags alone, without operations, for the same card", async () => {
+  it("accepts flags alone, without operations, with nothing to apply", async () => {
     const { answer } = await submit(guardDeck(), {
       changes: [],
       flags: [
@@ -291,18 +290,22 @@ describe("PowerPoint write guard", () => {
         },
       ],
     });
-    const result = receipt(answer);
-    expect(result.changes).toBe(0);
-    expect(result.approval_preview).toMatchObject({
-      summary:
-        "Update the Q3 figures. PowerPoint cannot make 1 change from here: check it by hand.",
-      actions: ["powerpoint.change_slides"],
+    expect(answer).toMatchObject({
+      ok: true,
+      result: {
+        nothing_to_apply: true,
+        flags: [
+          {
+            from: "/flags/0",
+            kind: "section",
+            proposed: "Name the second section Results.",
+          },
+        ],
+      },
     });
-    expect(await apply()).toMatchObject({
-      status: "applied",
-      undo_steps: 0,
-      needs_follow_up: false,
-    });
+    const result = (answer as { result: Record<string, unknown> }).result;
+    expect(result).not.toHaveProperty("draft_id");
+    expect(result).not.toHaveProperty("approval_preview");
   });
 
   it("describes in a flag what a format, a link or a new paragraph order would have done", async () => {

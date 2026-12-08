@@ -139,6 +139,19 @@ export interface ChainedApplyOutcomeNoteProps {
 }
 
 /**
+ * Props for a host's note for a submission its client accepted with nothing to apply (the receipt
+ * says `nothing_to_apply: true`): no apply runs and no outcome row shows, so this lists what the
+ * user makes by hand. Read from the stored call, so it stays after a reload.
+ */
+export interface NothingToApplyNoteProps {
+  /** The submission's tool, as the stored call names it. */
+  toolName: string;
+  callId: string;
+  /** The stored call's output; `result` is the receipt. */
+  output: Record<string, unknown>;
+}
+
+/**
  * Props for a host-contributed section rendered inside the unified chat "+"
  * add menu (e.g. the Outlook add-in's email-content sources). The shared menu
  * owns file sources and tools and provides the upload + close plumbing; the
@@ -401,6 +414,13 @@ export interface ComponentRegistry {
   ChainedApplyOutcomeNote: ComponentType<ChainedApplyOutcomeNoteProps> | null;
 
   /**
+   * A host's note after the answer for each submission its client accepted with nothing to
+   * apply, such as changes the user makes by hand. The host returns null for tools it does not
+   * know. When null, such a submission shows only in the trace.
+   */
+  NothingToApplyNote: ComponentType<NothingToApplyNoteProps> | null;
+
+  /**
    * Start view hosted by the Office add-in shell (Outlook task pane). When a
    * kit registers it, the task pane opens on this view first and the shell
    * shows a toggle to switch to the regular chat and back. When null, the
@@ -514,6 +534,7 @@ const emptyComponentRegistry = (): ComponentRegistry => ({
   HostCardCodeBlock: null,
   ApprovalItemCard: null,
   ChainedApplyOutcomeNote: null,
+  NothingToApplyNote: null,
   AddinStartView: null,
   AddinChatAccessProvider: null,
   DesktopReviewItemRow: null,

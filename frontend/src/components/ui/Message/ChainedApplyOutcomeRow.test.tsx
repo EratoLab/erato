@@ -279,6 +279,59 @@ describe("ChainedApplyOutcomeRow host note", () => {
   });
 });
 
+describe("a host's note for a change with nothing to apply", () => {
+  const receipt = {
+    nothing_to_apply: true,
+    flags: [{ kind: "chart", slide: 3, proposed: "Label it Lumen savings" }],
+  };
+  const flagsOnly = part({
+    content_type: "tool_use",
+    tool_call_id: SUBMIT,
+    tool_name: "deck_submit_changes",
+    status: "success",
+    input: { intent: "Rename the programme" },
+    output: { result: receipt, submission: { status: "accepted" } },
+  });
+
+  it("draws the note from the stored receipt, with no outcome row", () => {
+    const original = componentRegistry.NothingToApplyNote;
+    const seen: unknown[] = [];
+    componentRegistry.NothingToApplyNote = function NoteStub(props) {
+      seen.push(props);
+      return <p data-testid="host-note">Check the chart label by hand</p>;
+    };
+    try {
+      renderMessage([intro, flagsOnly]);
+      expect(screen.getByTestId("host-note")).toHaveTextContent(
+        "Check the chart label by hand",
+      );
+      expect(
+        screen.queryByTestId("chained-apply-outcome"),
+      ).not.toBeInTheDocument();
+      expect(seen.at(-1)).toEqual({
+        toolName: "deck_submit_changes",
+        callId: SUBMIT,
+        output: { result: receipt, submission: { status: "accepted" } },
+      });
+    } finally {
+      componentRegistry.NothingToApplyNote = original;
+    }
+  });
+
+  it("draws nothing for a change the server applied", () => {
+    const original = componentRegistry.NothingToApplyNote;
+    componentRegistry.NothingToApplyNote = function NoteStub() {
+      return <p data-testid="host-note">note</p>;
+    };
+    try {
+      renderMessage(applied);
+      expect(screen.queryByTestId("host-note")).not.toBeInTheDocument();
+    } finally {
+      componentRegistry.NothingToApplyNote = original;
+    }
+  });
+});
+
 describe("ChainedApplyOutcomeRow", () => {
   it.each<[ChainedApplyState, string, string | null]>([
     [{ kind: "applying" }, "Applying…", null],

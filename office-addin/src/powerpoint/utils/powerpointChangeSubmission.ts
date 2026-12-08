@@ -65,6 +65,7 @@ import type { LayoutAnalysis } from "./powerpointLayouts";
 import type { PowerPointReadSupport } from "./powerpointReadSupport";
 import type { RoundTripSlideCheck } from "./powerpointRoundTrip";
 import type { EditTargets } from "./powerpointShapeChanges";
+import type { PowerPointFlag } from "./powerpointWriteGuard";
 import type {
   ClientToolCallContext,
   ClientToolExecutionResult,
@@ -73,6 +74,8 @@ import type {
 
 export const POWERPOINT_NOTHING_CHANGED_YET =
   "Nothing is changed until the user decides.";
+export const POWERPOINT_NOTHING_TO_APPLY_NOTE =
+  "Nothing was staged and nothing will change: the pane cannot write any change of this call. Do not submit it again. Tell the user each change under flags with its proposed value, unless you already did, so they can make it in PowerPoint; the answer lists them under Check this.";
 /** The receipt's warnings stay well inside the 512 bytes the replayed receipt keeps. */
 const MAX_WARNING_BYTES = 300;
 const MAX_ANSWERS = 32;
@@ -178,6 +181,27 @@ const reject = (
 
 const terminal = (code: PowerPointChangeCode, message: string) =>
   reject([{ path: "", code, message }]);
+
+/** The receipt's lines for the model: the flags, then the checks' warnings while they fit. */
+function receiptWarnings(
+  flags: readonly PowerPointFlag[],
+  warnings: readonly ValidationWarning[],
+  positions: ReadonlyMap<string, number>,
+  patchNotes: readonly string[],
+): string[] {
+  const flagged = flagWarning(flags);
+  const lines: string[] = flagged ? [flagged] : [];
+  for (const text of [
+    ...warnings.map((warning) =>
+      powerpointModelWarning(warning, positions.get(warning.slideId) ?? 0),
+    ),
+    ...new Set(patchNotes),
+  ]) {
+    if (jsonBytes([...lines, text]) > MAX_WARNING_BYTES) break;
+    lines.push(text);
+  }
+  return lines;
+}
 
 /** The number before "#" in an Office.js layout id is its sldLayoutId in the file. */
 const fileLayoutId = (id: string) => /^(\d+)(?:#|$)/.exec(id)?.[1];
@@ -560,9 +584,22 @@ export function createPowerPointSubmissionExecutor({
       },
     });
     if (!validated.ok) return reject(validated.issues);
-    // A call whose every change is a flag stages a change that writes nothing: an accepted receipt
-    // with the flags, so the card lists them and no correction attempt is used.
     const { ops, warnings, editedSlides, flags } = validated;
+    const before = deck.slides.map((slide) => slide.id);
+    const positions = new Map(before.map((id, i) => [id, i + 1]));
+    // A call whose every change is a flag writes nothing: accepted with nothing to apply, so the
+    // server runs no apply and shows no card, and no correction attempt is used. The answer lists
+    // the flags from this receipt.
+    if (ops.length === 0)
+      return {
+        ok: true,
+        result: {
+          nothing_to_apply: true,
+          flags: flags.map(flagOut),
+          warnings: receiptWarnings(flags, warnings, positions, []),
+          note: POWERPOINT_NOTHING_TO_APPLY_NOTE,
+        },
+      };
     if (!support.exportKeepsNotes)
       for (const op of ops)
         if (op.op === "duplicate_slide")
@@ -580,7 +617,6 @@ export function createPowerPointSubmissionExecutor({
       } catch {
         // The checks after the write go without frames for those layouts.
       }
-    const before = deck.slides.map((slide) => slide.id);
     let footers = noDeckFooters();
     try {
       footers = await readCreatedFooters(ops, before, analyses);
@@ -610,9 +646,6 @@ export function createPowerPointSubmissionExecutor({
       footers,
       evenOut,
     );
-    const positions = new Map(before.map((id, i) => [id, i + 1]));
-    const flagged = flagWarning(flags);
-    const modelWarnings: string[] = flagged ? [flagged] : [];
     const patchNotes = [...roundTrips].flatMap(([slideId, check]) =>
       ops.some((op) => isRoundTripDraft(op) && op.slideId === slideId)
         ? [...check.tries.values()].flatMap((tried) =>
@@ -624,15 +657,12 @@ export function createPowerPointSubmissionExecutor({
           )
         : [],
     );
-    for (const text of [
-      ...warnings.map((warning) =>
-        powerpointModelWarning(warning, positions.get(warning.slideId) ?? 0),
-      ),
-      ...new Set(patchNotes),
-    ]) {
-      if (jsonBytes([...modelWarnings, text]) > MAX_WARNING_BYTES) break;
-      modelWarnings.push(text);
-    }
+    const modelWarnings = receiptWarnings(
+      flags,
+      warnings,
+      positions,
+      patchNotes,
+    );
     const { preview, shown } = powerpointApprovalPreview({
       intent,
       ops,

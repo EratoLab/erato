@@ -711,6 +711,7 @@ export {
   type ApprovalItemCardProps,
   type ApprovalItemDecisionExtras,
   type ChainedApplyOutcomeNoteProps,
+  type NothingToApplyNoteProps,
   type ChatAddMenuExtraContentProps,
   type AddinStartViewProps,
   type AddinChatAccess,
