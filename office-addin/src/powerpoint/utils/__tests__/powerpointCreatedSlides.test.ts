@@ -530,11 +530,17 @@ describe("slides a change creates", () => {
   });
 
   it.each([
-    ["a hidden slide", ["Fictive A", "Fictive B", "Fictive C"], [1]],
-    ["a sample text", ["Fictive A", "Presentation  title", "Fictive C"], []],
+    ["a hidden slide", ["Fictive A", "Fictive B", "Fictive C"], [1], null],
+    // A layout's own text a visible slide shows is the deck's, not a sample.
+    [
+      "a visible slide that shows the layouts' text",
+      ["Fictive A", "Presentation  title", "Fictive C"],
+      [],
+      "Presentation  title",
+    ],
   ])(
-    "takes no footer from %s on the slide the new one follows",
-    async (_, footers, hidden) => {
+    "takes the footer of %s the new one follows only where it is visible",
+    async (_, footers, hidden, expected) => {
       const deck = await openDeck(footers, { addKeepsFooters: true });
       await savedAs(deck, footers, hidden);
       installFakePowerPoint(deck);
@@ -545,9 +551,10 @@ describe("slides a change creates", () => {
         },
       ]);
       await apply();
-      expect(deck.slides[2].shapes.map((shape) => shape.role)).toEqual([
-        "CenterTitle",
-      ]);
+      expect(
+        deck.slides[2].shapes.find((shape) => shape.role === "Footer")?.text ??
+          null,
+      ).toBe(expected);
     },
   );
 

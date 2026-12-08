@@ -5,6 +5,7 @@ import { describe, expect, it, onTestFinished, vi } from "vitest";
 
 import { setPowerPointLimits } from "../../../test/mocks/powerpoint/limits";
 import {
+  DEFAULT_LAYOUTS,
   MASTER_1,
   MASTER_2,
   SECRET_TEXTS,
@@ -191,6 +192,95 @@ describe("buildTemplateFile", () => {
       expect(text).toContain("Presentation title");
       expect(text).not.toContain("Fictive board · Q3");
     }
+  });
+
+  describe("where the deck's Header & Footer settings hide the footer its slides carry", () => {
+    const hfOf = async (
+      xml: Awaited<ReturnType<typeof build>>["xml"],
+      part: string,
+    ) => {
+      const hf = (await xml(part)).getElementsByTagName("p:hf")[0];
+      return hf
+        ? Object.fromEntries(
+            Array.from(hf.attributes).map((a) => [a.name, a.value]),
+          )
+        : null;
+    };
+    const HIDING_MASTER = '<p:hf hdr="0" ftr="0" dt="0"/>';
+
+    it("shows the footer placeholder in the copy's layouts, so new slides carry the declared footer", async () => {
+      const { result, zip, xml } = await build(
+        await templateDeck({ masterHf: HIDING_MASTER }),
+      );
+      expect(result.footer).toBe("Fictive board · Q3");
+      expect(await properties(zip)).toEqual({
+        "deck.footer": "Fictive board · Q3",
+      });
+      // The content layout the slides are on takes the master's settings with the footer on.
+      expect(await hfOf(xml, "ppt/slideLayouts/slideLayout2.xml")).toEqual({
+        hdr: "0",
+        dt: "0",
+      });
+      // The title layout has no visible slide, and new title slides stay as the deck has them.
+      expect(await hfOf(xml, "ppt/slideLayouts/slideLayout1.xml")).toBeNull();
+      expect(await hfOf(xml, "ppt/slideMasters/slideMaster1.xml")).toEqual({
+        hdr: "0",
+        ftr: "0",
+        dt: "0",
+      });
+      expect(result.masterFooter.footerLayouts).toEqual([
+        "ppt/slideLayouts/slideLayout2.xml",
+      ]);
+      // The pane reads the copy as the design tools do: the content layout shows its footer.
+      const layouts = await readPptxLayouts(zip, ["2147483650", "2147483649"]);
+      expect(layouts.layouts.get("2147483650")?.shownFooters).toContain(
+        "Footer",
+      );
+      expect(layouts.layouts.get("2147483649")?.shownFooters).not.toContain(
+        "Footer",
+      );
+    });
+
+    it("turns on only the footer of a layout's own settings, and only where its visible slides carry one", async () => {
+      const [title, content, ...rest] = DEFAULT_LAYOUTS;
+      const { xml } = await build(
+        await templateDeck({
+          layouts: [
+            { ...title, hf: '<p:hf ftr="0"/>' },
+            { ...content, hf: '<p:hf sldNum="0" ftr="0"/>' },
+            ...rest,
+          ],
+          footers: [
+            "",
+            "Fictive board · Q3",
+            "Fictive board · Q3",
+            "Fictive board · Q3",
+          ],
+          slideLayouts: [2147483649, 2147483650, 2147483650, 2147483650],
+          subtitles: ["Fictive fleet review", null, null, null],
+        }),
+      );
+      expect(await hfOf(xml, "ppt/slideLayouts/slideLayout2.xml")).toEqual({
+        sldNum: "0",
+      });
+      expect(await hfOf(xml, "ppt/slideLayouts/slideLayout1.xml")).toEqual({
+        ftr: "0",
+      });
+    });
+
+    it("leaves the settings as they are where the visible slides declare no footer", async () => {
+      for (const deck of [
+        { footers: ["", "", " "] },
+        { footers: ["Notes", "Notes", ""], hiddenSlides: [0, 1] },
+      ]) {
+        const { result, xml } = await build(
+          await templateDeck({ ...deck, masterHf: HIDING_MASTER }),
+        );
+        expect(result.footer).toBeNull();
+        expect(result.masterFooter.footerLayouts).toEqual([]);
+        expect(await hfOf(xml, "ppt/slideLayouts/slideLayout2.xml")).toBeNull();
+      }
+    });
   });
 
   it("writes every XML part with one declaration, as hosts that serialize a document's own do", async () => {

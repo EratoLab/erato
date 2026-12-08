@@ -3,6 +3,7 @@ import {
   footerDecision,
   hiddenOnlyFooters,
   packageFooter,
+  sampleTexts,
 } from "./powerpointFooterRule";
 import { powerpointLimit } from "./powerpointLimits";
 import {
@@ -267,7 +268,7 @@ export interface MasterFooter {
   footer: DeckFooter;
   /** The date the visible slides show, decided as the footer is. */
   date: FooterDecision;
-  /** The layouts' and the master's own footer texts. */
+  /** The layouts' and the master's own footer texts that no visible slide shows (`sampleTexts`). */
   samples: string[];
   /** The footer texts only hidden slides carry. */
   hiddenOnly: string[];
@@ -277,6 +278,15 @@ export interface MasterFooter {
   title: string | null;
   /** A content layout (a title, no title-slide title) shows a footer placeholder. */
   contentFooter: boolean;
+  /** The visible slides read on this master. */
+  visible: number;
+  /**
+   * Layout parts whose footer placeholder the <p:hf> settings hide, although the visible slides on
+   * the layout mostly carry a footer (or, where no visible slide is on it, a content layout that
+   * inherits the master's settings, while the visible slides decide a footer text): new slides on
+   * them show the deck's footer as its slides do.
+   */
+  footerLayouts: string[];
 }
 
 const firstLine = (text: string | undefined) =>
@@ -303,11 +313,17 @@ const slideFooter = (
   ...(hidden ? { hidden: true } : {}),
 });
 
+/** A layout with a title and a content area: not a title layout. */
+const isContentLayout = (layout: PptxFooterPart) =>
+  layout.type !== "title" &&
+  layout.placeholders.includes("title") &&
+  !layout.placeholders.includes("ctrTitle");
+
 /**
  * The master's footer from the footer placeholders of its first slides in deck order: hidden ones
- * and the layouts' and master's own footer texts never count; where the visible slides do not tell,
- * the line of the first visible slide with a title-slide title, where a content layout shows a
- * footer.
+ * and the layouts' and master's own footer texts no visible slide shows never count; where the
+ * visible slides do not tell, the line of the first visible slide with a title-slide title, where a
+ * content layout shows a footer.
  */
 async function readMasterFooter(
   zip: OfficeZip,
@@ -320,26 +336,23 @@ async function readMasterFooter(
   for (const part of [masterPart, ...layoutParts])
     parts.set(part, await readPptxFooterPart(zip, part).catch(() => null));
   const own = [...parts.values()].flatMap((part) => (part ? [part] : []));
-  const samples = [
-    ...new Set(own.flatMap(({ footer }) => (footer ? [footer] : []))),
-  ];
-  const dateSamples = own.flatMap(({ date }) => (date ? [date] : []));
+  const ownFooters = own.flatMap(({ footer }) => (footer ? [footer] : []));
+  const ownDates = own.flatMap(({ date }) => (date ? [date] : []));
   const masterHf = parts.get(masterPart)?.hfFooter ?? null;
+  const shows = (layout: PptxFooterPart) =>
+    layout.placeholders.includes("ftr") &&
+    (layout.hfFooter ?? masterHf) === true;
   const contentFooter = layoutParts.some((part) => {
     const layout = parts.get(part);
-    return (
-      !!layout &&
-      layout.type !== "title" &&
-      layout.placeholders.includes("title") &&
-      !layout.placeholders.includes("ctrTitle") &&
-      layout.placeholders.includes("ftr") &&
-      (layout.hfFooter ?? masterHf) === true
-    );
+    return !!layout && isContentLayout(layout) && shows(layout);
   });
   const footers: SlideFooter[] = [];
   const dates: SlideFooter[] = [];
+  /** By layout part: its visible slides, and those that carry a footer. */
+  const onLayouts = new Map<string, { visible: number; carrying: number }>();
   let title: string | null = null;
   let read = 0;
+  let visible = 0;
   for (const entry of children(
     child(presentation.root, P, "sldIdLst"),
     P,
@@ -364,19 +377,45 @@ async function readMasterFooter(
         footers.push(slideFooter(placeholder, slide.hidden));
       else if (placeholder.type === "Date")
         dates.push(slideFooter(placeholder, slide.hidden));
-    if (title === null && !slide.hidden && firstLine(find("CenterTitle")?.text))
+    if (slide.hidden) continue;
+    visible += 1;
+    const on = onLayouts.get(layout) ?? { visible: 0, carrying: 0 };
+    on.visible += 1;
+    if (
+      slide.placeholders.some(
+        (p) => p.type === "Footer" && (p.hasField || p.text.trim()),
+      )
+    )
+      on.carrying += 1;
+    onLayouts.set(layout, on);
+    if (title === null && firstLine(find("CenterTitle")?.text))
       title = titleLine(slide.placeholders);
   }
+  const samples = sampleTexts(ownFooters, footers);
   const decision = footerDecision(footers, samples);
+  const footerLayouts =
+    decision.kind === "text"
+      ? layoutParts.filter((part) => {
+          const layout = parts.get(part);
+          if (!layout?.placeholders.includes("ftr") || shows(layout))
+            return false;
+          const on = onLayouts.get(part);
+          return on
+            ? on.carrying * 2 > on.visible
+            : layout.hfFooter === null && isContentLayout(layout);
+        })
+      : [];
   return {
     decision,
     footer: deckFooter(decision, title, contentFooter),
-    date: footerDecision(dates, dateSamples),
+    date: footerDecision(dates, sampleTexts(ownDates, dates)),
     samples,
     hiddenOnly: hiddenOnlyFooters(footers),
     hidden: [...hidden],
     title,
     contentFooter,
+    visible,
+    footerLayouts,
   };
 }
 
@@ -550,13 +589,40 @@ const extensionOf = (part: string) =>
   /\.([^./]+)$/.exec(part)?.[1]?.toLowerCase() ?? "";
 
 /**
+ * Turns on a layout's footer flag in the copy (`MasterFooter.footerLayouts`): its own <p:hf> loses
+ * `ftr="0"`; without one it gets the master's settings with the footer on, or only the footer where
+ * the master has none, so the date and slide number stay as they were.
+ */
+function showFooterPlaceholder(layout: Document, master: Element) {
+  const root = layout.documentElement;
+  let hf = child(root, P, "hf");
+  if (!hf) {
+    hf = layout.createElementNS(P, "p:hf");
+    const inherited = child(master, P, "hf");
+    if (inherited)
+      for (const attribute of Array.from(inherited.attributes))
+        hf.setAttributeNS(
+          attribute.namespaceURI,
+          attribute.name,
+          attribute.value,
+        );
+    else for (const flag of ["hdr", "dt", "sldNum"]) hf.setAttribute(flag, "0");
+    // <p:hf> comes after the transition and timing, before extLst.
+    root.insertBefore(hf, child(root, P, "extLst"));
+  }
+  hf.removeAttribute("ftr");
+}
+
+/**
  * A package of the chosen master's design only: presentation settings, the master with its layouts
  * (part names and sldLayoutIdLst unchanged), their theme, table styles and pictures. No slides,
  * notes, comments, authors, other masters, custom XML, labels, fonts or macros. `deck.footer`
  * declares the footer the visible slides carry (`readMasterFooter`, `packageFooter`), never a
  * title slide's line, and `deck.footer.hidden` lists, one per line,
  * the footer texts only hidden slides carry, which the copy has no slides to tell. The copy's
- * footer placeholders keep their own text, which the design tools take for a sample.
+ * footer placeholders keep their own text, which the design tools take for a sample. Where the
+ * deck's <p:hf> settings hide the footer placeholder its visible slides carry, the copy's layouts
+ * show it (`showFooterPlaceholder`), so new slides carry the declared footer as the slides do.
  */
 export async function buildTemplateFile(
   zip: OfficeZip,
@@ -636,6 +702,12 @@ export async function buildTemplateFile(
       rels: await readRels(zip, layout.part),
       contentType: TYPES.slideLayout,
     });
+  if (footer !== null) {
+    const showing = new Set(masterFooter.footerLayouts);
+    for (const item of kept)
+      if (showing.has(item.part))
+        showFooterPlaceholder(item.doc, masterDoc.documentElement);
+  }
   if (themeRel)
     kept.push({
       part: themeRel.target,

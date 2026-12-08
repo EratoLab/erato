@@ -10,9 +10,25 @@ import {
   hiddenOnlyFooters,
   notTheDecks,
   packageFooter,
+  sampleTexts,
 } from "../powerpointFooterRule";
 
 const slides = (...texts: string[]) => texts.map((text) => ({ text }));
+
+describe("sampleTexts", () => {
+  it("keeps the layouts' texts no visible slide shows", () => {
+    expect(
+      sampleTexts(
+        ["Presentation title", "Fleet programme", "Draft", ""],
+        [
+          { text: "fleet  PROGRAMME" },
+          { text: "Draft", hidden: true },
+          { text: "Presentation title", field: true },
+        ],
+      ),
+    ).toEqual(["Presentation title", "Draft"]);
+  });
+});
 
 describe("footerDecision", () => {
   it("takes the footer more than half the slides' footers carry, empty ones counted", () => {
@@ -27,6 +43,15 @@ describe("footerDecision", () => {
     expect(
       footerDecision(slides(" Fleet   programme ", "Fleet programme", "B")),
     ).toEqual({ kind: "text", text: "Fleet programme" });
+  });
+
+  it("counts spellings of one footer as one, spelled as the first, line breaks kept", () => {
+    expect(
+      footerDecision(slides("Fleet\nProgramme", "fleet programme", "B")),
+    ).toEqual({ kind: "text", text: "Fleet\nProgramme" });
+    expect(
+      footerDecision(slides("Fleet programme", "FLEET PROGRAMME", "B", "C")),
+    ).toEqual({ kind: "keep" });
   });
 
   it("decides none where that share is empty", () => {
@@ -159,7 +184,10 @@ interface SharedSlides {
   texts: string[];
 }
 
-/** The design interpreter's cases (its sandbox/scripts/shared-fixtures.mjs), copied byte for byte. */
+/**
+ * The design interpreter's cases (its sandbox/scripts/shared-fixtures.mjs), copied byte for byte.
+ * Its `date` cases decide a date a call gives, which the pane never takes.
+ */
 const shared = JSON.parse(
   readFileSync(
     path.join(__dirname, "fixtures/shared/deck-footer.json"),
@@ -181,6 +209,9 @@ const shared = JSON.parse(
   }[];
 };
 
+/** The shared cases spell a footer with its white space collapsed; the pane keeps its line breaks. */
+const spelled = (text: string | null) => text?.replace(/\s+/g, " ") ?? null;
+
 describe("the footer source rule the design interpreter shares", () => {
   it("decides the visible slides' footer as the design interpreter does", () => {
     expect(shared.version).toBe(2);
@@ -189,7 +220,9 @@ describe("the footer source rule the design interpreter shares", () => {
         texts.map((text) => ({ text })),
         samples,
       );
-      expect(decision.kind === "text" ? decision.text : null).toBe(expected);
+      expect(spelled(decision.kind === "text" ? decision.text : null)).toBe(
+        expected,
+      );
     }
   });
 
@@ -203,8 +236,10 @@ describe("the footer source rule the design interpreter shares", () => {
       const slides = (item.slides ?? []).flatMap(({ hidden, texts }) =>
         texts.map((text) => ({ text, hidden })),
       );
+      // A layout's own text the visible slides show is no sample (readMasterFooter).
+      const samples = sampleTexts(item.samples ?? [], slides);
       const footer = deckFooter(
-        footerDecision(slides, item.samples),
+        footerDecision(slides, samples),
         item.titleLine ?? null,
         item.contentShowsFooter,
       );
@@ -212,7 +247,7 @@ describe("the footer source rule the design interpreter shares", () => {
         item.request === undefined
           ? null
           : notTheDecks(item.request, {
-              samples: item.samples ?? [],
+              samples,
               hiddenOnly: hiddenOnlyFooters([
                 ...slides,
                 ...(item.hiddenTexts ?? []).map((text) => ({
@@ -225,7 +260,7 @@ describe("the footer source rule the design interpreter shares", () => {
         item.request !== undefined && !why
           ? { text: item.request, source: "given" }
           : {
-              text: footer.text,
+              text: spelled(footer.text),
               source: source[footer.source],
               ...(why ? { replaced: { text: item.request, why } } : {}),
             },

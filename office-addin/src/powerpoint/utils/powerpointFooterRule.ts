@@ -41,6 +41,29 @@ const collapse = (text: string) =>
 export const footerKey = (text: string) =>
   text.replace(/\s+/g, " ").trim().toLowerCase();
 
+/**
+ * The texts of `samples` (the layouts' and master's own footer or date texts) that no visible slide
+ * shows: only those are samples. PowerPoint's Header and Footer "Apply to All" writes a deck's real
+ * footer into its layouts too, so a layout's text the visible slides show is the deck's.
+ */
+export function sampleTexts(
+  samples: readonly string[],
+  slides: readonly SlideFooter[],
+): string[] {
+  const shown = new Set(
+    slides.flatMap((slide) =>
+      !slide.hidden && !slide.field && slide.text.trim()
+        ? [footerKey(slide.text)]
+        : [],
+    ),
+  );
+  return [
+    ...new Set(
+      samples.filter((text) => text.trim() && !shown.has(footerKey(text))),
+    ),
+  ];
+}
+
 /** The footers that tell the deck's: visible slides', none that reads as one of `samples`. */
 export const tellingFooters = (
   slides: readonly SlideFooter[],
@@ -56,7 +79,9 @@ export const tellingFooters = (
 /**
  * The footer more than `footer_majority_percent` of the visible slides' footer placeholders carry,
  * empty ones counted; "none" where that share is empty. Hidden slides and footers that read as one
- * of `samples` (the layouts' and master's own footer text) do not tell.
+ * of `samples` (`sampleTexts`: the layouts' and master's own footer texts no visible slide shows)
+ * do not tell. Footers count as one where they compare equal (`footerKey`), spelled as the first
+ * that carries it, its line breaks kept.
  */
 export function footerDecision(
   slides: readonly SlideFooter[],
@@ -72,8 +97,11 @@ export function footerDecision(
       : text
         ? { kind: "text", text }
         : { kind: "none" };
-    const line = text.replace(/\s+/g, " ");
-    const key = slide.field ? `field:${line}` : text ? `text:${line}` : "none";
+    const key = slide.field
+      ? `field:${footerKey(text)}`
+      : text
+        ? `text:${footerKey(text)}`
+        : "none";
     const group = groups.get(key) ?? { count: 0, decision };
     group.count += 1;
     groups.set(key, group);
