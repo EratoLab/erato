@@ -2512,6 +2512,11 @@ msgstr ""
 
 #. js-lingui-explicit-id
 #: src/components/ui/Message/ClientToolFileApproval.tsx
+msgid "chat.fileApproval.standing"
+msgstr "Téléversements de fichiers depuis cet appareil :"
+
+#. js-lingui-explicit-id
+#: src/components/ui/Message/ClientToolFileApproval.tsx
 msgid "chat.fileApproval.title"
 msgstr "Autoriser l’importation de ces fichiers ?"
 
@@ -3290,6 +3295,11 @@ msgstr "Texte problématique"
 
 #. js-lingui-explicit-id
 #: src/components/ui/Message/messageErrorCopy.ts
+msgid "chat.message.error.variant.prompt_injection.other_source.cta"
+msgstr "Si le texte provient de votre message, modifiez-le. S'il provient du résultat d'un outil ou d'un fichier, vous pouvez continuer : ce contenu est désormais laissé de côté."
+
+#. js-lingui-explicit-id
+#: src/components/ui/Message/messageErrorCopy.ts
 msgid "chat.message.error.variant.rate_limit"
 msgstr "Limite de requêtes ou quota dépassé. Cela peut aussi arriver si votre entrée est trop volumineuse."
 
@@ -3893,6 +3903,46 @@ msgid "chatInput.delegationRunMode.wait.label"
 msgstr "Attendre la réponse"
 
 #. js-lingui-explicit-id
+#: src/lib/shell/menus/describeEffortMenu.ts
+msgid "chatInput.effort.default"
+msgstr "Par défaut"
+
+#. js-lingui-explicit-id
+#: src/lib/shell/menus/describeEffortMenu.ts
+msgid "chatInput.effort.high"
+msgstr "Élevé"
+
+#. js-lingui-explicit-id
+#: src/lib/shell/menus/describeEffortMenu.ts
+msgid "chatInput.effort.low"
+msgstr "Faible"
+
+#. js-lingui-explicit-id
+#: src/lib/shell/menus/describeEffortMenu.ts
+msgid "chatInput.effort.medium"
+msgstr "Moyen"
+
+#. js-lingui-explicit-id
+#: src/lib/shell/menus/describeEffortMenu.ts
+msgid "chatInput.effort.minimal"
+msgstr "Minimal"
+
+#. js-lingui-explicit-id
+#: src/lib/shell/menus/describeEffortMenu.ts
+msgid "chatInput.effort.none"
+msgstr "Aucun"
+
+#. js-lingui-explicit-id
+#: src/lib/shell/menus/describeEffortMenu.ts
+msgid "chatInput.effort.selected"
+msgstr "Sélectionné · {level}"
+
+#. js-lingui-explicit-id
+#: src/components/ui/Chat/AssistantPickRowParts.tsx
+msgid "chatInput.mentions.alreadyMentioned"
+msgstr "Déjà mentionné"
+
+#. js-lingui-explicit-id
 #: src/components/ui/Chat/AssistantMentionPopover.tsx
 msgid "chatInput.mentions.browse"
 msgstr "Parcourir les assistants…"
@@ -3964,9 +4014,9 @@ msgid "chatInput.mentions.sectionHeader"
 msgstr "Assistants"
 
 #. js-lingui-explicit-id
-#: src/components/ui/Message/ApprovalReferent.tsx
+#: src/lib/toolCallGist/toolName.ts
 msgid "clientToolApproval.thisDevice"
-msgstr ""
+msgstr "Cet appareil"
 
 #. js-lingui-explicit-id
 #: src/components/ui/Message/OwnCallApprovalItem.tsx
@@ -5663,6 +5713,101 @@ msgid "officeAddin.word.checkFirst.title"
 msgstr "À vérifier d’abord"
 
 #. js-lingui-explicit-id
+#: src/components/ui/WordReview/WordReviewCardParts.tsx
+msgid "officeAddin.word.checkThis.chart"
+msgstr ""
+
+#. js-lingui-explicit-id
+#: src/components/ui/WordReview/WordReviewCardParts.tsx
+msgid "officeAddin.word.checkThis.embeddedObject"
+msgstr ""
+
+#. js-lingui-explicit-id
+#: src/components/ui/WordReview/WordReviewCardParts.tsx
+msgid "officeAddin.word.checkThis.fieldResult"
+msgstr ""
+
+#. js-lingui-explicit-id
+#: src/components/ui/WordReview/WordReviewCardParts.tsx
+msgid "officeAddin.word.checkThis.fieldUpdate"
+msgstr ""
+
+#. js-lingui-explicit-id
+#: src/components/ui/WordReview/WordReviewCardParts.tsx
+msgid "officeAddin.word.checkThis.hostUnsupported"
+msgstr ""
+
+#. js-lingui-explicit-id
+#: src/components/ui/WordReview/WordReviewCardParts.tsx
+msgid "officeAddin.word.checkThis.lockedControl"
+msgstr ""
+
+#. js-lingui-explicit-id
+#: src/components/ui/WordReview/WordReviewCardParts.tsx
+msgid "officeAddin.word.checkThis.place.document"
+msgstr ""
+
+#. js-lingui-explicit-id
+#: src/components/ui/WordReview/WordReviewCardParts.tsx
+msgid "officeAddin.word.checkThis.place.layout"
+msgstr ""
+
+#. js-lingui-explicit-id
+#: src/components/ui/WordReview/WordReviewCardParts.tsx
+msgid "officeAddin.word.checkThis.place.newText"
+msgstr ""
+
+#. js-lingui-explicit-id
+#: src/components/ui/WordReview/WordReviewCardParts.tsx
+msgid "officeAddin.word.checkThis.place.story"
+msgstr ""
+
+#. js-lingui-explicit-id
+#: src/components/ui/WordReview/WordReviewCardParts.tsx
+msgid "officeAddin.word.checkThis.proposed"
+msgstr ""
+
+#. js-lingui-explicit-id
+#: src/components/ui/WordReview/WordReviewCardParts.tsx
+msgid "officeAddin.word.checkThis.proposedDelete"
+msgstr ""
+
+#. js-lingui-explicit-id
+#: src/components/ui/WordReview/WordReviewCardParts.tsx
+msgid "officeAddin.word.checkThis.proposedInsert"
+msgstr ""
+
+#. js-lingui-explicit-id
+#: src/components/ui/WordReview/WordReviewCardParts.tsx
+msgid "officeAddin.word.checkThis.proposedLayout"
+msgstr ""
+
+#. js-lingui-explicit-id
+#: src/components/ui/WordReview/WordReviewCardParts.tsx
+msgid "officeAddin.word.checkThis.proposedMove"
+msgstr ""
+
+#. js-lingui-explicit-id
+#: src/components/ui/WordReview/WordReviewCardParts.tsx
+msgid "officeAddin.word.checkThis.revision"
+msgstr ""
+
+#. js-lingui-explicit-id
+#: src/components/ui/WordReview/WordReviewCardParts.tsx
+msgid "officeAddin.word.checkThis.tableOfContentsUpdate"
+msgstr ""
+
+#. js-lingui-explicit-id
+#: src/components/ui/WordReview/WordReviewCardParts.tsx
+msgid "officeAddin.word.checkThis.title"
+msgstr ""
+
+#. js-lingui-explicit-id
+#: src/components/ui/WordReview/WordReviewCardParts.tsx
+msgid "officeAddin.word.checkThis.trackedChange"
+msgstr ""
+
+#. js-lingui-explicit-id
 #: src/components/ui/WordReview/wordPlanLabels.ts
 msgid "officeAddin.word.layout.boundary"
 msgstr "Se termine après"
@@ -7100,8 +7245,8 @@ msgstr "Connexion"
 
 #. js-lingui-explicit-id
 #: src/components/ui/Settings/ClientToolFileApprovalSetting.tsx
-msgid "preferences.dialog.desktopSidecar.fileApproval"
-msgstr "Comment gérer les téléversements de fichiers récupérés par le sidecar ?"
+#~ msgid "preferences.dialog.desktopSidecar.fileApproval"
+#~ msgstr "Comment gérer les téléversements de fichiers récupérés par le sidecar ?"
 
 #. js-lingui-explicit-id
 #: src/components/ui/Settings/ClientToolFileApprovalSetting.tsx
@@ -7177,6 +7322,11 @@ msgstr ""
 #: src/components/ui/Settings/DesktopSidecarTabContent.tsx
 msgid "preferences.dialog.desktopSidecar.status.unavailable"
 msgstr ""
+
+#. js-lingui-explicit-id
+#: src/components/ui/Settings/ClientToolFileApprovalSetting.tsx
+msgid "preferences.dialog.desktopSidecar.tools.fileUploads"
+msgstr "Téléverser des fichiers depuis cet appareil"
 
 #. js-lingui-explicit-id
 #: src/components/ui/Settings/SidecarToolDecisions.tsx
@@ -11894,12 +12044,12 @@ msgid "trace.delegation.background.running"
 msgstr "En cours en arrière-plan"
 
 #. js-lingui-explicit-id
-#: src/components/ui/Trace/steps/DelegationStep.tsx
+#: src/lib/trace/delegationTitle.ts
 msgid "trace.delegation.done"
 msgstr "Délégué à {name}"
 
 #. js-lingui-explicit-id
-#: src/components/ui/Trace/steps/DelegationStep.tsx
+#: src/lib/trace/delegationTitle.ts
 msgid "trace.delegation.done.unnamed"
 msgstr "Délégué à un assistant"
 
@@ -11992,12 +12142,12 @@ msgid "trace.delegation.retry.failed"
 msgstr "Cette tâche ne peut pas être relancée"
 
 #. js-lingui-explicit-id
-#: src/components/ui/Trace/steps/DelegationStep.tsx
+#: src/lib/trace/delegationTitle.ts
 msgid "trace.delegation.running"
 msgstr "Délégation à {name}"
 
 #. js-lingui-explicit-id
-#: src/components/ui/Trace/steps/DelegationStep.tsx
+#: src/lib/trace/delegationTitle.ts
 msgid "trace.delegation.running.unnamed"
 msgstr "Délégation à un assistant"
 
@@ -12034,17 +12184,17 @@ msgid "trace.delegation.step.answer"
 msgstr "Réponse finale"
 
 #. js-lingui-explicit-id
-#: src/components/ui/Trace/steps/DelegationStep.tsx
+#: src/lib/trace/delegationTitle.ts
 msgid "trace.delegation.task.done"
 msgstr "Tâche exécutée"
 
 #. js-lingui-explicit-id
-#: src/components/ui/Trace/steps/DelegationStep.tsx
+#: src/lib/trace/delegationTitle.ts
 msgid "trace.delegation.task.queued"
 msgstr ""
 
 #. js-lingui-explicit-id
-#: src/components/ui/Trace/steps/DelegationStep.tsx
+#: src/lib/trace/delegationTitle.ts
 msgid "trace.delegation.task.running"
 msgstr "Exécution d'une tâche"
 
@@ -12062,6 +12212,11 @@ msgstr "Terminé"
 #: src/components/ui/Trace/hooks/useThinkingDuration.ts
 msgid "trace.duration.subsecond"
 msgstr "moins d'une seconde"
+
+#. js-lingui-explicit-id
+#: src/components/ui/Trace/Trace.tsx
+msgid "trace.header.current_step"
+msgstr "{latestLine}…"
 
 #. js-lingui-explicit-id
 #: src/components/ui/Trace/TraceClusterHeader.tsx
@@ -12085,8 +12240,8 @@ msgstr "Réfléchi pendant {formatted}"
 
 #. js-lingui-explicit-id
 #: src/components/ui/Trace/Trace.tsx
-msgid "trace.header.using_tool"
-msgstr "Utilisation de {tool}…"
+#~ msgid "trace.header.using_tool"
+#~ msgstr "Utilisation de {tool}…"
 
 #. js-lingui-explicit-id
 #: src/components/ui/Trace/Trace.tsx
@@ -12109,9 +12264,44 @@ msgid "trace.reasoning.title"
 msgstr "Réflexion"
 
 #. js-lingui-explicit-id
+#: src/lib/trace/stepCount.ts
+msgid "trace.step_count"
+msgstr "{count, plural, one {# étape} other {# étapes}}"
+
+#. js-lingui-explicit-id
+#: src/components/ui/Trace/Trace.tsx
+msgid "trace.step.repeat_count"
+msgstr "×{count}"
+
+#. js-lingui-explicit-id
+#: src/components/ui/Trace/Trace.tsx
+msgid "trace.step.repeat_count.aria"
+msgstr "{count, plural, one {# appel} other {# appels}}"
+
+#. js-lingui-explicit-id
 #: src/components/ui/Trace/Trace.tsx
 msgid "trace.submission.writing"
 msgstr "Rédaction des modifications"
+
+#. js-lingui-explicit-id
+#: src/components/ui/Trace/TraceClusterHeader.tsx
+msgid "trace.summary.failed"
+msgstr "{failed, plural, one {# en échec} other {# en échec}}"
+
+#. js-lingui-explicit-id
+#: src/components/ui/Trace/TraceClusterHeader.tsx
+msgid "trace.summary.source.aria"
+msgstr "{count, plural, one {{name} : # étape} other {{name} : # étapes}}"
+
+#. js-lingui-explicit-id
+#: src/components/ui/Trace/TraceClusterHeader.tsx
+msgid "trace.summary.thinking.aria"
+msgstr "{count, plural, one {# étape de réflexion} other {# étapes de réflexion}}"
+
+#. js-lingui-explicit-id
+#: src/components/ui/Trace/TraceClusterHeader.tsx
+msgid "trace.summary.tool.aria"
+msgstr "{count, plural, one {# étape d’outil} other {# étapes d’outil}}"
 
 #. js-lingui-explicit-id
 #: src/components/ui/Trace/steps/TaskResultStep.tsx
@@ -12344,6 +12534,11 @@ msgstr "En cours"
 #: src/components/ui/Trace/steps/ToolUseStep.tsx
 msgid "trace.tool.waiting.review"
 msgstr ""
+
+#. js-lingui-explicit-id
+#: src/components/ui/Trace/steps/ToolUseStep.tsx
+msgid "trace.tool.withheld"
+msgstr "Non transmis à l'assistant : ce résultat correspondait à une règle de protection contre les injections de prompt ({patternId}). La discussion a continué sans lui."
 
 #. js-lingui-explicit-id
 #: src/components/ui/Message/ImageLightbox.tsx
@@ -12664,8 +12859,8 @@ msgstr ""
 #~ msgstr ""
 
 #: src/components/ui/Trace/NestedTraceView.tsx
-msgid "{stepCount, plural, one {# step} other {# steps}}"
-msgstr "{stepCount, plural, one {# étape} other {# étapes}}"
+#~ msgid "{stepCount, plural, one {# step} other {# steps}}"
+#~ msgstr "{stepCount, plural, one {# étape} other {# étapes}}"
 
 #: src/components/ui/Trace/SidecarLocalTraceView.tsx
 #~ msgid "{stepCount} steps"
@@ -13060,10 +13255,6 @@ msgstr "Historique des chats"
 msgid "Chat messages"
 msgstr "Messages du chat"
 
-#: src/components/ui/Chat/ReasoningModelPicker.tsx
-msgid "Chat model"
-msgstr "Modèle de discussion"
-
 #: src/components/ui/Chat/ModelSelector.tsx
 msgid "chat_models.<chat-provider-id>.description"
 msgstr ""
@@ -13206,10 +13397,6 @@ msgstr "Impossible de lire la réponse de transcription audio."
 #: src/hooks/audio/transcribeClipOnce.ts
 msgid "Could not read the transcription response."
 msgstr ""
-
-#: src/components/ui/Chat/ChatInput.tsx
-msgid "Could not save reasoning effort."
-msgstr "Impossible d’enregistrer l’effort de raisonnement."
 
 #: src/hooks/audio/useAudioDictationRecorder.ts
 msgid "Could not start audio dictation."
@@ -13509,10 +13696,6 @@ msgstr "Masquer"
 msgid "Hide details"
 msgstr "Masquer les détails"
 
-#: src/lib/shell/menus/reasoningEffortChoices.ts
-msgid "High"
-msgstr "Élevé"
-
 #: src/components/ui/Settings/LocaleDetectionTest.tsx
 msgid "How to Test:"
 msgstr ""
@@ -13633,17 +13816,9 @@ msgstr ""
 msgid "Logo"
 msgstr "Logo"
 
-#: src/lib/shell/menus/reasoningEffortChoices.ts
-msgid "Low"
-msgstr "Faible"
-
 #: src/components/ui/Trace/SidecarLocalTraceView.tsx
 msgid "Match messages and attachments"
 msgstr "Faire correspondre messages et pièces jointes"
-
-#: src/lib/shell/menus/reasoningEffortChoices.ts
-msgid "Medium"
-msgstr "Moyen"
 
 #: src/components/ui/Chat/ChatInput.tsx
 msgid "Message exceeds token limit. Please reduce length or remove files."
@@ -13680,18 +13855,6 @@ msgstr ""
 #: src/components/ui/Chat/ChatInput.tsx
 #~ msgid "Microphone settings:"
 #~ msgstr ""
-
-#: src/lib/shell/menus/reasoningEffortChoices.ts
-msgid "Minimal"
-msgstr "Minimal"
-
-#: src/lib/shell/menus/reasoningEffortChoices.ts
-msgid "Model default"
-msgstr "Valeur par défaut du modèle"
-
-#: src/lib/shell/menus/reasoningEffortChoices.ts
-msgid "Model default ({baseline})"
-msgstr "Valeur par défaut du modèle ({baseline})"
 
 #: src/components/ui/Assistant/AssistantWelcomeScreen.tsx
 #~ msgid "more conversations..."
@@ -13758,9 +13921,9 @@ msgstr ""
 msgid "noise suppression: {noiseSuppression}"
 msgstr "réduction du bruit : {noiseSuppression}"
 
-#: src/lib/shell/menus/reasoningEffortChoices.ts
-msgid "None"
-msgstr "Aucun"
+#: src/pages/assistantHubUtils.tsx
+#~ msgid "None"
+#~ msgstr ""
 
 #: src/pages/assistantHubUtils.tsx
 #~ msgid "Not set"
@@ -13898,14 +14061,6 @@ msgstr ""
 #: src/components/ui/Message/MessageContent.tsx
 #~ msgid "Reasoning"
 #~ msgstr "Raisonnement"
-
-#: src/components/ui/Chat/ReasoningModelPicker.tsx
-msgid "Reasoning effort"
-msgstr "Effort de raisonnement"
-
-#: src/lib/shell/menus/reasoningEffortChoices.ts
-msgid "Reasoning effort for {modelName}"
-msgstr "Effort de raisonnement pour {modelName}"
 
 #: src/components/ui/Chat/ChatHistorySidebar.tsx
 #~ msgid "Recent"

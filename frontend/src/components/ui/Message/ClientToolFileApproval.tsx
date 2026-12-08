@@ -1,7 +1,12 @@
 import { t } from "@lingui/core/macro";
+import { useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 
 import { useClientToolFileApprovalStore } from "@/hooks/chat/store/clientToolFileApprovalStore";
+import {
+  fetchUpdateProfilePreferences,
+  profileQuery,
+} from "@/lib/generated/v1betaApi/v1betaApiComponents";
 
 import { ActionConfirmationCard } from "./ActionConfirmationCard";
 import { TaskChatLink } from "./TaskChatLink";
@@ -17,6 +22,7 @@ import { AttachmentTile } from "../FileUpload/AttachmentTile";
 import { ModalBase } from "../Modal/ModalBase";
 
 import type { ClientToolFileApprovalRequest } from "@/hooks/chat/store/clientToolFileApprovalStore";
+import type { ClientToolFileApproval } from "@/lib/generated/v1betaApi/v1betaApiSchemas";
 
 /** The same inline consent component as MCP, attached to the originating
  * message: for a delegated task's call, the message whose turn started it. */
@@ -115,6 +121,33 @@ function ClientToolFileApprovalCard({
         return { ...item, selected: next };
       }),
     }));
+  };
+  const queryClient = useQueryClient();
+  const [saving, setSaving] = useState(false);
+  /** Saves the same setting as the Settings row, then answers with it every
+   * card still waiting, in any chat. A failed save answers only this card. */
+  const decideStanding = async (
+    decision: Exclude<ClientToolFileApproval, "ask">,
+  ) => {
+    const answer = (waiting: ClientToolFileApprovalRequest) =>
+      waiting.finish(
+        decision === "always_allow" ? waiting.selected : new Set(),
+      );
+    setSaving(true);
+    let saved = true;
+    try {
+      await fetchUpdateProfilePreferences({
+        body: { client_tool_file_approval: decision },
+      });
+      void queryClient.invalidateQueries({
+        queryKey: profileQuery({}).queryKey,
+      });
+    } catch {
+      saved = false;
+    }
+    setSaving(false);
+    for (const waiting of useClientToolFileApprovalStore.getState().requests)
+      if (saved || waiting.id === request.id) answer(waiting);
   };
   const [preview, setPreview] = useState<File | null>(null);
   const [previewUrl, setPreviewUrl] = useState<string>();
@@ -224,6 +257,15 @@ function ClientToolFileApprovalCard({
       })}
       onDeny={() => request.finish(new Set())}
       denyLabel={t({ id: "chat.fileApproval.reject", message: "Reject all" })}
+      standingLabel={t({
+        id: "chat.fileApproval.standing",
+        message: "File uploads from this device:",
+      })}
+      // eslint-disable-next-line lingui/no-unlocalized-strings -- API enum value
+      onAlwaysAllow={() => void decideStanding("always_allow")}
+      // eslint-disable-next-line lingui/no-unlocalized-strings -- API enum value
+      onNeverAllow={() => void decideStanding("never_allow")}
+      isBusy={saving}
       scrollIntoViewOnMount
       data-testid="client-tool-file-approval"
     />

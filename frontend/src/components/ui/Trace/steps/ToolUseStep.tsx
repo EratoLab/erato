@@ -38,16 +38,22 @@ import { resultLinkOf } from "@/lib/toolCallGist/resultLink";
 import {
   eratoFailureOf,
   isRecord,
+  progressText,
   serverFailureMessage,
 } from "@/lib/toolCallGist/serverText";
-import { shownToolName } from "@/lib/toolCallGist/toolName";
+import { titleBeatsGist } from "@/lib/toolCallGist/stepLine";
+import {
+  friendlyToolName,
+  rowSourceName,
+  shownToolName,
+} from "@/lib/toolCallGist/toolName";
 import { toolDecisionLabel } from "@/lib/trace/toolDecisionLabel";
 
 import { SidecarLocalTraceSubtree } from "../SidecarLocalTraceSubtree";
-import { TraceStep } from "../TraceStep";
+import { TraceStep, TraceStepAside } from "../TraceStep";
 import { railIconFor } from "../icons";
 import { DelegationStep } from "./DelegationStep";
-import { refusedWithoutDecision } from "./ToolDecisionRow";
+import { notRunOf, refusedWithoutDecision } from "./ToolDecisionRow";
 import { ToolStatusPill } from "./ToolStatusPill";
 
 import type { ToolDecision } from "../Trace";
@@ -125,24 +131,6 @@ const ResultLink = ({
 
 const textOf = (value: unknown): string | undefined =>
   typeof value === "string" && value.length > 0 ? value : undefined;
-
-/**
- * The title a read-only, closed-world MCP call's row shows as its one plain
- * line: the one its tool declares. `undefined` keeps the row's own line, for
- * a tool without a title of its own and for every other call.
- */
-const plainTitleOf = (part: ToolUse): string | undefined => {
-  const display: unknown = part.display;
-  if (
-    !isRecord(display) ||
-    display.read_only !== true ||
-    display.closed_world !== true
-  ) {
-    return undefined;
-  }
-  const title = textOf(display.title);
-  return title !== shownToolName(part) ? title : undefined;
-};
 
 const hasRowValues = (item: GistItem) =>
   item.fields.length > 0 || item.before.length > 0 || item.count > 1;
@@ -330,18 +318,6 @@ const CommentChangeRows = ({
   );
 };
 
-// The server's cap; rows and events from other writers get it here.
-const MAX_PROGRESS_CHARS = 200;
-
-const progressText = (message: unknown): string | undefined => {
-  if (typeof message !== "string") return undefined;
-  const text = Array.from(message.slice(0, MAX_PROGRESS_CHARS * 2))
-    .slice(0, MAX_PROGRESS_CHARS)
-    .join("")
-    .trim();
-  return text.length > 0 ? text : undefined;
-};
-
 const PlainToolUseStep = ({
   part,
   status,
@@ -358,24 +334,23 @@ const PlainToolUseStep = ({
   const shownName = shownToolName(part);
   const toolCallId = part.tool_call_id;
   const refused = refusedWithoutDecision(part, decision);
-  // A denied or refused call never ran: its decision tag says so.
-  const notRun = decision?.status === "denied" || refused;
+  const notRun = notRunOf(part, decision);
   const decisionTag = toolDecisionLabel(part, decision, refused);
   const label = part.display?.label;
-  const plainTitle = plainTitleOf(part);
+  const titleFirst = titleBeatsGist(part);
+  const friendlyName = friendlyToolName(part);
   // Erato's own proposals have cards of their own: the row only names them.
   const proposal = useMemo(
     () => ownProposalOf(label, part.input),
     [label, part.input],
   );
   const gist = useMemo(
-    () =>
-      proposal || plainTitle !== undefined
-        ? undefined
-        : gistOf(label, part.input),
-    [proposal, plainTitle, label, part.input],
+    () => (proposal || titleFirst ? undefined : gistOf(label, part.input)),
+    [proposal, titleFirst, label, part.input],
   );
   const serverName = textOf(part.display?.server_name);
+  // A client call names its tools' source only where content names it.
+  const sourceName = rowSourceName(part);
   const lead = gist?.items[0];
   const phase: GistPhase = notRun
     ? "ask"
@@ -409,17 +384,12 @@ const PlainToolUseStep = ({
     gist && lead && tableGoesToSource(gist.kind, lead.count, gist.change?.table)
       ? gist.change?.table
       : undefined;
-  const source = [serverName, table].filter(
+  const source = [sourceName, table].filter(
     (name): name is string => name !== undefined && name.length > 0,
   );
   // With a decision, where it ran and who allowed it close the row instead.
   const server = decisionTag === undefined && source.length > 0 && (
-    <span
-      dir="auto"
-      className="pl-2 font-normal text-theme-fg-muted [unicode-bidi:isolate]"
-    >
-      {source.join(" · ")}
-    </span>
+    <TraceStepAside>{source.join(" · ")}</TraceStepAside>
   );
   const tag = decisionTag && (
     <p
@@ -438,6 +408,18 @@ const PlainToolUseStep = ({
     [part.status, part.result_details],
   );
   const progress = progressText(part.progress_message);
+  const patternId = part.result_details?.withheld?.pattern_id;
+  const withheldNotice = patternId !== undefined && (
+    <p
+      className="text-xs text-theme-fg-muted"
+      data-testid="tool-result-withheld"
+    >
+      {t({
+        id: "trace.tool.withheld",
+        message: `Not shown to the assistant: this result matched a prompt injection guardrail (${patternId}). The chat went on without it.`,
+      })}
+    </p>
+  );
 
   // The sidecar's on-device steps are the step's body: rows like the main
   // line, each with its own toggle for its own details. This step's toggle
@@ -470,7 +452,7 @@ const PlainToolUseStep = ({
   // A gist or plain row's title is the line, so the tool it ran is named in
   // the body.
   const body =
-    proposal || gist || plainTitle !== undefined ? (
+    proposal || gist || friendlyName !== shownName ? (
       <>
         {proposal?.kind === "comments" && isMixedCommentProposal(proposal) && (
           <CommentChangeRows changes={proposal.changes} />
@@ -478,7 +460,7 @@ const PlainToolUseStep = ({
         <ToolCallIdentity
           className="pt-2"
           toolName={shownName}
-          server={serverName}
+          server={sourceName}
         />
         {payload}
       </>
@@ -514,26 +496,18 @@ const PlainToolUseStep = ({
               >
                 <ToolCallGistLine gist={gist} item={lead} phase={linePhase} />
               </span>
-            ) : plainTitle !== undefined ? (
+            ) : (
               <span
                 dir="auto"
                 className="[unicode-bidi:isolate]"
                 data-testid="tool-call-plain-line"
               >
-                {plainTitle}
+                {friendlyName}
               </span>
-            ) : (
-              shownName
             )}
             {counts === undefined && server}
             {progress && (
-              <span
-                dir="auto"
-                className="pl-2 font-normal text-theme-fg-muted [unicode-bidi:isolate]"
-                title={progress}
-              >
-                {progress}
-              </span>
+              <TraceStepAside title={progress}>{progress}</TraceStepAside>
             )}
           </>
         }
@@ -571,6 +545,12 @@ const PlainToolUseStep = ({
                 eratoFailure={eratoFailure}
               />
               {tag}
+              {withheldNotice}
+            </div>
+          ) : withheldNotice ? (
+            <div className="space-y-1">
+              {tag}
+              {withheldNotice}
             </div>
           ) : (
             tag
@@ -608,6 +588,8 @@ const withoutLabel = (
             typeof display.closed_world === "boolean"
               ? display.closed_world
               : undefined,
+          title_translation_id: textOf(display.title_translation_id),
+          client_namespace: textOf(display.client_namespace),
         }
       : undefined,
     result_details: undefined,

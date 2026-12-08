@@ -234,7 +234,7 @@ Optional browser URLs for the light/dark application logos and assistant avatar,
 
 {/* erato_toml_config_key: frontend.favicon_path */}
 
-Local source for the browser favicon. Point this at a served PNG, ICO, or SVG. Erato serves the ICO, SVG, and 192 px touch PNG at separate stable URLs and uses the SVG for chat activity badges. A PNG source produces ICO frames at 16, 32, and 48 px.
+Local source for the browser favicon. Point this at a served PNG, ICO, or SVG. Erato serves the ICO, SVG, and 192 px touch PNG at separate stable URLs and uses the SVG for chat activity badges. A PNG source produces ICO frames at 16, 32, and 48 px. An ICO source is served unchanged. When a favicon file cannot be converted into another format, Erato uses the theme's other favicon file for that format (`favicon.svg` beside `favicon.ico`); without one, that format answers 404 and is not linked from the page.
 
 **Default value:** `/favicon.svg` (uses the theme favicon or the bundled default, with the existing ICO fallback)
 
@@ -1454,6 +1454,7 @@ enable_embedded_image_retrieval_tool = false
 {/* erato_toml_config_key: chat_providers.all_providers.guardrails.filter_input_prompt_injection.filter_pattern_ids.[] */}
 {/* erato_toml_config_key: chat_providers.all_providers.guardrails.filter_input_prompt_injection.filter_pattern_tags.[] */}
 {/* erato_toml_config_key: chat_providers.all_providers.guardrails.filter_input_prompt_injection.exclude_pattern_ids.[] */}
+{/* erato_toml_config_key: chat_providers.all_providers.guardrails.filter_input_prompt_injection.untrusted_content_action */}
 
 Default prompt-injection filtering settings for all configured chat providers.
 
@@ -1467,6 +1468,7 @@ If `chat_providers.providers.<provider-id>.guardrails` is configured for a provi
 - **`filter_pattern_ids`** _(default: [])_ - Explicit pattern IDs from `guardrails.prompt_patterns` to apply.
 - **`filter_pattern_tags`** _(default: [])_ - Pattern tags to apply.
 - **`exclude_pattern_ids`** _(default: [])_ - Explicit pattern IDs to skip after applying `filter_pattern_ids` and `filter_pattern_tags`. Use this to opt out of individual patterns from a broader tag-based rule set.
+- **`untrusted_content_action`** _(default: "withhold")_ - What a match does in content that did not come from the user: a tool result, a file, or a delegated task's result. `"withhold"` replaces just that piece with a short note naming the pattern, and the run goes on; the tool result stays visible to the user, marked as withheld, and is withheld again on every later turn. `"log"` only logs the match. A match in the user's own text always blocks the turn. Blocking on untrusted content is not offered: anyone who can put text into a mail, a page or a transcript could stop every run that reads it.
 
 **Example:**
 
@@ -1801,12 +1803,13 @@ Lower values are more aggressive and may truncate responses earlier; higher valu
 {/* erato_toml_config_key: chat_providers.providers.<provider-id>.guardrails.filter_input_prompt_injection.filter_pattern_ids.[] */}
 {/* erato_toml_config_key: chat_providers.providers.<provider-id>.guardrails.filter_input_prompt_injection.filter_pattern_tags.[] */}
 {/* erato_toml_config_key: chat_providers.providers.<provider-id>.guardrails.filter_input_prompt_injection.exclude_pattern_ids.[] */}
+{/* erato_toml_config_key: chat_providers.providers.<provider-id>.guardrails.filter_input_prompt_injection.untrusted_content_action */}
 
 Provider-specific prompt-injection filtering settings.
 
-When this block is configured for a provider, it completely overrides `chat_providers.all_providers.guardrails` for that provider. Matching runs after prompt composition and before each request turn is sent to the model. Text content parts are scanned, and tool-call outputs are scanned field-by-field when the tool output is JSON.
+When this block is configured for a provider, it completely overrides `chat_providers.all_providers.guardrails` for that provider. Matching runs after prompt composition and before each request turn is sent to the model. The user's text, files, delegated task results and tool-call outputs are scanned; tool-call outputs field-by-field when the tool output is JSON. The model's own replies and the system prompt are not.
 
-If a match is found, generation is aborted with a content-filter-style error that includes the offending pattern ID and the matched text in structured error details.
+If the user's text matches, generation is aborted with a content-filter-style error whose structured details carry the pattern ID, the matched text and where it matched. A match anywhere else follows `untrusted_content_action`.
 
 **Type:** `object | None`
 
@@ -1816,6 +1819,7 @@ If a match is found, generation is aborted with a content-filter-style error tha
 - **`filter_pattern_ids`** _(default: [])_ - Explicit pattern IDs from `guardrails.prompt_patterns` to apply.
 - **`filter_pattern_tags`** _(default: [])_ - Pattern tags to apply.
 - **`exclude_pattern_ids`** _(default: [])_ - Explicit pattern IDs to skip after applying `filter_pattern_ids` and `filter_pattern_tags`. Use this to opt out of individual patterns from a broader tag-based rule set.
+- **`untrusted_content_action`** _(default: "withhold")_ - What a match does in content that did not come from the user: a tool result, a file, or a delegated task's result. `"withhold"` replaces just that piece with a short note naming the pattern, and the run goes on; the tool result stays visible to the user, marked as withheld, and is withheld again on every later turn. `"log"` only logs the match. A match in the user's own text always blocks the turn. Blocking on untrusted content is not offered: anyone who can put text into a mail, a page or a transcript could stop every run that reads it.
 
 **Example:**
 
@@ -5631,7 +5635,7 @@ destructive_hint = true
 
 **Default:** `{}`
 
-Annotation settings keyed by exact, case-sensitive, original MCP tool name within that server. Wildcards are not supported for these entries. Quote TOML key segments when a name contains punctuation, for example `[mcp_servers.files.tools."Read.File".default_tool_annotations]`. Entries do not expose excluded tools or create new tools. A configured name may be absent from discovery, since tools can depend on authentication or change over time. Per-tool entries accept only `default_tool_annotations` and `override_tool_annotations`.
+Annotation settings keyed by exact, case-sensitive, original MCP tool name within that server. Wildcards are not supported for these entries. Quote TOML key segments when a name contains punctuation, for example `[mcp_servers.files.tools."Read.File".default_tool_annotations]`. Entries do not expose excluded tools or create new tools. A configured name may be absent from discovery, since tools can depend on authentication or change over time. Per-tool entries accept only `title`, `default_tool_annotations` and `override_tool_annotations`.
 
 #### `mcp_servers_global.default_tool_annotations`
 
@@ -5896,6 +5900,21 @@ Whether repeated calls with identical arguments have no additional effect. Omitt
 **Type:** `boolean | None`
 
 Whether the tool can interact with external entities beyond a closed domain. Omitted values inherit.
+
+#### `mcp_servers.<server-id>.tools.<tool-name>.title`
+
+{/* erato_toml_config_key: mcp_servers.<server-id>.tools.<tool-name>.title */}
+
+**Type:** `string | None`
+
+**Default:** none; calls show the tool's own MCP title, else its name.
+
+The name the chat shows for calls of this tool, in the work trace, on approval cards and in the live activity line, instead of the title the MCP server gives it. It must not be blank, must be at most 128 bytes and must not contain control, bidi or invisible formatting characters; startup and runtime reload reject such a title. A theme or content package translates it with the frontend message id `mcp_servers.<server-id>.tools.<tool-name>.title`, for example `mcp_servers.crm.tools.search_records.title`; without a translation the configured text is shown.
+
+```toml
+[mcp_servers.crm.tools.search_records]
+title = "Search customer records"
+```
 
 #### `mcp_servers.<server-id>.wait_tools`
 
@@ -9078,6 +9097,43 @@ before: an invalid path, more than 4 fields, any other key or value in the table
 (such as one written for a newer release), and the tables of client tools that
 share a model-facing name across namespaces but not the same `label`. Calls stored
 before a tool had a label show as before.
+
+### Names of client tools in the chat
+
+{/* erato_toml_config_key: client_tools.tools.<key>.title */}
+
+A client tool's calls show its `name` in the chat's work trace and on approval
+cards by default, as words with a capital first letter (`get_x` shows as "Get x").
+Set `title` to show a readable name instead. It must not be blank, must be at most 128
+bytes and must not contain control, bidi or invisible formatting characters;
+startup rejects such a title. A theme or content package translates it with the
+frontend message id `client_tools.<namespace>/<name>.title`, for example
+`client_tools.desktop/get_sidecar_document.title`; without a translation the
+configured text is shown. A tool with a `label` keeps showing its label line.
+
+```toml
+[client_tools.tools.get_sidecar_document]
+name = "get_sidecar_document"
+namespace = "desktop"
+title = "Read a document"
+# description and parameters as usual
+```
+
+The work trace also names where a client tool's calls ran, by its `namespace`.
+That name has no configuration key: a theme or content package supplies it as the
+frontend message `client_tools.namespaces.<namespace>.display_name` (for example
+`client_tools.namespaces.desktop.display_name`), like `facets.<id>.display_name`.
+Without it the trace says the calls ran on this device.
+
+{/* erato_toml_config_key: client_tools.tools.<key>.read_only */}
+
+Set `read_only = true` on a client tool that only reads. The chat then treats its
+calls like a read-only MCP tool's: in a finished answer, consecutive calls of it that
+show the same line fold into one row "×N", and each call keeps its own files inside
+that row. Startup rejects `read_only` on a server-called tool, a tool with
+`approval = "every_call"` or `"none"`, a submission tool or one of its part tools, a
+tool with a `label` or one with `client_actions`, because those write. A tool with
+steps on the device (the mailbox search) never folds. Default: `false`.
 
 ### `budget`
 

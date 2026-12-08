@@ -11,6 +11,10 @@
 //! request unless the result needs it (it did not fully apply, or the host
 //! asks for a follow-up) or the submission said more steps follow
 //! (`more_steps_key`).
+//!
+//! A receipt with `nothing_to_apply: true` accepts the submission without an
+//! operation, as when the host keeps every change for the user to make by
+//! hand: nothing is applied and the model goes on to answer.
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 
@@ -213,6 +217,11 @@ pub fn read_preview(result: &Value, apply: &ClientToolConfig) -> ApplyPreview {
         actions,
         decide_on_screen: preview.get("decide_on_screen") == Some(&Value::Bool(true)),
     }
+}
+
+/// Whether an accepted submission's receipt stages nothing to apply.
+pub fn stages_nothing(result: &Value) -> bool {
+    result.get("nothing_to_apply") == Some(&Value::Bool(true))
 }
 
 /// The chained call's input: which accepted proposal to apply.
@@ -937,24 +946,12 @@ pub fn card_display(
         .title
         .clone()
         .unwrap_or_else(|| sanitize_display_text(&config.description, MAX_DISPLAY_NAME_CHARS).text);
-    match crate::services::tool_display::client_tool_call_display(config, input) {
-        Some(display) => ToolDisplayMetadata {
-            title,
-            description: state.summary.clone(),
-            description_truncated: false,
-            ..display
-        },
-        None => ToolDisplayMetadata {
-            title,
-            description: state.summary.clone(),
-            description_truncated: false,
-            server_name: None,
-            tool_name: None,
-            label: None,
-            read_only: false,
-            closed_world: false,
-            plain_read: false,
-        },
+    ToolDisplayMetadata {
+        title,
+        title_translation_id: None,
+        description: state.summary.clone(),
+        description_truncated: false,
+        ..crate::services::tool_display::client_tool_call_display(config, input)
     }
 }
 
@@ -977,6 +974,27 @@ mod tests {
             client_actions: vec!["word.add_comments".into(), "word.modify_comments".into()],
             ..Default::default()
         }
+    }
+
+    #[test]
+    fn the_card_is_titled_by_the_receipt_not_by_a_configured_title() {
+        let tool = ClientToolConfig {
+            title: Some("Apply comment changes".into()),
+            description: "Applies comment changes.".into(),
+            ..apply_tool()
+        };
+        let state = ChainedApplyState {
+            title: Some("Change the comments".into()),
+            ..Default::default()
+        };
+        let display = card_display(&tool, &json!({}), &state);
+        assert_eq!(display.title, "Change the comments");
+        assert_eq!(display.title_translation_id, None);
+        assert_eq!(display.client_namespace.as_deref(), Some("word"));
+        assert!(!display.read_only);
+        let display = card_display(&tool, &json!({}), &ChainedApplyState::default());
+        assert_eq!(display.title, "Applies comment changes.");
+        assert_eq!(display.title_translation_id, None);
     }
 
     #[test]
@@ -1061,6 +1079,19 @@ mod tests {
             gate(ClientToolApproval::UserDecision, None, false, none),
             Gate::Ordinary
         );
+    }
+
+    #[test]
+    fn only_a_literal_true_stages_nothing() {
+        assert!(stages_nothing(&json!({"nothing_to_apply":true,"flags":[]})));
+        for receipt in [
+            json!({"draft_id":"d-1"}),
+            json!({"nothing_to_apply":false}),
+            json!({"nothing_to_apply":"true"}),
+            json!(null),
+        ] {
+            assert!(!stages_nothing(&receipt), "{receipt}");
+        }
     }
 
     #[test]

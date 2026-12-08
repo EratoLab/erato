@@ -30,7 +30,11 @@ import {
 } from "../../../test/mocks/powerpoint/fakePowerPoint";
 import { setPowerPointFit } from "../../../test/mocks/powerpoint/limits";
 import { buildPptx, pic, sp } from "../../../test/mocks/powerpoint/pptxFixture";
-import { forgetPowerPointChangesForTests } from "../powerpointAcceptedChanges";
+import { buildSlideExport } from "../../../test/mocks/powerpoint/slideExportFixture";
+import {
+  forgetPowerPointChangesForTests,
+  powerpointAcceptedChange,
+} from "../powerpointAcceptedChanges";
 import {
   createPowerPointApplyExecutor,
   resetPowerPointApplyForTests,
@@ -311,6 +315,30 @@ describe("evening-out with the apply", () => {
     expect(done.left_out ?? []).not.toContainEqual(
       expect.stringContaining("changed since the check"),
     );
+  });
+
+  it("leaves out of the evening-out a deck slide the same change replaces by an updated copy", async () => {
+    const deck = deck32();
+    deck.slideExports = {
+      [S2]: buildSlideExport({ sldId: 257, notes: ["Lead with the West."] }),
+    };
+    installFakePowerPoint(deck);
+    summaryOf(
+      await submit([
+        addWide(LONG_TITLE),
+        {
+          op: "set_notes",
+          slideId: S2,
+          old: "Lead with the West.",
+          paragraphs: ["Close with the outlook."],
+        },
+      ]),
+    );
+    const members = (powerpointAcceptedChange("call-1")?.evenOut ?? []).flatMap(
+      (group) => group.members.map((member) => member.sample.slide),
+    );
+    expect(members).toContain(S3);
+    expect(members).not.toContain(S2);
   });
 
   it("keeps a deck title the user moved where it is, and sizes it only", async () => {

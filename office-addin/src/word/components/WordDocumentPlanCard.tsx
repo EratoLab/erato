@@ -7,6 +7,7 @@ import {
   useConversationSelector,
   useHostArtifact,
   useWordMessageLineage,
+  WordCheckThis,
   WordPartsReview,
   wordPartsReorderingText,
   wordPartsTitleText,
@@ -25,6 +26,7 @@ import {
   validateWordDocumentPlan,
   wordHistoryProposal,
   wordPartsReorders,
+  wordPlanFlags,
   wordPlanNotInProposal,
 } from "@erato/frontend/word-review";
 import { t } from "@lingui/core/macro";
@@ -76,6 +78,7 @@ import {
   wordAuthoringIssueText,
   wordCoauthorsEditingText,
   wordDocumentDiagnosticText,
+  wordFieldUpdateText,
   wordInPlaceRequestText,
   wordPartlyWrittenText,
   wordPlanAdjustedText,
@@ -194,6 +197,10 @@ export function WordDocumentPlanCard({
   );
   const notInProposal = useMemo(
     () => wordPlanNotInProposal(lineage.at(-1)?.content),
+    [lineage],
+  );
+  const flags = useMemo(
+    () => wordPlanFlags(lineage.at(-1)?.content),
     [lineage],
   );
   const shown = liveMatches ? snapshot : (history?.snapshot ?? snapshot);
@@ -636,6 +643,9 @@ export function WordDocumentPlanCard({
     ...(review.status === "done" && review.documentPlanOutcome?.tracked
       ? [wordTrackedApplyText()]
       : []),
+    ...(review.status === "done" && review.documentPlanOutcome?.fields
+      ? [wordFieldUpdateText(review.documentPlanOutcome.fields)]
+      : []),
     ...(outcomeState === "adjusted" ? [wordPlanAdjustedText()] : []),
     ...(["done", "reverted"].includes(review.status)
       ? (review.documentPlanOutcome?.adjustments ?? [])
@@ -656,11 +666,18 @@ export function WordDocumentPlanCard({
           review.documentPlanDiagnostic,
         )
       : undefined;
+  // After a reload the pane has no review of the change, only where it stands; once it ran, what
+  // was not staged is still the user's to do.
   if (chainedState && idle)
     return (
-      <p className="word-review__hint" data-testid="word-chained-status">
-        {wordChainedApplyText(chainedState)}
-      </p>
+      <>
+        <p className="word-review__hint" data-testid="word-chained-status">
+          {wordChainedApplyText(chainedState)}
+        </p>
+        {chainedState.kind === "done" && flags.length > 0 && (
+          <WordCheckThis flags={flags} />
+        )}
+      </>
     );
   // A change in parts keeps its rows while the turn winds down; Apply waits for its end.
   if (generating && !parts)
@@ -894,6 +911,7 @@ export function WordDocumentPlanCard({
       review={planReview}
       showSavedPlan={!!artifact?.submittedCard}
       notInProposal={parts ? undefined : notInProposal}
+      flags={flags}
       body={
         parts && (
           <WordPartsReview

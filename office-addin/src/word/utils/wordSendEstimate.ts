@@ -134,6 +134,7 @@ export function wordSendEstimateFacet(
       const prepared = wordDocumentSendInput(
         input.build,
         input.availableFacetIds,
+        input.availableFacetArgs,
       );
       return resolveWordActionFacet(
         wordDocumentFacetInput({

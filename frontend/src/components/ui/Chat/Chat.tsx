@@ -23,6 +23,7 @@ import {
 } from "@/hooks/chat";
 import { useCompactionStore } from "@/hooks/chat/store/compactionStore";
 import { useChatCanEdit } from "@/hooks/chat/useChatCanEdit";
+import { useChatReasoningEffort } from "@/hooks/chat/useChatReasoningEffort";
 import { useApplyComposerPreset } from "@/hooks/chat/useComposerPreset";
 import { useMessageFeedback } from "@/hooks/chat/useMessageFeedback";
 import { useConversationDropzone } from "@/hooks/files/useConversationDropzone";
@@ -77,11 +78,11 @@ import { MessageList } from "../MessageList/MessageList";
 import { DocumentIcon, ShareIcon } from "../icons";
 
 import type { ChatMessage, MessageListProps } from "../MessageList/MessageList";
-import type { ReasoningEfforts } from "@/hooks/chat/useReasoningEfforts";
 import type {
   FileUploadItem,
   ChatModel,
   DelegationRunMode,
+  FacetInfo,
   UserProfile,
 } from "@/lib/generated/v1betaApi/v1betaApiSchemas";
 import type { ChatSession } from "@/types/chat";
@@ -222,6 +223,9 @@ function ChatTranscriptList({
  * Main Chat component that integrates chat UI, history, and messaging functionality.
  * This is the top-level component that coordinates all chat-related components.
  */
+const NO_FACETS: readonly FacetInfo[] = [];
+const NO_MODELS: readonly ChatModel[] = [];
+
 export const Chat = ({
   messages: messagesProp,
   messageOrder: messageOrderProp,
@@ -349,6 +353,14 @@ export const Chat = ({
     useActiveModelSelection({
       initialModel: initialModelOverride ?? currentChatLastModel,
     });
+  // A kit's top-left accessory draws the model picker in place of the
+  // composer's, so it gets the levels here. The tools are the composer's own
+  // state, so its "Default" names the model's level, not a tool's.
+  const reasoningEffort = useChatReasoningEffort({
+    chatId: currentChatId,
+    models: TopLeftAccessory ? availableModels : NO_MODELS,
+    selectedFacets: NO_FACETS,
+  });
   const { emptyStateLayout, maxFiles } = useChatInputFeature();
 
   const { uploadFiles, uploadError, isUploading } = useFileUploadWithTokenCheck(
@@ -457,7 +469,6 @@ export const Chat = ({
       mcpWriteToolsEnabled?: boolean,
       disabledMcpServerIds?: string[],
       disabledMcpTools?: string[],
-      reasoningEfforts?: ReasoningEfforts,
     ) => {
       logger.log("[CHAT_FLOW] Chat - handleSendMessage called", {
         files: inputFileIds,
@@ -482,7 +493,6 @@ export const Chat = ({
         mcpWriteToolsEnabled,
         disabledMcpServerIds,
         disabledMcpTools,
-        ...(reasoningEfforts ? [reasoningEfforts] : []),
       ).catch((error) => {
         logger.log("[CHAT_FLOW] Error sending message:", error);
       });
@@ -1073,6 +1083,7 @@ export const Chat = ({
                       selectedModel={selectedModel}
                       onModelChange={setSelectedModel}
                       isModelSelectionReady={isSelectionReady}
+                      reasoningEffort={reasoningEffort}
                     />
                   ) : null}
                 </div>

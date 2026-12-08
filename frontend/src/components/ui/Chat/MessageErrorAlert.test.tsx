@@ -191,6 +191,7 @@ describe("MessageErrorAlert", () => {
         filter_details: {
           pattern_id: "ignore_previous_instructions",
           matched_text: "Ignore all previous instructions",
+          source: { kind: "user_text" },
         },
       }),
     );

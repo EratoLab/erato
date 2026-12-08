@@ -10,10 +10,11 @@ import {
   toolChoice,
   uploadChoice,
 } from "@/lib/shell/menus/describeAddMenu";
+import { effortChoice } from "@/lib/shell/menus/describeEffortMenu";
 import { modelChoice } from "@/lib/shell/menus/describeModelMenu";
-import { resolveEffortChoice } from "@/lib/shell/menus/reasoningEffortChoices";
 import { addMenuItems } from "@/lib/shell/menus/web/addMenuItems";
 import { useSystemMenu } from "@/lib/shell/systemMenus/useSystemMenu";
+import { FILE_MENU_ANCHOR } from "@/lib/shellFileInput";
 
 import { ChatInputAddMenu } from "./ChatInputAddMenu";
 import { ModelSelectorOptionContent } from "./ModelSelector";
@@ -21,12 +22,12 @@ import { CloudFilePickerModal } from "../FileUpload/CloudFilePickerModal";
 
 import type { UseChatFileSourcesParams } from "@/hooks/files/useChatFileSources";
 import type {
-  ChatModel,
-  ModelReasoningEffort,
   FacetInfo,
+  ModelReasoningEffort,
 } from "@/lib/generated/v1betaApi/v1betaApiSchemas";
 import type { AddMenuState } from "@/lib/shell/menus/describeAddMenu";
 import type { MenuDescription } from "@/lib/shell/menus/menuEntry";
+import type { CSSProperties } from "react";
 
 /**
  * The "+" as a host app's composer bar takes it: its menu's state, and what
@@ -53,7 +54,6 @@ export type ChatInputAddMenuData = Pick<
   | "connectors"
   | "assistants"
   | "compaction"
-  | "reasoningEfforts"
   | "model"
 >;
 
@@ -61,9 +61,10 @@ export interface ChatInputAddMenuActions {
   openConnectors: () => void;
   openAssistants: () => void;
   compact: () => void;
-  selectEffort?: (
-    model: ChatModel,
-    choice: ModelReasoningEffort | null,
+  /** A model's reasoning level picked in its page; it picks the model too. */
+  chooseEffort?: (
+    chatProviderId: string,
+    effort: ModelReasoningEffort | null,
   ) => void;
   selectModel: (chatProviderId: string) => void;
 }
@@ -103,6 +104,23 @@ export interface ChatInputAddControlsProps {
     onAddMenu: (add: ChatInputAddMenuForBar | null) => void;
   };
 }
+
+/**
+ * The file input lies on the "+", unseen and untouchable. Newer WebKit (main
+ * since 2026-09) opens its photo, camera and files menu from the input's own
+ * box when that is on screen, so the menu grows from the "+" rather than
+ * from the dropzone's pixel at its edge; iOS 27.2 uses the page's last touch.
+ * Replaces the dropzone's whole hiding style.
+ */
+const OVER_THE_TRIGGER: CSSProperties = {
+  position: "absolute",
+  inset: 0,
+  // An input keeps its own size between `left` and `right`.
+  width: "100%",
+  height: "100%",
+  opacity: 0,
+  pointerEvents: "none",
+};
 
 /**
  * Mobile composer control: a single "+" menu that merges file sources and
@@ -157,8 +175,6 @@ export function ChatInputAddControls({
     hostContent: ExtraContent != null,
   };
   const choose = (itemId: string) => {
-    const effort = resolveEffortChoice(menu.model?.models ?? [], itemId);
-    if (effort) return actions.selectEffort?.(effort.model, effort.choice);
     const source = uploadChoice(itemId);
     if (source === "computer") return onSelectDisk();
     if (source) return onSelectCloud(source);
@@ -169,6 +185,10 @@ export function ChatInputAddControls({
         return actions.openAssistants();
       case ADD_MENU_ID.compact:
         return actions.compact();
+    }
+    const effort = effortChoice(itemId);
+    if (effort) {
+      return actions.chooseEffort?.(effort.chatProviderId, effort.effort);
     }
     const chatProviderId = modelChoice(itemId);
     if (chatProviderId) actions.selectModel(chatProviderId);
@@ -249,19 +269,25 @@ export function ChatInputAddControls({
 
   return (
     <>
-      {canUpload && (
-        <div {...dropzoneRootProps({ className: "contents" })}>
-          <input
-            {...dropzoneInputProps()}
-            aria-label={t({
-              id: "fileUpload.disk.ariaLabel",
-              message: "Upload files from disk",
-            })}
-          />
-        </div>
-      )}
-
       <ChatInputAddMenu
+        triggerOverlay={
+          canUpload && (
+            <div {...dropzoneRootProps({ className: "contents" })}>
+              <input
+                {...dropzoneInputProps({ style: OVER_THE_TRIGGER })}
+                // A host app's file menu grows from it, unless its composer
+                // bar draws the "+" (`installShellFileInputs`).
+                {...(composerBar?.active ? {} : { [FILE_MENU_ANCHOR]: "" })}
+                // The menu's own row uploads; the "+" keeps its own label.
+                aria-hidden="true"
+                aria-label={t({
+                  id: "fileUpload.disk.ariaLabel",
+                  message: "Upload files from disk",
+                })}
+              />
+            </div>
+          )
+        }
         fileSources={sourceRows}
         tools={tools}
         extraSections={extraSections.length > 0 ? extraSections : undefined}

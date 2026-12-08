@@ -65,12 +65,16 @@ pub fn convert(bytes: &Bytes, source_type: &str, variant: Variant) -> Result<Byt
         image::load_from_memory(&pixmap.encode_png()?)?
     } else {
         let format = image::guess_format(bytes)?;
+        // Sent undecoded: browsers read ICO entries this decoder rejects,
+        // such as PNG entries without an alpha channel.
+        if variant == Variant::Ico && format == ImageFormat::Ico {
+            return Ok(bytes.clone());
+        }
         let image = image::load_from_memory_with_format(bytes, format)?;
-        if (variant == Variant::Ico && format == ImageFormat::Ico)
-            || (variant == Variant::Touch
-                && format == ImageFormat::Png
-                && image.width() == 192
-                && image.height() == 192)
+        if variant == Variant::Touch
+            && format == ImageFormat::Png
+            && image.width() == 192
+            && image.height() == 192
         {
             return Ok(bytes.clone());
         }
@@ -117,8 +121,46 @@ fn encode_png(image: &DynamicImage) -> Result<Bytes> {
 }
 
 #[cfg(test)]
+pub(crate) fn ico_with_rgb_png_entries() -> Bytes {
+    let frames = [16, 32, 64].map(|size| {
+        let mut png = Cursor::new(Vec::new());
+        image::RgbImage::from_pixel(size, size, image::Rgb([0, 0, 255]))
+            .write_to(&mut png, ImageFormat::Png)
+            .unwrap();
+        IcoFrame::with_encoded(png.into_inner(), size, size, ExtendedColorType::Rgb8).unwrap()
+    });
+    let mut output = Vec::new();
+    IcoEncoder::new(&mut output).encode_images(&frames).unwrap();
+    output.into()
+}
+
+#[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn ico_the_decoder_rejects_is_still_the_ico_answer() {
+        let ico = ico_with_rgb_png_entries();
+        assert_eq!(convert(&ico, "image/x-icon", Variant::Ico).unwrap(), ico);
+        for variant in [Variant::Touch, Variant::Svg] {
+            let error = convert(&ico, "image/x-icon", variant).unwrap_err();
+            assert!(error.to_string().contains("not in RGBA format"), "{error}");
+        }
+    }
+
+    #[test]
+    fn bundled_default_ico_supplies_every_variant() {
+        let ico = Bytes::from_static(include_bytes!(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../frontend/public/favicon.ico"
+        )));
+        assert_eq!(convert(&ico, "image/x-icon", Variant::Ico).unwrap(), ico);
+        let touch = convert(&ico, "image/x-icon", Variant::Touch).unwrap();
+        let touch = image::load_from_memory(&touch).unwrap();
+        assert_eq!((touch.width(), touch.height()), (192, 192));
+        let svg = convert(&ico, "image/x-icon", Variant::Svg).unwrap();
+        assert!(svg.starts_with(b"<svg "));
+    }
 
     #[test]
     fn native_svg_and_ico_are_reused_and_can_supply_the_other_formats() {

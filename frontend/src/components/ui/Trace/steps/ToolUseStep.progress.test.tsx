@@ -41,7 +41,7 @@ describe("tool progress in the trace header", () => {
       );
 
       const { rerender } = render(renderStep());
-      expect(screen.getByText("read_file")).toBeVisible();
+      expect(screen.getByText("Read file")).toBeVisible();
 
       for (const step of [1, 2, 3]) {
         rerender(renderStep(`Reading file step ${step}/3`));
@@ -49,7 +49,7 @@ describe("tool progress in the trace header", () => {
         expect(progress).toBeVisible();
         expect(progress).toHaveAttribute("dir", "auto");
         expect(progress.parentElement).toHaveTextContent(
-          `read_fileReading file step ${step}/3`,
+          `Read fileReading file step ${step}/3`,
         );
         if (step > 1) {
           expect(
@@ -66,7 +66,7 @@ describe("tool progress in the trace header", () => {
 
       rerender(renderStep());
       expect(screen.queryByText(/Reading file step/)).not.toBeInTheDocument();
-      expect(screen.getByText("read_file")).toBeVisible();
+      expect(screen.getByText("Read file")).toBeVisible();
     },
   );
 });
@@ -90,14 +90,15 @@ describe("progress text from any writer", () => {
         />
       </I18nProvider>,
     );
-  const title = () => screen.getByText("read_file").textContent;
+  const title = () =>
+    screen.getByTestId("tool-call-plain-line").parentElement?.textContent;
 
   it.each([[{ text: "Reading" }], [["Reading"]], [42], [true], ["   \n\t "]])(
     "shows only the tool name for %o",
     (progressMessage) => {
       renderProgress(progressMessage);
 
-      expect(title()).toBe("read_file");
+      expect(title()).toBe("Read file");
     },
   );
 

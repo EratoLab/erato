@@ -2,7 +2,15 @@ import { i18n } from "@lingui/core";
 import { I18nProvider } from "@lingui/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
-import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  afterEach,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 
 import {
   CheckCircleIcon,
@@ -501,7 +509,95 @@ describe("tool budget approvals", () => {
   });
 });
 
+describe("groupIntoTraceClusters with parts that render nothing", () => {
+  const call = (
+    id: string,
+    status: "success" | "in_progress" = "success",
+  ): ContentPart =>
+    ({ ...toolUsePart(status), tool_call_id: id }) as ContentPart;
+  const decision: ContentPart = {
+    content_type: "tool_approval",
+    tool_call_id: "b",
+    approved_at: "2026-10-02T14:49:00Z",
+    always_allow: false,
+  };
+  const pointer: ContentPart = {
+    content_type: "text_file_pointer",
+    file_upload_id: "file-a",
+  };
+
+  it("joins the stretches around a hidden part once the calls before it settled", () => {
+    const content = [
+      reasoningPart("Looking"),
+      call("a"),
+      pointer,
+      decision,
+      call("b"),
+    ];
+
+    expect(
+      groupIntoTraceClusters(content, { hidden: new Set([2, 3]) }),
+    ).toEqual([
+      {
+        kind: "trace",
+        parts: [content[0], content[1], content[4]],
+        startIndex: 0,
+        endIndex: 4,
+      },
+    ]);
+  });
+
+  it("keeps the boundary while a call before the hidden part still runs", () => {
+    const content = [call("a", "in_progress"), pointer, call("b")];
+    const hidden = new Set([1]);
+
+    expect(groupIntoTraceClusters(content, { hidden })).toEqual([
+      { kind: "trace", parts: [content[0]], startIndex: 0, endIndex: 0 },
+      { kind: "passthrough", part: pointer, index: 1 },
+      { kind: "trace", parts: [content[2]], startIndex: 2, endIndex: 2 },
+    ]);
+    const settled = [call("a"), pointer, call("b")];
+    expect(groupIntoTraceClusters(settled, { hidden })).toHaveLength(1);
+  });
+
+  it("keeps the boundary after a call that draws something after its stretch", () => {
+    const content = [call("a"), pointer, call("b")];
+
+    expect(
+      groupIntoTraceClusters(content, {
+        hidden: new Set([1]),
+        pinned: new Set([0]),
+      }).map((cluster) => cluster.kind),
+    ).toEqual(["trace", "passthrough", "trace"]);
+  });
+
+  it("passes a hidden part through when no stretch is before it", () => {
+    const content = [pointer, call("a")];
+
+    expect(groupIntoTraceClusters(content, { hidden: new Set([0]) })).toEqual([
+      { kind: "passthrough", part: pointer, index: 0 },
+      { kind: "trace", parts: [content[1]], startIndex: 1, endIndex: 1 },
+    ]);
+  });
+
+  it("splits at every part outside a trace without options, as before", () => {
+    expect(
+      groupIntoTraceClusters([call("a"), pointer, call("b")]).map(
+        (cluster) => cluster.kind,
+      ),
+    ).toEqual(["trace", "passthrough", "trace"]);
+  });
+});
+
 describe("Trace — long thinking", () => {
+  // The live reasoning window is the detailed view's.
+  beforeEach(() => {
+    localStorage.setItem("activity-while-responding", '"detailed"');
+  });
+  afterEach(() => {
+    localStorage.clear();
+  });
+
   const renderStreaming = (
     parts: ContentPart[],
     renderMarkdown: (text: string) => ReactElement,

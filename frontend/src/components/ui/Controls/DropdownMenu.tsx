@@ -17,25 +17,50 @@ import { useKeyboard } from "@/hooks/useKeyboard";
 import { AnchoredPopover } from "./AnchoredPopover";
 import { Button } from "./Button";
 import {
+  DROPDOWN_OPTION_SELECTOR,
+  DROPDOWN_ROW_SELECTOR,
+  DropdownSubmenuPanel,
+  useDropdownSubmenu,
+} from "./DropdownSubmenu";
+import {
   PopoverChrome,
   PopoverSectionHeader,
   PopoverSeparator,
 } from "./PopoverPanel";
 import { Row } from "./Row";
 import { ConfirmationDialog } from "../Modal/ConfirmationDialog";
-import { MoreVertical, CheckIcon } from "../icons";
+import { MoreVertical, CheckIcon, ChevronRightIcon } from "../icons";
 
+import type { AnchoredPopoverTriggerProps } from "./AnchoredPopover";
 import type { ButtonGeometry, ButtonVariant } from "./Button";
+import type { DropdownSubmenuState } from "./DropdownSubmenu";
 import type { NativeMenu } from "@/lib/shell/systemMenus/useSystemMenu";
 import type React from "react";
 
-export interface DropdownMenuItem {
+/** What every row shares, whether it acts or opens a sub-menu. */
+interface DropdownMenuItemBase {
   id?: string;
   label: React.ReactNode;
   icon?: React.ReactNode;
+  disabled?: boolean;
+  testId?: string;
+  /** Optional secondary muted line under the label. */
+  description?: React.ReactNode;
+  /** Limit the description to two lines with an ellipsis. */
+  truncateDescription?: boolean;
+  /** Group label rendered above this row, opening a new section. */
+  sectionHeader?: React.ReactNode;
+  /**
+   * Open a new section with a divider above this row and no label. Ignored on
+   * the first row; `sectionHeader` draws its own divider.
+   */
+  separatorBefore?: boolean;
+}
+
+/** A row that does something when picked. */
+export interface DropdownMenuActionItem extends DropdownMenuItemBase {
   onClick: () => void;
   variant?: "default" | "danger";
-  disabled?: boolean;
   shortcut?: string;
   confirmAction?: boolean;
   confirmTitle?: string;
@@ -47,12 +72,18 @@ export interface DropdownMenuItem {
    */
   confirmButtonText?: string;
   confirmCancelButtonText?: string;
+  /**
+   * A tick at the row's end. Without `checkable` it is only a mark and the
+   * row stays a `menuitem`; with it the row states itself as checked.
+   */
   checked?: boolean;
-  testId?: string;
-  /** Optional secondary muted line under the label. */
-  description?: React.ReactNode;
-  /** Limit the description to two lines with an ellipsis. */
-  truncateDescription?: boolean;
+  /**
+   * The row is one choice of several (`radio`, a `menuitemradio`) or an
+   * on/off switch (`checkbox`, a `menuitemcheckbox`), and says so with
+   * `aria-checked`; its tick has a place whether on or off, so a column of
+   * choices stays aligned.
+   */
+  checkable?: "radio" | "checkbox";
   /**
    * Skip the close delay. Required of any row that opens a dialog, so the menu
    * is gone before the dialog takes focus instead of lingering over it.
@@ -60,14 +91,45 @@ export interface DropdownMenuItem {
   closesImmediately?: boolean;
   /** Keep this menu open after selection; confirmation and dialogs still close it. */
   keepOpenOnSelect?: boolean;
-  /** Group label rendered above this row, opening a new section. */
-  sectionHeader?: React.ReactNode;
-  /**
-   * Open a new section with a divider above this row and no label. Ignored on
-   * the first row; `sectionHeader` draws its own divider.
-   */
-  separatorBefore?: boolean;
+  submenu?: never;
 }
+
+/**
+ * The choices a sub-menu row opens beside itself. One level deep: its rows
+ * act, they do not open further sub-menus. A pick closes the whole menu
+ * unless the row keeps it open.
+ */
+export interface DropdownSubmenu {
+  items: DropdownMenuActionItem[];
+  /** The current value, shown muted at the row's end before its chevron. */
+  value?: React.ReactNode;
+  /** The flyout's accessible name; defaults to the row's label where that is text. */
+  label?: string;
+  /** Test id of the flyout panel. */
+  testId?: string;
+}
+
+/**
+ * A row that opens a sub-menu: on hover, click, or ArrowRight. It has none of
+ * an action row's own fields, declared absent so code that reads one off any
+ * `DropdownMenuItem` (a kit's, a conformance check's) still compiles.
+ */
+export type DropdownMenuSubmenuItem = DropdownMenuItemBase & {
+  submenu: DropdownSubmenu;
+  /**
+   * A tick beside the label: the row's subject is the chosen one (the
+   * selected model, whose sub-menu holds its levels). A mark, not state; the
+   * row stays a `menuitem` that opens its sub-menu.
+   */
+  checked?: boolean;
+} & {
+  [Field in Exclude<
+    keyof DropdownMenuActionItem,
+    keyof DropdownMenuItemBase | "submenu" | "checked"
+  >]?: never;
+};
+
+export type DropdownMenuItem = DropdownMenuActionItem | DropdownMenuSubmenuItem;
 
 export interface DropdownMenuProps {
   items: DropdownMenuItem[];
@@ -98,35 +160,166 @@ export interface DropdownMenuProps {
   dataUi?: string;
   /** The host app's system menu for the same entries; see AnchoredPopover. */
   nativeMenu?: NativeMenu;
+  /**
+   * Draw the trigger yourself instead of the default Button, for a trigger
+   * that carries more than an icon (a badge, its own variant). Spread
+   * `triggerProps` onto the button: they wire it to the menu.
+   */
+  renderTrigger?: (
+    triggerProps: AnchoredPopoverTriggerProps,
+    state: { isOpen: boolean },
+  ) => React.ReactNode;
 }
 
-// Navigable rows for roving focus and initial keyboard focus; natively-disabled
-// items are skipped so arrow keys land only on actionable rows. Deliberately
-// keyed on the role and not on Row's `data-row-item`: only rows this menu built
-// are navigable, and `useClickOutside` reads the same role, so the contract
-// stays in one place.
-// eslint-disable-next-line lingui/no-unlocalized-strings -- CSS selector, not user-facing
-const MENU_ITEM_SELECTOR = '[role="menuitem"]:not(:disabled)';
+// Navigable rows for roving focus and initial keyboard focus: the menu's own
+// rows while no flyout is open, only the flyout's while one is, so the arrow
+// keys never jump between the two levels. Natively-disabled rows are skipped.
+// Keyed on markers this menu sets and not on Row's `data-row-item`, which
+// cannot tell the levels apart.
+
+/** Which level a row belongs to: the menu's own, or an open flyout's. */
+type RowLevel = "menu" | "flyout";
+
+const levelMarker = (level: RowLevel) =>
+  level === "menu"
+    ? { "data-dropdown-row": "" }
+    : { "data-dropdown-option": "" };
+
+function ItemLabel({
+  item,
+  noWrap,
+}: {
+  item: DropdownMenuItemBase;
+  noWrap: boolean;
+}) {
+  return (
+    <span className={clsx("min-w-0 flex-1", noWrap && "whitespace-nowrap")}>
+      {item.description ? (
+        <>
+          <span className="block">{item.label}</span>
+          {/* Descriptions wrap by default; callers can request a two-line limit.
+              The cap keeps a wordy description from widening every row. */}
+          <span
+            className={clsx(
+              "max-w-[36ch] whitespace-normal break-words text-xs font-normal text-theme-fg-muted",
+              item.truncateDescription ? "line-clamp-2" : "block",
+            )}
+          >
+            {item.description}
+          </span>
+        </>
+      ) : (
+        item.label
+      )}
+    </span>
+  );
+}
 
 const MenuItem = memo(
   ({
     item,
     onSelect,
     noWrap = false,
+    level,
+    onPointerEnter,
   }: {
-    item: DropdownMenuItem;
+    item: DropdownMenuActionItem;
     onSelect: (e: React.MouseEvent) => void;
     noWrap?: boolean;
-  }) => (
+    level: RowLevel;
+    onPointerEnter?: () => void;
+  }) => {
+    const checkable = item.checkable;
+    return (
+      <Row
+        variant="menu"
+        tone={item.variant === "danger" ? "error" : "neutral"}
+        className={noWrap ? "whitespace-nowrap" : undefined}
+        onClick={onSelect}
+        disabled={item.disabled}
+        // A choice that is unavailable stays in the arrow-key walk, so a
+        // keyboard user still meets it and hears why.
+        disabledMode={checkable ? "aria" : "native"}
+        role={
+          checkable === "radio"
+            ? "menuitemradio"
+            : checkable === "checkbox"
+              ? "menuitemcheckbox"
+              : "menuitem"
+        }
+        checked={checkable ? item.checked === true : undefined}
+        tabIndex={-1}
+        data-testid={item.testId}
+        onPointerEnter={onPointerEnter}
+        {...levelMarker(level)}
+        leading={
+          item.icon && (
+            <span className="size-4 shrink-0" aria-hidden="true">
+              {item.icon}
+            </span>
+          )
+        }
+        // A shortcut and a check are both end-of-row marks, and Row hands the
+        // end of the row to one node. Without `checkable`, `checked` is a tick
+        // and not state: the row stays a `menuitem`, on which `aria-checked`
+        // would be invalid. A checkable row always holds its tick's place.
+        trailing={
+          item.shortcut || item.checked || checkable ? (
+            <>
+              {item.shortcut && (
+                <span className="text-xs text-theme-fg-muted">
+                  {item.shortcut}
+                </span>
+              )}
+              {(item.checked === true || checkable !== undefined) && (
+                <span
+                  className={clsx(
+                    "text-theme-fg-primary",
+                    !item.checked && "opacity-0",
+                  )}
+                >
+                  <CheckIcon className="size-4" />
+                </span>
+              )}
+            </>
+          ) : undefined
+        }
+      >
+        <ItemLabel item={item} noWrap={noWrap} />
+      </Row>
+    );
+  },
+);
+
+// eslint-disable-next-line lingui/no-unlocalized-strings
+MenuItem.displayName = "MenuItem";
+
+/** A row that opens its sub-menu beside it, showing the current value. */
+function SubmenuRow({
+  item,
+  itemKey,
+  submenu,
+}: {
+  item: DropdownMenuSubmenuItem;
+  itemKey: string;
+  submenu: DropdownSubmenuState;
+}) {
+  return (
     <Row
       variant="menu"
-      tone={item.variant === "danger" ? "error" : "neutral"}
-      className={noWrap ? "whitespace-nowrap" : undefined}
-      onClick={onSelect}
-      disabled={item.disabled}
+      ref={submenu.rowRef(itemKey)}
       role="menuitem"
+      aria-haspopup="menu"
+      // Row keeps an expanded row lit for as long as its flyout is up.
+      expanded={submenu.openKey === itemKey}
+      disabled={item.disabled}
       tabIndex={-1}
       data-testid={item.testId}
+      data-dropdown-row=""
+      data-dropdown-submenu={itemKey}
+      onClick={() => submenu.clickRow(itemKey)}
+      onPointerEnter={() => submenu.hoverRow(itemKey)}
+      onPointerLeave={submenu.hoverAway}
       leading={
         item.icon && (
           <span className="size-4 shrink-0" aria-hidden="true">
@@ -134,51 +327,109 @@ const MenuItem = memo(
           </span>
         )
       }
-      // A shortcut and a check are both end-of-row marks, and Row hands the
-      // end of the row to one node. `checked` here is a tick, not state: the
-      // row stays a `menuitem`, on which `aria-checked` would be invalid.
       trailing={
-        item.shortcut || item.checked ? (
-          <>
-            {item.shortcut && (
-              <span className="text-xs text-theme-fg-muted">
-                {item.shortcut}
-              </span>
-            )}
-            {item.checked && (
-              <span className="text-theme-fg-primary">
-                <CheckIcon className="size-4" />
-              </span>
-            )}
-          </>
-        ) : undefined
+        <ChevronRightIcon className="size-3 shrink-0 text-theme-fg-muted" />
       }
     >
-      <span className={clsx("min-w-0 flex-1", noWrap && "whitespace-nowrap")}>
-        {item.description ? (
-          <>
-            <span className="block">{item.label}</span>
-            {/* Descriptions wrap by default; callers can request a two-line limit.
-                The cap keeps a wordy description from widening every row. */}
-            <span
-              className={clsx(
-                "max-w-[36ch] whitespace-normal break-words text-xs font-normal text-theme-fg-muted",
-                item.truncateDescription ? "line-clamp-2" : "block",
-              )}
-            >
-              {item.description}
-            </span>
-          </>
-        ) : (
-          item.label
+      {/* One line, as the sidebar filter's rows: a long label truncates
+          before the value does. */}
+      <span className="flex min-w-0 flex-1 items-center gap-2">
+        <span className="min-w-0 truncate">{item.label}</span>
+        {item.checked && (
+          <span className="shrink-0 text-theme-fg-primary">
+            <CheckIcon className="size-4" />
+          </span>
         )}
       </span>
+      {item.submenu.value != null && (
+        <span className="min-w-0 max-w-48 shrink truncate text-xs text-theme-fg-muted">
+          {item.submenu.value}
+        </span>
+      )}
     </Row>
-  ),
-);
+  );
+}
 
-// eslint-disable-next-line lingui/no-unlocalized-strings
-MenuItem.displayName = "MenuItem";
+interface ItemSection<T> {
+  key: string;
+  header?: React.ReactNode;
+  items: { item: T; index: number }[];
+}
+
+/** Runs of rows, each opened by a `sectionHeader` or `separatorBefore`. */
+function sectionsOf<T extends DropdownMenuItemBase>(
+  items: readonly T[],
+): ItemSection<T>[] {
+  const grouped: ItemSection<T>[] = [];
+  items.forEach((item, index) => {
+    const isNewSection =
+      grouped.length === 0 ||
+      item.sectionHeader != null ||
+      item.separatorBefore === true;
+    if (isNewSection) {
+      grouped.push({
+        key: item.id ?? String(index),
+        header: item.sectionHeader,
+        items: [],
+      });
+    }
+    grouped[grouped.length - 1].items.push({ item, index });
+  });
+  return grouped;
+}
+
+/**
+ * The runs drawn with their dividers and headers. A labelled run is a group,
+ * not just a styled line: without the wrapper the label is orphan text a
+ * menu reader never reaches.
+ */
+function Sections<T extends DropdownMenuItemBase>({
+  sections,
+  idPrefix,
+  renderRow,
+}: {
+  sections: ItemSection<T>[];
+  idPrefix: string;
+  renderRow: (item: T, index: number) => React.ReactNode;
+}) {
+  return (
+    <>
+      {sections.map((section, sectionIndex) => {
+        const rows = section.items.map(({ item, index }) =>
+          renderRow(item, index),
+        );
+        if (section.header == null) {
+          return (
+            <Fragment key={section.key}>
+              {sectionIndex > 0 && <PopoverSeparator />}
+              {rows}
+            </Fragment>
+          );
+        }
+        // eslint-disable-next-line lingui/no-unlocalized-strings -- internal DOM id suffix
+        const headerId = `${idPrefix}-section-${sectionIndex}`;
+        return (
+          <Fragment key={section.key}>
+            {sectionIndex > 0 && <PopoverSeparator />}
+            <div role="group" aria-labelledby={headerId}>
+              <PopoverSectionHeader id={headerId}>
+                {section.header}
+              </PopoverSectionHeader>
+              {rows}
+            </div>
+          </Fragment>
+        );
+      })}
+    </>
+  );
+}
+
+const isSubmenuItem = (
+  item: DropdownMenuItem,
+): item is DropdownMenuSubmenuItem => item.submenu !== undefined;
+
+const itemKeyOf = (item: DropdownMenuItem, index: number) =>
+  item.id ?? String(index);
 
 export const DropdownMenu = memo(
   ({
@@ -198,6 +449,7 @@ export const DropdownMenu = memo(
     onOpenChange,
     dataUi = "dropdown-panel",
     nativeMenu,
+    renderTrigger,
   }: DropdownMenuProps) => {
     const [isOpen, setIsOpenState] = useState(false);
 
@@ -214,17 +466,29 @@ export const DropdownMenu = memo(
     const menuRef = useRef<HTMLDivElement>(null);
     const baseId = useId();
     const [confirmingItem, setConfirmingItem] =
-      useState<DropdownMenuItem | null>(null);
+      useState<DropdownMenuActionItem | null>(null);
+
+    const hasSubmenus = items.some(isSubmenuItem);
+    const submenu = useDropdownSubmenu({
+      panelRef: menuRef,
+      menuOpen: isOpen,
+    });
 
     const closeMenu = useCallback(() => {
       if (isProcessingClick) return;
+      // Escape inside a flyout closes the flyout alone; the panel's own key
+      // handler does that, after this native listener has run.
+      if (submenu.isOpen()) return;
       setIsOpen(false);
-    }, [isProcessingClick, setIsOpen]);
+    }, [isProcessingClick, setIsOpen, submenu]);
 
     const handleMenuItemClick = useCallback(
-      (item: DropdownMenuItem, e: React.MouseEvent) => {
+      (item: DropdownMenuActionItem, e: React.MouseEvent) => {
         e.preventDefault();
         e.stopPropagation();
+
+        // A choice that is unavailable but still in the arrow-key walk.
+        if (item.disabled) return;
 
         // If confirmation is needed, set the state and return
         if (item.confirmAction) {
@@ -253,7 +517,8 @@ export const DropdownMenu = memo(
         try {
           item.onClick();
         } finally {
-          // Close menu slightly delayed for non-confirm items
+          // Close menu slightly delayed for non-confirm items, so a selection
+          // stays visible for a beat (the tick moves) before it goes.
           clickTimeoutRef.current = setTimeout(() => {
             setIsProcessingClick(false);
             setIsOpen(false);
@@ -276,28 +541,7 @@ export const DropdownMenu = memo(
       setConfirmingItem(null); // Just close the confirmation dialog
     }, []);
 
-    const sections = useMemo(() => {
-      const grouped: {
-        key: string;
-        header?: React.ReactNode;
-        items: { item: DropdownMenuItem; index: number }[];
-      }[] = [];
-      items.forEach((item, index) => {
-        const isNewSection =
-          grouped.length === 0 ||
-          item.sectionHeader != null ||
-          item.separatorBefore === true;
-        if (isNewSection) {
-          grouped.push({
-            key: item.id ?? String(index),
-            header: item.sectionHeader,
-            items: [],
-          });
-        }
-        grouped[grouped.length - 1].items.push({ item, index });
-      });
-      return grouped;
-    }, [items]);
+    const sections = useMemo(() => sectionsOf(items), [items]);
 
     // ArrowUp/Down/Home/End roving nav across enabled items (WAI-ARIA
     // menu-button pattern). Escape-close + focus-return live in AnchoredPopover;
@@ -305,7 +549,9 @@ export const DropdownMenu = memo(
     useRovingMenuFocus({
       containerRef: menuRef,
       enabled: isOpen,
-      itemSelector: MENU_ITEM_SELECTOR,
+      itemSelector: submenu.openKey
+        ? DROPDOWN_OPTION_SELECTOR
+        : DROPDOWN_ROW_SELECTOR,
     });
 
     useKeyboard({
@@ -322,6 +568,15 @@ export const DropdownMenu = memo(
       };
     }, []);
 
+    const openItemIndex = submenu.openKey
+      ? items.findIndex(
+          (item, index) => itemKeyOf(item, index) === submenu.openKey,
+        )
+      : -1;
+    const openItem = openItemIndex >= 0 ? items[openItemIndex] : undefined;
+    const openSubmenu =
+      openItem && isSubmenuItem(openItem) ? openItem : undefined;
+
     return (
       <>
         <AnchoredPopover
@@ -337,72 +592,111 @@ export const DropdownMenu = memo(
             horizontal: preferredOrientation?.horizontal ?? align,
           }}
           initialFocusSelector={
-            autoFocusFirstItem ? MENU_ITEM_SELECTOR : undefined
+            autoFocusFirstItem ? DROPDOWN_ROW_SELECTOR : undefined
           }
           panelRef={menuRef}
           width={matchContentWidth ? "content" : "min"}
           dataUi={dataUi}
-          trigger={(triggerProps) => (
-            <Button
-              ref={triggerProps.ref}
-              id={triggerProps.id}
-              type={triggerProps.type}
-              size="sm"
-              variant={triggerButtonVariant}
-              geometry={triggerButtonGeometry}
-              onClick={triggerProps.onClick}
-              onKeyDown={triggerProps.onKeyDown}
-              className={clsx(
-                "flex min-w-fit items-center justify-center",
-                triggerButtonClassName,
-              )}
-              aria-label={triggerAriaLabel ?? t`Open menu`}
-              aria-expanded={triggerProps["aria-expanded"]}
-              aria-haspopup={triggerProps["aria-haspopup"]}
-              aria-controls={triggerProps["aria-controls"]}
-            >
-              {triggerIcon}
-            </Button>
-          )}
+          trigger={(triggerProps) =>
+            renderTrigger ? (
+              renderTrigger(triggerProps, { isOpen })
+            ) : (
+              <Button
+                ref={triggerProps.ref}
+                id={triggerProps.id}
+                type={triggerProps.type}
+                size="sm"
+                variant={triggerButtonVariant}
+                geometry={triggerButtonGeometry}
+                onClick={triggerProps.onClick}
+                onKeyDown={triggerProps.onKeyDown}
+                className={clsx(
+                  "flex min-w-fit items-center justify-center",
+                  triggerButtonClassName,
+                )}
+                aria-label={triggerAriaLabel ?? t`Open menu`}
+                aria-expanded={triggerProps["aria-expanded"]}
+                aria-haspopup={triggerProps["aria-haspopup"]}
+                aria-controls={triggerProps["aria-controls"]}
+              >
+                {triggerIcon}
+              </Button>
+            )
+          }
         >
-          <PopoverChrome column={false}>
-            {sections.map((section, sectionIndex) => {
-              const rows = section.items.map(({ item, index }) => (
-                <MenuItem
-                  key={item.id ?? String(index)}
-                  item={item}
-                  noWrap={noWrapItems}
-                  onSelect={(e: React.MouseEvent) =>
-                    handleMenuItemClick(item, e)
-                  }
-                />
-              ));
-
-              if (section.header == null) {
+          {/* With sub-menus, one unpositioned wrapper holds the rows and the
+              flyout, so keydown from either bubbles here and the flyout's
+              absolute coordinates resolve against the popover panel, matching
+              the rows' offsetTop. It must not scroll then: offsetTop ignores an
+              ancestor's scrollTop, so scrolled rows would drift away from the
+              flyout anchored to them. */}
+          <PopoverChrome
+            column={false}
+            scroll={!hasSubmenus}
+            // eslint-disable-next-line lingui/no-unlocalized-strings -- theming hook name
+            dataUi={`${dataUi}-content`}
+            onKeyDown={hasSubmenus ? submenu.onPanelKeyDown : undefined}
+          >
+            <Sections
+              sections={sections}
+              idPrefix={baseId}
+              renderRow={(item, index) => {
+                const key = itemKeyOf(item, index);
+                if (isSubmenuItem(item)) {
+                  return (
+                    <SubmenuRow
+                      key={key}
+                      item={item}
+                      itemKey={key}
+                      submenu={submenu}
+                    />
+                  );
+                }
                 return (
-                  <Fragment key={section.key}>
-                    {sectionIndex > 0 && <PopoverSeparator />}
-                    {rows}
-                  </Fragment>
+                  <MenuItem
+                    key={key}
+                    item={item}
+                    level="menu"
+                    noWrap={noWrapItems}
+                    onPointerEnter={hasSubmenus ? submenu.hoverAway : undefined}
+                    onSelect={(e: React.MouseEvent) =>
+                      handleMenuItemClick(item, e)
+                    }
+                  />
                 );
-              }
-
-              // A labelled run is a group, not just a styled line: without the
-              // wrapper the label is orphan text a menu reader never reaches.
-              // eslint-disable-next-line lingui/no-unlocalized-strings -- internal DOM id suffix
-              const headerId = `${baseId}-section-${sectionIndex}`;
-              return (
-                <Fragment key={section.key}>
-                  {sectionIndex > 0 && <PopoverSeparator />}
-                  <div role="group" aria-labelledby={headerId}>
-                    <PopoverSectionHeader id={headerId}>
-                      {section.header}
-                    </PopoverSectionHeader>
-                    {rows}
-                  </div>
-                </Fragment>
-              );
-            })}
+              }}
+            />
+            {openSubmenu && (
+              <DropdownSubmenuPanel
+                state={submenu}
+                // eslint-disable-next-line lingui/no-unlocalized-strings -- theming hook name
+                dataUi={`${dataUi}-submenu`}
+                testId={openSubmenu.submenu.testId}
+                label={
+                  openSubmenu.submenu.label ??
+                  (typeof openSubmenu.label === "string"
+                    ? openSubmenu.label
+                    : undefined)
+                }
+              >
+                <Sections
+                  sections={sectionsOf(openSubmenu.submenu.items)}
+                  // eslint-disable-next-line lingui/no-unlocalized-strings -- internal DOM id suffix
+                  idPrefix={`${baseId}-flyout`}
+                  renderRow={(item, index) => (
+                    <MenuItem
+                      key={item.id ?? String(index)}
+                      item={item}
+                      level="flyout"
+                      noWrap={noWrapItems}
+                      onSelect={(e: React.MouseEvent) =>
+                        handleMenuItemClick(item, e)
+                      }
+                    />
+                  )}
+                />
+              </DropdownSubmenuPanel>
+            )}
           </PopoverChrome>
         </AnchoredPopover>
 

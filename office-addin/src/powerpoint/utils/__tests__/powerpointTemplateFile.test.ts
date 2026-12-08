@@ -10,14 +10,14 @@ import {
   SECRET_TEXTS,
   templateDeck,
 } from "../../../test/mocks/powerpoint/templateDeck";
-import { parseOfficeXml } from "../../../utils/officeXml";
+import { officeRelativeTarget, parseOfficeXml } from "../../../utils/officeXml";
 import { bytesSource, openOfficeZip } from "../../../utils/officeZipReader";
 import {
   readPptxLayouts,
   readPptxMasterThemes,
   readPptxSlideList,
 } from "../powerpointPackage";
-import { buildTemplateFile, relativeTarget } from "../powerpointTemplateFile";
+import { buildTemplateFile } from "../powerpointTemplateFile";
 
 const LIMITS = {
   maxPictureBytes: 256 * 1024,
@@ -54,16 +54,19 @@ async function properties(zip: Awaited<ReturnType<typeof build>>["zip"]) {
   );
 }
 
-describe("relativeTarget", () => {
+describe("officeRelativeTarget", () => {
   it("writes targets as PowerPoint does", () => {
     expect(
-      relativeTarget("ppt/slideLayouts/slideLayout1.xml", "ppt/media/a.png"),
+      officeRelativeTarget(
+        "ppt/slideLayouts/slideLayout1.xml",
+        "ppt/media/a.png",
+      ),
     ).toBe("../media/a.png");
-    expect(relativeTarget("ppt/presentation.xml", "ppt/presProps.xml")).toBe(
-      "presProps.xml",
-    );
     expect(
-      relativeTarget(
+      officeRelativeTarget("ppt/presentation.xml", "ppt/presProps.xml"),
+    ).toBe("presProps.xml");
+    expect(
+      officeRelativeTarget(
         "ppt/presentation.xml",
         "ppt/slideMasters/slideMaster1.xml",
       ),

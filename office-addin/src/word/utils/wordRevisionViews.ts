@@ -31,6 +31,7 @@ export const WORD_REVISION_ELEMENTS = [
   "moveTo",
   "pPrChange",
   "rPrChange",
+  "sectPrChange",
   "numberingChange",
   "tblPrChange",
   "tblPrExChange",

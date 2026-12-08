@@ -71,7 +71,11 @@ export function useStableEntries<T>(
     const previous = ref.current.output;
     const keys = Object.keys(record);
     let changed = keys.length !== Object.keys(previous).length;
-    const next: Record<string, T> = {};
+    // Same prototype as the input, so a prototype-less record keeps a key
+    // such as `__proto__` as its own.
+    const next = Object.create(
+      Object.getPrototypeOf(record) as object | null,
+    ) as Record<string, T>;
     for (const key of keys) {
       const prior = previous[key];
       if (Object.hasOwn(previous, key) && isEqual(prior, record[key])) {

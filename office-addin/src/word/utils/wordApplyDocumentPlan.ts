@@ -48,11 +48,16 @@ import {
 } from "./wordDocumentXml";
 import { finishWordEmptyDocumentImport } from "./wordEmptyDocumentImport";
 import {
+  updateWordStructureFields,
+  wordPlanStaleFields,
+} from "./wordFieldUpdate";
+import {
   wordInPlaceCapabilities,
   wordTrackedInPlaceCapabilities,
 } from "./wordInPlaceCapabilities";
 import {
   applyWordPlanInPlace,
+  observeWordInPlaceWrite,
   revertWordPlanInPlace,
   wordInPlaceFallbackScope,
 } from "./wordInPlaceExecutor";
@@ -86,6 +91,7 @@ import type {
 import type { WordApplyProgress, WordApplyStage } from "./wordApplyProgress";
 import type { WordContentControlLocks } from "./wordContentControlWrite";
 import type { WordWriteVerification } from "./wordDocumentXml";
+import type { WordFieldUpdateOutcome } from "./wordFieldUpdate";
 import type {
   WordApplyAdjustment,
   WordVerifyTier,
@@ -148,6 +154,8 @@ export interface WordApplyOutcome {
   housekeeping?: WordHousekeepingCounts;
   /** The comment threads after the write, against the plan; absent in a document without any. */
   comments?: WordPlanCommentCheck;
+  /** Fields Word recalculated after the write, and those left to the user. */
+  fields?: WordFieldUpdateOutcome;
 }
 export interface WordDocumentApplyResult {
   status: WordDocumentApplyStatus;
@@ -283,6 +291,7 @@ export async function applyWordDocumentPlan(
       watch,
     );
     result = await withCommentCheck(result, watch);
+    result = await withFieldUpdate(result, content, snapshot);
     return result;
   } finally {
     own.end();
@@ -295,6 +304,67 @@ export async function applyWordDocumentPlan(
     });
     if (result?.diagnostic)
       logWordDiagnostic("apply", result.status, result.diagnostic);
+  }
+}
+
+/** The update changes the document after the write, so Revert needs a new fingerprint of it. */
+async function withFieldUpdate(
+  result: WordDocumentApplyResult,
+  content: string,
+  snapshot: WordAuthoringSnapshot | undefined,
+): Promise<WordDocumentApplyResult> {
+  if (result.status !== "applied" || !result.outcome || !snapshot)
+    return result;
+  const parsed = parseWordDocumentPlan(content);
+  const plan = parsed && normalizeWordDocumentPlan(parsed, snapshot);
+  const { types, inStories } = plan
+    ? wordPlanStaleFields(plan, snapshot)
+    : { types: [], inStories: [] };
+  if (!types.length) return result;
+  // Under Track Changes the update would be recorded as the user's revisions.
+  const updated: WordFieldUpdateOutcome = result.outcome.tracked
+    ? { updated: 0, stale: types }
+    : await updateWordStructureFields(types);
+  const fields = {
+    ...updated,
+    stale: [...new Set([...updated.stale, ...inStories])].sort(),
+  };
+  const outcome = { ...result.outcome, fields };
+  if (!fields.updated || !result.before) return { ...result, outcome };
+  const observed = await observeWrite(
+    result.outcome.route,
+    result.before,
+    types,
+  );
+  return {
+    ...result,
+    outcome,
+    ...(observed?.before ? { before: observed.before } : {}),
+    afterFingerprint: observed?.afterFingerprint,
+    verifiedBody: undefined,
+  };
+}
+
+async function observeWrite(
+  route: WordApplyOutcome["route"],
+  before: string,
+  fields: readonly string[],
+): Promise<{ before?: string; afterFingerprint?: string } | undefined> {
+  try {
+    if (route === "in-place")
+      return await observeWordInPlaceWrite(before, fields);
+    if (route === "body")
+      return { afterFingerprint: await observeAfterFailure() };
+    const original = decodeWordDocumentBackup(before);
+    return {
+      afterFingerprint: await observeAfterFailure(
+        true,
+        original.documentUrl,
+        original.ooxml,
+      ),
+    };
+  } catch {
+    return undefined;
   }
 }
 
@@ -789,13 +859,33 @@ export function wordRevertImportRefusal(
       : "import-needs-confirmation";
 }
 
+/** An in-place Revert restores only the paragraphs the write touched, so the field types the write
+ * had Word update elsewhere are updated once more, not restored. */
+async function revertInPlace(
+  before: string,
+  expectedAfter: string,
+): Promise<WordDocumentRevertResult> {
+  const result = await revertWordPlanInPlace(before, expectedAfter);
+  let types: readonly string[] = [];
+  try {
+    types = decodeWordInPlaceBackup(before).inPlace?.fields ?? [];
+  } catch {
+    types = [];
+  }
+  if (result.status !== "reverted" || !types.length) return result;
+  const fields = await updateWordStructureFields(types);
+  return result.outcome
+    ? { ...result, outcome: { ...result.outcome, fields } }
+    : result;
+}
+
 async function revertPlan(
   before: string,
   expectedAfter: string,
 ): Promise<WordDocumentRevertResult> {
   if (isWordDocumentBackup(before)) {
     if (isWordScopeFingerprint(expectedAfter))
-      return revertWordPlanInPlace(before, expectedAfter);
+      return revertInPlace(before, expectedAfter);
     const refusal = wordRevertImportRefusal(before, expectedAfter);
     if (refusal)
       return {
@@ -809,7 +899,7 @@ async function revertPlan(
       wordApplyPolicy().wholeDocumentImport !== "allowed"
         ? wordInPlaceFallbackScope(before)
         : undefined;
-    if (confined) return revertWordPlanInPlace(before, confined);
+    if (confined) return revertInPlace(before, confined);
     const exact = await revertFullDocument(before, expectedAfter);
     const scope =
       exact.status === "stale" &&
@@ -817,7 +907,7 @@ async function revertPlan(
       !exact.diagnostic.details?.urlChanged
         ? wordInPlaceFallbackScope(before)
         : undefined;
-    return scope ? revertWordPlanInPlace(before, scope) : exact;
+    return scope ? revertInPlace(before, scope) : exact;
   }
   const host = wordWriteHost();
   if (!host)

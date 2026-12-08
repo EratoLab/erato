@@ -2,6 +2,7 @@ import { useConversationMessage } from "@erato/frontend/library";
 import { t } from "@lingui/core/macro";
 import { useMemo } from "react";
 
+import { OutlookReplyFiles } from "./OutlookReplyFiles";
 import {
   parseProposalApplyInput,
   sameItem,
@@ -74,6 +75,7 @@ function OutlookProposalCard({
     </p>
   ) : (
     <ReplyNote
+      messageId={messageId}
       replyAll={item.tool_name === OUTLOOK_PROPOSAL_TOOLS["outlook.reply_all"]}
       draftItem={outlookReplyItem(
         parseProposalApplyInput(item.input)?.itemIdentity,
@@ -85,9 +87,11 @@ function OutlookProposalCard({
 }
 
 function ReplyNote({
+  messageId,
   replyAll,
   draftItem,
 }: {
+  messageId: string | undefined;
   replyAll: boolean;
   /** The email the draft was written for, when known. */
   draftItem: string | undefined;
@@ -126,6 +130,10 @@ function ReplyNote({
           {entries.join(", ")}
         </p>
       )}
+      <OutlookReplyFiles
+        messageId={messageId}
+        className="break-words text-xs text-theme-fg-secondary"
+      />
       <p className="text-xs text-theme-fg-secondary">
         {t({
           id: "officeAddin.proposal.replyFromDraft",

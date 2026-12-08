@@ -374,7 +374,7 @@ describe("delegation step", () => {
     renderStep(output);
 
     expect(
-      screen.getByRole("button", { name: /delegate_to_assistant/ }),
+      screen.getByRole("button", { name: /Delegate to assistant/ }),
     ).toBeInTheDocument();
     expect(screen.queryByTestId("delegation-trace")).toBeNull();
     expect(screen.queryByTestId("delegation-open-run")).toBeNull();

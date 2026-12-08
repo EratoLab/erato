@@ -874,7 +874,7 @@ describe("scoped object editing", () => {
       expect(target).toBeDefined();
       const properties =
         kind === "field"
-          ? { text: "Tomorrow" }
+          ? { instruction: 'DATE \\@ "yyyy"' }
           : kind === "bookmark"
             ? { name: "Renamed" }
             : kind === "content-control"

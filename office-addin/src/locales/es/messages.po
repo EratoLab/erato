@@ -814,6 +814,191 @@ msgid "officeAddin.office.loading"
 msgstr "Cargando complemento de Office..."
 
 #. js-lingui-explicit-id
+#: src/outlook/utils/outlookItemChangeCheck.ts
+msgid "officeAddin.outlook.changes.add"
+msgstr ""
+
+#. js-lingui-explicit-id
+#: src/outlook/utils/outlookItemChangeCheck.ts
+msgid "officeAddin.outlook.changes.attach"
+msgstr ""
+
+#. js-lingui-explicit-id
+#: src/outlook/utils/outlookItemChangeCheck.ts
+msgid "officeAddin.outlook.changes.categories"
+msgstr ""
+
+#. js-lingui-explicit-id
+#: src/outlook/utils/outlookAppointmentChanges.ts
+msgid "officeAddin.outlook.changes.day.day"
+msgstr ""
+
+#. js-lingui-explicit-id
+#: src/outlook/utils/outlookAppointmentChanges.ts
+msgid "officeAddin.outlook.changes.day.weekday"
+msgstr ""
+
+#. js-lingui-explicit-id
+#: src/outlook/utils/outlookAppointmentChanges.ts
+msgid "officeAddin.outlook.changes.day.weekendDay"
+msgstr ""
+
+#. js-lingui-explicit-id
+#: src/outlook/utils/outlookAppointmentChanges.ts
+msgid "officeAddin.outlook.changes.dayOfMonth"
+msgstr ""
+
+#. js-lingui-explicit-id
+#: src/outlook/utils/outlookItemChangeCheck.ts
+msgid "officeAddin.outlook.changes.field.bcc"
+msgstr ""
+
+#. js-lingui-explicit-id
+#: src/outlook/utils/outlookItemChangeCheck.ts
+msgid "officeAddin.outlook.changes.field.cc"
+msgstr ""
+
+#. js-lingui-explicit-id
+#: src/outlook/utils/outlookItemChangeCheck.ts
+msgid "officeAddin.outlook.changes.field.optional"
+msgstr ""
+
+#. js-lingui-explicit-id
+#: src/outlook/utils/outlookItemChangeCheck.ts
+msgid "officeAddin.outlook.changes.field.required"
+msgstr ""
+
+#. js-lingui-explicit-id
+#: src/outlook/utils/outlookItemChangeCheck.ts
+msgid "officeAddin.outlook.changes.field.to"
+msgstr ""
+
+#. js-lingui-explicit-id
+#: src/outlook/utils/outlookAppointmentChanges.ts
+msgid "officeAddin.outlook.changes.location"
+msgstr ""
+
+#. js-lingui-explicit-id
+#: src/outlook/utils/outlookAppointmentChanges.ts
+msgid "officeAddin.outlook.changes.locations"
+msgstr ""
+
+#. js-lingui-explicit-id
+#: src/outlook/utils/outlookAppointmentChanges.ts
+msgid "officeAddin.outlook.changes.none"
+msgstr ""
+
+#. js-lingui-explicit-id
+#: src/outlook/utils/outlookAppointmentChanges.ts
+msgid "officeAddin.outlook.changes.nthDay"
+msgstr ""
+
+#. js-lingui-explicit-id
+#: src/outlook/utils/outlookItemChangeCheck.ts
+msgid "officeAddin.outlook.changes.remove"
+msgstr ""
+
+#. js-lingui-explicit-id
+#: src/outlook/utils/outlookAppointmentChanges.ts
+msgid "officeAddin.outlook.changes.repeat.daily"
+msgstr ""
+
+#. js-lingui-explicit-id
+#: src/outlook/utils/outlookAppointmentChanges.ts
+msgid "officeAddin.outlook.changes.repeat.monthly"
+msgstr ""
+
+#. js-lingui-explicit-id
+#: src/outlook/utils/outlookAppointmentChanges.ts
+msgid "officeAddin.outlook.changes.repeat.weekday"
+msgstr ""
+
+#. js-lingui-explicit-id
+#: src/outlook/utils/outlookAppointmentChanges.ts
+msgid "officeAddin.outlook.changes.repeat.weekly"
+msgstr ""
+
+#. js-lingui-explicit-id
+#: src/outlook/utils/outlookAppointmentChanges.ts
+msgid "officeAddin.outlook.changes.repeat.yearly"
+msgstr ""
+
+#. js-lingui-explicit-id
+#: src/outlook/utils/outlookAppointmentChanges.ts
+msgid "officeAddin.outlook.changes.repeatsOpen"
+msgstr ""
+
+#. js-lingui-explicit-id
+#: src/outlook/utils/outlookAppointmentChanges.ts
+msgid "officeAddin.outlook.changes.repeatsUntil"
+msgstr ""
+
+#. js-lingui-explicit-id
+#: src/outlook/utils/outlookAppointmentChanges.ts
+msgid "officeAddin.outlook.changes.sensitivity"
+msgstr ""
+
+#. js-lingui-explicit-id
+#: src/outlook/utils/outlookAppointmentChanges.ts
+msgid "officeAddin.outlook.changes.sensitivity.confidential"
+msgstr ""
+
+#. js-lingui-explicit-id
+#: src/outlook/utils/outlookAppointmentChanges.ts
+msgid "officeAddin.outlook.changes.sensitivity.normal"
+msgstr ""
+
+#. js-lingui-explicit-id
+#: src/outlook/utils/outlookAppointmentChanges.ts
+msgid "officeAddin.outlook.changes.sensitivity.personal"
+msgstr ""
+
+#. js-lingui-explicit-id
+#: src/outlook/utils/outlookAppointmentChanges.ts
+msgid "officeAddin.outlook.changes.sensitivity.private"
+msgstr ""
+
+#. js-lingui-explicit-id
+#: src/outlook/utils/outlookAppointmentChanges.ts
+msgid "officeAddin.outlook.changes.time"
+msgstr ""
+
+#. js-lingui-explicit-id
+#: src/outlook/utils/outlookItemChangeCheck.ts
+msgid "officeAddin.outlook.changes.titleAppointment"
+msgstr ""
+
+#. js-lingui-explicit-id
+#: src/outlook/utils/outlookItemChangeCheck.ts
+msgid "officeAddin.outlook.changes.titleEmail"
+msgstr ""
+
+#. js-lingui-explicit-id
+#: src/outlook/utils/outlookAppointmentChanges.ts
+msgid "officeAddin.outlook.changes.week.first"
+msgstr ""
+
+#. js-lingui-explicit-id
+#: src/outlook/utils/outlookAppointmentChanges.ts
+msgid "officeAddin.outlook.changes.week.fourth"
+msgstr ""
+
+#. js-lingui-explicit-id
+#: src/outlook/utils/outlookAppointmentChanges.ts
+msgid "officeAddin.outlook.changes.week.last"
+msgstr ""
+
+#. js-lingui-explicit-id
+#: src/outlook/utils/outlookAppointmentChanges.ts
+msgid "officeAddin.outlook.changes.week.second"
+msgstr ""
+
+#. js-lingui-explicit-id
+#: src/outlook/utils/outlookAppointmentChanges.ts
+msgid "officeAddin.outlook.changes.week.third"
+msgstr ""
+
+#. js-lingui-explicit-id
 #: src/outlook/hooks/useOutlookContextItems.tsx
 msgid "officeAddin.outlook.context.appointment.announce.sentInstead"
 msgstr "Detalles de la cita incluidos. Su selección queda desactivada hasta que cambie."
@@ -1464,6 +1649,17 @@ msgstr "Respuesta abierta en Outlook."
 
 #. js-lingui-explicit-id
 #: src/outlook/components/OutlookProposalStatus.tsx
+msgid "officeAddin.outlook.proposal.replyOpenedCheckFiles"
+msgstr ""
+
+#. js-lingui-explicit-id
+#: src/outlook/components/OutlookEratoEmailRenderer.tsx
+#: src/outlook/components/OutlookProposalStatus.tsx
+msgid "officeAddin.outlook.proposal.replyOpenedWithoutFiles"
+msgstr ""
+
+#. js-lingui-explicit-id
+#: src/outlook/components/OutlookProposalStatus.tsx
 msgid "officeAddin.outlook.proposal.stoppedAppointment"
 msgstr "Detenido. No se abrió ninguna cita."
 
@@ -1510,12 +1706,52 @@ msgstr ""
 
 #. js-lingui-explicit-id
 #: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.addColumns"
+msgstr ""
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.addColumnsEnd"
+msgstr ""
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.addRows"
+msgstr ""
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.addRowsEnd"
+msgstr ""
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.addTable"
+msgstr ""
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.addTableNamed"
+msgstr ""
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.addTextBox"
+msgstr ""
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
 msgid "officeAddin.powerpoint.changes.addUntitled"
 msgstr ""
 
 #. js-lingui-explicit-id
 #: src/powerpoint/utils/powerpointApprovalPreview.ts
 msgid "officeAddin.powerpoint.changes.afterSlide"
+msgstr ""
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.altText"
 msgstr ""
 
 #. js-lingui-explicit-id
@@ -1529,9 +1765,79 @@ msgid "officeAddin.powerpoint.changes.atStart"
 msgstr ""
 
 #. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.bringForward"
+msgstr ""
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.bringToFront"
+msgstr ""
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.chart.axisTitles"
+msgstr ""
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.chart.categories"
+msgstr ""
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.chart.categoryCount"
+msgstr ""
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.chart.labels"
+msgstr ""
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.chart.names"
+msgstr ""
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.chart.newSeries"
+msgstr ""
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.chart.noTitle"
+msgstr ""
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.chart.title"
+msgstr ""
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.chart.values"
+msgstr ""
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.chartData"
+msgstr ""
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.clearAltText"
+msgstr ""
+
+#. js-lingui-explicit-id
 #. placeholder {0}: changedSlideCount(ops)
 #: src/powerpoint/utils/powerpointApprovalPreview.ts
 msgid "officeAddin.powerpoint.changes.count"
+msgstr ""
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.decorative"
 msgstr ""
 
 #. js-lingui-explicit-id
@@ -1542,7 +1848,42 @@ msgstr ""
 
 #. js-lingui-explicit-id
 #: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.deleteColumns"
+msgstr ""
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.deleteRows"
+msgstr ""
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.deleteShape"
+msgstr ""
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
 msgid "officeAddin.powerpoint.changes.deleteUntitled"
+msgstr ""
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.duplicate"
+msgstr ""
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.duplicateNext"
+msgstr ""
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.duplicateNextUntitled"
+msgstr ""
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.duplicateUntitled"
 msgstr ""
 
 #. js-lingui-explicit-id
@@ -1568,6 +1909,91 @@ msgstr ""
 #. js-lingui-explicit-id
 #: src/powerpoint/utils/powerpointApprovalPreview.ts
 msgid "officeAddin.powerpoint.changes.fillTitle"
+msgstr ""
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.flags"
+msgstr ""
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.format.bold"
+msgstr ""
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.format.center"
+msgstr ""
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.format.color"
+msgstr ""
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.format.font"
+msgstr ""
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.format.italic"
+msgstr ""
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.format.justify"
+msgstr ""
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.format.left"
+msgstr ""
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.format.notBold"
+msgstr ""
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.format.notItalic"
+msgstr ""
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.format.notUnderlined"
+msgstr ""
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.format.right"
+msgstr ""
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.format.size"
+msgstr ""
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.format.underlined"
+msgstr ""
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.formatShape"
+msgstr ""
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.formatText"
+msgstr ""
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.hideSlide"
 msgstr ""
 
 #. js-lingui-explicit-id
@@ -1615,6 +2041,21 @@ msgstr "{layouts} (patrón {master})"
 
 #. js-lingui-explicit-id
 #: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.levelParagraph"
+msgstr ""
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.link"
+msgstr ""
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.mergeCells"
+msgstr ""
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
 msgid "officeAddin.powerpoint.changes.more"
 msgstr ""
 
@@ -1646,6 +2087,16 @@ msgstr ""
 #. js-lingui-explicit-id
 #: src/powerpoint/utils/powerpointApprovalPreview.ts
 msgid "officeAddin.powerpoint.changes.moveToStart"
+msgstr ""
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.notDecorative"
+msgstr ""
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.note.copies"
 msgstr ""
 
 #. js-lingui-explicit-id
@@ -1720,7 +2171,27 @@ msgstr ""
 
 #. js-lingui-explicit-id
 #: src/powerpoint/utils/powerpointApprovalPreview.ts
+#~ msgid "officeAddin.powerpoint.changes.nothingWritten"
+#~ msgstr ""
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.placedAndTurned"
+msgstr ""
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.removeNotes"
+msgstr ""
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
 msgid "officeAddin.powerpoint.changes.removeText"
+msgstr ""
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.reorderParagraphs"
 msgstr ""
 
 #. js-lingui-explicit-id
@@ -1751,6 +2222,31 @@ msgstr ""
 
 #. js-lingui-explicit-id
 #: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.rewriteParagraphLevel"
+msgstr ""
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.sendBackward"
+msgstr ""
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.sendToBack"
+msgstr ""
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.setNotes"
+msgstr ""
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.splitCell"
+msgstr ""
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
 msgid "officeAddin.powerpoint.changes.tableCell"
 msgstr ""
 
@@ -1777,7 +2273,87 @@ msgstr ""
 
 #. js-lingui-explicit-id
 #: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.turnShape"
+msgstr ""
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
 msgid "officeAddin.powerpoint.changes.undo"
+msgstr ""
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.unhideSlide"
+msgstr ""
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.unlink"
+msgstr ""
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.warning.chartFormulas"
+msgstr ""
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.warning.chartLayout"
+msgstr ""
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.warning.chartLinked"
+msgstr ""
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.warning.chartType"
+msgstr ""
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.warning.copyLinksBoth"
+msgstr ""
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.warning.copyLinksShows"
+msgstr ""
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.warning.copyLinksSlides"
+msgstr ""
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.warning.copyLinksUnknown"
+msgstr ""
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.warning.copyLosses"
+msgstr ""
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
+#~ msgid "officeAddin.powerpoint.changes.warning.copyRiskBoth"
+#~ msgstr ""
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.warning.copyRiskComments"
+msgstr ""
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
+#~ msgid "officeAddin.powerpoint.changes.warning.copyRiskNotes"
+#~ msgstr ""
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.warning.formatStays"
 msgstr ""
 
 #. js-lingui-explicit-id
@@ -1807,7 +2383,17 @@ msgstr ""
 
 #. js-lingui-explicit-id
 #: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.warning.mergeJoinsText"
+msgstr ""
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
 msgid "officeAddin.powerpoint.changes.warning.mixedFormat"
+msgstr ""
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.warning.notesFormat"
 msgstr ""
 
 #. js-lingui-explicit-id
@@ -1818,6 +2404,21 @@ msgstr ""
 #. js-lingui-explicit-id
 #: src/powerpoint/utils/powerpointApprovalPreview.ts
 msgid "officeAddin.powerpoint.changes.warning.replaceLosses"
+msgstr ""
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.warning.roundTripComments"
+msgstr ""
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.warning.roundTripNotesUnknown"
+msgstr ""
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.warning.roundTripUnavailable"
 msgstr ""
 
 #. js-lingui-explicit-id
@@ -1891,6 +2492,16 @@ msgid "officeAddin.powerpoint.context.onDemandNoSelection"
 msgstr "Erato lee las diapositivas de una en una, solo cuando tu petición las necesita. Esta versión de PowerPoint no le indica qué has seleccionado."
 
 #. js-lingui-explicit-id
+#: src/powerpoint/components/PowerPointApprovalItemCard.tsx
+msgid "officeAddin.powerpoint.dependents.agenda"
+msgstr ""
+
+#. js-lingui-explicit-id
+#: src/powerpoint/components/PowerPointApprovalItemCard.tsx
+msgid "officeAddin.powerpoint.dependents.reference"
+msgstr ""
+
+#. js-lingui-explicit-id
 #: src/powerpoint/components/PowerPointChatAddMenuExtraContent.tsx
 msgid "officeAddin.powerpoint.fileSource.heading"
 msgstr "Presentación"
@@ -1904,6 +2515,91 @@ msgstr "Imagen de la diapositiva seleccionada"
 #: src/powerpoint/components/PowerPointChatAddMenuExtraContent.tsx
 msgid "officeAddin.powerpoint.fileSource.slidePictureHint"
 msgstr "Para que Erato vea el diseño, los gráficos y las imágenes"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/components/PowerPointApprovalItemCard.tsx
+msgid "officeAddin.powerpoint.flags.heading"
+msgstr ""
+
+#. js-lingui-explicit-id
+#: src/powerpoint/components/PowerPointApprovalItemCard.tsx
+msgid "officeAddin.powerpoint.flags.onSlide"
+msgstr ""
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.flags.paragraphOrder"
+msgstr ""
+
+#. js-lingui-explicit-id
+#: src/powerpoint/components/PowerPointApprovalItemCard.tsx
+msgid "officeAddin.powerpoint.flags.target.chart"
+msgstr ""
+
+#. js-lingui-explicit-id
+#: src/powerpoint/components/PowerPointApprovalItemCard.tsx
+msgid "officeAddin.powerpoint.flags.target.comment"
+msgstr ""
+
+#. js-lingui-explicit-id
+#: src/powerpoint/components/PowerPointApprovalItemCard.tsx
+msgid "officeAddin.powerpoint.flags.target.field"
+msgstr ""
+
+#. js-lingui-explicit-id
+#: src/powerpoint/components/PowerPointApprovalItemCard.tsx
+msgid "officeAddin.powerpoint.flags.target.headerFooter"
+msgstr ""
+
+#. js-lingui-explicit-id
+#: src/powerpoint/components/PowerPointApprovalItemCard.tsx
+msgid "officeAddin.powerpoint.flags.target.hidden"
+msgstr ""
+
+#. js-lingui-explicit-id
+#: src/powerpoint/components/PowerPointApprovalItemCard.tsx
+msgid "officeAddin.powerpoint.flags.target.layoutText"
+msgstr ""
+
+#. js-lingui-explicit-id
+#: src/powerpoint/components/PowerPointApprovalItemCard.tsx
+msgid "officeAddin.powerpoint.flags.target.other"
+msgstr ""
+
+#. js-lingui-explicit-id
+#: src/powerpoint/components/PowerPointApprovalItemCard.tsx
+msgid "officeAddin.powerpoint.flags.target.picture"
+msgstr ""
+
+#. js-lingui-explicit-id
+#: src/powerpoint/components/PowerPointApprovalItemCard.tsx
+msgid "officeAddin.powerpoint.flags.target.pictureText"
+msgstr ""
+
+#. js-lingui-explicit-id
+#: src/powerpoint/components/PowerPointApprovalItemCard.tsx
+msgid "officeAddin.powerpoint.flags.target.section"
+msgstr ""
+
+#. js-lingui-explicit-id
+#: src/powerpoint/components/PowerPointApprovalItemCard.tsx
+msgid "officeAddin.powerpoint.flags.target.smartArt"
+msgstr ""
+
+#. js-lingui-explicit-id
+#: src/powerpoint/components/PowerPointApprovalItemCard.tsx
+msgid "officeAddin.powerpoint.flags.target.speakerNotes"
+msgstr ""
+
+#. js-lingui-explicit-id
+#: src/powerpoint/components/PowerPointApprovalItemCard.tsx
+msgid "officeAddin.powerpoint.flags.target.transition"
+msgstr ""
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.flags.unlink"
+msgstr ""
 
 #. js-lingui-explicit-id
 #: src/powerpoint/components/PowerPointSettingsDialog.tsx
@@ -2019,6 +2715,11 @@ msgstr "Esto abre la cita de arriba en Outlook. No se guarda ni se envía nada h
 #: src/outlook/components/OutlookApprovalItemCard.tsx
 #~ msgid "officeAddin.proposal.appointmentNotSent"
 #~ msgstr ""
+
+#. js-lingui-explicit-id
+#: src/outlook/components/OutlookReplyFiles.tsx
+msgid "officeAddin.proposal.replyFiles"
+msgstr ""
 
 #. js-lingui-explicit-id
 #: src/outlook/components/OutlookApprovalItemCard.tsx
@@ -3914,6 +4615,17 @@ msgstr "Esta captura del documento ya no está activa. Incluye el documento en u
 #: src/word/components/WordDocumentPlanCard.tsx
 msgid "officeAddin.word.authoring.failed"
 msgstr "No se pudo aplicar la reescritura. No se realizaron cambios en el documento."
+
+#. js-lingui-explicit-id
+#: src/word/utils/wordAuthoringMessages.ts
+msgid "officeAddin.word.authoring.fieldsToUpdate"
+msgstr ""
+
+#. js-lingui-explicit-id
+#. placeholder {0}: fields.updated
+#: src/word/utils/wordAuthoringMessages.ts
+msgid "officeAddin.word.authoring.fieldsUpdated"
+msgstr ""
 
 #. js-lingui-explicit-id
 #: src/word/components/wordPlanLabels.ts
@@ -6940,6 +7652,46 @@ msgstr "{skipped} omitidos · {failed} escrituras sin confirmar"
 #: src/word/components/WordHostCardRenderer.tsx
 msgid "officeAddin.word.review.writeFailed"
 msgstr "Word se detuvo al aplicar los cambios. Es posible que algunos ya estén en el documento. Revísalo antes de continuar."
+
+#. js-lingui-explicit-id
+#: src/word/utils/wordRevisionTools.ts
+msgid "officeAddin.word.revisions.accept"
+msgstr ""
+
+#. js-lingui-explicit-id
+#: src/word/utils/wordRevisionTools.ts
+msgid "officeAddin.word.revisions.changed"
+msgstr ""
+
+#. js-lingui-explicit-id
+#: src/word/utils/wordRevisionTools.ts
+msgid "officeAddin.word.revisions.deleted"
+msgstr ""
+
+#. js-lingui-explicit-id
+#: src/word/utils/wordRevisionTools.ts
+msgid "officeAddin.word.revisions.formatted"
+msgstr ""
+
+#. js-lingui-explicit-id
+#: src/word/utils/wordRevisionTools.ts
+msgid "officeAddin.word.revisions.inserted"
+msgstr ""
+
+#. js-lingui-explicit-id
+#: src/word/utils/wordRevisionTools.ts
+msgid "officeAddin.word.revisions.more"
+msgstr ""
+
+#. js-lingui-explicit-id
+#: src/word/utils/wordRevisionTools.ts
+msgid "officeAddin.word.revisions.outsideBody"
+msgstr ""
+
+#. js-lingui-explicit-id
+#: src/word/utils/wordRevisionTools.ts
+msgid "officeAddin.word.revisions.reject"
+msgstr ""
 
 #. js-lingui-explicit-id
 #: src/word/components/WordRichBlockPreview.tsx

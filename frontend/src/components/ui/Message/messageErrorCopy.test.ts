@@ -15,6 +15,7 @@ import {
 const promptInjectionDetails = {
   pattern_id: "pi-42",
   matched_text: "ignore all previous instructions",
+  source: { kind: "user_text" as const },
 };
 
 describe("getErrorDescription", () => {
@@ -57,6 +58,24 @@ describe("getErrorCta", () => {
   it("asks for an edit when the filter details are a prompt injection", () => {
     expect(getErrorCta("content_filter", promptInjectionDetails)).toBe(
       "Please edit the previous message to remove the offending text before continuing.",
+    );
+  });
+
+  it.each([
+    [
+      "a tool result",
+      {
+        ...promptInjectionDetails,
+        source: { kind: "tool_result" as const, tool_name: "search_web" },
+      },
+    ],
+    [
+      "a row from before the source was recorded",
+      { pattern_id: "pi-42", matched_text: "ignore all previous instructions" },
+    ],
+  ])("asks for no edit when the guardrail matched %s", (_name, details) => {
+    expect(getErrorCta("content_filter", details)).toBe(
+      "If the text came from your message, edit it. If it came from a tool result or a file, you can continue: that content is now left out.",
     );
   });
 

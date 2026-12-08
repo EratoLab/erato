@@ -16,6 +16,7 @@ import type {
 import type { WordBodyReadHousekeeping } from "./wordHousekeeping";
 import type { WordImageAsset, WordImageAssetIssue } from "./wordImageAssetData";
 import type {
+  WordCrossReference,
   WordFieldSpec,
   WordBookmarkSpec,
   WordContentControlSpec,
@@ -38,6 +39,8 @@ export interface WordPlanRun extends WordRunFormatting {
   bold?: boolean;
   italic?: boolean;
   underline?: boolean;
+  /** The run is a cross-reference field; its text stands in until Word works out the result. */
+  field?: WordCrossReference;
 }
 interface WordBlockBase {
   id: string;

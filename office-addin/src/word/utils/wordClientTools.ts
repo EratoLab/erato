@@ -33,6 +33,15 @@ import {
   createWordProposalExecutor,
   WORD_PROPOSAL_TOOLS,
 } from "./wordProposalApply";
+import {
+  createWordApplyRevisionChangesExecutor,
+  createWordReadRevisionsExecutor,
+  createWordSubmitRevisionChangesExecutor,
+  WORD_APPLY_REVISION_CHANGES_TOOL,
+  WORD_READ_REVISIONS_TOOL,
+  WORD_SUBMIT_REVISION_CHANGES_TOOL,
+  wordRevisionsSupported,
+} from "./wordRevisionTools";
 
 import type {
   ClientToolExecutionResult,
@@ -46,10 +55,11 @@ const inclusionOff = (): Promise<ClientToolExecutionResult> =>
  * The Word pane's client tools. Only the document read takes delegated tasks' calls (contract §7);
  * the writes and the comment read stay with the coordinator. The two apply tools are the server's
  * own calls after an accepted submission; a plan's is offered only while the document is included,
- * a comment change's always, as comment changes can be made without the document. The proposal tools
- * are the server's calls for a proposed action the user approved in the chat. With inclusion off a
- * task's call is capture-unavailable at once: the pane clears the capture only after the render
- * commits.
+ * a comment change's always, as comment changes can be made without the document. Tracked changes
+ * are read, proposed and accepted or rejected only while the document is included, like a plan. The
+ * proposal tools are the server's calls for a proposed action the user approved in the chat. With
+ * inclusion off a task's call is capture-unavailable at once: the pane clears the capture only after
+ * the render commits.
  */
 export function registerWordClientTools({
   readEnabled,
@@ -61,6 +71,8 @@ export function registerWordClientTools({
 }): () => void {
   const submit = createWordDocumentSubmissionExecutor(wordDocumentReadSession);
   const parts = createWordDocumentPartExecutors(wordDocumentReadSession);
+  const readRevisions = createWordReadRevisionsExecutor();
+  const submitRevisions = createWordSubmitRevisionChangesExecutor();
   const read: ClientToolExecutor = (input, context) => {
     if (readEnabled()) return wordDocumentReadSession.execute(input, context);
     return context?.hostGrant
@@ -91,6 +103,24 @@ export function registerWordClientTools({
     registerClientToolExecutor(
       WORD_APPLY_PLAN_TOOL,
       createWordApplyPlanExecutor({ readEnabled }),
+      readEnabled,
+    ),
+    // Offered only where accept and reject run: Word on Windows and Mac with WordApi 1.6.
+    registerClientToolExecutor(
+      WORD_READ_REVISIONS_TOOL,
+      (input, context) =>
+        readEnabled() ? readRevisions(input, context) : inclusionOff(),
+      wordRevisionsSupported,
+    ),
+    registerClientToolExecutor(
+      WORD_SUBMIT_REVISION_CHANGES_TOOL,
+      (input, context) =>
+        readEnabled() ? submitRevisions(input, context) : inclusionOff(),
+      wordRevisionsSupported,
+    ),
+    registerClientToolExecutor(
+      WORD_APPLY_REVISION_CHANGES_TOOL,
+      createWordApplyRevisionChangesExecutor({ readEnabled }),
       readEnabled,
     ),
     // The answer has no Apply of its own, so a comment change made without the document applies too.

@@ -203,6 +203,10 @@ const INPUT_REQUIRED_TEMPLATE: &str = concat!(
     "about this task has been reported.\n\n{{result}}"
 );
 
+/// How every rendered task result starts; the guardrail tells a task result
+/// from the user's words by it.
+pub(crate) const TASK_RESULT_PREFIX: &str = "Delegated task result — status: ";
+
 /// Render a delivered task result for the model that has to react to it.
 ///
 /// The split here is the whole point. `template` is operator-tunable prose and
@@ -263,7 +267,7 @@ pub fn render_task_result(
         .unwrap_or_default();
 
     format!(
-        "Delegated task result — status: {}{}.{}\n{}\n\n{}",
+        "{TASK_RESULT_PREFIX}{}{}.{}\n{}\n\n{}",
         bounded_untrusted(&part.status, 32, "-"),
         reason,
         model_note,

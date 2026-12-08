@@ -428,3 +428,16 @@ export const eratoFailureOf = (
   }
   return undefined;
 };
+
+// The server's cap; rows and events from other writers get it here.
+const MAX_PROGRESS_CHARS = 200;
+
+/** A running call's progress message, capped and trimmed. */
+export const progressText = (message: unknown): string | undefined => {
+  if (typeof message !== "string") return undefined;
+  const text = Array.from(message.slice(0, MAX_PROGRESS_CHARS * 2))
+    .slice(0, MAX_PROGRESS_CHARS)
+    .join("")
+    .trim();
+  return text.length > 0 ? text : undefined;
+};

@@ -1,10 +1,15 @@
-import { opLayouts, placementsOf } from "./powerpointChangeValidation";
+import {
+  isAddShapeOp,
+  opLayouts,
+  placementsOf,
+} from "./powerpointChangeValidation";
 import { END, START } from "./powerpointChanges";
 import {
   footerPlan,
   LEFT_OFF_WHEN_EMPTY,
   noDeckFooters,
 } from "./powerpointDeckFooters";
+import { findDependents } from "./powerpointDependents";
 import { queueEvenOut, readEvenTargets } from "./powerpointEvenOut";
 import { FOOTER_KINDS, sameBox, slideChecks } from "./powerpointLayoutFrame";
 import {
@@ -15,7 +20,21 @@ import {
 import { powerpointLimit } from "./powerpointLimits";
 import { TITLE_PLACEHOLDER_TYPES } from "./powerpointPackage";
 import { fitWrites } from "./powerpointPlanFit";
+import {
+  checkCopy,
+  isRoundTripDraft,
+  prepareRoundTrips,
+  queueRoundTripFinish,
+  rememberReplacedSlide,
+  roundTripBase64,
+  tripApplied,
+} from "./powerpointRoundTrip";
 import { powerpointErrorText, runPowerPoint } from "./powerpointRun";
+import {
+  queueShapeAdds,
+  readShapeIdsBefore,
+  verifyShapeAdds,
+} from "./powerpointShapeAdds";
 import { isShapeDraftOp, NO_TEXT_TYPES } from "./powerpointShapeChanges";
 import {
   failed,
@@ -23,6 +42,7 @@ import {
   readEach,
 } from "./powerpointShapeRead";
 import {
+  noShapeTargets,
   queueAutoFit,
   queueShapeWrites,
   recheckShapes,
@@ -37,10 +57,12 @@ import {
   slideMoves,
 } from "./powerpointSlideOrder";
 import { unknownFace } from "./powerpointTextMetrics";
+import { flagOut, flagWarning } from "./powerpointWriteGuard";
 
 import type { PowerPointAcceptedChange } from "./powerpointAcceptedChanges";
 import type { DraftOp, LayoutRef } from "./powerpointChangeValidation";
 import type { DeckFooters, FooterPlan } from "./powerpointDeckFooters";
+import type { PowerPointDependent } from "./powerpointDependents";
 import type { EvenGroup, TitleReport } from "./powerpointEvenOut";
 import type { Size } from "./powerpointLayoutFrame";
 import type {
@@ -48,6 +70,8 @@ import type {
   LayoutPlaceholder,
   ShapeRead,
 } from "./powerpointLayouts";
+import type { RoundTrip } from "./powerpointRoundTrip";
+import type { PowerPointNewShape } from "./powerpointShapeAdds";
 import type { ShapeTargets } from "./powerpointShapeWrite";
 
 export type PowerPointApplyStatus =
@@ -92,8 +116,12 @@ export interface PowerPointSlideReport {
     | "moved"
     | "layout"
     | "edited"
-    | "evened";
+    | "evened"
+    | "duplicated"
+    | "updated";
   layout: string;
+  /** An updated copy: the id of the slide it replaced, which later changes may still name. */
+  replaces?: string;
   checks?: PowerPointSlideChecks;
   /** Created and evened-out slides: the title's size after the change, and what fitted it. */
   title?: TitleReport;
@@ -114,6 +142,14 @@ export interface PowerPointApplyResult {
   layoutsAdded?: { master: string; layout: string }[];
   /** Placeholders of created slides the change left off: unfilled, or a footer the deck does not carry. */
   leftOff?: { slide: number; name: string; type: string }[];
+  /** Changes the pane did not write, for the user to make by hand. */
+  flags?: ReturnType<typeof flagOut>[];
+  /** Shapes the change added, with the ids later changes name them by. */
+  newShapes?: PowerPointNewShape[];
+  /** Agenda lines and slide references a move, delete or new slide left pointing elsewhere. */
+  dependents?: PowerPointDependent[];
+  /** Slides replaced by an updated copy: old id → the copy's id. */
+  replacedSlideIds?: Record<string, string>;
 }
 
 interface CreatedSlide {
@@ -140,7 +176,13 @@ const MAX_CHECKS = 10;
 const isNew = (op: DraftOp) =>
   op.op === "insert_slides" ||
   op.op === "add_slide" ||
-  op.op === "replace_slide";
+  op.op === "replace_slide" ||
+  op.op === "duplicate_slide" ||
+  isRoundTripDraft(op);
+
+/** The order a write aims at: a round trip whose copy did not take keeps its slide. */
+const placementsRun = (ops: readonly DraftOp[], ran: ReadonlySet<number>) =>
+  placementsOf(ops.filter((op) => !isRoundTripDraft(op) || ran.has(op.index)));
 
 function movers(ops: readonly DraftOp[], id: (key: string) => string) {
   return new Set(
@@ -250,10 +292,10 @@ export function createdSlidePlans(
 
 /**
  * Committed write syncs, one undo step each as measured on Windows (and on Mac for insert and
- * layout): one per insert, one per layout applied to inserted slides, one for all adds, and one for
- * the final batch when it writes anything. The receipt predicts with the same rule, taking a file
- * that brings the layout's twin as landing on the layout; only then does the write skip slides
- * already on it.
+ * layout): one per insert, one per layout applied to inserted slides, two per slide a round trip
+ * replaces, one for all adds, and one for the final batch when it writes anything. The receipt
+ * predicts with the same rule, taking a file that brings the layout's twin as landing on the
+ * layout; only then does the write skip slides already on it.
  */
 export function predictedUndoSteps(
   ops: readonly DraftOp[],
@@ -267,10 +309,16 @@ export function predictedUndoSteps(
     (steps, op) =>
       op.op === "insert_slides" || op.op === "replace_slide"
         ? steps + (op.twinned ? 1 : 2)
-        : steps,
+        : op.op === "duplicate_slide"
+          ? steps + 1
+          : steps,
     0,
   );
   const adds = ops.some((op) => op.op === "add_slide") ? 1 : 0;
+  // Per slide whose copy replaces it: the insert, then the copy takes the original's place.
+  const trips = new Set(
+    ops.flatMap((op) => (isRoundTripDraft(op) ? [op.slideId] : [])),
+  ).size;
   const moves = slideMoves(
     placedOrder(before, placements),
     intendedOrder(before, placements),
@@ -282,6 +330,7 @@ export function predictedUndoSteps(
     ops.some(
       (op) =>
         isShapeDraftOp(op) ||
+        isAddShapeOp(op) ||
         op.op === "delete_slide" ||
         op.op === "replace_slide" ||
         op.op === "change_layout" ||
@@ -295,7 +344,7 @@ export function predictedUndoSteps(
         (member) => member.writeSize !== null || member.writeBox !== null,
       ),
     );
-  return inserts + adds + (finalBatch ? 1 : 0);
+  return inserts + 2 * trips + adds + (finalBatch ? 1 : 0);
 }
 
 /** A new slide's placeholder sits where its layout placeholder does; else the same rank among its type. */
@@ -331,6 +380,24 @@ function onSlide(
       .forEach((placeholder, i) => take(placeholder, free[i]));
   }
   return map;
+}
+
+/** What a round trip changes, in the result's words. */
+function tripWhat(trip: RoundTrip): string {
+  return trip.ops
+    .map((op) => {
+      switch (op.op) {
+        case "set_notes":
+          return "speaker notes";
+        case "hide_slide":
+          return "hidden in the slide show";
+        case "unhide_slide":
+          return "shown in the slide show again";
+        case "set_chart_data":
+          return `data of the chart “${op.chart.name}”`;
+      }
+    })
+    .join(", ");
 }
 
 class WriteFailed extends Error {
@@ -579,8 +646,10 @@ export async function writePowerPointChange(
   { signal, beforeWrite }: { signal?: AbortSignal; beforeWrite: () => void },
 ): Promise<PowerPointApplyResult> {
   const { ops } = draft;
-  const placements = placementsOf(ops);
   let committed = 0;
+  let trips: RoundTrip[] = [];
+  /** The round trip whose last sync is running; a failure there may have run part of it. */
+  let tripInFlight: RoundTrip | null = null;
   const failure: { error: WriteFailed | null } = { error: null };
   try {
     return await runPowerPoint(
@@ -624,9 +693,23 @@ export async function writePowerPointChange(
             ? await recheckShapes(context, draft)
             : {
                 leftOut: [],
-                targets: { proxies: new Map(), autoSize: new Map() },
+                targets: noShapeTargets(),
               };
         leftOut.push(...recheck.leftOut);
+        const addBefore =
+          leftOut.length === 0
+            ? await readShapeIdsBefore(context, draft)
+            : new Map<string, Set<string>>();
+        const prepared =
+          leftOut.length === 0
+            ? await prepareRoundTrips(
+                context,
+                ops,
+                (slideId) => draft.before.indexOf(slideId) + 1,
+              )
+            : { trips: [], leftOut: [] };
+        trips = prepared.trips;
+        leftOut.push(...prepared.leftOut);
         if (leftOut.length > 0)
           return {
             status: "stale",
@@ -661,20 +744,70 @@ export async function writePowerPointChange(
             .getItem(layout.masterId)
             .layouts.getItem(layout.id);
         try {
+          // A copy is the slide's own one-slide export, taken before anything is written.
+          const duplicates = ops.filter((op) => op.op === "duplicate_slide");
+          const exported = await readEach(context, duplicates, (op) => {
+            const copy = presentation.slides
+              .getItem(op.slideId)
+              .exportAsBase64();
+            return () => copy.value;
+          });
+          const copies = new Map(
+            duplicates.flatMap((op, i) => {
+              const copy = exported[i];
+              return failed(copy) || !copy ? [] : [[op.index, copy] as const];
+            }),
+          );
+          // Each round trip's copy goes right after its slide, is checked, and takes the slide's
+          // place in a sync of its own: no later write leaves both slides standing.
+          const copyOf = new Map<string, string>();
+          for (const trip of trips) {
+            presentation.insertSlidesFromBase64(roundTripBase64(trip), {
+              formatting: "UseDestinationTheme",
+              targetSlideId: trip.slideId,
+            });
+            await writeSync("insert");
+            const fresh = await freshSlides();
+            trip.added = fresh.length;
+            if (fresh.length !== 1) continue;
+            trip.copyId = fresh[0].id;
+            trip.copyLayoutId = fresh[0].layout.id;
+            ids.set(newSlideKey(trip.index), trip.copyId);
+            await checkCopy(context, trip);
+            tripInFlight = trip;
+            if (queueRoundTripFinish(context, trip, layoutProxy) > 0)
+              await writeSync("replace");
+            tripInFlight = null;
+            const gone = tripApplied(trip) ? trip.slideId : trip.copyId;
+            current = current.filter((slideId) => slideId !== gone);
+            if (!tripApplied(trip)) continue;
+            copyOf.set(trip.slideId, trip.copyId);
+            for (const op of trip.ops) ran.add(op.index);
+          }
+
           // Inserts, each followed by its layout, in list order.
           const chainEnd = new Map<string, string>();
           for (const op of ops) {
-            if (op.op !== "insert_slides" && op.op !== "replace_slide")
+            if (
+              op.op !== "insert_slides" &&
+              op.op !== "replace_slide" &&
+              op.op !== "duplicate_slide"
+            )
               continue;
-            const anchor = op.op === "insert_slides" ? op.anchor : op.slideId;
+            const base64 =
+              op.op === "duplicate_slide"
+                ? copies.get(op.index)
+                : op.file.base64;
+            if (base64 === undefined) continue;
+            const anchor = op.op === "replace_slide" ? op.slideId : op.anchor;
             const target =
               chainEnd.get(anchor) ??
               (anchor === START
                 ? undefined
                 : anchor === END
                   ? current.at(-1)
-                  : anchor);
-            presentation.insertSlidesFromBase64(op.file.base64, {
+                  : (copyOf.get(anchor) ?? anchor));
+            presentation.insertSlidesFromBase64(base64, {
               formatting: "UseDestinationTheme",
               ...(target ? { targetSlideId: target } : {}),
             });
@@ -689,15 +822,20 @@ export async function writePowerPointChange(
             // layouts, as the receipt counted.
             const targets =
               op.op === "insert_slides" ? op.layouts : [op.layout];
+            const copy = op.op === "duplicate_slide";
             const skip =
-              op.twinned || (op.op === "insert_slides" && op.ownLayouts);
-            fresh.forEach((slide, k) =>
-              created.push({
-                slideId: slide.id,
-                op,
-                layout: targets[Math.min(k, targets.length - 1)],
-              }),
-            );
+              copy ||
+              op.twinned ||
+              (op.op === "insert_slides" && op.ownLayouts);
+            // A copy keeps the footers and placeholders of the slide it copies.
+            if (!copy)
+              fresh.forEach((slide, k) =>
+                created.push({
+                  slideId: slide.id,
+                  op,
+                  layout: targets[Math.min(k, targets.length - 1)],
+                }),
+              );
             const elsewhere = fresh.flatMap((slide, k) => {
               const layout = targets[Math.min(k, targets.length - 1)];
               return skip && slide.layout.id === layout.id
@@ -731,7 +869,8 @@ export async function writePowerPointChange(
             if (elsewhere.length > 0) await writeSync("layout");
             layoutInFlight = [];
             // A replacement whose insert added no slide keeps its old slide.
-            if (added.length === op.file.slideCount) ran.add(op.index);
+            if (added.length === (copy ? 1 : op.file.slideCount))
+              ran.add(op.index);
           }
 
           const adds = ops.filter((op) => op.op === "add_slide");
@@ -846,6 +985,7 @@ export async function writePowerPointChange(
           queued += evened.queued;
           evenedOut = evened;
           queued += queueShapeWrites(draft, recheck.targets);
+          queued += queueShapeAdds(context, draft);
           for (const op of ops)
             if (op.op === "change_layout") {
               presentation.slides
@@ -853,9 +993,11 @@ export async function writePowerPointChange(
                 .applyLayout(layoutProxy(op.layout));
               queued += 1;
             }
-          const target = intendedOrder(live, placements, id).filter((slideId) =>
-            current.includes(slideId),
-          );
+          const target = intendedOrder(
+            live,
+            placementsRun(ops, ran),
+            id,
+          ).filter((slideId) => current.includes(slideId));
           const leaving = new Set(
             ops.flatMap((op) =>
               op.op === "delete_slide" ||
@@ -893,6 +1035,8 @@ export async function writePowerPointChange(
           live,
           ids,
           ran,
+          trips,
+          tripInFlight,
           countsBefore,
           layoutIdsBefore: layoutIds,
           tidy,
@@ -900,6 +1044,7 @@ export async function writePowerPointChange(
           writeError: failure.error,
           layoutInFlight,
           shapeTargets: recheck.targets,
+          addBefore,
           fitFlags,
           evened: evenedOut,
         });
@@ -943,6 +1088,8 @@ async function verify(
     live,
     ids,
     ran,
+    trips,
+    tripInFlight,
     countsBefore,
     layoutIdsBefore,
     tidy,
@@ -950,12 +1097,16 @@ async function verify(
     writeError,
     layoutInFlight,
     shapeTargets,
+    addBefore,
     fitFlags,
     evened,
   }: {
     live: string[];
     ids: Map<string, string>;
     ran: Set<number>;
+    trips: RoundTrip[];
+    /** The round trip whose own last sync failed. */
+    tripInFlight: RoundTrip | null;
     countsBefore: Map<string, number>;
     layoutIdsBefore: ReadonlySet<string>;
     tidy: Tidy;
@@ -964,6 +1115,8 @@ async function verify(
     /** The new slides and their layouts of a layout sync that failed. */
     layoutInFlight: { slideId: string; layoutId: string }[];
     shapeTargets: ShapeTargets;
+    /** Shape ids of the slides that get new shapes, as they were before the write. */
+    addBefore: ReadonlyMap<string, ReadonlySet<string>>;
     fitFlags: ReadonlyMap<string, string[]>;
     evened: ReturnType<typeof queueEvenOut> | null;
   },
@@ -989,6 +1142,7 @@ async function verify(
   const changed: string[] = [];
   const leftOut: string[] = [];
   const warnings: string[] = [];
+  let followUpFromAdds = false;
   const reports: PowerPointSlideReport[] = [];
   const checked: { slideId: string; layoutId: string }[] = [];
   const fills: { slideId: string; fill: DraftOp & { op: "add_slide" } }[] = [];
@@ -1000,7 +1154,7 @@ async function verify(
   let layoutMissed = false;
   const intended = intendedOrder(
     live,
-    placementsOf(ops),
+    placementsRun(ops, ran),
     (key) => ids.get(key) ?? key,
   );
   const intendedSet = new Set(intended);
@@ -1093,6 +1247,32 @@ async function verify(
         }
         break;
       }
+      case "duplicate_slide": {
+        const slideId = ids.get(newSlideKey(op.index));
+        if (slideId && byId.has(slideId)) {
+          if (byId.get(slideId)?.layout.id !== op.layout.id) {
+            layoutMissed = true;
+            leftOut.push(
+              `slide ${position(slideId)}: layout ${op.layout.name} not kept`,
+            );
+          }
+          changed.push(
+            `slide ${position(slideId)} (new): copy of slide ${oldPosition(op.slideId)}`,
+          );
+          reports.push({
+            id: slideId,
+            position: position(slideId),
+            change: "duplicated",
+            layout: layoutName(slideId),
+          });
+        } else if (strangers.length > 0) {
+          unsure = true;
+          leftOut.push(
+            `copy of slide ${oldPosition(op.slideId)}: not confirmed, and the presentation has new slides at ${strangers.map(position).join(", ")}: read the slides before you copy it again`,
+          );
+        } else leftOut.push(`slide ${oldPosition(op.slideId)}: not copied`);
+        break;
+      }
       case "delete_slide":
         if (byId.has(op.slideId))
           leftOut.push(`slide ${oldPosition(op.slideId)}: not deleted`);
@@ -1140,6 +1320,76 @@ async function verify(
     }
   }
 
+  const replacedSlideIds: Record<string, string> = {};
+  for (const trip of trips) {
+    const at = `slide ${oldPosition(trip.slideId)}`;
+    const what = tripWhat(trip);
+    if (trip.added > 1) {
+      unsure = true;
+      leftOut.push(
+        `${at}: not confirmed, as inserting its updated copy added ${trip.added} slides: read the slides before you change it again`,
+      );
+      continue;
+    }
+    if (!trip.copyId && strangers.length > 0) {
+      unsure = true;
+      leftOut.push(
+        `${at}: not confirmed, and the presentation has new slides at ${strangers.map(position).join(", ")}: read the slides before you change it again`,
+      );
+      continue;
+    }
+    if (!trip.copyId) {
+      leftOut.push(
+        `${at}: ${what} not changed, as PowerPoint did not insert the updated copy`,
+      );
+      continue;
+    }
+    if (!tripApplied(trip)) {
+      leftOut.push(
+        trip.lost?.length
+          ? `${at}: ${what} not changed, as PowerPoint's copy of the slide lost ${trip.lost.join(", ")}; the slide stays as it was`
+          : `${at}: ${what} not changed, as the slide was edited while the change was written, or PowerPoint did not hand it over again; the slide stays as it was: read it again before you change it`,
+      );
+      if (byId.has(trip.copyId))
+        leftOut.push(
+          `slide ${position(trip.copyId)}: the copy that was not used is still there`,
+        );
+      continue;
+    }
+    // Replaced only where the original is gone; else both stand, and the result says which is which.
+    if (byId.has(trip.slideId)) {
+      leftOut.push(
+        byId.has(trip.copyId)
+          ? `${at}: ${what} written to its updated copy at slide ${position(trip.copyId)}, but the old slide is still there at slide ${position(trip.slideId)}`
+          : `${at}: ${what} not changed; the slide stays as it was`,
+      );
+      continue;
+    }
+    if (!byId.has(trip.copyId)) {
+      unsure = true;
+      leftOut.push(
+        `${at}: not confirmed, as neither the slide nor its updated copy is in the presentation: read the slides before you change it again`,
+      );
+      continue;
+    }
+    changed.push(
+      `slide ${position(trip.copyId)}: ${what} changed; the slide was replaced by an updated copy`,
+    );
+    reports.push({
+      id: trip.copyId,
+      position: position(trip.copyId),
+      change: "updated",
+      layout: layoutName(trip.copyId),
+      replaces: trip.slideId,
+    });
+    if (byId.get(trip.copyId)?.layout.id !== trip.layoutId)
+      leftOut.push(
+        `slide ${position(trip.copyId)}: the old slide's layout was not applied to its copy`,
+      );
+    replacedSlideIds[trip.slideId] = trip.copyId;
+    rememberReplacedSlide(trip.slideId, trip.copyId);
+  }
+
   const edited = await verifyShapes(context, draft, {
     targets: shapeTargets,
     slideSize,
@@ -1148,11 +1398,32 @@ async function verify(
   });
   changed.push(...edited.changed);
   leftOut.push(...edited.leftOut);
+  warnings.push(...edited.warnings);
   if (edited.changed.length > 0) finalLanded = true;
   for (const report of edited.reports) {
     const moved = reports.find((item) => item.id === report.id);
     if (moved) Object.assign(moved, report);
     else reports.push(report);
+  }
+  const added = await verifyShapeAdds(context, draft, addBefore, {
+    slideSize,
+    position,
+    layoutName,
+  });
+  changed.push(...added.changed);
+  leftOut.push(...added.leftOut);
+  if (added.newShapes.length > 0) finalLanded = true;
+  followUpFromAdds = added.followUp;
+  for (const report of added.reports) {
+    const known = reports.find((item) => item.id === report.id);
+    if (!known) reports.push(report);
+    else if (known.checks && report.checks) {
+      known.checks.offSlide.push(...report.checks.offSlide);
+      known.checks.overlaps = [
+        ...(known.checks.overlaps ?? []),
+        ...(report.checks.overlaps ?? []),
+      ];
+    } else known.checks ??= report.checks;
   }
 
   const orderOk =
@@ -1165,7 +1436,7 @@ async function verify(
     context,
     checked.map(({ slideId }) => presentation.slides.getItem(slideId)),
   );
-  let followUp = edited.followUp;
+  let followUp = edited.followUp || followUpFromAdds;
   checked.forEach(({ slideId, layoutId }, i) => {
     const read = reads[i];
     const report = reports.find(
@@ -1332,6 +1603,31 @@ async function verify(
     }
   }
 
+  let dependents: PowerPointDependent[] = [];
+  try {
+    const copies = new Set(Object.values(replacedSlideIds));
+    dependents = await findDependents(context, {
+      before: draft.before.map(
+        (slideId) => replacedSlideIds[slideId] ?? slideId,
+      ),
+      order,
+      titles: draft.titles ?? new Map(),
+      created: new Set(
+        [...ids.values()].filter((slideId) => !copies.has(slideId)),
+      ),
+      replaced: new Map(
+        ops.flatMap((op) => {
+          const by = ids.get(newSlideKey(op.index));
+          return op.op === "replace_slide" && by && byId.has(by)
+            ? [[op.slideId, by] as const]
+            : [];
+        }),
+      ),
+    });
+  } catch {
+    // The change stands without the list of places it may have left out of date.
+  }
+
   // A failed write sync that ran some of its commands made an undo step too.
   const landed =
     writeError?.phase === "final"
@@ -1343,9 +1639,24 @@ async function verify(
               ({ slideId, layoutId }) =>
                 byId.get(slideId)?.layout.id === layoutId,
             )
-          : false;
+          : writeError?.phase === "replace" && tripInFlight?.copyId
+            ? tripApplied(tripInFlight)
+              ? !byId.has(tripInFlight.slideId) ||
+                (tripInFlight.copyLayoutId !== tripInFlight.layoutId &&
+                  byId.get(tripInFlight.copyId)?.layout.id ===
+                    tripInFlight.layoutId)
+              : !byId.has(tripInFlight.copyId)
+            : false;
   const undoSteps = committed + (landed ? 1 : 0);
   const verified = leftOut.length === 0 && !writeError;
+  // The card named the slides as they were; the result names them where they are now.
+  const flags = (draft.flags ?? []).map((flag) =>
+    flag.slideId && byId.has(flag.slideId)
+      ? { ...flag, position: position(flag.slideId) }
+      : flag,
+  );
+  const flagged = flagWarning(flags);
+  if (flagged) warnings.unshift(flagged);
   const status: PowerPointApplyStatus = unsure
     ? "unconfirmed"
     : verified
@@ -1360,7 +1671,14 @@ async function verify(
     left_out: listed(leftOut),
     warnings,
     undo_steps: undoSteps,
+    // Flags and dependents are for the user to check, listed under the change: no model round.
     needs_follow_up: !verified || followUp,
+    ...(flags.length > 0 ? { flags: listed(flags).map(flagOut) } : {}),
+    ...(added.newShapes.length > 0
+      ? { newShapes: listed(added.newShapes) }
+      : {}),
+    ...(dependents.length > 0 ? { dependents } : {}),
+    ...(Object.keys(replacedSlideIds).length > 0 ? { replacedSlideIds } : {}),
     reason: writeError
       ? `host_error:${writeError.phase}`
       : verified

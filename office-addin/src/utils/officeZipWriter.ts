@@ -1,3 +1,5 @@
+import type { PackedZipEntry } from "./officeZipReader";
+
 export interface ZipInput {
   name: string;
   data: Uint8Array;
@@ -58,6 +60,23 @@ const DOS_DATE = (1 << 5) | 1;
 const MAX_ENTRIES = 0xffff;
 const MAX_OFFSET = 0xffffffff;
 
+/** One part deflated where the web view can and that makes it smaller, else stored. */
+export async function packZipEntry(
+  name: string,
+  data: Uint8Array,
+  deflate = true,
+): Promise<PackedZipEntry> {
+  const packed = deflate ? await deflateRaw(data) : null;
+  const useDeflate = !!packed && packed.length < data.length;
+  return {
+    name,
+    method: useDeflate ? 8 : 0,
+    crc: crc32(data),
+    size: data.length,
+    data: useDeflate ? packed : data,
+  };
+}
+
 /**
  * A ZIP package of `files` in the given order: each part deflated where the web view can and that
  * makes it smaller, else stored. No ZIP64, no comments, a fixed timestamp.
@@ -66,19 +85,22 @@ export async function writeOfficeZip(
   files: readonly ZipInput[],
   { deflate = true }: { deflate?: boolean } = {},
 ): Promise<Uint8Array> {
-  if (files.length > MAX_ENTRIES)
+  const entries: PackedZipEntry[] = [];
+  for (const { name, data } of files)
+    entries.push(await packZipEntry(name, data, deflate));
+  return writePackedZip(entries);
+}
+
+/** A ZIP package of parts that are packed already, laid out as `writeOfficeZip` does. */
+export function writePackedZip(entries: readonly PackedZipEntry[]): Uint8Array {
+  if (entries.length > MAX_ENTRIES)
     throw new Error("Too many parts for a ZIP package.");
   const encoder = new TextEncoder();
   const locals: Uint8Array[] = [];
   const centrals: Uint8Array[] = [];
   let offset = 0;
-  for (const { name, data } of files) {
+  for (const { name, method, crc, size, data: body } of entries) {
     const nameBytes = encoder.encode(name);
-    const packed = deflate ? await deflateRaw(data) : null;
-    const useDeflate = !!packed && packed.length < data.length;
-    const body = useDeflate ? packed : data;
-    const crc = crc32(data);
-    const method = useDeflate ? 8 : 0;
 
     const local = new Uint8Array(30 + nameBytes.length + body.length);
     const lv = new DataView(local.buffer);
@@ -90,7 +112,7 @@ export async function writeOfficeZip(
     lv.setUint16(12, DOS_DATE, true);
     lv.setUint32(14, crc, true);
     lv.setUint32(18, body.length, true);
-    lv.setUint32(22, data.length, true);
+    lv.setUint32(22, size, true);
     lv.setUint16(26, nameBytes.length, true);
     lv.setUint16(28, 0, true);
     local.set(nameBytes, 30);
@@ -107,7 +129,7 @@ export async function writeOfficeZip(
     cv.setUint16(14, DOS_DATE, true);
     cv.setUint32(16, crc, true);
     cv.setUint32(20, body.length, true);
-    cv.setUint32(24, data.length, true);
+    cv.setUint32(24, size, true);
     cv.setUint16(28, nameBytes.length, true);
     cv.setUint32(42, offset, true);
     central.set(nameBytes, 46);
@@ -121,8 +143,8 @@ export async function writeOfficeZip(
   const end = new Uint8Array(22);
   const ev = new DataView(end.buffer);
   ev.setUint32(0, 0x06054b50, true);
-  ev.setUint16(8, files.length, true);
-  ev.setUint16(10, files.length, true);
+  ev.setUint16(8, entries.length, true);
+  ev.setUint16(10, entries.length, true);
   ev.setUint32(12, directorySize, true);
   ev.setUint32(16, offset, true);
   const out = new Uint8Array(offset + directorySize + end.length);

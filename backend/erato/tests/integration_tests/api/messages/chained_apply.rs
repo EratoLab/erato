@@ -1136,6 +1136,52 @@ async fn without_a_registered_apply_tool_the_answer_ends_as_today(pool: Pool<Pos
 }
 
 #[sqlx::test(migrator = "crate::MIGRATOR")]
+async fn a_receipt_with_nothing_to_apply_goes_on_without_an_apply_or_a_correction(
+    pool: Pool<Postgres>,
+) {
+    let mut chat = Chat::new(
+        pool,
+        vec![submit("call_one", Some(false)), Step::Text("EXPLAINED")],
+        vec![json!({"result":{"snapshot":"s1","nothing_to_apply":true,
+            "flags":[{"kind":"chart","ref":"b2","proposed":"42"}]}})],
+        Options::default(),
+    )
+    .await;
+    chat.submit().await;
+    assert_eq!(chat.dispatched_names(), [SUBMIT]);
+    let requests = chat.requests();
+    assert_eq!(requests.len(), 2, "the model answers after the receipt");
+    let messages = requests[1]["messages"].as_array().unwrap();
+    let receipt = messages[response_index(&requests[1], "call_one")]["content"]
+        .as_str()
+        .unwrap();
+    assert!(receipt.contains("nothing_to_apply"), "{receipt}");
+    assert!(
+        !requests[1].to_string().contains("submission is unresolved"),
+        "no correction reminder"
+    );
+    let message = chat.message().await;
+    let parts = parts(&message);
+    let submission = tool_use(&parts, "call_one");
+    assert!(submission["output"].get("apply").is_none());
+    assert!(!has_tool_use(&parts, "call_one.apply"));
+    assert_eq!(
+        submission["output"]["submission_outcome"]["status"],
+        "accepted"
+    );
+    assert!(message.raw_message.to_string().contains("EXPLAINED"));
+    assert!(
+        message
+            .generation_metadata
+            .as_ref()
+            .and_then(|metadata| metadata.get("submission_outcome"))
+            .is_none_or(|outcome| outcome["status"] == "accepted"),
+        "no correction counter on the message"
+    );
+    assert!(chat.stop().await.is_none());
+}
+
+#[sqlx::test(migrator = "crate::MIGRATOR")]
 async fn a_required_nullable_more_changes_is_checked_then_kept_from_the_host(pool: Pool<Postgres>) {
     let mut chat = Chat::new(
         pool,

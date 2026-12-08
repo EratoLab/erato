@@ -33,10 +33,7 @@ export const SHELL_MENUS: Record<ShellMenuName, ShellMenu> = {
   // "No default model" row this description does not have; those stay web.
   modelMenu: {
     request: "attach",
-    drawnBy: [
-      "components/ui/Chat/ModelSelector.tsx",
-      "components/ui/Chat/ReasoningModelPicker.tsx",
-    ],
+    drawnBy: ["components/ui/Chat/ModelSelector.tsx"],
   },
   rowMenu: {
     request: "show",

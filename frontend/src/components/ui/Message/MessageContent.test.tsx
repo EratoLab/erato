@@ -714,11 +714,11 @@ describe("MessageContent", () => {
     );
 
     expect(
-      screen.getByRole("button", { name: /Thought for 6s/ }),
+      screen.getByRole("button", { name: /2 steps 6s$/ }),
     ).toBeInTheDocument();
   });
 
-  it("shows each cold-load trace cluster's duration when file pointers split the trace", () => {
+  it("keeps one cold-load stretch when file pointers sit between its parts", () => {
     renderWithTheme(
       <MessageContent
         createdAt="2026-05-07T12:00:00Z"
@@ -744,15 +744,11 @@ describe("MessageContent", () => {
       />,
     );
 
-    expect(
-      screen.getByRole("button", { name: /Thought for 6s/ }),
-    ).toBeInTheDocument();
-    expect(
-      screen.getByRole("button", { name: /Thought for 2s/ }),
-    ).toBeInTheDocument();
-    expect(
-      screen.queryByRole("button", { name: /Thought for 30s/ }),
-    ).not.toBeInTheDocument();
+    const summaries = screen.getAllByTestId("trace-summary");
+    expect(summaries).toHaveLength(1);
+    expect(summaries[0].closest("button")).toHaveAccessibleName(
+      "1 tool step 2 thinking steps 3 steps 8s",
+    );
   });
 
   it.each([false, true])(
@@ -778,7 +774,8 @@ describe("MessageContent", () => {
         </ThemeProvider>
       );
       const reasoning = reasoningContent("Private reasoning");
-      const { rerender } = render(view([reasoning]));
+      const first = { ...toolUseContent({}), tool_call_id: "first" };
+      const { rerender } = render(view([reasoning, first]));
       const header = screen.getByRole("button", {
         name: "Thinking…",
         expanded: false,
@@ -786,7 +783,7 @@ describe("MessageContent", () => {
       header.focus();
       await act(() => userEvent.keyboard("{Enter}"));
       expect(header).toHaveAttribute("aria-expanded", "true");
-      rerender(view([reasoningContent("Private reasoning continued")]));
+      rerender(view([reasoningContent("Private reasoning continued"), first]));
       expect(header).toHaveAttribute("aria-expanded", "true");
       expect(screen.queryByText(/Private reasoning/)).toBeNull();
 
@@ -799,7 +796,7 @@ describe("MessageContent", () => {
         }),
       );
       rerender(view([reasoning, ...calls]));
-      expect(header).toHaveAccessibleName("Using search…");
+      expect(header).toHaveAccessibleName("Search…");
       expect(header).toHaveAttribute("aria-expanded", "true");
       await act(() => userEvent.keyboard(" "));
       expect(
@@ -828,9 +825,12 @@ describe("MessageContent", () => {
           ...calls,
           answer,
           reasoningContent("More private reasoning"),
+          { ...toolUseContent({}), tool_call_id: "after" },
         ]),
       );
-      expect(header).toHaveAccessibleName("Thought");
+      expect(header).toHaveAccessibleName(
+        "12 tool steps 1 thinking step 13 steps",
+      );
       expect(header).toHaveAttribute("aria-expanded", "false");
       const next = screen.getByRole("button", {
         name: "Thinking…",
@@ -848,7 +848,9 @@ describe("MessageContent", () => {
       rerender(view([reasoning, ...calls, answer], false));
       expect(
         screen.getByRole("button", {
-          name: hasError ? "Stopped after 12s" : "Thought for 12s",
+          name: hasError
+            ? "Stopped after 12s"
+            : "12 tool steps 1 thinking step 13 steps 12s",
           expanded: false,
         }),
       ).toBeVisible();
@@ -2992,7 +2994,7 @@ it("renders local file consent alongside a submitted host card in the originatin
     ],
   });
   try {
-    renderWithTheme(
+    renderWithQueryClient(
       <MessageContent
         content={[...textContent("Retrieved a file."), toolUseContent({})]}
         messageId="file-message"
@@ -3709,7 +3711,7 @@ describe("reminders scheduled from the chat", () => {
       />,
     );
 
-    const pill = screen.getByRole("button", { name: /Thought for/ });
+    const pill = screen.getByRole("button", { name: /^1 tool step 4s$/ });
     expect(pill).toHaveAttribute("aria-expanded", "false");
     const card = screen.getByTestId("reminder-confirmation");
     expect(card).toHaveTextContent("Follow up on the offer");
@@ -3844,5 +3846,240 @@ describe("the documents a tool call returned", () => {
     } finally {
       clearSidecarLocalTrace(toolCallId);
     }
+  });
+});
+
+describe("one trace per visible boundary", () => {
+  const settled = (id: string, overrides: Record<string, unknown> = {}) =>
+    ({
+      ...(toolUseContent({}) as unknown as Record<string, unknown>),
+      tool_call_id: id,
+      ...overrides,
+    }) as unknown as ContentPart;
+  const request = (id: string): ContentPart =>
+    ({
+      content_type: "tool_approval_request",
+      kind: "mcp_tool",
+      tool_call_id: id,
+      tool_name: "create_record",
+      mcp_server_id: "records",
+      input: {},
+      annotations: {
+        destructiveHint: false,
+        idempotentHint: false,
+        openWorldHint: false,
+        readOnlyHint: false,
+      },
+      preset: "",
+      allow_always: false,
+      requested_at: "2026-12-01T00:00:00Z",
+      approvals: [],
+    }) as unknown as ContentPart;
+  const allowed = (id: string): ContentPart =>
+    ({
+      content_type: "tool_approval",
+      tool_call_id: id,
+      always_allow: false,
+      approved_at: "2026-12-01T00:00:01Z",
+    }) as unknown as ContentPart;
+  const summaries = () => screen.queryAllByTestId("trace-summary");
+
+  it("keeps one trace across a settled approval", () => {
+    renderWithQueryClient(
+      <MessageContent
+        messageId="message-1"
+        content={[
+          settled("a"),
+          request("b"),
+          allowed("b"),
+          settled("b", { tool_name: "create_record" }),
+          ...textContent("Done."),
+        ]}
+      />,
+    );
+
+    expect(summaries()).toHaveLength(1);
+    expect(summaries()[0].closest("button")).toHaveAccessibleName(
+      /^2 tool steps/,
+    );
+  });
+
+  it("ends the trace at an open approval, which shows its card", () => {
+    renderWithQueryClient(
+      <MessageContent
+        messageId="message-1"
+        isStreaming
+        content={[settled("a"), request("b")]}
+      />,
+    );
+
+    expect(
+      screen.getAllByRole("button", { name: "Allow once" }).length,
+    ).toBeGreaterThan(0);
+    expect(screen.getAllByTestId("tool-call-item")).toHaveLength(1);
+  });
+
+  it("keeps a call's reminder card between its stretch and the next", () => {
+    const reminder = settled("r", {
+      tool_name: "create_reminder",
+      output: {
+        status: "created",
+        confirmation: {
+          item_id: "item-1",
+          language: "en",
+          heading: "Reminder scheduled",
+          name: "Follow up",
+          when: "Friday, 13 Nov, 10:00",
+          repeats: null,
+          delivery: "Delivered via Teams chat",
+          cancel_label: "Cancel",
+          open_scheduled_label: "Open in Scheduled",
+          scheduled_path: "/scheduled",
+        },
+      },
+    });
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(() => new Promise<Response>(() => {})),
+    );
+    renderWithQueryClient(
+      <MessageContent
+        messageId="message-1"
+        content={[
+          reminder,
+          request("b"),
+          allowed("b"),
+          settled("b"),
+          ...textContent("Done."),
+        ]}
+      />,
+    );
+    vi.unstubAllGlobals();
+
+    const [first, second] = summaries();
+    const card = screen.getByTestId("reminder-confirmation");
+    expect(
+      first.compareDocumentPosition(card) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+    expect(
+      card.compareDocumentPosition(second) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+  });
+
+  it("does not split the trace at an image the answer shows itself", () => {
+    renderWithTheme(
+      <MessageContent
+        content={[
+          settled("a"),
+          imagePointerContent("file_img"),
+          settled("b"),
+          ...textContent("![Chart](erato-file://file_img)"),
+        ]}
+      />,
+    );
+
+    expect(summaries()).toHaveLength(1);
+  });
+
+  it("joins around an image the answer shows only once the answer is done", () => {
+    localStorage.setItem("activity-while-responding", '"compact"');
+    const client = new QueryClient();
+    const view = (content: ContentPart[], isStreaming: boolean) => (
+      <I18nProvider i18n={i18n}>
+        <ThemeProvider enableCustomTheme={false}>
+          <QueryClientProvider client={client}>
+            <StaticFeatureConfigProvider>
+              <MessageContent
+                messageId="message-1"
+                content={content}
+                isStreaming={isStreaming}
+              />
+            </StaticFeatureConfigProvider>
+          </QueryClientProvider>
+        </ThemeProvider>
+      </I18nProvider>
+    );
+    const work = [settled("a"), imagePointerContent("file_img"), settled("b")];
+    const shown = [
+      ...work,
+      ...textContent("Here is the chart. ![Chart](erato-file://file_img)"),
+    ];
+    const { rerender } = render(
+      view([...work, ...textContent("Here is the chart.")], true),
+    );
+    expect(summaries()).toHaveLength(2);
+
+    rerender(view(shown, true));
+    expect(summaries()).toHaveLength(2);
+
+    rerender(view(shown, false));
+    expect(summaries()).toHaveLength(1);
+    localStorage.clear();
+  });
+
+  it("does not split the trace at a later spoken part", () => {
+    renderWithTheme(
+      <MessageContent
+        content={[
+          { content_type: "spoken", text: "Looking it up." },
+          settled("a"),
+          { content_type: "spoken", text: "Still looking." },
+          settled("b"),
+          ...textContent("Found it."),
+        ]}
+      />,
+    );
+
+    expect(summaries()).toHaveLength(1);
+  });
+
+  it("keeps the trace mounted while a settled approval and its call stream in", () => {
+    localStorage.setItem("activity-while-responding", '"compact"');
+    const client = new QueryClient();
+    const view = (content: ContentPart[]) => (
+      <I18nProvider i18n={i18n}>
+        <ThemeProvider enableCustomTheme={false}>
+          <QueryClientProvider client={client}>
+            <StaticFeatureConfigProvider>
+              <MessageContent
+                messageId="message-1"
+                content={content}
+                isStreaming
+              />
+            </StaticFeatureConfigProvider>
+          </QueryClientProvider>
+        </ThemeProvider>
+      </I18nProvider>
+    );
+    const { rerender } = render(view([settled("z"), settled("a")]));
+    const header = screen.getAllByRole("button")[0];
+
+    rerender(view([settled("z"), settled("a"), request("b"), allowed("b")]));
+    rerender(
+      view([
+        settled("z"),
+        settled("a"),
+        request("b"),
+        allowed("b"),
+        settled("b", { status: "in_progress" }),
+      ]),
+    );
+    expect(screen.getAllByRole("button")[0]).toBe(header);
+
+    // The seeded decision and its call look the same until the run goes on,
+    // so the card stays until then and the stretches join after it.
+    rerender(
+      view([
+        settled("z"),
+        settled("a"),
+        request("b"),
+        allowed("b"),
+        settled("b"),
+        settled("c", { status: "in_progress" }),
+      ]),
+    );
+    expect(screen.getAllByRole("button")[0]).toBe(header);
+    expect(header).toHaveAccessibleName("Search…");
+    localStorage.clear();
   });
 });

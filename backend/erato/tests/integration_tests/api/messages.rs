@@ -8861,6 +8861,8 @@ async fn test_denied_mcp_tool_does_not_promote_a_same_named_client_tool(pool: Po
         "outlook_read_file".to_string(),
         ClientToolConfig {
             name: "read_file".to_string(),
+            title: None,
+            read_only: false,
             namespace: Some("outlook".to_string()),
             description: "Reads a file from the mailbox".to_string(),
             parameters: r#"{"type":"object","properties":{}}"#.to_string(),
@@ -9652,6 +9654,8 @@ async fn test_writes_off_withholds_client_actions_but_keeps_client_tools(pool: P
         "probe".to_string(),
         ClientToolConfig {
             name: "probe_client_tool".to_string(),
+            title: None,
+            read_only: false,
             namespace: None,
             description: "A probe client tool".to_string(),
             parameters: r#"{"type":"object","properties":{}}"#.to_string(),
@@ -10213,6 +10217,8 @@ async fn test_disabled_mcp_server_does_not_promote_a_same_named_client_tool(pool
         "outlook_read_file".to_string(),
         ClientToolConfig {
             name: "read_file".to_string(),
+            title: None,
+            read_only: false,
             namespace: Some("outlook".to_string()),
             description: "Reads a file from the mailbox".to_string(),
             parameters: r#"{"type":"object","properties":{}}"#.to_string(),
@@ -10813,6 +10819,8 @@ async fn test_disabled_mcp_tool_does_not_promote_a_same_named_client_tool(pool: 
         "outlook_read_file".to_string(),
         ClientToolConfig {
             name: "read_file".to_string(),
+            title: None,
+            read_only: false,
             namespace: Some("outlook".to_string()),
             description: "Reads a file from the mailbox".to_string(),
             parameters: r#"{"type":"object","properties":{}}"#.to_string(),
@@ -12495,6 +12503,8 @@ async fn test_optional_client_tools_follow_registration_without_changing_legacy_
             name.into(),
             ClientToolConfig {
                 name: name.into(),
+                title: None,
+                read_only: false,
                 namespace: Some(namespace.into()),
                 description: "Read-only test tool".into(),
                 parameters: r#"{"type":"object","properties":{}}"#.into(),
@@ -12572,6 +12582,8 @@ async fn test_never_allowed_client_tool_is_not_offered(pool: Pool<Postgres>) {
             name.into(),
             ClientToolConfig {
                 name: name.into(),
+                title: None,
+                read_only: false,
                 namespace: Some("desktop".into()),
                 description: "Read-only test tool".into(),
                 parameters: r#"{"type":"object","properties":{}}"#.into(),

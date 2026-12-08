@@ -43,6 +43,7 @@ import type { FileSourceSelectorProps } from "@/components/ui/FileUpload/FileSou
 import type { GroupedFileAttachmentsPreviewProps } from "@/components/ui/FileUpload/GroupedFileAttachmentsPreview";
 import type { ActionConfirmationStatus } from "@/components/ui/Message/ActionConfirmationCard";
 import type { ApprovalItemPart } from "@/components/ui/Message/approvalItems";
+import type { ChainedApplyOutcome } from "@/components/ui/Message/chainedApplyOutcome";
 import type { TeamsConversationViewProps } from "@/components/ui/Teams/TeamsConversationView";
 import type { WelcomeScreenProps } from "@/components/ui/WelcomeScreen";
 import type { ToolApprovalDecision } from "@/lib/generated/v1betaApi/v1betaApiSchemas";
@@ -124,6 +125,17 @@ export interface ApprovalItemCardProps {
    * summary with the same decisions.
    */
   renderDefault: (options?: { note?: ReactNode }) => ReactNode;
+}
+
+/**
+ * Props for a host's note under the outcome of a change the server applied after a submission:
+ * what the user still has to check by hand, read from the stored answer, so it stays after the
+ * decision, without one (Always allow) and after a reload.
+ */
+export interface ChainedApplyOutcomeNoteProps {
+  messageId: string;
+  /** The outcome as the row shows it, with the apply's and the submission's call ids. */
+  outcome: ChainedApplyOutcome;
 }
 
 /**
@@ -382,6 +394,13 @@ export interface ComponentRegistry {
   ApprovalItemCard: ComponentType<ApprovalItemCardProps> | null;
 
   /**
+   * A host's note under the outcome row of a chained apply, such as changes it could not make.
+   * Rendered for every outcome; the host returns null for tools it does not know. When null, the
+   * row shows the change's title, summary and outcome alone.
+   */
+  ChainedApplyOutcomeNote: ComponentType<ChainedApplyOutcomeNoteProps> | null;
+
+  /**
    * Start view hosted by the Office add-in shell (Outlook task pane). When a
    * kit registers it, the task pane opens on this view first and the shell
    * shows a toggle to switch to the regular chat and back. When null, the
@@ -494,6 +513,7 @@ const emptyComponentRegistry = (): ComponentRegistry => ({
   EratoAppointmentCodeBlock: null,
   HostCardCodeBlock: null,
   ApprovalItemCard: null,
+  ChainedApplyOutcomeNote: null,
   AddinStartView: null,
   AddinChatAccessProvider: null,
   DesktopReviewItemRow: null,

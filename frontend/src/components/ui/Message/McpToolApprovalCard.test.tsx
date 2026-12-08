@@ -12,6 +12,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { useApprovalListening } from "@/hooks/audio/approvalListening";
 import { useApprovalSpeech } from "@/hooks/audio/approvalSpeech";
+import { seedDecisionParts } from "@/hooks/chat/approvalSeeding";
 import {
   registerClientToolExecutor,
   resetClientToolRegistryForTests,
@@ -31,16 +32,19 @@ import { messages as esMessages } from "@/locales/es/messages.json";
 import { messages as frMessages } from "@/locales/fr/messages.json";
 import { messages as plMessages } from "@/locales/pl/messages.json";
 import { ChatContextProviders } from "@/providers/ChatProvider";
+import { StaticFeatureConfigProvider } from "@/providers/FeatureConfigProvider";
 import { testChatValue } from "@/test/chatContextValue";
 import { installHostShell, removeHostShell } from "@/test/hostShellStub";
 import { FrontendRequestError } from "@/utils/errorReport";
 
 import { McpToolApprovalCard } from "./McpToolApprovalCard";
+import { MessageContent } from "./MessageContent";
 
 import type { McpToolApprovalRequestPart } from "./McpToolApprovalCard";
 import type { ToolApprovalStatus } from "../Trace/Trace";
 import type {
   ApprovalScope,
+  ContentPart,
   ToolArgumentNode,
   ToolCallLabel,
 } from "@/lib/generated/v1betaApi/v1betaApiSchemas";
@@ -1558,6 +1562,74 @@ describe("McpToolApprovalCard", () => {
     expect(screen.getByTestId("mcp-tool-approval")).toBeInTheDocument();
   });
 
+  it("keeps the origin link when a seeded decision is taken back in the message", async () => {
+    const request = {
+      content_type: "tool_approval_request",
+      kind: "mcp_tool",
+      ...approvalRequest,
+    } as unknown as ContentPart;
+    const seeded = seedDecisionParts(
+      [
+        {
+          item: {
+            approval_id: approvalRequest.tool_call_id,
+            tool_call_id: approvalRequest.tool_call_id,
+            tool_name: approvalRequest.tool_name,
+            input: approvalRequest.input,
+          },
+          decision: "approve",
+        },
+      ],
+      "mcp_tool",
+      "2026-08-06T00:00:01Z",
+    );
+    const queryClient = new QueryClient();
+    let reject: (cause: unknown) => void = () => undefined;
+    const continueToolApproval = vi.fn(
+      () =>
+        new Promise<void>((_resolve, fail) => {
+          reject = fail;
+        }),
+    );
+    const view = (content: ContentPart[]) => (
+      <QueryClientProvider client={queryClient}>
+        {withChatContext(
+          <StaticFeatureConfigProvider>
+            <MessageContent messageId="message-1" content={content} />
+          </StaticFeatureConfigProvider>,
+          "chat-1",
+          { continueToolApproval },
+        )}
+      </QueryClientProvider>
+    );
+    vi.stubGlobal("fetch", vi.fn());
+    const { rerender } = render(view([request]));
+    fireEvent.click(screen.getByText("Allow once"));
+
+    // The chat seeds the decision while the server is asked, and takes it
+    // back when the server refuses it.
+    rerender(view([request, ...seeded]));
+    reject(
+      new FrontendRequestError(
+        "SSE request failed",
+        { method: "POST", url: "/api/v1beta/me/messages/continuestream" },
+        {
+          status: 409,
+          statusText: "Conflict",
+          body: JSON.stringify({ code: "covered_by_parent" }),
+        },
+      ),
+    );
+    await waitFor(() => expect(continueToolApproval).toHaveBeenCalled());
+    rerender(view([request]));
+
+    await waitFor(() => {
+      expect(
+        screen.getByTestId("tool-approval-origin-link"),
+      ).toBeInTheDocument();
+    });
+  });
+
   it("settles off the row instead of failing when the stop was already answered", async () => {
     const refetchMessages = vi.fn().mockResolvedValue(undefined);
     const continueToolApproval = vi.fn().mockRejectedValue(
@@ -1892,6 +1964,27 @@ describe("client tool approvals", () => {
     const card = screen.getByTestId("mcp-tool-approval");
     expect(card).toHaveTextContent("This device");
     expect(card).not.toHaveTextContent("Desktop");
+  });
+
+  it("names the device by the name content gives the namespace, as the trace does", () => {
+    i18n.load("en", {
+      "client_tools.namespaces.desktop.display_name": "Desktop app",
+    });
+    try {
+      renderCard(
+        <McpToolApprovalCard
+          messageId="message-1"
+          request={clientToolRequest}
+          resolution={null}
+        />,
+      );
+
+      const card = screen.getByTestId("mcp-tool-approval");
+      expect(card).toHaveTextContent("Desktop app");
+      expect(card).not.toHaveTextContent("This device");
+    } finally {
+      i18n.load("en", { "client_tools.namespaces.desktop.display_name": "" });
+    }
   });
 
   it("asks on the same card as an MCP tool, naming this device instead of a server", () => {
@@ -5960,11 +6053,11 @@ describe("an MCP card for a call with no line of its own", () => {
     expect(screen.getByText("Input Parameters")).toBeInTheDocument();
   });
 
-  it("names the tool by its name when it has no title of its own", () => {
+  it("names the tool by its tidied name when it has no title of its own", () => {
     renderRequest(chartRequest({ title: "render_chart" }, false));
 
     expect(screen.getByTestId("approval-call-sentence")).toHaveTextContent(
-      /^render_chart in Charts$/,
+      /^Render chart in Charts$/,
     );
   });
 

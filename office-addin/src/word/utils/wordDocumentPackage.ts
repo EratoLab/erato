@@ -454,6 +454,8 @@ export interface WordInPlaceBackup {
   revisions?: Record<string, [string, string][]>;
   /** Ops whose written paragraph did not verify, so the card can point at each one. */
   mismatched?: number[];
+  /** The field types Word updated after the write; Restore updates them again. */
+  fields?: string[];
 }
 
 export function encodeWordDocumentBackup(
@@ -613,6 +615,9 @@ function parseInPlaceBackup(value: unknown): WordInPlaceBackup | undefined {
     !record.regions.length ||
     (record.scopedFallback !== undefined && record.scopedFallback !== true) ||
     (record.tracked !== undefined && record.tracked !== true) ||
+    (record.fields !== undefined &&
+      (!Array.isArray(record.fields) ||
+        !record.fields.every((type) => typeof type === "string"))) ||
     (record.mismatched !== undefined &&
       (!Array.isArray(record.mismatched) ||
         !record.mismatched.every(

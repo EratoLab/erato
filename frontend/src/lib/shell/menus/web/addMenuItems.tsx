@@ -1,11 +1,9 @@
 import { ShellIconView } from "@/lib/shell/icons/ShellIconView";
-import {
-  ADD_MENU_ID,
-  ADD_MENU_SECTION,
-} from "@/lib/shell/menus/describeAddMenu";
+import { ADD_MENU_SECTION } from "@/lib/shell/menus/describeAddMenu";
 
 import type {
   AddMenuActionItem,
+  AddMenuPageItem,
   AddMenuSection,
   AddMenuSectionItem,
   AddMenuToolItem,
@@ -82,59 +80,66 @@ export function addMenuItems(
         entry.keepOpen ? toggle(entry.id, !checked) : choose(entry.id),
     };
   };
-  const row = (entry: MenuEntry, parent: MenuEntry): AddMenuSectionItem =>
-    entry.state
-      ? ticked(
-          entry,
-          (parent.selection === "single" || parent.id === ADD_MENU_ID.model) &&
-            !entry.keepOpen,
-        )
-      : action(entry);
-  const section = (entry: MenuEntry): AddMenuSection => {
+  // A ticked entry that is not `keepOpen` is a pick that closes the menu,
+  // whether or not its parent is one choice (a page of models holding models
+  // with levels is not); a sub-menu opens as a page one level deeper.
+  const row = (entry: MenuEntry): AddMenuSectionItem =>
+    entry.children && !entry.inline
+      ? page(entry)
+      : entry.state
+        ? ticked(entry, !entry.keepOpen)
+        : action(entry);
+  const page = (entry: MenuEntry): AddMenuPageItem => ({
+    ...common(entry),
+    page: {
+      header: entry.label,
+      summary: entry.web?.subtitle ?? entry.subtitle,
+      items: (entry.children ?? []).map(row),
+    },
+    ...(entry.web?.ticked ? { checked: true } : {}),
+  });
+  const section = (
+    entry: MenuEntry,
+    placement: AddMenuSection["placement"],
+  ): AddMenuSection => {
     const children = entry.children ?? [];
     const [only] = children;
     // A section holding one sub-menu opens it as a page of the menu.
     if (children.length === 1 && only.children && !only.inline) {
       return {
-        id: only.id,
+        // The row's own id, as every other row's: a sole model's page
+        // row is named after the model.
+        id: webId(only),
         header: only.label,
-        // eslint-disable-next-line lingui/no-unlocalized-strings -- AddMenuSection placement enum
-        placement: "belowTools",
-        submenu: {
-          summary: only.subtitle,
-          focusChecked: only.id.startsWith("effort-menu:"),
-        },
-        items: only.children.flatMap((child, index, siblings) => {
-          if (child.children) return [];
-          const entry = row(child, only);
-          const submenu = siblings.at(index + 1);
-          if (submenu?.children)
-            entry.choices = {
-              label: submenu.label ?? "",
-              items: submenu.children.map((choice) => ticked(choice, true)),
-            };
-          return [entry];
-        }),
+        placement,
+        submenu: { summary: only.web?.subtitle ?? only.subtitle },
+        items: only.children.map(row),
       };
     }
     return {
       id: entry.id,
       header: entry.label,
-      // eslint-disable-next-line lingui/no-unlocalized-strings -- AddMenuSection placement enum
-      placement: "belowTools",
-      items: children.map((child) => row(child, entry)),
+      placement,
+      items: children.map(row),
     };
   };
 
   const items: AddMenuItems = { fileSources: [], tools: [], extraSections: [] };
+  // A section before the uploads and tools stays before them.
+  let reachedFiles = false;
   for (const entry of entries) {
     const children = entry.children ?? [];
     if (entry.id === ADD_MENU_SECTION.uploads) {
       items.fileSources = children.map(action);
+      reachedFiles = true;
     } else if (entry.id === ADD_MENU_SECTION.tools) {
       items.tools = children.map((child) => ticked(child, false));
+      reachedFiles = true;
     } else {
-      items.extraSections.push(section(entry));
+      items.extraSections.push(
+        // eslint-disable-next-line lingui/no-unlocalized-strings -- AddMenuSection placement enum
+        section(entry, reachedFiles ? "belowTools" : "first"),
+      );
     }
   }
   return items;

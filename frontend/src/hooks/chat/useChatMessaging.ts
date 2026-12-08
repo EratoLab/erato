@@ -141,6 +141,7 @@ import {
   NEW_CHAT_STREAM_KEY,
   useMessagingStore,
 } from "./store/messagingStore";
+import { useReasoningEffortDraftStore } from "./store/reasoningEffortDraftStore";
 import {
   clearPendingChat,
   deriveTitleHint,
@@ -154,7 +155,6 @@ import { useResumeSettledWaitingStop } from "./useResumeSettledWaitingStop";
 
 import type { SeedableApprovalItem, SettledApproval } from "./approvalSeeding";
 import type { SendMessagePreparation } from "./sendMessagePreparation";
-import type { ReasoningEfforts } from "@/hooks/chat/useReasoningEfforts";
 import type {
   ActionFacetRequest,
   ContentPart,
@@ -2332,7 +2332,6 @@ export function useChatMessaging(
       disabledMcpServerIds?: string[],
       disabledMcpTools?: string[],
       prepare?: SendMessagePreparation,
-      reasoningEfforts?: ReasoningEfforts,
     ): Promise<string | undefined> => {
       stopReadAloud();
       if (chatId && useCompactionStore.getState().pending[chatId]) {
@@ -2553,11 +2552,19 @@ export function useChatMessaging(
           effectiveChatIdForRequest ? undefined : disabledMcpTools,
         );
 
-        if (reasoningEfforts) requestBody.reasoning_efforts = reasoningEfforts;
         if (
           mentionedAssistants?.some((mention) => mention.kind === "discovery")
         )
           requestBody.allow_assistant_discovery = true;
+        // A new chat takes the efforts picked before it existed (a silent
+        // chat's row gets them from the same field); an existing chat's are
+        // already in its row.
+        if (!chatId) {
+          const { efforts } = useReasoningEffortDraftStore.getState();
+          if (Object.keys(efforts).length > 0) {
+            requestBody.reasoning_efforts = efforts;
+          }
+        }
         const speech = useSpeechPlayback.getState();
         requestBody.conversational_audio_back =
           speech.conversational && speech.enabled;

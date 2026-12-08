@@ -16,6 +16,7 @@ import { McpToolDecisionControl } from "./McpToolDecisionControl";
 import { SettingsDisclosure } from "./SettingsDisclosure";
 
 import type { McpToolDecision } from "./mcpToolDecisions";
+import type { ReactElement } from "react";
 
 /** One tool of the list and how the server asks for it. */
 export interface ClientToolDecisionListTool {
@@ -36,11 +37,14 @@ export function ClientToolDecisionList({
   tools,
   defaultDecision,
   heading,
+  extraRows = [],
   "data-testid": dataTestId,
 }: {
   tools: readonly ClientToolDecisionListTool[];
   defaultDecision: "allow" | "ask";
   heading: string;
+  /** Keyed `<li>` rows after the tools, for decisions saved elsewhere. */
+  extraRows?: readonly ReactElement[];
   "data-testid"?: string;
 }) {
   const { data: profile } = useProfile({});
@@ -72,7 +76,10 @@ export function ClientToolDecisionList({
   };
   return (
     <div className="space-y-2" data-testid={dataTestId}>
-      <SettingsDisclosure title={heading} count={tools.length}>
+      <SettingsDisclosure
+        title={heading}
+        count={tools.length + extraRows.length}
+      >
         <ul className="divide-y divide-theme-border">
           {tools.map((tool) => {
             const { qualifiedName, label } = tool;
@@ -104,6 +111,7 @@ export function ClientToolDecisionList({
               </li>
             );
           })}
+          {extraRows}
         </ul>
       </SettingsDisclosure>
       {failed ? (

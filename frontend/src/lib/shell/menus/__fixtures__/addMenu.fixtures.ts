@@ -122,18 +122,41 @@ export const ADD_MENU_FIXTURES = {
   models: fixture({
     model: { models: MODELS, selectedId: "claude-sonnet", ready: true },
   }),
-  // The chat's settings are still loading: the models wait.
-  reasoning: fixture({
+  // Two models offer reasoning levels, each opening them; one is selected.
+  modelsWithEffort: fixture({
     model: {
       models: [
-        { ...MODELS[0], reasoning_effort_options: ["none", "high"] },
-        MODELS[1],
+        MODELS[0],
+        {
+          ...MODELS[1],
+          reasoning_effort_default: "medium",
+          reasoning_effort_options: ["low", "medium", "high"],
+        },
+        {
+          ...MODELS[2],
+          reasoning_effort_options: ["none", "high"],
+        },
       ],
+      selectedId: "claude-sonnet",
       ready: true,
-      selectedId: MODELS[0].chat_provider_id,
+      effort: { values: { "claude-sonnet": "high" }, ready: true },
     },
-    reasoningEfforts: { [MODELS[0].chat_provider_id]: "high" },
   }),
+  // The one model offers levels: a single row that opens them.
+  oneModelWithEffort: fixture({
+    model: {
+      models: [
+        {
+          ...MODELS[1],
+          reasoning_effort_options: ["low", "high"],
+        },
+      ],
+      selectedId: "claude-sonnet",
+      ready: true,
+      effort: { values: {}, ready: true },
+    },
+  }),
+  // The chat's settings are still loading: the models wait.
   modelsNotReady: fixture({
     model: { models: MODELS, selectedId: "claude-sonnet", ready: false },
   }),
@@ -157,7 +180,6 @@ export const ADD_MENU_STATE_KEYS = everyValue<keyof AddMenuState>()(
   "facets",
   "selectedFacetIds",
   "onlySingleFacet",
-  "reasoningEfforts",
   "toolsLocked",
   "connectors",
   "assistants",

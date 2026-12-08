@@ -19,6 +19,7 @@ import {
 } from "../../utils/officeOnePixelPictures";
 import {
   officeRelationshipTarget,
+  officeRelativeTarget,
   officeXmlText,
   parseOfficeXml,
 } from "../../utils/officeXml";
@@ -138,20 +139,6 @@ const typeEnds = (rel: Relationship, suffix: string) =>
 function relsPart(part: string) {
   const slash = part.lastIndexOf("/");
   return `${part.slice(0, slash + 1)}_rels/${part.slice(slash + 1)}.rels`;
-}
-
-/** The target as PowerPoint writes it: relative to the owner's folder. */
-export function relativeTarget(owner: string, target: string): string {
-  const from = owner.split("/").slice(0, -1);
-  const to = target.split("/");
-  let common = 0;
-  while (
-    common < from.length &&
-    common < to.length - 1 &&
-    from[common] === to[common]
-  )
-    common++;
-  return [...from.slice(common).map(() => ".."), ...to.slice(common)].join("/");
 }
 
 async function readXml(zip: OfficeZip, part: string): Promise<Document> {
@@ -812,7 +799,7 @@ export async function buildTemplateFile(
           rels.map((rel) =>
             rel.external
               ? rel
-              : { ...rel, target: relativeTarget(owner, rel.target) },
+              : { ...rel, target: officeRelativeTarget(owner, rel.target) },
           ),
         ),
       ),

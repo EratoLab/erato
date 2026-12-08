@@ -1469,6 +1469,26 @@ function locateRegions(
   return located;
 }
 
+/** The record and fingerprint of an in-place write once Word updated `fields` after it, so Revert
+ * still recognises the write. */
+export async function observeWordInPlaceWrite(
+  before: string,
+  fields: readonly string[],
+): Promise<{ before: string; afterFingerprint?: string } | undefined> {
+  const record = decodeWordInPlaceBackup(before).inPlace;
+  if (!record) return undefined;
+  const observed = await observeWordInPlace({
+    ...record,
+    fields: [...fields],
+  }).catch(() => undefined);
+  return (
+    observed && {
+      before: withWordInPlaceBackup(before, observed.record),
+      afterFingerprint: observed.afterFingerprint,
+    }
+  );
+}
+
 /** Fresh read of the touched regions after a rejected batch; never retries the write. */
 async function observeWordInPlace(record: WordInPlaceBackup) {
   const host = wordWriteHost();

@@ -24,9 +24,11 @@ export const approvalDisplayOf = (
     typeof value === "string" ? value : undefined;
   return {
     title: text(display.title) ?? toolName,
+    title_translation_id: text(display.title_translation_id),
     description: text(display.description),
     description_truncated: display.description_truncated === true,
     server_name: text(display.server_name),
+    client_namespace: text(display.client_namespace),
     label: display.label as ToolCallLabel | undefined,
   };
 };

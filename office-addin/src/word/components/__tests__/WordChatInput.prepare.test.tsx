@@ -62,6 +62,7 @@ const host = vi.hoisted(() => {
     images: vi.fn(),
     session: {
       activate: vi.fn(),
+      advertiseReadParts: vi.fn(),
       clear: vi.fn(),
       execute: vi.fn(),
       followCopies: () => () => {},

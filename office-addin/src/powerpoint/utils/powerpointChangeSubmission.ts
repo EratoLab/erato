@@ -24,6 +24,7 @@ import {
   noDeckFooters,
   readDeckFooters,
 } from "./powerpointDeckFooters";
+import { deckReadSlideIds } from "./powerpointDeckVersion";
 import { planDeckEvenOut } from "./powerpointEvenOut";
 import { currentPowerPointPresentationName } from "./powerpointFacet";
 import { POWERPOINT_FILE_LIMITS, withPresentationFile } from "./powerpointFile";
@@ -33,19 +34,28 @@ import { layoutAnalyses, layoutAnalysesForRequest } from "./powerpointLayouts";
 import { powerpointEvenOut } from "./powerpointLimits";
 import { layoutTwin, officeFileId, readPptxLayouts } from "./powerpointPackage";
 import {
+  checkRoundTrips,
+  expandShortSlideIds,
+  isRoundTripDraft,
+  resolveReplacedSlides,
+} from "./powerpointRoundTrip";
+import {
   GROW_TO_FIT,
   isShapeChange,
   readEditTargets,
 } from "./powerpointShapeChanges";
 import { jsonBytes } from "./powerpointShapeRead";
 import { templateCopiesOf } from "./powerpointTemplateTool";
+import { flagOut, flagWarning } from "./powerpointWriteGuard";
 
 import type { CardNote } from "./powerpointApprovalPreview";
 import type {
+  ChartNotWritten,
   DeckFileLayout,
   DeckState,
   DraftOp,
   FileCheck,
+  RoundTripUnavailable,
   ValidationWarning,
 } from "./powerpointChangeValidation";
 import type { CreatedSlidePlan } from "./powerpointChangeWrite";
@@ -58,6 +68,7 @@ import type { EvenGroup } from "./powerpointEvenOut";
 import type { FileDownloader } from "./powerpointGeneratedFile";
 import type { LayoutAnalysis } from "./powerpointLayouts";
 import type { PowerPointReadSupport } from "./powerpointReadSupport";
+import type { RoundTripSlideCheck } from "./powerpointRoundTrip";
 import type { EditTargets } from "./powerpointShapeChanges";
 import type {
   ClientToolCallContext,
@@ -84,6 +95,8 @@ export function powerpointModelWarning(
   switch (warning.kind) {
     case "replace_losses":
       return `Slide ${position}: the old slide's speaker notes, comments, animations, transitions and hidden state may go with it.`;
+    case "copy_losses":
+      return `Slide ${position}: the copy may lack the slide's speaker notes and comments.`;
     case "layout_leaves_text":
       return `Slide ${position}: text in placeholders the new layout lacks stays where it is.`;
     case "mixed_format":
@@ -94,11 +107,69 @@ export function powerpointModelWarning(
       return `Slide ${position}: the line break in the rewritten paragraph of “${warning.shape}” goes.`;
     case "height_from_text":
       return `Slide ${position}: PowerPoint sets the height of “${warning.shape}” from its text, so the height is not written.`;
+    case "format_stays":
+      return `Slide ${position}: the moved paragraphs of “${warning.shape}” take the formatting of the places they move to.`;
+    case "merge_joins_text":
+      return `Slide ${position}: several of the cells merged in “${warning.shape}” hold text, which PowerPoint may not all keep.`;
     case "overlap":
       return `Slide ${position}: “${warning.shape}” will overlap “${warning.other}”.`;
     case "keep_out":
       return `Slide ${position}: “${warning.shape}” will reach into the layout's ${warning.zone} area.`;
+    case "copy_risk":
+      return `Slide ${position}: comments on it may not come along to the updated copy; the export does not show them and the current file was not read.`;
+    case "copy_links": {
+      const { references } = warning;
+      if (!references)
+        return `Slide ${position}: links, zooms and custom shows elsewhere in the deck that lead to it will no longer reach it once its copy replaces it; the deck was not read to find them.`;
+      const sources = [
+        ...(references.slides.length > 0
+          ? [`links or zooms on slides ${references.slides.join(", ")}`]
+          : []),
+        ...(references.shows.length > 0
+          ? [
+              `the custom shows ${references.shows.map((name) => `“${name}”`).join(", ")}`,
+            ]
+          : []),
+      ];
+      return `Slide ${position}: ${sources.join(" and ")} lead to it and will no longer reach it once its copy replaces it.`;
+    }
+    case "notes_format":
+      return `Slide ${position}: the mixed formatting of the speaker notes becomes one style.`;
+    case "round_trip_unavailable":
+      return `Slide ${position}: ${ROUND_TRIP_UNAVAILABLE[warning.reason]}, so its notes, chart data or hidden state are flagged, not written.`;
+    case "chart_not_written":
+      return `Slide ${position}: the data of “${warning.shape}” is flagged, not written: ${CHART_REASONS[warning.reason]}.`;
   }
+}
+
+const ROUND_TRIP_UNAVAILABLE: Record<RoundTripUnavailable, string> = {
+  export: "PowerPoint did not hand over the slide's export",
+  comments:
+    "it has comments, and the updated copy that would replace it keeps no comment thread",
+  notes_unknown:
+    "PowerPoint's export does not show whether it has speaker notes, which the updated copy that would replace it could lose",
+};
+
+const CHART_REASONS: Record<ChartNotWritten, string> = {
+  linked: "it comes from a workbook outside the presentation",
+  chart_type:
+    "PowerPoint keeps it out of reach (waterfall, funnel, treemap, sunburst, histogram, box, map and PivotCharts)",
+  formulas: "formulas in the chart's data sheet calculate it",
+  layout: "its data sheet is laid out in a way the pane cannot write",
+};
+
+/** Slide ids in `changes` and `flags` that a round trip replaced, swapped for the copies' ids. */
+function withCurrentIds<T extends object>(
+  items: readonly T[],
+  ids: ReadonlyMap<string, string>,
+): T[] {
+  return items.map((item) => {
+    const out = { ...item } as Record<string, unknown>;
+    for (const key of ["slideId", "afterSlideId"])
+      if (typeof out[key] === "string" && ids.has(out[key]))
+        out[key] = ids.get(out[key]);
+    return out as T;
+  });
 }
 
 const reject = (
@@ -202,6 +273,21 @@ function dropFootersNotTheDecks(
         : line;
     return `New slides: footer "${shown}" left out, as ${NOT_THE_DECKS[why]}; they follow the deck's footer. Give the deck's own footer line to change it.`;
   });
+}
+
+/** The slides a round trip replaces with an updated copy. */
+function copiesNote(
+  ops: readonly DraftOp[],
+  positions: ReadonlyMap<string, number>,
+): CardNote[] {
+  const slides = [
+    ...new Set(
+      ops.flatMap((op) =>
+        isRoundTripDraft(op) ? [positions.get(op.slideId) ?? 0] : [],
+      ),
+    ),
+  ].sort((a, b) => a - b);
+  return slides.length > 0 ? [{ kind: "copies", slides }] : [];
 }
 
 /** What the card says about created slides beyond their phrases: footers and the tidy-up. */
@@ -366,17 +452,62 @@ export function createPowerPointSubmissionExecutor({
       );
     const parsed = parsePowerPointChanges(input);
     if (!parsed.ok) return reject(parsed.issues);
-    const { changes, intent } = parsed;
+    const { intent } = parsed;
+    let { changes, flags: flagInputs } = parsed;
+    // The card names these by title; moved and deleted ones also let the result find agenda lines.
     const titled = new Set(
       changes.flatMap((change) =>
-        change.op === "delete_slide" || change.op === "replace_slide"
+        change.op === "delete_slide" ||
+        change.op === "replace_slide" ||
+        change.op === "move_slide" ||
+        change.op === "duplicate_slide"
           ? [change.slideId]
           : [],
       ),
     );
     let deck: DeckState;
     try {
+      // An id read before a round trip replaced its slide names the copy now.
+      let named = [...changes, ...flagInputs].flatMap((item) =>
+        (["slideId", "afterSlideId"] as const).flatMap((key) => {
+          const value = (item as Record<string, unknown>)[key];
+          return typeof value === "string" ? [value] : [];
+        }),
+      );
       deck = await readDeckState(titled);
+      // The deck read's short ids ("256") name the slide it showed, else the one whose id starts
+      // "256#"; drafts, cards and results carry the full id.
+      const short = expandShortSlideIds(
+        named,
+        deck.slides.map((slide) => slide.id),
+        deckReadSlideIds(identity()),
+      );
+      if (short.size > 0) {
+        changes = withCurrentIds(changes, short);
+        flagInputs = withCurrentIds(flagInputs, short);
+        named = named.map((id) => short.get(id) ?? id);
+        let retitle = false;
+        for (const [from, to] of short)
+          if (titled.has(from)) {
+            titled.add(to);
+            retitle = true;
+          }
+        if (retitle) deck = await readDeckState(titled);
+      }
+      const present = new Set(deck.slides.map((slide) => slide.id));
+      const gone = named.filter(
+        (id) => id !== "start" && id !== "end" && !present.has(id),
+      );
+      if (gone.length > 0) {
+        const current = await resolveReplacedSlides(gone);
+        if (current.size > 0) {
+          changes = withCurrentIds(changes, current);
+          flagInputs = withCurrentIds(flagInputs, current);
+          for (const [from, to] of current)
+            if (titled.has(from)) titled.add(to);
+          deck = await readDeckState(titled);
+        }
+      }
     } catch {
       return terminal(
         "presentation_unreadable",
@@ -388,6 +519,9 @@ export function createPowerPointSubmissionExecutor({
       targets = await readEditTargets(
         changes,
         new Set(deck.slides.map((slide) => slide.id)),
+        flagInputs.flatMap(({ slideId, shapeId }) =>
+          slideId && shapeId ? [{ slideId, shapeId }] : [],
+        ),
       );
     } catch {
       return terminal(
@@ -455,12 +589,30 @@ export function createPowerPointSubmissionExecutor({
     }
     if (context.signal?.aborted) return { ok: false, error: "Stopped." };
 
+    let roundTrips = new Map<string, RoundTripSlideCheck>();
+    if (support.roundTrip)
+      try {
+        roundTrips = await checkRoundTrips(
+          changes,
+          new Set(deck.slides.map((slide) => slide.id)),
+          deadline,
+          {
+            fileIsCurrent: support.fileIsCurrent,
+            presentationFile: support.presentationFile,
+          },
+        );
+      } catch {
+        // Every slide without its dry run turns its changes into flags.
+      }
+    if (context.signal?.aborted) return { ok: false, error: "Stopped." };
+
     const keepsOwnLayouts = changes.some(
       (change) =>
         change.op === "insert_slides" && change.applyLayoutId === null,
     );
     const validated = validatePowerPointChanges({
       changes,
+      flags: flagInputs,
       deck,
       analyses,
       files,
@@ -469,9 +621,20 @@ export function createPowerPointSubmissionExecutor({
       deckFile: keepsOwnLayouts
         ? await readDeckFileLayouts(support, deck, deadline)
         : new Map(),
+      roundTrips,
+      roundTrip: {
+        supported: support.roundTrip,
+        exportKeepsNotes: support.exportKeepsNotes,
+      },
     });
     if (!validated.ok) return reject(validated.issues);
-    const { ops, warnings, editedSlides } = validated;
+    // A call whose every change is a flag stages a change that writes nothing: an accepted receipt
+    // with the flags, so the card lists them and no correction attempt is used.
+    const { ops, warnings, editedSlides, flags } = validated;
+    if (!support.exportKeepsNotes)
+      for (const op of ops)
+        if (op.op === "duplicate_slide")
+          warnings.push({ kind: "copy_losses", slideId: op.slideId });
     // The layouts slides keep from their file are known only now; their analyses serve the checks.
     const mapped = [...new Set(ops.flatMap(opLayouts).map(({ id }) => id))];
     if (mapped.some((id) => !analyses.has(id)))
@@ -517,12 +680,25 @@ export function createPowerPointSubmissionExecutor({
       evenOut,
     );
     const positions = new Map(before.map((id, i) => [id, i + 1]));
-    const modelWarnings: string[] = [];
+    const flagged = flagWarning(flags);
+    const modelWarnings: string[] = flagged ? [flagged] : [];
+    const patchNotes = [...roundTrips].flatMap(([slideId, check]) =>
+      ops.some((op) => isRoundTripDraft(op) && op.slideId === slideId)
+        ? [...check.tries.values()].flatMap((tried) =>
+            tried.ok
+              ? tried.warnings.map(
+                  (text) => `Slide ${positions.get(slideId) ?? 0}: ${text}`,
+                )
+              : [],
+          )
+        : [],
+    );
     for (const text of [
       ...warnings.map((warning) =>
         powerpointModelWarning(warning, positions.get(warning.slideId) ?? 0),
       ),
       ...footerLines,
+      ...new Set(patchNotes),
     ]) {
       if (jsonBytes([...modelWarnings, text]) > MAX_WARNING_BYTES) break;
       modelWarnings.push(text);
@@ -533,10 +709,12 @@ export function createPowerPointSubmissionExecutor({
       deck,
       warnings,
       undoSteps,
+      flags: flags.length,
       actions: powerpointChangeActions(changes),
       presentationName: presentationName(),
       mac: mac(),
       notes: [
+        ...copiesNote(ops, positions),
         ...cardNotes(createdSlidePlans(ops, before, analyses, footers)),
         ...fitNotes(ops, evenOut, positions),
       ],
@@ -571,6 +749,7 @@ export function createPowerPointSubmissionExecutor({
           changes.flatMap((change) => [
             ...("slideId" in change ? [change.slideId] : []),
             ...("afterSlideId" in change &&
+            change.afterSlideId !== null &&
             change.afterSlideId !== "start" &&
             change.afterSlideId !== "end"
               ? [change.afterSlideId]
@@ -587,15 +766,22 @@ export function createPowerPointSubmissionExecutor({
       ),
       footers,
       evenOut,
+      flags,
+      titles: new Map(
+        deck.slides.flatMap((slide) =>
+          titled.has(slide.id) ? [[slide.id, slide.title] as const] : [],
+        ),
+      ),
     });
     return {
       ok: true,
       result: {
         draft_id: context.toolCallId,
         status: "awaiting_user",
-        changes: changes.length,
+        changes: ops.length,
         undo_steps: undoSteps,
         warnings: modelWarnings,
+        ...(flags.length > 0 ? { flags: flags.map(flagOut) } : {}),
         note: POWERPOINT_NOTHING_CHANGED_YET,
         approval_preview: preview,
       },

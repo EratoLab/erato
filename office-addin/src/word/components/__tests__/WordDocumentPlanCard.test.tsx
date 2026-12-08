@@ -3231,6 +3231,57 @@ describe("a change the server applies", () => {
     );
   });
 
+  it("keeps what was not staged in view after a reload, once the change ran", () => {
+    const state = setup();
+    chainedTurn(state.plan, {
+      status: "success",
+      output: { status: "success", result: { status: "applied" } },
+    });
+    const submission = mock.content[0] as {
+      output: Record<string, unknown>;
+    };
+    submission.output = {
+      ...submission.output,
+      submission: { status: "accepted" },
+      result: {
+        draft_id: "submit-A",
+        snapshot: state.plan.snapshot,
+        action: "word.apply_document_plan",
+        flags: [{ kind: "chart", ref: "b1", proposed: "Q3 revenue 238.6" }],
+      },
+    };
+    state.answer();
+    expect(screen.getByTestId("word-chained-status")).toHaveTextContent(
+      "Applied.",
+    );
+    expect(screen.getByTestId("word-plan-check-this")).toHaveTextContent(
+      "Proposed: Q3 revenue 238.6",
+    );
+  });
+
+  it("lists nothing to check while the change still waits for the decision place", () => {
+    const state = setup();
+    chainedTurn(state.plan);
+    const submission = mock.content[0] as {
+      output: Record<string, unknown>;
+    };
+    submission.output = {
+      ...submission.output,
+      submission: { status: "accepted" },
+      result: {
+        draft_id: "submit-A",
+        snapshot: state.plan.snapshot,
+        action: "word.apply_document_plan",
+        flags: [{ kind: "chart", ref: "b1", proposed: "42" }],
+      },
+    };
+    state.answer();
+    expect(screen.getByTestId("word-chained-status")).toHaveTextContent(
+      "Waiting for your decision",
+    );
+    expect(screen.queryByTestId("word-plan-check-this")).toBeNull();
+  });
+
   it("never says nothing changed when the pane did not answer in time", () => {
     const state = setup();
     chainedTurn(state.plan, {

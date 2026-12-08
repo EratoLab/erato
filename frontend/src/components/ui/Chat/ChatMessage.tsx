@@ -203,7 +203,10 @@ export const useChatMessageRenderer = ({
     () => Object.values(allFilesById),
     [allFilesById],
   );
-  const attachmentIds = messageAttachmentFileIds(message, allFilesById);
+  const attachmentIds = useMemo(
+    () => messageAttachmentFileIds(message, allFilesById),
+    [message, allFilesById],
+  );
   const hasOnlyBlankText = message.content.every(
     (part) => part.content_type === "text" && part.text.trim() === "",
   );

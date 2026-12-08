@@ -11,6 +11,7 @@ import {
   MAX_SERVER_DESCRIPTION_CHARS,
   MAX_SERVER_TEXT_CHARS,
 } from "@/lib/toolCallGist/serverText";
+import { displayTitleOf } from "@/lib/toolCallGist/toolName";
 
 import { approvalItemsOf } from "./approvalItems";
 
@@ -46,6 +47,10 @@ export type ChainedApplyState =
 /** What became of a change the server applied after a submission the client accepted. */
 export interface ChainedApplyOutcome {
   callId: string;
+  /** The applying tool, as the stored call names it. */
+  toolName?: string;
+  /** The call of the submission the change came from. */
+  submissionCallId?: string;
   title: string;
   summary?: string;
   state: ChainedApplyState;
@@ -256,7 +261,7 @@ export function chainedApplyOutcomesOf(
     const title =
       textOf(shown?.title, MAX_SERVER_TEXT_CHARS) ??
       textOf(preview?.title, MAX_SERVER_TEXT_CHARS) ??
-      textOf(call.display?.title, MAX_SERVER_TEXT_CHARS) ??
+      textOf(displayTitleOf(call.display), MAX_SERVER_TEXT_CHARS) ??
       call.tool_name ??
       callId;
     const summary =
@@ -264,6 +269,10 @@ export function chainedApplyOutcomesOf(
       textOf(preview?.summary, MAX_SERVER_DESCRIPTION_CHARS);
     outcomes.set(callId, {
       callId,
+      ...(call.tool_name ? { toolName: call.tool_name } : {}),
+      ...(submission.tool_call_id
+        ? { submissionCallId: submission.tool_call_id }
+        : {}),
       title,
       ...(summary ? { summary } : {}),
       state,

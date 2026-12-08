@@ -233,6 +233,7 @@ export {
   type SidebarNavigationItemProps,
 } from "@/components/ui/Chat/SidebarNavigationItem";
 export type { ChatTopLeftAccessoryProps } from "@/components/ui/Chat/ChatTopLeftAccessory";
+export type { ChatReasoningEffort } from "@/hooks/chat/useChatReasoningEffort";
 export { AttachmentNotice } from "@/components/ui/FileUpload/AttachmentNotice";
 export type { AttachmentNoticeProps } from "@/components/ui/FileUpload/AttachmentNotice";
 export { FilePreviewButton } from "@/components/ui/FileUpload/FilePreviewButton";
@@ -295,8 +296,11 @@ export { Button } from "@/components/ui/Controls/Button";
 export { RadioCard } from "@/components/ui/Controls/RadioCard";
 export {
   DropdownMenu,
+  type DropdownMenuActionItem,
   type DropdownMenuItem,
   type DropdownMenuProps,
+  type DropdownMenuSubmenuItem,
+  type DropdownSubmenu,
 } from "@/components/ui/Controls/DropdownMenu";
 export { Row, type RowProps } from "@/components/ui/Controls/Row";
 export {
@@ -706,6 +710,7 @@ export {
   type HostCardCodeBlockProps,
   type ApprovalItemCardProps,
   type ApprovalItemDecisionExtras,
+  type ChainedApplyOutcomeNoteProps,
   type ChatAddMenuExtraContentProps,
   type AddinStartViewProps,
   type AddinChatAccess,
@@ -803,7 +808,6 @@ export type {
   MessageReadAloudFacts,
 } from "@/types/message-controls";
 export type { ChatInputControlsHandle } from "@/components/ui/Chat/ChatInputControlsContext";
-export type { ReasoningEfforts } from "@/hooks/chat/useReasoningEfforts";
 export type { SendMessagePreparation } from "@/hooks/chat/sendMessagePreparation";
 export type { AssistantMention } from "@/utils/chat/assistantMentions";
 export type { DelegationRunMode } from "@/lib/generated/v1betaApi/v1betaApiSchemas";

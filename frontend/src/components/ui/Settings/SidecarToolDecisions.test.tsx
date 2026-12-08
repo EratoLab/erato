@@ -67,8 +67,8 @@ function setup(supported: string[], discovery: Partial<SidecarSnapshot> = {}) {
 
 it("lists only the tools this sidecar supports, with their stored decision", () => {
   setup(["search.query.v1", "outlook.get_conversation.v1"]);
-  expect(screen.getAllByRole("radiogroup")).toHaveLength(2);
-  const [search, conversation] = screen.getAllByRole("radiogroup");
+  expect(screen.getAllByRole("radiogroup")).toHaveLength(3);
+  const [search, conversation, uploads] = screen.getAllByRole("radiogroup");
   expect(search).toHaveAccessibleName("Search local emails and files");
   expect(
     within(search).getByRole("radio", { name: "Never allow" }),
@@ -79,9 +79,39 @@ it("lists only the tools this sidecar supports, with their stored decision", () 
       name: "Always allow (policy default)",
     }),
   ).toHaveAttribute("aria-checked", "true");
+  expect(uploads).toHaveAccessibleName("Upload files from this device");
   expect(
     screen.queryByRole("radiogroup", { name: "List mailboxes on this device" }),
   ).not.toBeInTheDocument();
+});
+
+it("adds the upload row only when a listed tool retrieves files, and counts it", () => {
+  setup(["search.query.v1", "sources.get_document.v1"]);
+  expect(
+    screen.getByRole("button", { name: /^Available tools/ }),
+  ).toHaveTextContent("3");
+  const rows = screen.getAllByRole("radiogroup");
+  expect(rows.at(-1)).toHaveAccessibleName("Upload files from this device");
+  expect(
+    within(rows.at(-1)!).getByRole("radio", {
+      name: "Ask each time (policy default)",
+    }),
+  ).toHaveAttribute("aria-checked", "true");
+});
+
+it("saves the upload decision to its own setting", async () => {
+  const { invalidate } = setup(["sources.get_document.v1"]);
+  fireEvent.click(
+    within(
+      screen.getByRole("radiogroup", { name: "Upload files from this device" }),
+    ).getByRole("radio", { name: "Always allow" }),
+  );
+  await waitFor(() =>
+    expect(invalidate).toHaveBeenCalledWith({ queryKey: ["profile"] }),
+  );
+  expect(fetchUpdateProfilePreferences).toHaveBeenCalledExactlyOnceWith({
+    body: { client_tool_file_approval: "always_allow" },
+  });
 });
 
 it.each([NORMAL_MODE, STRICT_MODE])(
@@ -91,7 +121,7 @@ it.each([NORMAL_MODE, STRICT_MODE])(
       ["jobs.start.v1", "jobs.status.v1", "jobs.review.v1"],
       fixtureDiscovery(mode),
     );
-    expect(screen.getAllByRole("radiogroup")).toHaveLength(6);
+    expect(screen.getAllByRole("radiogroup")).toHaveLength(7);
   },
 );
 
@@ -104,6 +134,9 @@ it("lists only the account-level tools for a strict sidecar without jobs.review.
   ).toBeInTheDocument();
   expect(
     screen.queryByRole("radiogroup", { name: "Search local emails and files" }),
+  ).not.toBeInTheDocument();
+  expect(
+    screen.queryByRole("radiogroup", { name: "Upload files from this device" }),
   ).not.toBeInTheDocument();
 });
 
@@ -142,7 +175,11 @@ it("reports a failed save", async () => {
     new Error("offline"),
   );
   setup(["outlook.get_conversation.v1"]);
-  fireEvent.click(screen.getByRole("radio", { name: "Never allow" }));
+  fireEvent.click(
+    within(
+      screen.getByRole("radiogroup", { name: "Read an email conversation" }),
+    ).getByRole("radio", { name: "Never allow" }),
+  );
   expect(await screen.findByRole("alert")).toHaveTextContent(
     "Could not save this choice",
   );

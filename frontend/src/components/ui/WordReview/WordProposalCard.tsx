@@ -9,6 +9,7 @@ import {
 
 import { WordDocumentPlanReview } from "./WordDocumentPlanReview";
 import {
+  WordCheckThis,
   WordNotChangedLine,
   WordReviewCard,
   WordReviewDetailsToggle,
@@ -18,6 +19,7 @@ import type {
   WordAuthoringSnapshot,
   WordDocumentPlan,
 } from "@/lib/wordReview/wordDocumentPlan";
+import type { WordPlanFlag } from "@/lib/wordReview/wordPlanFlags";
 import type { WordPlanReview } from "@/lib/wordReview/wordPlanReview";
 import type { ComponentProps, ReactNode } from "react";
 
@@ -68,6 +70,8 @@ export interface WordProposalCardProps {
   showSavedPlan?: boolean;
   /** Parts the request meant to change that this plan leaves as they were, by title. */
   notInProposal?: readonly string[];
+  /** Changes the add-in did not stage, listed under "Check this". */
+  flags?: readonly WordPlanFlag[];
   adapter?: WordProposalAdapter;
   /** Drawn in place of the plan review, such as a change in parts by its rows; it then carries
    * the adapter's apply control itself, on top. */
@@ -84,6 +88,7 @@ export function WordProposalCard({
   cardRef,
   showSavedPlan = true,
   notInProposal,
+  flags,
   adapter,
   body,
 }: WordProposalCardProps) {
@@ -94,6 +99,8 @@ export function WordProposalCard({
   );
   const status = adapter?.status;
   const collapsed = !!status?.collapsed;
+  // What was not staged is the user's to do, so it stays in view when the card folds.
+  const checkThis = flags?.length ? <WordCheckThis flags={flags} /> : null;
   return (
     <WordReviewCard
       cardRef={cardRef}
@@ -107,7 +114,16 @@ export function WordProposalCard({
       testId={testId}
       collapsed={collapsed}
       detailsId={detailsId}
-      receipt={status?.receipt}
+      receipt={
+        checkThis ? (
+          <>
+            {status?.receipt}
+            {checkThis}
+          </>
+        ) : (
+          status?.receipt
+        )
+      }
       status={status?.alert}
       trailing={status?.trailing}
       footer={
@@ -150,6 +166,7 @@ export function WordProposalCard({
           />
         ))}
       {notInProposal && <WordNotChangedLine names={notInProposal} />}
+      {!collapsed && checkThis}
       {status?.notice}
     </WordReviewCard>
   );

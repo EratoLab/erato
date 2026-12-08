@@ -99,6 +99,12 @@ function outlookProposalStatusText(
   }
   switch (state.result.status) {
     case "applied":
+      if (reply && state.result.reason === "files_unverified")
+        return t({
+          id: "officeAddin.outlook.proposal.replyOpenedCheckFiles",
+          message:
+            "Reply opened in Outlook. Check there that the files are attached.",
+        });
       return reply
         ? t({
             id: "officeAddin.outlook.proposal.replyOpened",
@@ -108,6 +114,12 @@ function outlookProposalStatusText(
             id: "officeAddin.outlook.proposal.appointmentOpened",
             message: "Appointment opened in Outlook.",
           });
+    case "partial":
+      return t({
+        id: "officeAddin.outlook.proposal.replyOpenedWithoutFiles",
+        message:
+          "Reply opened in Outlook without the files. Attach them there.",
+      });
     case "unconfirmed":
       return reply
         ? t({

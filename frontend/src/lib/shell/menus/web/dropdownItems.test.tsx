@@ -1,11 +1,11 @@
 import { describe, expect, it, vi } from "vitest";
 
-import { menuEntryDropdownItems } from "./dropdownItems";
+import { menuEntryActionItems, menuEntryDropdownItems } from "./dropdownItems";
 
 describe("menuEntryDropdownItems", () => {
   it("draws sections as runs, reasons as descriptions, confirmations as dialogs", () => {
     const archive = vi.fn();
-    const items = menuEntryDropdownItems(
+    const items = menuEntryActionItems(
       [
         { id: "first", label: "First", subtitle: "Now" },
         {
@@ -83,11 +83,92 @@ describe("menuEntryDropdownItems", () => {
     expect(items.map((item) => item.id)).toEqual(["settings"]);
   });
 
-  it("refuses a sub-menu, which DropdownMenu cannot draw", () => {
+  it("draws a sub-menu as a row with its value that opens its choices", () => {
+    const choose = vi.fn();
+    const [row, reset] = menuEntryDropdownItems(
+      [
+        {
+          id: "source",
+          label: "Source",
+          subtitle: "Only: Web",
+          children: [
+            {
+              id: "mode",
+              inline: true,
+              selection: "single",
+              children: [
+                { id: "mode:all", label: "All", state: "off", keepOpen: true },
+                { id: "mode:only", label: "Only", state: "on", keepOpen: true },
+              ],
+            },
+            {
+              id: "sources",
+              inline: true,
+              label: "Sources",
+              selection: "multiple",
+              children: [
+                { id: "src:web", label: "Web", state: "on", keepOpen: true },
+              ],
+            },
+          ],
+        },
+        { id: "reset", label: "Reset" },
+      ],
+      {
+        choose,
+        testIds: (entry, submenu) =>
+          submenu ? `${submenu.id}-${entry.id}` : `row-${entry.id}`,
+        submenuTestId: (entry) => `flyout-${entry.id}`,
+      },
+    );
+
+    expect(row).toMatchObject({
+      id: "source",
+      testId: "row-source",
+      submenu: { value: "Only: Web", label: "Source", testId: "flyout-source" },
+    });
+    expect(
+      row.submenu?.items.map((item) => [
+        item.id,
+        item.checkable,
+        item.checked ?? false,
+        item.keepOpenOnSelect,
+        item.sectionHeader,
+        item.testId,
+      ]),
+    ).toEqual([
+      ["mode:all", "radio", false, true, undefined, "source-mode:all"],
+      ["mode:only", "radio", true, true, undefined, "source-mode:only"],
+      ["src:web", "checkbox", true, true, "Sources", "source-src:web"],
+    ]);
+    row.submenu?.items[2].onClick();
+    expect(choose).toHaveBeenCalledWith("src:web");
+    expect(reset).toMatchObject({ id: "reset", testId: "row-reset" });
+  });
+
+  it("keeps a tick outside a choice a mark, and draws a label of the web's own", () => {
+    const [model] = menuEntryDropdownItems(
+      [{ id: "m", label: "Model", subtitle: "Fast", state: "on" }],
+      { choose: vi.fn(), draw: () => "drawn" },
+    );
+    expect(model).toMatchObject({ label: "drawn", checked: true });
+    expect(model).not.toHaveProperty("checkable");
+    expect(model).not.toHaveProperty("description");
+  });
+
+  it("refuses a sub-menu inside a sub-menu, and any for action rows", () => {
+    const nested = {
+      id: "more",
+      label: "More",
+      children: [{ id: "deeper", label: "Deeper", children: [{ id: "a" }] }],
+    };
+    expect(() => menuEntryDropdownItems([nested], { choose: vi.fn() })).toThrow(
+      /sub-menu inside a sub-menu/,
+    );
     expect(() =>
-      menuEntryDropdownItems(
+      menuEntryActionItems(
         [{ id: "more", label: "More", children: [{ id: "a", label: "A" }] }],
-        { onSelect: {} },
+        { choose: vi.fn() },
       ),
     ).toThrow(/sub-menu/);
   });

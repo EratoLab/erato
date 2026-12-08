@@ -103,6 +103,7 @@ import { useChatCompaction } from "@/hooks/chat/useChatCompaction";
 import { useChatDisabledMcpServers } from "@/hooks/chat/useChatDisabledMcpServers";
 import { useChatDisabledMcpTools } from "@/hooks/chat/useChatDisabledMcpTools";
 import { useChatMcpWriteTools } from "@/hooks/chat/useChatMcpWriteTools";
+import { useChatReasoningEffort } from "@/hooks/chat/useChatReasoningEffort";
 import {
   useComposeSession,
   type ComposeDraftState,
@@ -111,7 +112,6 @@ import {
   useMentionableAssistants,
   MENTION_SUGGESTION_LIMIT,
 } from "@/hooks/chat/useMentionableAssistants";
-import { useReasoningEfforts } from "@/hooks/chat/useReasoningEfforts";
 import {
   TooManyFilesError,
   UnsupportedFileTypeError,
@@ -162,15 +162,16 @@ import {
 } from "@/lib/shell/composer/describeComposerBar";
 import {
   drawsComposerBarAudioMenu,
+  drawsComposerBarHighlights,
   drawsComposerBarMute,
   offersComposerBar,
   useComposerBar,
+  useComposerBarColors,
 } from "@/lib/shell/composer/useComposerBar";
 import { useComposerSlot } from "@/lib/shell/composer/useComposerSlot";
 import { COMPOSER_ICONS } from "@/lib/shell/icons/composerIcons";
 import { compactChatLabel } from "@/lib/shell/menus/addMenuTexts";
 import { usePageCovered } from "@/lib/shell/piece/usePageCovered";
-import { useAccentColors } from "@/lib/shell/useThemeColors";
 import { useVoiceActivity } from "@/lib/shell/voiceActivity/useVoiceActivity";
 import { playHaptic } from "@/lib/shellHaptics";
 import {
@@ -193,6 +194,7 @@ import {
   moveSelectedMentions,
   detectMentionTrigger,
   mentionToken,
+  findMentionRanges,
   pruneTrackedMentions,
   resolveMentionedAssistants,
 } from "@/utils/chat/assistantMentions";
@@ -263,7 +265,6 @@ import type {
 import type { ToastAction } from "../Toast/types";
 import type { AudioDictationTranscriptChunk } from "@/hooks/audio/useAudioDictationRecorder";
 import type { MentionableAssistant } from "@/hooks/chat/useMentionableAssistants";
-import type { ReasoningEfforts } from "@/hooks/chat/useReasoningEfforts";
 import type {
   FileUploadItem,
   ChatModel,
@@ -373,7 +374,6 @@ interface ChatInputProps {
      * before the chat existed; absent when none were.
      */
     disabledMcpTools?: string[],
-    reasoningEfforts?: ReasoningEfforts,
   ) => void;
   onRegenerate?: () => void;
   handleFileAttachments?: (files: FileUploadItem[]) => void;
@@ -864,7 +864,6 @@ export const ChatInput = ({
   });
 
   const availableModels = controlledAvailableModels ?? internalAvailableModels;
-  const efforts = useReasoningEfforts(chatId, availableModels);
   const selectedModel = controlledSelectedModel ?? internalSelectedModel;
   const isSelectionReady =
     controlledIsModelSelectionReady ?? internalIsSelectionReady;
@@ -938,10 +937,7 @@ export const ChatInput = ({
   );
   const effectiveSizeLimit = sizeLimitExceeded ?? laneSendLimit;
   const isComposerBlocked =
-    isPastingFiles ||
-    efforts.saving ||
-    isAnyTokenLimitExceeded ||
-    effectiveSizeLimit !== null;
+    isPastingFiles || isAnyTokenLimitExceeded || effectiveSizeLimit !== null;
   const sendLimit: ComposerSendLimit | undefined = isAnyTokenLimitExceeded
     ? "tokens"
     : effectiveSizeLimit?.kind;
@@ -1624,6 +1620,12 @@ export const ChatInput = ({
     return availableFacets.filter((facet) => selected.has(facet.id));
   }, [availableFacets, selectedFacetIds]);
 
+  const reasoningEffort = useChatReasoningEffort({
+    chatId,
+    models: availableModels,
+    selectedFacets,
+  });
+
   const focusAddMenuTrigger = useCallback(() => {
     formRef.current
       ?.querySelector<HTMLElement>(
@@ -2225,7 +2227,7 @@ export const ChatInput = ({
       });
       // The trailing arguments are only passed when set: hosts compare the
       // call shape, and a chat that takes the defaults must look unchanged.
-      if (efforts.seed || disabledMcpToolsSeed !== undefined) {
+      if (disabledMcpToolsSeed !== undefined) {
         onSendMessage(
           messageContent,
           inputFileIds,
@@ -2236,7 +2238,6 @@ export const ChatInput = ({
           mcpWriteToolsSeed,
           disabledMcpServersSeed,
           disabledMcpToolsSeed,
-          ...(efforts.seed ? [efforts.seed] : []),
         );
       } else if (disabledMcpServersSeed !== undefined) {
         onSendMessage(
@@ -2734,6 +2735,16 @@ export const ChatInput = ({
       .filter((assistant) => assistant.name.toLowerCase().includes(query))
       .slice(0, MENTION_SUGGESTION_LIMIT);
   }, [mentionTrigger, mentionableAssistants, suggestedAssistants]);
+
+  // What the draft hands to now, which the lists on a phone tick.
+  const turnMentions = useMemo(
+    () => resolveTurnMentions(message, mentionedAssistants),
+    [resolveTurnMentions, message, mentionedAssistants],
+  );
+  const chosenMentionIds = useMemo(
+    () => new Set(turnMentions.map((mention) => mention.id)),
+    [turnMentions],
+  );
 
   // The browse dialog is opened from the picker and keeps the in-progress
   // trigger alive, so that a pick there still replaces the typed fragment.
@@ -4127,7 +4138,19 @@ export const ChatInput = ({
     oneLineComposer && !showDedicatedPicker && offersComposerBar();
   const barDrawsMute = barOffered && drawsComposerBarMute();
   const barDrawsAudioMenu = barOffered && drawsComposerBarAudioMenu();
-  const barColors = useAccentColors(barOffered);
+  const barDrawsHighlights = barOffered && drawsComposerBarHighlights();
+  const barColors = useComposerBarColors(barOffered, barDrawsHighlights);
+  // The picked `@Name`s, marked in the bar's field as the backdrop marks them
+  // behind the textarea.
+  const barHighlights = useMemo(
+    () =>
+      barDrawsHighlights
+        ? findMentionRanges(message, mentionedAssistants).map(
+            ({ start, end }) => ({ start, end }),
+          )
+        : undefined,
+    [barDrawsHighlights, message, mentionedAssistants],
+  );
   const [barAddMenu, setBarAddMenu] = useState<ChatInputAddMenuForBar | null>(
     null,
   );
@@ -4382,6 +4405,9 @@ export const ChatInput = ({
   }, [message]);
   const barHandlers: ComposerBarHandlers = {
     text: (typed, selection) => {
+      setMentionedAssistants((tracked) =>
+        moveSelectedMentions(message, typed, selection.start, tracked),
+      );
       setMessage(typed);
       syncMentionTriggerAt(typed, selection.start);
     },
@@ -4419,9 +4445,10 @@ export const ChatInput = ({
         handleRemoveFileById(choice.file);
         return;
       }
-      const mode = choice
-        ? visibleComposerModes?.find((entry) => entry.id === choice.mode)
-        : undefined;
+      const mode =
+        choice && "mode" in choice
+          ? visibleComposerModes?.find((entry) => entry.id === choice.mode)
+          : undefined;
       if (mode && !mode.locked) mode.onEnd();
     },
     chipAction: (chipId) => {
@@ -4453,6 +4480,7 @@ export const ChatInput = ({
     addEntries: barAddMenu?.entries ?? [],
     text: message,
     draftId: composeSessionId,
+    highlights: barHighlights,
     handlers: barHandlers,
   });
   useLayoutEffect(() => {
@@ -4642,6 +4670,7 @@ export const ChatInput = ({
             assistants={mentionableAssistants}
             suggested={suggestedAssistants}
             descriptionDisplay={toolsMenuDescriptionDisplay}
+            chosenIds={chosenMentionIds}
             onSelect={insertAssistantMention}
           />
         )}
@@ -4710,6 +4739,7 @@ export const ChatInput = ({
                   }
                 }}
                 assistants={mentionMatches}
+                chosenIds={chosenMentionIds}
                 onSelect={insertAssistantMention}
                 onBrowse={() => setIsAssistantBrowserOpen(true)}
                 onRestoreFocus={focusInput}
@@ -4819,9 +4849,6 @@ export const ChatInput = ({
                     : "min-w-0 flex-wrap items-center",
               )}
             >
-              {efforts.error && (
-                <span role="alert">{t`Could not save reasoning effort.`}</span>
-              )}
               {showControls &&
                 (useUnifiedMobileMenu ? (
                   <ChatInputAddControls
@@ -4874,9 +4901,6 @@ export const ChatInput = ({
                             pending: compaction.isPending,
                           }
                         : undefined,
-                      reasoningEfforts: efforts.enabled
-                        ? efforts.values
-                        : undefined,
                       // The composer's own model picker shows unless on one line.
                       model:
                         oneLineComposer &&
@@ -4886,10 +4910,11 @@ export const ChatInput = ({
                               models: availableModels,
                               selectedId:
                                 selectedModel?.chat_provider_id ?? null,
-                              ready:
-                                isSelectionReady &&
-                                (!efforts.enabled ||
-                                  (efforts.ready && !efforts.saving)),
+                              ready: isSelectionReady,
+                              // A model with levels opens them in its page.
+                              ...(reasoningEffort.levels
+                                ? { effort: reasoningEffort.levels }
+                                : {}),
                             }
                           : undefined,
                     }}
@@ -4897,8 +4922,14 @@ export const ChatInput = ({
                       openConnectors: () => setIsMcpToolsBrowserOpen(true),
                       openAssistants: () => setIsAssistantBrowserOpen(true),
                       compact: compaction.compact,
-                      selectEffort: (model, effort) => {
-                        efforts.choose(model, effort);
+                      // A level picks its model too.
+                      chooseEffort: (chatProviderId, effort) => {
+                        const model = availableModels.find(
+                          (candidate) =>
+                            candidate.chat_provider_id === chatProviderId,
+                        );
+                        if (!model) return;
+                        reasoningEffort.choose(model, effort);
                         setSelectedModel(model);
                       },
                       selectModel: (chatProviderId) => {
@@ -5043,22 +5074,11 @@ export const ChatInput = ({
                 !oneLineComposer &&
                 showModelSelector && (
                   <ModelSelector
-                    effortControls={
-                      efforts.enabled
-                        ? {
-                            values: efforts.values,
-                            choose: efforts.choose,
-                            facets: selectedFacets,
-                          }
-                        : undefined
-                    }
                     availableModels={availableModels}
                     selectedModel={selectedModel}
                     onModelChange={setSelectedModel}
-                    disabled={
-                      !isSelectionReady ||
-                      (efforts.enabled && (!efforts.ready || efforts.saving))
-                    }
+                    disabled={!isSelectionReady}
+                    reasoningEffort={reasoningEffort}
                     align="left"
                     // Beside wrapped tool rows it lines up with Send, not +.
                     className="ms-[var(--theme-spacing-control-gap)] min-h-9 self-end"
@@ -5113,22 +5133,11 @@ export const ChatInput = ({
               )}
               {!useUnifiedMobileMenu && showModelSelector && (
                 <ModelSelector
-                  effortControls={
-                    efforts.enabled
-                      ? {
-                          values: efforts.values,
-                          choose: efforts.choose,
-                          facets: selectedFacets,
-                        }
-                      : undefined
-                  }
                   availableModels={availableModels}
                   selectedModel={selectedModel}
                   onModelChange={setSelectedModel}
-                  disabled={
-                    !isSelectionReady ||
-                    (efforts.enabled && (!efforts.ready || efforts.saving))
-                  }
+                  disabled={!isSelectionReady}
+                  reasoningEffort={reasoningEffort}
                 />
               )}
               {audioBesideStop && muteButton}

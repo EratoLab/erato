@@ -69,7 +69,8 @@ use crate::services::prompt_composition::{
     build_mcp_tool_allowlist, build_model_settings_for_facets,
 };
 use crate::services::prompt_guardrails::{
-    prompt_injection_filter_details, scan_chat_request_for_prompt_injection,
+    guard_chat_request_for_prompt_injection, mark_withheld_tool_results,
+    prompt_injection_filter_details,
 };
 use crate::services::sentry::capture_report;
 use crate::services::template_rendering::contexts::chat_provider_headers::ChatProviderHeadersContext;
@@ -815,13 +816,13 @@ fn reports_scope_changed(outcome: &ClientToolOutcome) -> bool {
 /// batch after it. `None`, leaving `rest` alone, when the call cannot be shown
 /// for approval.
 fn scope_changed_request(
-    namespace: &str,
+    config: &crate::config::ClientToolConfig,
     tool_call: &genai::chat::ToolCall,
     key: &crate::services::approval_scope::ScopeKey,
     rest: &mut std::collections::VecDeque<genai::chat::ToolCall>,
 ) -> Option<ContentPartToolApprovalRequest> {
     let ToolCallGate::Ask(request) = gate_client_tool_call(
-        namespace,
+        config,
         tool_call,
         Some(crate::models::user_preference::ClientToolDecision::Ask),
         false,
@@ -853,7 +854,7 @@ fn scope_changed_request(
 ///
 /// [`OfferedClientTool::reviewed_on_device`]: crate::services::client_tools::OfferedClientTool::reviewed_on_device
 fn gate_client_tool_call(
-    namespace: &str,
+    config: &crate::config::ClientToolConfig,
     tool_call: &genai::chat::ToolCall,
     decision: Option<crate::models::user_preference::ClientToolDecision>,
     reviewed_on_device: bool,
@@ -867,8 +868,10 @@ fn gate_client_tool_call(
             tool_call,
             &tool_call.fn_name,
             ToolApprovalKind::ClientTool,
-            namespace,
-            None,
+            config.namespace_or_default(),
+            Some(crate::services::tool_display::client_tool_identity_display(
+                config,
+            )),
             client_tool_annotations(),
             "",
             // The decision is the user's own preference, so the MCP policy
@@ -887,8 +890,13 @@ fn chained_or_every_call_ask(
     chained: Option<&crate::services::chained_apply::ChainedApplyState>,
     allow_always: bool,
 ) -> ToolCallGate {
-    let display = chained.map(|state| {
-        crate::services::chained_apply::card_display(&policy.config, &tool_call.fn_arguments, state)
+    let display = Some(match chained {
+        Some(state) => crate::services::chained_apply::card_display(
+            &policy.config,
+            &tool_call.fn_arguments,
+            state,
+        ),
+        None => crate::services::tool_display::client_tool_identity_display(&policy.config),
     });
     match ask_for_tool_call(
         tool_call,
@@ -10007,7 +10015,7 @@ async fn stream_generate_chat_completion<'a>(
                     tool_call_parent_observation_ids.remove(&call_id);
 
                 let tool_policy = offered_client_tools.get(&tool_name);
-                let display = tool_policy.and_then(|policy| {
+                let display = tool_policy.map(|policy| {
                     crate::services::tool_display::client_tool_call_display(
                         &policy.config,
                         &tool_input,
@@ -10121,7 +10129,7 @@ async fn stream_generate_chat_completion<'a>(
                             }
                         } else {
                             let gate = gate_client_tool_call(
-                                policy.config.namespace_or_default(),
+                                &policy.config,
                                 &unfinished_tool_call,
                                 decision,
                                 policy.reviewed_on_device(),
@@ -10850,7 +10858,7 @@ async fn stream_generate_chat_completion<'a>(
                         let request = match (&grant.approval_scope, tool_policy) {
                             (Some(key), Some(policy)) if !is_delegated_run || child_may_park => {
                                 scope_changed_request(
-                                    policy.config.namespace_or_default(),
+                                    &policy.config,
                                     &unfinished_tool_call,
                                     key,
                                     &mut unfinished_tool_calls,
@@ -11080,6 +11088,24 @@ async fn stream_generate_chat_completion<'a>(
                         );
                     }
                     response_text = output_value.to_string();
+                }
+                // Accepted with nothing to apply, as when the host keeps every
+                // change for the user to make by hand: no apply, and the model
+                // goes on to tell the user what to change.
+                let nothing_to_apply = matches!(
+                    (&outcome, submission_correction.as_ref()),
+                    (ClientToolOutcome::Result(result, _), Some(correction))
+                        if submission.is_some()
+                            && correction.outcome.status
+                                == crate::services::submission_correction::SubmissionStatus::Accepted
+                            && crate::services::chained_apply::stages_nothing(result)
+                );
+                if nothing_to_apply {
+                    persist_correction!();
+                    // The editing step is over; the next change opens its own.
+                    submission_correction = None;
+                    exit_after_join = false;
+                    exit_metadata = None;
                 }
                 // Accepted, and its apply tool is on this pane: the server
                 // applies it next, through the apply tool's approval, instead
@@ -12627,79 +12653,80 @@ async fn stream_generate_chat_completion<'a>(
         }
 
         let provider_guardrails = app_state.config.chat_provider_guardrails(chat_provider_id);
-        match scan_chat_request_for_prompt_injection(
-            &current_turn_chat_request,
+        let guardrail_outcome = guard_chat_request_for_prompt_injection(
+            &mut current_turn_chat_request,
             &app_state.prompt_guardrails,
             &provider_guardrails,
         )
         .await
-        {
-            Ok(Some(offense)) => {
-                let error_event = MessageSubmitStreamingResponseError {
-                    message_id: Some(assistant_message_id),
-                    error: GenerationErrorType::ContentFilter {
-                        error_description: PROMPT_INJECTION_FILTER_ERROR_DESCRIPTION.to_string(),
-                        filter_details: Some(prompt_injection_filter_details(offense)),
+        .wrap_err("Failed to run prompt injection guardrail")?;
+        let withheld_rows =
+            mark_withheld_tool_results(&mut current_message_content, &guardrail_outcome.withheld);
+        announce_tool_rows(
+            &current_message_content,
+            &withheld_rows,
+            assistant_message_id,
+            streaming_task,
+            &tx,
+        )
+        .await;
+        if let Some(offense) = guardrail_outcome.blocked {
+            let error_event = MessageSubmitStreamingResponseError {
+                message_id: Some(assistant_message_id),
+                error: GenerationErrorType::ContentFilter {
+                    error_description: PROMPT_INJECTION_FILTER_ERROR_DESCRIPTION.to_string(),
+                    filter_details: Some(prompt_injection_filter_details(offense)),
+                },
+            };
+            log_chat_completion_generation_error(
+                chat_provider_metric_label,
+                assistant_message_id,
+                &error_event.error,
+            );
+            report_chat_provider_generation_error(chat_provider_metric_label, &error_event.error);
+            persist_otel_generation_error(
+                tracing_client.as_ref(),
+                &turn_obs_id,
+                &current_turn_chat_request,
+                &current_message_content,
+                &error_event.error,
+                &turn_langfuse_model_name,
+                &turn_langfuse_generation_name,
+                turn_start_time,
+                assistant_id,
+                &all_tool_names,
+                &langfuse_trace_enrichment.platform,
+            )
+            .await;
+            let error_payload = Some(error_event.error.clone());
+
+            if let Some(task) = streaming_task
+                && let Some(error_json) = serialize_json_value(
+                    MessageSubmitStreamingResponseMessage::Error(error_event.clone()),
+                    "serialize guardrail error event",
+                )
+            {
+                send_background_event(
+                    task,
+                    StreamingEvent::Error {
+                        error: Some(error_json),
                     },
-                };
-                log_chat_completion_generation_error(
-                    chat_provider_metric_label,
-                    assistant_message_id,
-                    &error_event.error,
-                );
-                report_chat_provider_generation_error(
-                    chat_provider_metric_label,
-                    &error_event.error,
-                );
-                persist_otel_generation_error(
-                    tracing_client.as_ref(),
-                    &turn_obs_id,
-                    &current_turn_chat_request,
-                    &current_message_content,
-                    &error_event.error,
-                    &turn_langfuse_model_name,
-                    &turn_langfuse_generation_name,
-                    turn_start_time,
-                    assistant_id,
-                    &all_tool_names,
-                    &langfuse_trace_enrichment.platform,
+                    "broadcast prompt-guardrail error",
                 )
                 .await;
-                let error_payload = Some(error_event.error.clone());
-
-                if let Some(task) = streaming_task
-                    && let Some(error_json) = serialize_json_value(
-                        MessageSubmitStreamingResponseMessage::Error(error_event.clone()),
-                        "serialize guardrail error event",
-                    )
-                {
-                    send_background_event(
-                        task,
-                        StreamingEvent::Error {
-                            error: Some(error_json),
-                        },
-                        "broadcast prompt-guardrail error",
-                    )
-                    .await;
-                }
-
-                let message: GenerationStreamingMessage = error_event.into();
-                send_generation_event(&message, tx.clone()).await?;
-                let generation_metadata = build_generation_metadata(
-                    langfuse_trace_id.clone(),
-                    false,
-                    error_payload,
-                    non_empty_string(&captured_reasoning_summary),
-                    non_empty_vec(&captured_reasoning_items),
-                    non_empty_vec(&captured_reasoning_item_encrypted_content),
-                );
-                break 'loop_call_turns Ok((current_message_content, generation_metadata));
             }
-            Ok(None) => {}
-            Err(err) => {
-                let error = err.wrap_err("Failed to run prompt injection guardrail");
-                return Err(error);
-            }
+
+            let message: GenerationStreamingMessage = error_event.into();
+            send_generation_event(&message, tx.clone()).await?;
+            let generation_metadata = build_generation_metadata(
+                langfuse_trace_id.clone(),
+                false,
+                error_payload,
+                non_empty_string(&captured_reasoning_summary),
+                non_empty_vec(&captured_reasoning_items),
+                non_empty_vec(&captured_reasoning_item_encrypted_content),
+            );
+            break 'loop_call_turns Ok((current_message_content, generation_metadata));
         }
 
         let genai_client = app_state
@@ -13107,11 +13134,20 @@ async fn stream_generate_chat_completion<'a>(
                             }
                             let preparing_display = available_mcp_tools_by_name
                                 .get(chunk.tool_call.fn_name.as_str())
-                                .and_then(|tool| {
+                                .map(|tool| {
                                     crate::services::tool_display::preparing_call_display(
                                         &mcp.config,
                                         tool,
                                     )
+                                })
+                                .or_else(|| {
+                                    offered_client_tools
+                                        .get(chunk.tool_call.fn_name.as_str())
+                                        .map(|tool| {
+                                            crate::services::tool_display::client_tool_identity_display(
+                                                &tool.config,
+                                            )
+                                        })
                                 });
                             let preview_call = genai::chat::ToolCall {
                                 fn_arguments: progress.preview,
@@ -16459,9 +16495,11 @@ mod tests {
         let display = || {
             Some(crate::models::message::ToolDisplayMetadata {
                 title: "Follow up on the offer".into(),
+                title_translation_id: None,
                 description: Some("Friday, 13 Nov, 10:00".into()),
                 description_truncated: false,
                 server_name: None,
+                client_namespace: None,
                 tool_name: None,
                 label: None,
                 read_only: false,
@@ -17025,15 +17063,28 @@ mod tests {
             scope_id: "pane-session".to_string(),
             tool_name: "fake/read_part".to_string(),
         };
+        let tool = crate::config::ClientToolConfig {
+            name: "read_part".to_string(),
+            title: Some("Read a part".to_string()),
+            namespace: Some("fake".to_string()),
+            ..Default::default()
+        };
         let mut rest = std::collections::VecDeque::from([call("second"), call("third")]);
         let request =
-            super::scope_changed_request("fake", &call("first"), &key, &mut rest).expect("an ask");
+            super::scope_changed_request(&tool, &call("first"), &key, &mut rest).expect("an ask");
         assert!(rest.is_empty());
         assert_eq!(request.kind, ToolApprovalKind::ClientTool);
         assert_eq!(request.tool_call_id, "first");
         assert_eq!(request.approvals.len(), 1);
         assert_eq!(request.approvals[0].approval_id, "first");
         assert_eq!(request.approvals[0].input, json!({"part": "first"}));
+        let display = request.approvals[0]
+            .display
+            .as_ref()
+            .expect("the tool's display");
+        assert_eq!(display.title, "Read a part");
+        assert_eq!(display.client_namespace.as_deref(), Some("fake"));
+        assert_eq!(request.display.as_ref(), Some(display));
         assert!(request.allow_always);
         assert_eq!(
             request.approval_scope,
@@ -17058,7 +17109,7 @@ mod tests {
         let mut unshowable = call("first");
         unshowable.fn_name = "read\u{202e}part".to_string();
         let mut rest = std::collections::VecDeque::from([call("second")]);
-        assert!(super::scope_changed_request("fake", &unshowable, &key, &mut rest).is_none());
+        assert!(super::scope_changed_request(&tool, &unshowable, &key, &mut rest).is_none());
         assert_eq!(rest.len(), 1, "the batch stays for the model's answer");
 
         let issue = |code: &str| ClientToolValidationIssue {

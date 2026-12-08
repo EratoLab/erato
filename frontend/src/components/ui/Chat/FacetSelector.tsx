@@ -6,7 +6,7 @@ import { Button } from "@/components/ui/Controls/Button";
 
 import { DropdownMenu } from "../Controls/DropdownMenu";
 import { AtSignIcon, ChevronDownIcon, ResolvedIcon, ToolsIcon } from "../icons";
-import { isAddMenuToolItem } from "./ChatInputAddMenu";
+import { isAddMenuPageItem, isAddMenuToolItem } from "./ChatInputAddMenu";
 import { getFacetDisplayName } from "./facetDisplayName";
 
 import type { AddMenuSection } from "./ChatInputAddMenu";
@@ -130,6 +130,8 @@ export const FacetSelector = ({
       // The group label is only worth a row when there is something above it
       // to separate the group from; a group without one gets a divider.
       section.items.forEach((item, index) => {
+        // These sections hold actions and toggles; a page has no place here.
+        if (isAddMenuPageItem(item)) return;
         const opensGroup = index === 0 && items.length > 0;
         const sectionHeader = opensGroup ? section.header : undefined;
         const separatorBefore = opensGroup && section.header == null;

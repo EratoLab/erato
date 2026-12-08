@@ -1,6 +1,7 @@
 import {
   createNativeContentSignature,
   expandWordTableCellSubmission,
+  parseWordDocumentPlan,
 } from "@erato/frontend/word-review";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -946,7 +947,50 @@ describe("Track Changes gates", { timeout: 60_000 }, () => {
     expect(snapshot.used).toBe(false);
   });
 
-  it("tells the model at submission which features need a full rewrite", async () => {
+  it("flags a move under Track Changes and stages the reword beside it", async () => {
+    install();
+    const snapshot = await capture();
+    const session = new WordDocumentReadSession();
+    session.activate(snapshot, context);
+    await session.execute({ snapshot: snapshot.token }, context);
+    const reworded = planOf(snapshot, {
+      replace: {
+        [SCHEDULE]: [listItem(snapshot, "s", "Schedule the trial.", SCHEDULE)],
+      },
+    });
+    const closing = refOf(snapshot, CLOSING);
+    const moved = reworded.entries.findIndex(
+      (e) => e.kind === "keep" && e.source[0] === closing,
+    );
+    const [closingEntry] = reworded.entries.splice(moved, 1);
+    reworded.entries.unshift(closingEntry);
+    const result = await createWordDocumentSubmissionExecutor(session)(
+      { ...reworded, readToken: snapshot.readToken! },
+      { ...context, toolCallId: "plan-move" },
+    );
+    expect(result.ok, JSON.stringify(result)).toBe(true);
+    const receipt = (result as { result: Record<string, unknown> }).result;
+    expect(receipt.flags).toEqual([
+      expect.objectContaining({
+        kind: "tracked-change",
+        ref: closing,
+        change: "move",
+      }),
+    ]);
+    const staged = parseWordDocumentPlan(JSON.stringify(receipt.plan))!;
+    const order = staged.entries.flatMap((e) =>
+      e.kind === "insert" ? [] : e.source,
+    );
+    expect(order).toEqual(snapshot.blocks.map((b) => b.ref));
+    expect(
+      staged.entries.some(
+        (e) =>
+          e.kind === "replace" && e.source[0] === refOf(snapshot, SCHEDULE),
+      ),
+    ).toBe(true);
+  });
+
+  it("flags at submission what Track Changes cannot record, and stages nothing for a plan with nothing else", async () => {
     install();
     const snapshot = await capture();
     const session = new WordDocumentReadSession();
@@ -955,16 +999,15 @@ describe("Track Changes gates", { timeout: 60_000 }, () => {
     expect(read.ok).toBe(true);
     const submit = createWordDocumentSubmissionExecutor(session);
     const plan = { ...withSection(snapshot), readToken: snapshot.readToken! };
-    const rejected = await submit(plan, { ...context, toolCallId: "plan-1" });
-    expect(rejected).toMatchObject({
-      ok: false,
-      validationErrors: [
-        expect.objectContaining({
-          code: "tracking-needs-import",
-          message: expect.stringContaining("because of: sections."),
-        }),
-      ],
+    const nothing = await submit(plan, { ...context, toolCallId: "plan-1" });
+    expect(nothing).toMatchObject({
+      ok: true,
+      result: {
+        nothing_to_apply: true,
+        flags: [expect.objectContaining({ kind: "tracked-change" })],
+      },
     });
+    expect(nothing.ok && nothing.result).not.toHaveProperty("draft_id");
     const accepted = await submit(
       {
         ...planOf(snapshot, {
@@ -1087,28 +1130,41 @@ describe("Track Changes gates", { timeout: 60_000 }, () => {
     session.activate(read, context);
     await session.execute({ snapshot: read.token }, context);
     const submit = createWordDocumentSubmissionExecutor(session);
-    const rejected = await submit(
+    const staged = await submit(
       {
         ...planOf(read, {
           replace: {
             [QUESTIONS]: [
               { id: "h", type: "heading", level: 2, text: QUESTIONS },
             ],
+            [SCHEDULE]: [listItem(read, "s", "Schedule the trial.", SCHEDULE)],
           },
         }),
         readToken: read.readToken!,
       },
       { ...context, toolCallId: "plan-1" },
     );
-    expect(rejected).toMatchObject({
-      ok: false,
-      validationErrors: [
-        expect.objectContaining({
-          code: "tracking-needs-import",
-          message: expect.stringContaining("because of: restyle."),
-        }),
-      ],
+    expect(staged.ok, JSON.stringify(staged)).toBe(true);
+    const receipt = (staged as { result: Record<string, unknown> }).result;
+    // A restyle keeps the words, so the flag names the passage and proposes no text.
+    expect(receipt.flags).toEqual([
+      {
+        kind: "tracked-change",
+        ref: refOf(read, QUESTIONS),
+        excerpt: QUESTIONS,
+        change: "replace",
+      },
+    ]);
+    const kept = parseWordDocumentPlan(JSON.stringify(receipt.plan))!;
+    expect(kept.entries).toContainEqual({
+      kind: "keep",
+      source: [refOf(read, QUESTIONS)],
     });
+    expect(
+      kept.entries.some(
+        (e) => e.kind === "replace" && e.source[0] === refOf(read, SCHEDULE),
+      ),
+    ).toBe(true);
     const applied = await apply(
       planOf(snapshot, {
         replace: {

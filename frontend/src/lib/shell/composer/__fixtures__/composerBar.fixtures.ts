@@ -184,6 +184,11 @@ export const COMPOSER_BAR_FIXTURES = {
   slotAtFoot: fixture({ slot: { x: 16, y: 742, width: 361, height: 58 } }),
   typed: fixture(typed),
   "typed-dark": fixture({ ...typed, colors: COLORS.dark }),
+  // For an app that marks a picked assistant's `@Name` in its field.
+  highlightColors: fixture({
+    ...typed,
+    colors: { ...COLORS.light, highlight: "#f3f4f6", highlightLine: "#d1d5db" },
+  }),
   noAudio: fixture({
     ...typed,
     audioMode: undefined,

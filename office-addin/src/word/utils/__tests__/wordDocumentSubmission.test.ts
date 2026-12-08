@@ -4,7 +4,7 @@ import {
   parseWordDocumentPlan,
   wordPlanContentJson,
 } from "@erato/frontend/word-review";
-import { describe, expect, it, vi, afterEach } from "vitest";
+import { afterEach, describe, expect, it, onTestFinished, vi } from "vitest";
 
 import {
   readySnapshot,
@@ -102,6 +102,236 @@ describe("structured Word submissions", () => {
     expect(stored(plan)).toBe(content);
   });
 
+  it("stages what it may write and flags a retyped cross-reference for the card", async () => {
+    const session = new WordDocumentReadSession();
+    const field = `<w:p><w:r><w:t xml:space="preserve">See section </w:t></w:r><w:r><w:fldChar w:fldCharType="begin"/></w:r><w:r><w:instrText xml:space="preserve"> REF _Ref101 \\r \\h </w:instrText></w:r><w:r><w:fldChar w:fldCharType="separate"/></w:r><w:r><w:t>4.2</w:t></w:r><w:r><w:fldChar w:fldCharType="end"/></w:r></w:p>`;
+    const snapshot = readySnapshot(
+      packageXml([paragraph("Intro"), field].join("")),
+    );
+    session.activate(snapshot, context);
+    await session.execute(
+      { snapshot: snapshot.token },
+      { ...context, toolCallId: "read-A" },
+    );
+    const submit = createWordDocumentSubmissionExecutor(session);
+    const sent = {
+      version: 1,
+      snapshot: snapshot.token,
+      readToken: snapshot.readToken,
+      scope: "body",
+      entries: [
+        {
+          kind: "replace",
+          source: ["b1"],
+          blocks: [{ id: "n1", type: "paragraph", text: "Opening" }],
+        },
+        {
+          kind: "replace",
+          source: ["b2"],
+          blocks: [{ id: "n2", type: "paragraph", text: "See section 3.2" }],
+        },
+      ],
+    };
+    const result = await submit(sent, context);
+    expect(result.ok, JSON.stringify(result)).toBe(true);
+    const receipt = (result as { result: Record<string, unknown> }).result;
+    expect(receipt.flags).toEqual([
+      expect.objectContaining({
+        kind: "field-result",
+        ref: "b2",
+        field: "REF",
+        proposed: "See section 3.2",
+      }),
+    ]);
+    const [stored] = acceptedWordPlansFromHistory([
+      {
+        content_type: "tool_use",
+        tool_call_id: "submit-A",
+        tool_name: WORD_SUBMIT_PLAN_TOOL,
+        status: "success",
+        input: sent,
+        output: {
+          status: "success",
+          submission: { status: "accepted" },
+          result: receipt,
+        },
+      } as unknown as ContentPart,
+    ]);
+    expect(stored.plan.entries[1]).toEqual({ kind: "keep", source: ["b2"] });
+    expect(stored.flags).toMatchObject([{ kind: "field-result", ref: "b2" }]);
+    expect(wordAcceptedPlan("submit-A")?.content).toBe(stored.content);
+  });
+
+  it("accepts a change whose every part is flagged as one with nothing to apply, and keeps no plan for it", async () => {
+    const session = new WordDocumentReadSession();
+    const field = `<w:p><w:r><w:t xml:space="preserve">See section </w:t></w:r><w:r><w:fldChar w:fldCharType="begin"/></w:r><w:r><w:instrText xml:space="preserve"> REF _Ref101 \\r \\h </w:instrText></w:r><w:r><w:fldChar w:fldCharType="separate"/></w:r><w:r><w:t>4.2</w:t></w:r><w:r><w:fldChar w:fldCharType="end"/></w:r></w:p>`;
+    const snapshot = readySnapshot(
+      packageXml([paragraph("Intro"), field].join("")),
+    );
+    session.activate(snapshot, context);
+    await session.execute(
+      { snapshot: snapshot.token },
+      { ...context, toolCallId: "read-A" },
+    );
+    const sent = {
+      version: 1,
+      snapshot: snapshot.token,
+      readToken: snapshot.readToken,
+      scope: "body",
+      entries: [
+        { kind: "keep", source: ["b1"] },
+        {
+          kind: "replace",
+          source: ["b2"],
+          blocks: [{ id: "n2", type: "paragraph", text: "See section 3.2" }],
+        },
+      ],
+    };
+    const result = await createWordDocumentSubmissionExecutor(session)(sent, {
+      ...context,
+      toolCallId: "submit-B",
+    });
+    expect(result).toMatchObject({
+      ok: true,
+      result: {
+        snapshot: snapshot.token,
+        nothing_to_apply: true,
+        flags: [
+          {
+            kind: "field-result",
+            ref: "b2",
+            field: "REF",
+            excerpt: "4.2",
+            proposed: "See section 3.2",
+          },
+        ],
+      },
+    });
+    const receipt = (result as { result: Record<string, unknown> }).result;
+    // No draft, no plan and no decision card: nothing can be applied by a click.
+    expect(receipt).not.toHaveProperty("draft_id");
+    expect(receipt).not.toHaveProperty("plan");
+    expect(receipt).not.toHaveProperty("approval_preview");
+    expect(wordAcceptedPlan("submit-B")).toBeUndefined();
+    expect(
+      acceptedWordPlansFromHistory([
+        {
+          content_type: "tool_use",
+          tool_call_id: "submit-B",
+          tool_name: WORD_SUBMIT_PLAN_TOOL,
+          status: "success",
+          input: sent,
+          output: {
+            status: "success",
+            submission: { status: "accepted" },
+            result: receipt,
+          },
+        } as unknown as ContentPart,
+      ]),
+    ).toEqual([]);
+  });
+
+  it("flags on Word for the web the fields a deletion leaves stale, as Word there does not update them", async () => {
+    vi.stubGlobal("Office", {
+      context: { diagnostics: { platform: "OfficeOnline" } },
+    });
+    const session = new WordDocumentReadSession();
+    const field = `<w:p><w:r><w:t xml:space="preserve">See section </w:t></w:r><w:r><w:fldChar w:fldCharType="begin"/></w:r><w:r><w:instrText xml:space="preserve"> REF _Ref101 \\r \\h </w:instrText></w:r><w:r><w:fldChar w:fldCharType="separate"/></w:r><w:r><w:t>4.2</w:t></w:r><w:r><w:fldChar w:fldCharType="end"/></w:r></w:p>`;
+    const snapshot = readySnapshot(
+      packageXml([paragraph("Intro"), field, paragraph("Outro")].join("")),
+    );
+    session.activate(snapshot, context);
+    await session.execute(
+      { snapshot: snapshot.token },
+      { ...context, toolCallId: "read-A" },
+    );
+    const result = await createWordDocumentSubmissionExecutor(session)(
+      {
+        version: 1,
+        snapshot: snapshot.token,
+        readToken: snapshot.readToken,
+        scope: "body",
+        entries: [{ kind: "keep", source: ["b1", "b2"] }],
+        deleted: [{ source: ["b3"], reason: "Not needed." }],
+      },
+      context,
+    );
+    expect(result.ok, JSON.stringify(result)).toBe(true);
+    const receipt = (result as { result: Record<string, unknown> }).result;
+    expect(receipt.flags).toEqual([
+      {
+        kind: "field-update",
+        ref: "b2",
+        field: "REF",
+        excerpt: "See section 4.2",
+      },
+    ]);
+    expect(receipt.plan).toBeUndefined();
+  });
+
+  it("stages rewordings on Word for the web and flags an insert it could only write by replacing the document", async () => {
+    vi.stubGlobal("Office", {
+      context: {
+        diagnostics: { platform: "OfficeOnline" },
+        requirements: { isSetSupported: () => true },
+        document: { getFileAsync: () => {} },
+      },
+    });
+    const session = new WordDocumentReadSession();
+    const snapshot = readySnapshot(
+      packageXml(
+        ["Context", "Pilot in October.", "Review at month end."]
+          .map(paragraph)
+          .join(""),
+      ),
+    );
+    session.activate(snapshot, context);
+    await session.execute(
+      { snapshot: snapshot.token },
+      { ...context, toolCallId: "read-A" },
+    );
+    const reword = (ref: string, text: string) => ({
+      kind: "replace",
+      source: [ref],
+      blocks: [{ id: `n-${ref}`, type: "paragraph", text }],
+    });
+    const result = await createWordDocumentSubmissionExecutor(session)(
+      {
+        version: 1,
+        snapshot: snapshot.token,
+        readToken: snapshot.readToken,
+        scope: "body",
+        entries: [
+          reword("b1", "Background"),
+          reword("b2", "Pilot in November."),
+          {
+            kind: "insert",
+            contextRefs: ["b2"],
+            blocks: [{ id: "new", type: "paragraph", text: "Budget agreed." }],
+          },
+          reword("b3", "Review every month."),
+        ],
+        deleted: [],
+      },
+      context,
+    );
+    expect(result.ok, JSON.stringify(result)).toBe(true);
+    const receipt = (result as { result: Record<string, unknown> }).result;
+    expect(receipt.flags).toEqual([
+      expect.objectContaining({
+        kind: "host-unsupported",
+        change: "insert",
+        proposed: "Budget agreed.",
+      }),
+    ]);
+    const staged = parseWordDocumentPlan(JSON.stringify(receipt.plan))!;
+    expect(staged.entries.map((e) => e.kind)).toEqual([
+      "replace",
+      "replace",
+      "replace",
+    ]);
+  });
+
   it("classifies oversized full plans for scoped-read recovery", async () => {
     const { snapshot, submit, plan } = await setup();
     snapshot.completeReadIssue = "too-large";
@@ -160,49 +390,80 @@ describe("structured Word submissions", () => {
     ).toMatchObject({ ok: false });
   });
 
-  it("accepts full plans on Word for the web unchanged, leaving the confirmation to the card", async () => {
-    installWordOoxmlHost(realisticWordPackageXml());
-    const snapshot = await captureRealisticSnapshot(context.messageId);
-    const session = new WordDocumentReadSession();
-    session.activate(snapshot, context);
-    expect(
-      (
-        await session.execute(
-          { snapshot: snapshot.token },
-          { ...context, toolCallId: "read-A" },
-        )
-      ).ok,
-    ).toBe(true);
-    const plan = {
-      ...statusRewritePlan(snapshot, "Status: revised."),
-      readToken: snapshot.readToken!,
-      sections: [
-        {
-          id: "final",
-          source: "section-1",
-          layout: { orientation: "landscape" as const },
+  describe("a full plan on Word for the web", () => {
+    async function submitLayoutChange() {
+      installWordOoxmlHost(realisticWordPackageXml());
+      const snapshot = await captureRealisticSnapshot(context.messageId);
+      const session = new WordDocumentReadSession();
+      session.activate(snapshot, context);
+      expect(
+        (
+          await session.execute(
+            { snapshot: snapshot.token },
+            { ...context, toolCallId: "read-A" },
+          )
+        ).ok,
+      ).toBe(true);
+      const plan = {
+        ...statusRewritePlan(snapshot, "Status: revised."),
+        readToken: snapshot.readToken!,
+        sections: [
+          {
+            id: "final",
+            source: "section-1",
+            layout: { orientation: "landscape" as const },
+          },
+        ],
+      };
+      return {
+        snapshot,
+        result: await createWordDocumentSubmissionExecutor(session)(
+          plan,
+          context,
+        ),
+      };
+    }
+
+    it("flags a layout change it cannot write without the import and stages the rest", async () => {
+      const { result } = await submitLayoutChange();
+      expect(result).toMatchObject({
+        ok: true,
+        result: {
+          flags: [{ kind: "host-unsupported", ref: "final", change: "layout" }],
+          plan: { scope: "body" },
         },
-      ],
-    };
-    expect(
-      await createWordDocumentSubmissionExecutor(session)(plan, context),
-    ).toEqual({
-      ok: true,
-      result: {
-        draft_id: "submit-A",
-        snapshot: snapshot.token,
-        action: "word.apply_document_plan",
-        approval_preview: expect.objectContaining({
-          actions: ["word.apply_document_plan"],
-        }),
-      },
+      });
+      expect(
+        (result as { result: { plan: Record<string, unknown> } }).result.plan
+          .sections,
+      ).toBeUndefined();
     });
 
-    vi.stubGlobal("Office", {
-      context: { diagnostics: { platform: "OfficeOnline" } },
+    it("is accepted unchanged where the deployment asks first, leaving the confirmation to the card", async () => {
+      window.MS_OFFICE_ADDIN_DEFAULT_SETTINGS = {
+        word_apply: { web: { whole_document_import: "confirm" } },
+      };
+      onTestFinished(() => {
+        delete window.MS_OFFICE_ADDIN_DEFAULT_SETTINGS;
+      });
+      const { snapshot, result } = await submitLayoutChange();
+      expect(result).toEqual({
+        ok: true,
+        result: {
+          draft_id: "submit-A",
+          snapshot: snapshot.token,
+          action: "word.apply_document_plan",
+          approval_preview: expect.objectContaining({
+            actions: ["word.apply_document_plan"],
+          }),
+        },
+      });
+      vi.stubGlobal("Office", {
+        context: { diagnostics: { platform: "OfficeOnline" } },
+      });
+      const body = await setup();
+      expect((await body.submit(body.plan, context)).ok).toBe(true);
     });
-    const body = await setup();
-    expect((await body.submit(body.plan, context)).ok).toBe(true);
   });
 
   it("corrects a bad style using the parser's path, then accepts the same draft", async () => {

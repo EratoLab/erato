@@ -480,7 +480,9 @@ describe("the read description is for the voice only", () => {
           ).container,
         );
       const shown = card(call.display);
-      expect(shown, call.id).toContain(call.tool_name.split("_")[0]);
+      expect(shown.toLowerCase(), call.id).toContain(
+        call.tool_name.split(/[_-]/)[0],
+      );
       expect(shown, call.id).toBe(card(withoutRead(call.display)));
 
       const row = (display: ToolDisplayMetadata) =>

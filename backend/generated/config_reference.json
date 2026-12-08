@@ -1408,6 +1408,13 @@
     "security_relevance": "unreviewed",
     "stability": "unreviewed"
   },
+  "chat_provider.guardrails.filter_input_prompt_injection.untrusted_content_action": {
+    "default_value_security": "unreviewed",
+    "hide_in_docs": true,
+    "introduced_in": "0.11.0",
+    "security_relevance": "unreviewed",
+    "stability": "unreviewed"
+  },
   "chat_provider.hallucination_suppression.enabled": {
     "default_value_security": "unreviewed",
     "hide_in_docs": true,
@@ -1683,6 +1690,12 @@
     "security_relevance": "unreviewed",
     "stability": "unreviewed"
   },
+  "chat_providers.all_providers.guardrails.filter_input_prompt_injection.untrusted_content_action": {
+    "default_value_security": "unreviewed",
+    "introduced_in": "0.11.0",
+    "security_relevance": "unreviewed",
+    "stability": "unreviewed"
+  },
   "chat_providers.priority_order.[]": {
     "default_value_security": "unreviewed",
     "introduced_in": "0.6.0",
@@ -1752,6 +1765,12 @@
   "chat_providers.providers.<provider-id>.guardrails.filter_input_prompt_injection.filter_pattern_tags.[]": {
     "default_value_security": "unreviewed",
     "introduced_in": "0.6.1",
+    "security_relevance": "unreviewed",
+    "stability": "unreviewed"
+  },
+  "chat_providers.providers.<provider-id>.guardrails.filter_input_prompt_injection.untrusted_content_action": {
+    "default_value_security": "unreviewed",
+    "introduced_in": "0.11.0",
     "security_relevance": "unreviewed",
     "stability": "unreviewed"
   },
@@ -2201,6 +2220,12 @@
     "security_relevance": "unreviewed",
     "stability": "unreviewed"
   },
+  "client_tools.tools.<key>.read_only": {
+    "default_value_security": "unreviewed",
+    "introduced_in": "0.11.0",
+    "security_relevance": "unreviewed",
+    "stability": "unreviewed"
+  },
   "client_tools.tools.<key>.replay.keep_input_fields.[]": {
     "default_value_security": "unreviewed",
     "introduced_in": "0.7.0",
@@ -2295,6 +2320,12 @@
   "client_tools.tools.<key>.timeout_ms": {
     "default_value_security": "unreviewed",
     "introduced_in": "0.7.0",
+    "security_relevance": "unreviewed",
+    "stability": "unreviewed"
+  },
+  "client_tools.tools.<key>.title": {
+    "default_value_security": "unreviewed",
+    "introduced_in": "0.11.0",
     "security_relevance": "unreviewed",
     "stability": "unreviewed"
   },
@@ -5342,6 +5373,12 @@
   "mcp_servers.<server-id>.tools.<tool-name>.override_tool_annotations.read_only_hint": {
     "default_value_security": "unreviewed",
     "introduced_in": "0.7.0",
+    "security_relevance": "unreviewed",
+    "stability": "unreviewed"
+  },
+  "mcp_servers.<server-id>.tools.<tool-name>.title": {
+    "default_value_security": "unreviewed",
+    "introduced_in": "0.11.0",
     "security_relevance": "unreviewed",
     "stability": "unreviewed"
   },

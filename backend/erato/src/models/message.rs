@@ -661,6 +661,18 @@ pub struct ToolResultDetails {
     /// enables `mcp_apps`, but the view was refused or could not be read.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub view_unavailable: bool,
+    /// Set when the prompt-injection guardrail withheld this result from the
+    /// model. `output` still holds what the tool returned, for the UI; the
+    /// model gets a short note instead, now and on every replay.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schema(nullable = false)]
+    pub withheld: Option<ToolResultWithheld>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, ToSchema, erato_memory::HeapSize)]
+pub struct ToolResultWithheld {
+    /// The guardrail pattern the result matched.
+    pub pattern_id: String,
 }
 
 impl ToolResultDetails {
@@ -750,6 +762,12 @@ pub struct ToolApprovalAnnotations {
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, ToSchema, erato_memory::HeapSize)]
 pub struct ToolDisplayMetadata {
     pub title: String,
+    /// The frontend message id that translates `title`, set only when the
+    /// operator configured the title (`mcp_servers.<id>.tools.<tool>.title` or
+    /// `client_tools.<namespace>/<name>.title`); `title` is its fallback.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schema(nullable = false)]
+    pub title_translation_id: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub description: Option<String>,
     pub description_truncated: bool,
@@ -758,6 +776,11 @@ pub struct ToolDisplayMetadata {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schema(nullable = false)]
     pub server_name: Option<String>,
+    /// The configured namespace of a client tool, as an identity the frontend
+    /// names. Absent on MCP calls and older rows.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schema(nullable = false)]
+    pub client_namespace: Option<String>,
     /// The tool's own name on its MCP server, set only when the model calls
     /// it by a name qualified with the server because another server or one
     /// of Erato's own tools has the same name. The call's `tool_name` is then
@@ -776,7 +799,8 @@ pub struct ToolDisplayMetadata {
     pub label: Option<ToolCallLabel>,
     /// Whether the tool is read-only by the annotations the approval policy
     /// read for this call and does not also call itself destructive. Set on
-    /// MCP calls only.
+    /// MCP calls by their annotations, and on client tools whose config sets
+    /// `read_only`.
     #[serde(
         default,
         skip_serializing_if = "std::ops::Not::not",
@@ -4124,6 +4148,40 @@ mod tool_approval_part_tests {
             ("Create pages", &None)
         );
         assert_eq!(display.server_name.as_deref(), Some("Notion"));
+    }
+
+    #[test]
+    fn a_stored_display_reads_without_the_new_fields_and_with_unknown_ones() {
+        let tool = |display: serde_json::Value| {
+            let message = MessageSchema::validate(&json!({
+                "role": "assistant",
+                "content": [{"content_type": "tool_use", "tool_call_id": "call-1",
+                             "status": "success", "tool_name": "get_x", "display": display}],
+            }))
+            .expect("the row stays readable");
+            let [ContentPart::ToolUse(tool)] = &message.content[..] else {
+                panic!("expected one tool row");
+            };
+            tool.display.clone().unwrap()
+        };
+        let older = tool(json!({"title": "get_x", "description_truncated": false}));
+        assert_eq!(
+            (&older.title_translation_id, &older.client_namespace),
+            (&None, &None)
+        );
+        let newer = tool(json!({"title": "Get x", "description_truncated": false,
+                                "title_translation_id": "client_tools.desktop/get_x.title",
+                                "client_namespace": "desktop", "added_later": {"x": 1}}));
+        assert_eq!(newer.title, "Get x");
+        assert_eq!(newer.client_namespace.as_deref(), Some("desktop"));
+        let stored = serde_json::to_value(&newer).unwrap();
+        assert_eq!(
+            stored["title_translation_id"],
+            "client_tools.desktop/get_x.title"
+        );
+        let unset = serde_json::to_value(&older).unwrap();
+        assert!(unset.get("title_translation_id").is_none());
+        assert!(unset.get("client_namespace").is_none());
     }
 
     #[test]

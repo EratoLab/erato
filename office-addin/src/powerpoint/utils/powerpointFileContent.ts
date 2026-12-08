@@ -86,7 +86,7 @@ const mismatchReason = (route: FileRoute, current: boolean) =>
     : current
       ? MISMATCH.currentFile
       : MISMATCH.savedFile;
-const UNMODELED =
+export const FILE_UNMODELED =
   "the slide holds a kind of shape this reader cannot match to the file";
 
 /** How the model should take content that came from the whole file. */
@@ -239,7 +239,7 @@ export function fileMismatch(
   if (live.every(matches)) return null;
   // A shape the reader cannot model is not evidence of unsaved changes.
   return missing && file.unmodeled > 0
-    ? UNMODELED
+    ? FILE_UNMODELED
     : mismatchReason(route, current);
 }
 

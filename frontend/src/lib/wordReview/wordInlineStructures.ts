@@ -22,6 +22,25 @@ export interface WordFieldSpec {
   text: string;
   locked?: boolean;
 }
+/** An inline REF, PAGEREF or NOTEREF field to a bookmark, such as `REF _Toc101 \h`. */
+export interface WordCrossReference {
+  instruction: string;
+}
+export const WORD_CROSS_REFERENCE_INSTRUCTION =
+  /^\s*(REF|PAGEREF|NOTEREF)\s+([A-Za-z_][A-Za-z0-9_]{0,39})((?:\s+\\[a-zA-Z*#@!](?:\s+(?:"[^"\\{}]{0,40}"|[A-Za-z0-9.]{1,40}))?)*)\s*$/;
+export function isWordCrossReference(
+  value: unknown,
+): value is WordCrossReference {
+  return (
+    record(value) &&
+    keys(value, ["instruction"]) &&
+    typeof value.instruction === "string" &&
+    value.instruction.length <= 200 &&
+    WORD_CROSS_REFERENCE_INSTRUCTION.test(value.instruction)
+  );
+}
+export const wordCrossReferenceTarget = (reference: WordCrossReference) =>
+  WORD_CROSS_REFERENCE_INSTRUCTION.exec(reference.instruction)?.[2] ?? "";
 export interface WordBookmarkSpec<T = unknown> {
   name: string;
   children: T[];

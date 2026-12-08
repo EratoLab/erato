@@ -1812,6 +1812,7 @@ describe("ChatInput", () => {
       shellAnswers({
         "composerBar.set": { set: true },
         "composerBar.setText": { set: true },
+        "composerBar.setHighlights": { set: true },
         "composerBar.hide": null,
       });
 
@@ -1821,7 +1822,7 @@ describe("ChatInput", () => {
       description: "Finds and cites sources",
     };
     // The app's bar holds "Ask @Re now" with its caret after "@Re".
-    const typeMentionInBar = async () => {
+    const typeMentionInBar = async (version = 1) => {
       mockUseAssistantsFeature.mockReturnValue({
         enabled: true,
         delegationEnabled: true,
@@ -1831,7 +1832,7 @@ describe("ChatInput", () => {
         data: { assistants: [RESEARCHER] },
       });
       const request = installHostShell(
-        { composerBar: 1, systemMenus: 1 },
+        { composerBar: version, systemMenus: 1 },
         barAnswers(),
       );
       onTestFinished(removeHostShell);
@@ -1959,6 +1960,114 @@ describe("ChatInput", () => {
       ).not.toBeInTheDocument();
       expect(container.querySelector("textarea")).not.toHaveFocus();
       expect(request).not.toHaveBeenCalledWith("composerBar.hide");
+    });
+
+    it("marks the picked assistant's name in the app's bar, as the page's composer does, and no chip", async () => {
+      const { request, option } = await typeMentionInBar(4);
+      const touch = { clientX: 20, clientY: 20 };
+      fireEvent.touchStart(option, { touches: [touch] });
+      fireEvent.touchEnd(option, { changedTouches: [touch] });
+
+      await waitFor(() =>
+        expect(request).toHaveBeenCalledWith("composerBar.setText", {
+          text: "Ask @Researcher now",
+          draftId: expect.any(String),
+          selection: { start: 16, end: 16 },
+          highlights: [{ start: 4, end: 15 }],
+        }),
+      );
+      const bar = lastBar(request) as
+        | { chips?: unknown[]; colors?: Record<string, string> }
+        | undefined;
+      expect(bar?.chips).toBeUndefined();
+      expect(bar?.colors).toEqual(
+        expect.objectContaining({
+          highlight: expect.any(String),
+          highlightLine: expect.any(String),
+        }),
+      );
+
+      // Typing into the name takes its mark away.
+      act(() =>
+        emitHostShellEvent("composerBar.text", {
+          text: "Ask @Researche now",
+          selection: { start: 14, end: 14 },
+        }),
+      );
+      await waitFor(() =>
+        expect(request).toHaveBeenCalledWith("composerBar.setHighlights", {
+          text: "Ask @Researche now",
+          draftId: expect.any(String),
+          highlights: [],
+        }),
+      );
+    });
+
+    it("leaves an app that cannot mark text with the plain name", async () => {
+      const { request, option } = await typeMentionInBar(3);
+      const touch = { clientX: 20, clientY: 20 };
+      fireEvent.touchStart(option, { touches: [touch] });
+      fireEvent.touchEnd(option, { changedTouches: [touch] });
+
+      await waitFor(() =>
+        expect(request).toHaveBeenCalledWith("composerBar.setText", {
+          text: "Ask @Researcher now",
+          draftId: expect.any(String),
+          selection: { start: 16, end: 16 },
+        }),
+      );
+      const bar = lastBar(request) as
+        | { chips?: unknown[]; colors?: Record<string, string> }
+        | undefined;
+      expect(bar?.chips).toBeUndefined();
+      expect(bar?.colors).not.toHaveProperty("highlight");
+      expect(
+        request.mock.calls.filter(
+          ([method]) => method === "composerBar.setHighlights",
+        ),
+      ).toEqual([]);
+    });
+
+    it("lists the assistants as phone rows, initials first and a checkmark on one the draft already mentions", async () => {
+      const { option } = await typeMentionInBar();
+      expect(option).toHaveAttribute("data-pick-row");
+      expect(
+        option.querySelector('[data-ui="assistant-monogram"]'),
+      ).toHaveTextContent("R");
+      expect(
+        option.querySelector('[data-ui="assistant-chosen-mark"]'),
+      ).toBeNull();
+
+      const touch = { clientX: 20, clientY: 20 };
+      fireEvent.touchStart(option, { touches: [touch] });
+      fireEvent.touchEnd(option, { changedTouches: [touch] });
+      await waitFor(() =>
+        expect(
+          screen.queryByTestId("chat-input-mention-option-assistant-research"),
+        ).not.toBeInTheDocument(),
+      );
+      act(() =>
+        emitHostShellEvent("composerBar.text", {
+          text: "Ask @Researcher now @",
+          selection: { start: 21, end: 21 },
+        }),
+      );
+
+      const again = await screen.findByTestId(
+        "chat-input-mention-option-assistant-research",
+      );
+      expect(
+        again.querySelector('[data-ui="assistant-chosen-mark"]'),
+      ).toHaveTextContent("Already mentioned");
+
+      fireEvent.click(screen.getByTestId("chat-input-mention-browse"));
+      const sheetRow = await screen.findByTestId(
+        "chat-input-mention-browse-option-assistant-research",
+      );
+      expect(sheetRow).toHaveAttribute("data-pick-row");
+      expect(
+        sheetRow.querySelector('[data-ui="assistant-chosen-mark"]'),
+      ).not.toBeNull();
     });
 
     it('keeps the text after the "@" for a pick from the browse dialog, and the bar\'s caret after the mention', async () => {
@@ -9264,7 +9373,7 @@ describe("ChatInput", () => {
 
     const connectorsRow = () => {
       const item = latestConnectorsSection()?.items[0];
-      if (!item || "onToggle" in item) {
+      if (!item || "onToggle" in item || "page" in item) {
         throw new Error("connectors row not offered");
       }
       return item;

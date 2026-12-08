@@ -17,6 +17,7 @@ const PKG_REL = "http://schemas.openxmlformats.org/package/2006/relationships";
 const TABLE_URI = "http://schemas.openxmlformats.org/drawingml/2006/table";
 const CHART_EX_URI = "http://schemas.microsoft.com/office/drawing/2014/chartex";
 const OLE_URI = "http://schemas.openxmlformats.org/presentationml/2006/ole";
+const P14 = "http://schemas.microsoft.com/office/powerpoint/2010/main";
 
 const MAX_XML_PART_BYTES = 16 * 1024 * 1024;
 const EMU_PER_POINT = 12700;
@@ -77,6 +78,12 @@ export interface PptxShape {
   hasField?: boolean;
   table?: { rows: number; columns: number; values: string[][] };
   chart?: PowerPointChartOut;
+  /** The chart's data comes from a workbook outside the presentation. */
+  chartLinked?: boolean;
+  /** The chart's axis titles, where it shows them. */
+  axisTitles?: { category?: string; value?: string };
+  /** A picture that plays a video or a sound. */
+  media?: "video" | "audio";
   smartArt?: PowerPointSmartArtNodeOut[];
   children?: PptxShape[];
   unread?: string[];
@@ -195,6 +202,97 @@ export async function readPptxSlideList(
     const sldId = entry.getAttribute("id");
     return rel && sldId && !rel.external ? [{ sldId, part: rel.target }] : [];
   });
+}
+
+/** What else in a file leads to a slide. */
+export interface PptxSlideReferences {
+  /** p:sldId/@id of the other slides whose links or zooms lead to it, in deck order. */
+  slides: string[];
+  /** Names of the custom shows that include it. */
+  shows: string[];
+  /** It has comments (modern or legacy). */
+  comments: boolean;
+}
+
+/** Comment relationships: modern comments, and legacy ones. */
+const COMMENT_RELS = /\/relationships\/comments$/;
+
+/**
+ * For each of `sldIds` the file has: whether it has comments and, unless `links` is false, the
+ * other slides that link or zoom to it (a relationship to its part, or a zoom object naming its
+ * sldId) and the custom shows that list it.
+ */
+export async function readPptxSlideReferences(
+  zip: OfficeZip,
+  sldIds: readonly string[],
+  { links = true }: { links?: boolean } = {},
+): Promise<Map<string, PptxSlideReferences>> {
+  const { root, rels } = await readPresentationPart(zip);
+  const list = await readPptxSlideList(zip);
+  const byPart = new Map(
+    list.flatMap((entry) =>
+      sldIds.includes(entry.sldId) ? [[entry.part, entry.sldId] as const] : [],
+    ),
+  );
+  const found = new Map<string, PptxSlideReferences>(
+    [...byPart.values()].map((id) => [
+      id,
+      { slides: [], shows: [], comments: false },
+    ]),
+  );
+  for (const entry of list) {
+    if (!zip.has(entry.part)) continue;
+    const own = found.get(entry.sldId);
+    if (!links && !own) continue;
+    const named = new Set<string>();
+    for (const rel of (await readRelationships(zip, entry.part)).values()) {
+      if (own && COMMENT_RELS.test(rel.type)) own.comments = true;
+      const target = rel.external ? undefined : byPart.get(rel.target);
+      if (target && rel.type.endsWith("/slide")) named.add(target);
+    }
+    if (!links) continue;
+    const text = officeXmlText(await zip.read(entry.part, MAX_XML_PART_BYTES));
+    for (const match of text.matchAll(/\bsldId="(\d+)"/g))
+      if (found.has(match[1])) named.add(match[1]);
+    for (const id of named)
+      if (id !== entry.sldId) found.get(id)!.slides.push(entry.sldId);
+  }
+  for (const show of children(child(root, P, "custShowLst"), P, "custShow"))
+    for (const sld of children(child(show, P, "sldLst"), P, "sld")) {
+      const rel = rels.get(sld.getAttributeNS(R, "id") ?? "");
+      const id = rel && !rel.external ? byPart.get(rel.target) : undefined;
+      const name = show.getAttribute("name") ?? "";
+      if (id && !found.get(id)!.shows.includes(name))
+        found.get(id)!.shows.push(name);
+    }
+  return found;
+}
+
+/** A section as presentation.xml lists it: its name and its slides' p:sldId/@id in order. */
+export interface PptxSection {
+  name: string;
+  sldIds: string[];
+}
+
+/** The deck's sections (PowerPoint 2010 and later); null when it has none. */
+export async function readPptxSections(
+  zip: OfficeZip,
+): Promise<PptxSection[] | null> {
+  const { root } = await readPresentationPart(zip);
+  const list = children(child(root, P, "extLst"), P, "ext")
+    .map((ext) => child(ext, P14, "sectionLst"))
+    .find((el) => el !== null);
+  if (!list) return null;
+  const sections = children(list, P14, "section").map((section) => ({
+    name: capText(section.getAttribute("name") ?? "", MAX_NAME_CHARACTERS),
+    sldIds: children(child(section, P14, "sldIdLst"), P14, "sldId").flatMap(
+      (entry) => {
+        const id = entry.getAttribute("id");
+        return id ? [id] : [];
+      },
+    ),
+  }));
+  return sections.length > 0 ? sections : null;
 }
 
 const SCHEME_COLORS = [
@@ -500,10 +598,13 @@ async function readShape(
       base.type = "Line";
       withBox(path(el, [P, "spPr"], [A, "xfrm"]));
       return base;
-    case "pic":
+    case "pic": {
       base.type = "Image";
       withBox(path(el, [P, "spPr"], [A, "xfrm"]));
+      const media = mediaOf(path(el, [P, "nvPicPr"], [P, "nvPr"]));
+      if (media) base.media = media;
       return base;
+    }
     case "grpSp": {
       base.type = "Group";
       const xfrm = path(el, [P, "grpSpPr"], [A, "xfrm"]);
@@ -527,6 +628,58 @@ async function readShape(
     default:
       return null;
   }
+}
+
+const VIDEO_FILES = new Set(["videoFile", "quickTimeFile"]);
+const AUDIO_FILES = new Set(["audioFile", "wavAudioFile", "audioCd"]);
+
+/** What a picture plays, from its a:videoFile or a:audioFile; null for a plain picture. */
+function mediaOf(nvPr: Element | null): "video" | "audio" | null {
+  for (const el of Array.from(nvPr?.children ?? [])) {
+    if (el.namespaceURI !== A) continue;
+    if (VIDEO_FILES.has(el.localName)) return "video";
+    if (AUDIO_FILES.has(el.localName)) return "audio";
+  }
+  return null;
+}
+
+/** The title of the chart's category axis or value axis, as PowerPoint places them. */
+function axisTitle(
+  plot: Element | null,
+  which: "category" | "value",
+): string | undefined {
+  const axes = Array.from(plot?.children ?? []).filter(
+    (el) =>
+      el.namespaceURI === C && /^(cat|date|ser|val)Ax$/.test(el.localName),
+  );
+  const position = (ax: Element) =>
+    child(ax, C, "axPos")?.getAttribute("val") ?? "";
+  const axis =
+    which === "category"
+      ? (axes.find(
+          (ax) => ax.localName === "catAx" || ax.localName === "dateAx",
+        ) ??
+        axes.find(
+          (ax) =>
+            ax.localName === "valAx" &&
+            (position(ax) === "b" || position(ax) === "t"),
+        ))
+      : (axes.find(
+          (ax) =>
+            ax.localName === "valAx" &&
+            (position(ax) === "l" || position(ax) === "r"),
+        ) ??
+        // A horizontal bar chart puts its category axis at the left and its value axis at the
+        // bottom; scatter and bubble charts, which have no category axis, keep the rule above.
+        (axes.some(
+          (ax) => ax.localName === "catAx" || ax.localName === "dateAx",
+        )
+          ? axes.find((ax) => ax.localName === "valAx")
+          : undefined));
+  const title = child(axis, C, "title");
+  if (!title || child(axis, C, "delete")?.getAttribute("val") === "1")
+    return undefined;
+  return richText(title);
 }
 
 function addUnread(shape: { unread?: string[] }, note: string) {
@@ -567,11 +720,32 @@ async function readGraphic(
       addUnread(shape, "chart data: the chart part is missing from the file");
       return;
     }
+    let doc: Document;
     try {
-      shape.chart = readChart(await readXml(context.zip, rel.target));
+      doc = await readXml(context.zip, rel.target);
+      shape.chart = readChart(doc);
     } catch (error) {
       addUnread(shape, `chart data: ${errorText(error)}`);
+      return;
     }
+    const plot = path(doc.documentElement, [C, "chart"], [C, "plotArea"]);
+    const category = axisTitle(plot, "category");
+    const value = axisTitle(plot, "value");
+    if (category || value)
+      shape.axisTitles = {
+        ...(category ? { category } : {}),
+        ...(value ? { value } : {}),
+      };
+    const external = child(doc.documentElement, C, "externalData");
+    if (external)
+      try {
+        const workbook = (await readRelationships(context.zip, rel.target)).get(
+          external.getAttributeNS(R, "id") ?? "",
+        );
+        if (workbook) shape.chartLinked = workbook.external;
+      } catch {
+        // The data is read; only whether it is linked stays unknown.
+      }
     return;
   }
   if (uri === CHART_EX_URI) {

@@ -11,6 +11,7 @@ import {
 import { wordParagraphEventsPending } from "./wordDocumentChangeSignal";
 import { captureWordAuthoringSnapshot } from "./wordDocumentXml";
 import { isWordTrackingMode } from "./wordInPlaceSwitch";
+import { noteWordBodyCapture } from "./wordReadParts";
 import { withWordTimeout } from "./wordTimeout";
 
 import type {
@@ -71,6 +72,7 @@ export async function captureWordDocument(
   if (!result.ok) return { build: null, error: result.error };
   noteWordCapturedIds(result.paragraphs.map((p) => p.uniqueLocalId));
   const build = buildWordDocumentArgs(result.paragraphs);
+  build.paragraphs = result.paragraphs;
   build.changes = changes;
   if (result.tracking !== undefined) build.trackingMode = result.tracking;
   if (isWordTrackingMode(result.tracking)) build.trackChanges = true;
@@ -83,7 +85,10 @@ export async function captureWordDocument(
     );
     build.authoring.documentUrl = result.authoring.documentUrl;
     assignParagraphOrdinals(build.authoring, result.paragraphs);
-    if (result.note) build.readNote = result.note;
+    if (result.note) {
+      build.readNote = result.note;
+      noteWordBodyCapture(build.authoring, result.note);
+    }
     if (result.authoring.proofingPending) {
       if (result.authoring.proofingPending === "tagging")
         build.authoring.proofingPending = true;
@@ -146,6 +151,7 @@ export async function captureWordDocumentForRequest(
         false,
       );
       assignParagraphOrdinals(snapshot, read.paragraphs);
+      noteWordBodyCapture(snapshot, "after-apply");
       return {
         snapshot,
         capture: { changes, ordinalMap: build.ordinalMap },
