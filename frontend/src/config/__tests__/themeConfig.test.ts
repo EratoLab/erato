@@ -834,6 +834,119 @@ describe("themeConfig", () => {
         'Requested theme (customer name "acme") was not found at any location; falling back to the built-in default theme. Tried: /public/common/custom-theme/acme/theme.json, /public/common/custom-theme/theme.json',
       );
     });
+
+    describe("with the theme the server put into the page", () => {
+      const acmePath = "/public/common/custom-theme/acme/theme.json";
+      const acmeTheme: CustomThemeConfig = {
+        ...mockTheme,
+        icons: { status: { info: "./info.svg" } },
+      };
+
+      it("uses it without a request, and relative paths resolve beside it", async () => {
+        mockEnv.mockReturnValue(
+          createMockEnv({
+            themeCustomerName: "acme",
+            themeStartConfig: {
+              path: acmePath,
+              json: JSON.stringify(acmeTheme),
+            },
+          }),
+        );
+
+        const result = await loadResolvedThemeConfig();
+
+        expect(result).toEqual({
+          themeConfig: acmeTheme,
+          themeConfigPath: acmePath,
+        });
+        expect(global.fetch).not.toHaveBeenCalled();
+        expect(
+          resolveIconPaths(
+            result?.themeConfig.icons,
+            undefined,
+            result?.themeConfigPath,
+          ).status,
+        ).toEqual({ info: "/public/common/custom-theme/acme/info.svg" });
+        expect(
+          defaultThemeConfig.getThemeCssPath(
+            result?.themeConfig.name,
+            result?.themeConfigPath,
+          ),
+        ).toBe("/public/common/custom-theme/acme/theme.css");
+      });
+
+      it("uses the generic theme when the page asked for none", async () => {
+        mockEnv.mockReturnValue(
+          createMockEnv({
+            themeStartConfig: {
+              path: "/public/common/custom-theme/theme.json",
+              json: JSON.stringify(mockTheme),
+            },
+          }),
+        );
+
+        const result = await loadResolvedThemeConfig();
+
+        expect(result?.themeConfigPath).toBe(
+          "/public/common/custom-theme/theme.json",
+        );
+        expect(global.fetch).not.toHaveBeenCalled();
+        expect(console.warn).not.toHaveBeenCalled();
+      });
+
+      it.each([
+        [
+          "names another location than the page's first",
+          {
+            path: "/public/common/custom-theme/theme.json",
+            json: JSON.stringify(mockTheme),
+          },
+        ],
+        ["cannot be read", { path: acmePath, json: "{" }],
+      ])("fetches as before when it %s", async (_, themeStartConfig) => {
+        mockEnv.mockReturnValue(
+          createMockEnv({ themeCustomerName: "acme", themeStartConfig }),
+        );
+        (global.fetch as ReturnType<typeof vi.fn>).mockResolvedValueOnce({
+          ok: true,
+          json: async () => acmeTheme,
+        });
+
+        const result = await loadResolvedThemeConfig();
+
+        expect(result).toEqual({
+          themeConfig: acmeTheme,
+          themeConfigPath: acmePath,
+        });
+        expect(global.fetch).toHaveBeenCalledWith(acmePath);
+        expect(global.fetch).toHaveBeenCalledTimes(1);
+      });
+
+      it("is not used by a pane that looks in its platform folder first", async () => {
+        mockEnv.mockReturnValue(
+          createMockEnv({
+            frontendPlatform: "platform-office-addin",
+            frontendPublicBasePath: "/public/platform-office-addin",
+            themeCustomerName: "acme",
+            themeStartConfig: {
+              path: acmePath,
+              json: JSON.stringify(mockTheme),
+            },
+          }),
+        );
+        (global.fetch as ReturnType<typeof vi.fn>).mockResolvedValueOnce({
+          ok: true,
+          json: async () => acmeTheme,
+        });
+
+        const result = await loadResolvedThemeConfig();
+
+        expect(global.fetch).toHaveBeenCalledWith(
+          "/public/platform-office-addin/custom-theme/acme/theme.json",
+        );
+        expect(result?.themeConfig).toEqual(acmeTheme);
+      });
+    });
   });
 
   describe("resolveIconPaths", () => {

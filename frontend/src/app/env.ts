@@ -42,6 +42,11 @@ export type Env = {
   themeTranslationLocales: string[] | null;
   /** Languages with a runtime translation override; null when the server does not say. */
   translationOverrideLocales: string[] | null;
+  /**
+   * The theme.json the server read for this page (web app only), so the
+   * theme need not be fetched; null when the page must fetch it.
+   */
+  themeStartConfig?: ThemeStartConfig | null;
   faviconPath: string;
   themePath: string | null;
   themeConfigPath: string | null;
@@ -194,6 +199,7 @@ declare global {
     THEME_TRANSLATION_LOCALES?: unknown;
     TRANSLATION_OVERRIDE_LOCALES?: unknown;
     THEME_START_COLORS?: unknown;
+    THEME_START_CONFIG?: unknown;
     FAVICON_PATH?: string;
     THEME_PATH?: string;
     THEME_CONFIG_PATH?: string;
@@ -318,6 +324,17 @@ function asLocaleList(value: unknown): string[] | null {
   return Array.isArray(value) &&
     value.every((entry): entry is string => typeof entry === "string")
     ? value
+    : null;
+}
+
+/** `path` is the theme.json URL, `json` its text as the server answers it. */
+export type ThemeStartConfig = { path: string; json: string };
+
+function asThemeStartConfig(value: unknown): ThemeStartConfig | null {
+  if (typeof value !== "object" || value === null) return null;
+  const { path, json } = value as Record<string, unknown>;
+  return typeof path === "string" && typeof json === "string"
+    ? { path, json }
     : null;
 }
 
@@ -726,6 +743,7 @@ export const env = (): Env => {
     translationOverrideLocales: asLocaleList(
       window.TRANSLATION_OVERRIDE_LOCALES,
     ),
+    themeStartConfig: asThemeStartConfig(window.THEME_START_CONFIG),
     themePath,
     themeConfigPath,
     themeLogoPath,

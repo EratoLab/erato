@@ -490,6 +490,22 @@ const describeRequestedThemes = (): RequestedTheme[] => {
   return requests;
 };
 
+/**
+ * The theme.json the server put into the page, when it is the one the first
+ * request below would load. The server sends it only for the web app, and
+ * only for the first location (it cannot know what another service would
+ * answer for the ones before a fall-back); any other page fetches as before.
+ */
+const startThemeConfig = (firstPath: string | undefined) => {
+  const given = env().themeStartConfig;
+  if (!given || given.path !== firstPath) return null;
+  try {
+    return JSON.parse(given.json) as CustomThemeConfig;
+  } catch {
+    return null;
+  }
+};
+
 export async function loadResolvedThemeConfig(
   config: ThemeLocationConfig = defaultThemeConfig,
 ): Promise<LoadedThemeConfig | null> {
@@ -500,26 +516,36 @@ export async function loadResolvedThemeConfig(
       : "none";
     const pathsToTry = config.getThemePaths().filter(Boolean) as string[];
 
+    const loaded = (
+      themeConfig: CustomThemeConfig,
+      path: string,
+    ): LoadedThemeConfig => {
+      console.log(
+        `Custom theme loaded: ${themeConfig.name} from ${path} (requested: ${requestedLabel})`,
+      );
+      if (
+        requests.length > 0 &&
+        !requests.some((request) => request.matches(path))
+      ) {
+        console.warn(
+          `Requested theme (${requestedLabel}) was not found. Loaded "${themeConfig.name}" from the fallback location ${path} instead. Check the theme configuration and that the theme pack is deployed.`,
+        );
+      }
+      return {
+        themeConfig,
+        themeConfigPath: path,
+      };
+    };
+
+    const given = startThemeConfig(pathsToTry[0]);
+    if (given) return loaded(given, pathsToTry[0]);
+
     for (const path of pathsToTry) {
       try {
         const response = await fetch(path);
         if (response.ok) {
           const themeConfig = (await response.json()) as CustomThemeConfig;
-          console.log(
-            `Custom theme loaded: ${themeConfig.name} from ${path} (requested: ${requestedLabel})`,
-          );
-          if (
-            requests.length > 0 &&
-            !requests.some((request) => request.matches(path))
-          ) {
-            console.warn(
-              `Requested theme (${requestedLabel}) was not found. Loaded "${themeConfig.name}" from the fallback location ${path} instead. Check the theme configuration and that the theme pack is deployed.`,
-            );
-          }
-          return {
-            themeConfig,
-            themeConfigPath: path,
-          };
+          return loaded(themeConfig, path);
         }
         debugLog(
           "UI",
