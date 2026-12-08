@@ -40,6 +40,8 @@ export async function checkWordAuthoringBudget(
       issue: "budget-unavailable",
       details: ["estimate-invalid"],
     };
+  // Today's read, also where the package asks for parts: the parts are a few per cent of it, the
+  // estimate counts the source three times, and they must never take a complete read away.
   const source =
     complete && snapshot
       ? JSON.stringify({

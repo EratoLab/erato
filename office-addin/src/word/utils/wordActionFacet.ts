@@ -8,7 +8,9 @@ import {
 } from "@erato/frontend/word-review";
 
 import { wordDocumentOutlineText } from "./wordDocumentOutline";
+import { withWordExcerptParts } from "./wordExcerptParts";
 import { WORD_READ_PAGE_BYTES } from "./wordReadFragments";
+import { WORD_READ_PARTS_ARG } from "./wordReadParts";
 import { wordSelectionWithoutKeptItems } from "./wordSelectionAnchor";
 import { wordSelectionFacetArgs } from "./wordSelectionArgs";
 import { advertisedFacetArgs } from "../../core/clientActions/actionFacetArgs";
@@ -112,18 +114,39 @@ export function withWordReviewFallback(
     : build;
 }
 
+/** The package's prompt explains the parts of the file for this facet. */
+export const wordReadPartsAdvertised = (
+  facetId: string,
+  availableFacetArgs: ReadonlyMap<string, ReadonlySet<string>> | undefined,
+): boolean =>
+  availableFacetArgs?.get(facetId)?.has(WORD_READ_PARTS_ARG) ?? false;
+
 /**
  * The capture as the Send resolves it: Track Changes read off the capture before the review
  * fallback drops an authoring snapshot that cannot be used. The Send and the chips' estimate both
- * prepare it here, so the estimate is of what goes.
+ * prepare it here, so the estimate is of what goes. Where the review facet advertises read_parts,
+ * its fallback excerpt lists the parts of the file the capture read, or says it read none.
  */
 export function wordDocumentSendInput(
   build: WordDocumentBuild | null,
   availableFacetIds: ReadonlySet<string>,
+  availableFacetArgs?: ReadonlyMap<string, ReadonlySet<string>>,
 ): { build: WordDocumentBuild | null; trackChanges: boolean } {
   if (!build) return { build: null, trackChanges: false };
+  const withParts =
+    wordReadPartsAdvertised(
+      WORD_DOCUMENT_REVIEW_FACET_ID,
+      availableFacetArgs,
+    ) &&
+    wordReviewFallbackApplies(
+      build.authoring?.issue,
+      build.coverage.hasContent,
+      availableFacetIds,
+    )
+      ? withWordExcerptParts(build)
+      : build;
   return {
-    build: withWordReviewFallback(build, availableFacetIds),
+    build: withWordReviewFallback(withParts, availableFacetIds),
     trackChanges: !!build.trackChanges || build.authoring?.issue === "tracking",
   };
 }
@@ -200,6 +223,11 @@ export function resolveWordActionFacet(
     input.availableFacetArgs?.get(facetId)?.has(WORD_COMMENT_MAP_ARG)
       ? { [WORD_COMMENT_MAP_ARG]: input.commentMap ?? "" }
       : {};
+  // Only a switch: the prompt says how to read parts, so it is never rendered.
+  const readParts = (facetId: string): Record<string, string> =>
+    wordReadPartsAdvertised(facetId, input.availableFacetArgs)
+      ? { [WORD_READ_PARTS_ARG]: "1" }
+      : {};
 
   const choice = wordDocumentFacetChoice({
     authoring: !!input.authoring,
@@ -217,6 +245,7 @@ export function resolveWordActionFacet(
         document_snapshot: input.authoring.token,
         authoring_status: wordAuthoringStatus(input.authoring),
         ...commentMap(WORD_AUTHORING_FACET_ID),
+        ...readParts(WORD_AUTHORING_FACET_ID),
       },
     };
   }
@@ -237,6 +266,7 @@ export function resolveWordActionFacet(
           ?.has(WORD_REVIEW_STATUS_ARG)
           ? { [WORD_REVIEW_STATUS_ARG]: wordReviewStatus(input.trackChanges) }
           : {}),
+        ...readParts(WORD_DOCUMENT_REVIEW_FACET_ID),
       },
     };
   }

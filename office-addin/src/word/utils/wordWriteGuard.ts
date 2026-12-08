@@ -39,11 +39,13 @@ const W = "http://schemas.openxmlformats.org/wordprocessingml/2006/main";
 const A = "http://schemas.openxmlformats.org/drawingml/2006/main";
 const VML = "urn:schemas-microsoft-com:vml";
 const OFFICE = "urn:schemas-microsoft-com:office:office";
-const CHART_URIS = new Set([
+/** The graphicData URIs of a native chart; reads name the same objects charts as this guard flags. */
+export const CHART_URIS: ReadonlySet<string> = new Set([
   "http://schemas.openxmlformats.org/drawingml/2006/chart",
   "http://schemas.microsoft.com/office/drawing/2014/chartex",
 ]);
-const DIAGRAM_URI = "http://schemas.openxmlformats.org/drawingml/2006/diagram";
+export const DIAGRAM_URI =
+  "http://schemas.openxmlformats.org/drawingml/2006/diagram";
 
 export { WORD_COMPUTED_FIELDS, wordFieldType } from "./wordFieldTypes";
 

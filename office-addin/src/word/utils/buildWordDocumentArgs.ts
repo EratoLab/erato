@@ -53,6 +53,8 @@ export interface WordDocumentBuild {
   renderedOrdinals: ReadonlySet<number>;
   /** A truncated paragraph is known but not writable: replacing it would delete its unseen tail. */
   partialOrdinal: number | null;
+  /** Word's paragraphs as read, for an excerpt that lists the parts of the file beside them. */
+  paragraphs?: readonly WordParagraphRead[];
 }
 
 /** Word for Windows and Mac end getText with the paragraph mark, which block texts never have. */
@@ -96,7 +98,7 @@ export function normalizeParagraphText(text: string): string {
   return text.replace(/[\r\n\u000B]+/g, " ").trim();
 }
 
-const renderPrefix = (paragraph: WordParagraphRead) => {
+export const renderPrefix = (paragraph: WordParagraphRead) => {
   const level = resolveHeadingLevel(paragraph);
   return level === null
     ? `[${paragraph.ordinal}] `
@@ -200,7 +202,7 @@ export function buildWordDocumentArgs(
   };
 }
 
-function buildHeadingOutline(
+export function buildHeadingOutline(
   paragraphs: readonly WordParagraphRead[],
   consumed: number,
 ): string {

@@ -21,10 +21,12 @@ import {
   wordReadRefusedByIssue,
 } from "./wordReadAccess";
 import { MAX_WORD_RECEIPT_FIELD_BYTES } from "./wordReadFreshness";
+import { wordReadPartsOn, wordSnapshotParts } from "./wordReadParts";
 import {
   WORD_SCOPED_GUIDANCE,
   wordScopedReadContract,
 } from "./wordScopedReadContract";
+import { wordStyleProfile } from "./wordStyleProfile";
 
 import type { WordReadAccess } from "./wordReadAccess";
 import type { WordReadOutcome } from "./wordReadFreshness";
@@ -451,10 +453,45 @@ export function readWordTargets(
     ),
   };
   const include = input.include as WordScopedGuidance[] | undefined;
+  const parts = wordReadPartsOn(snapshot)
+    ? wordSnapshotParts(snapshot)
+    : undefined;
+  /** A target's content with its parts: a block's holds, a story's access, uses and anchors. */
+  const withParts = (target: WordScopeTarget) => {
+    const detail = target.detail;
+    if (!parts || target.objectTarget) return detail;
+    if (target.storyId) {
+      const story = parts.stories.get(target.storyId);
+      if (!story) return detail;
+      const { anchors, ...keys } = story;
+      const listed = Array.isArray(detail.anchors)
+        ? (detail.anchors as { ref: string; text: string }[])
+        : [];
+      return {
+        ...detail,
+        ...keys,
+        ...(anchors
+          ? {
+              anchors: listed.map((anchor) => {
+                const start = anchors.find(
+                  (a) => a.block === anchor.ref,
+                )?.start;
+                return start === undefined ? anchor : { ...anchor, start };
+              }),
+            }
+          : {}),
+      };
+    }
+    const holds = parts.holds.get(target.ref);
+    return holds ? { ...detail, holds } : detail;
+  };
   // Scope includes exact target data plus bounded identifying neighbors. Neighbors
   // and references mentioned in properties are context, never implicit write grants.
   const context = {
-    targets: matches.map(({ detail, ...t }) => ({ ...t, content: detail })),
+    targets: matches.map((target) => {
+      const { detail: _detail, ...t } = target;
+      return { ...t, content: withParts(target) };
+    }),
     ...(readOnly
       ? include?.includes("formatting")
         ? { styles: wordReadableStyles(snapshot.styles) }
@@ -482,6 +519,13 @@ export function readWordTargets(
         maxContextBytes: MAX_WORD_SCOPE_BYTES,
         fullDocument: !!snapshot.fullDocument,
         freshness: "0".repeat(MAX_WORD_RECEIPT_FIELD_BYTES - 2),
+        // The read session adds them to a read that delivers its targets.
+        ...(parts
+          ? {
+              styleProfile: wordStyleProfile(snapshot),
+              ...(parts.note ? { partsNote: parts.note } : {}),
+            }
+          : {}),
       }),
     ).length > MAX_WORD_SCOPE_BYTES
   )
