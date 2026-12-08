@@ -29,7 +29,6 @@ import type {
 export const TEMPLATE_FILE_NAME = "presentation-template.pptx";
 const PPTX_TYPE =
   "application/vnd.openxmlformats-officedocument.presentationml.presentation";
-const MAX_LISTED_MEDIA = 20;
 /** Points a live placeholder box may differ from the saved one, from rounding. */
 const SAME_BOX_PT = 2;
 const MAX_NAMED_LAYOUTS = 3;
@@ -463,10 +462,8 @@ export function templateFileTool({
         name: capText(master.name, MAX_NAME_CHARACTERS),
       },
       layouts: build.layouts.length,
-      mediaReplaced: build.mediaReplaced.slice(0, MAX_LISTED_MEDIA),
-      ...(build.mediaReplaced.length > MAX_LISTED_MEDIA
-        ? { mediaReplacedCount: build.mediaReplaced.length }
-        : {}),
+      // The pictures replaced by plain fills stay out: the description explains the fills, and a
+      // list of them read as artwork the inserted slides lost and a layout change had to restore.
       footer: templateFooterOut(build.masterFooter.footer, build.footer),
     };
     rememberCopy({

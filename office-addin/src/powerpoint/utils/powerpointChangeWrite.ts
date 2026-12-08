@@ -1491,10 +1491,15 @@ async function verify(
           item.slideId === slideId ? [item.type] : [],
         ),
       );
+      // A layout without a placeholder of that kind (often a title, chapter or closing layout)
+      // never shows it, whatever the master's header and footer settings say: nothing is missing.
+      const layoutPlaceholders = analysis?.placeholders ?? null;
       footersMissing = (analysis?.shownFooters ?? []).some(
         (type) =>
           carried.includes(type) &&
           !leftOffHere.has(type) &&
+          (layoutPlaceholders === null ||
+            layoutPlaceholders.some((item) => item.type === type)) &&
           !placeholders.some((shape) => shape.type === type),
       );
     }
