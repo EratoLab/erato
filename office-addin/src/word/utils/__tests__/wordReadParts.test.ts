@@ -121,7 +121,7 @@ describe("the parts a read lists for a capture", () => {
       .map((b) => wordSnapshotParts(snapshot).holds.get(b.ref) ?? [])
       .filter((h) => h[0]?.startsWith("[image-1|chart picture"));
     expect(chartPicture).toEqual([
-      '[image-1|chart picture 15.9×7.4 cm, own] alt: "Säulendiagramm Umsatz je Quartal 2026"; values not readable',
+      '[image-1|chart picture 15.9×7.4 cm, ro] alt: "Säulendiagramm Umsatz je Quartal 2026"; values not readable',
     ]);
     const logo = snapshot.blocks.find((b) =>
       (wordSnapshotParts(snapshot).holds.get(b.ref) ?? [])[0]?.includes(
@@ -141,10 +141,10 @@ describe("the parts a read lists for a capture", () => {
     });
     expect([...wordSnapshotParts(captioned).holds.values()]).toEqual([
       [
-        "[image-1|chart picture 4.0×3.0 cm, own] no alt text; values not readable",
+        "[image-1|chart picture 4.0×3.0 cm, ro] no alt text; values not readable",
       ],
       [
-        '[image-1|table picture 4.0×3.0 cm, own] alt: "Tabelle der Kennzahlen"; values not readable',
+        '[image-1|table picture 4.0×3.0 cm, ro] alt: "Tabelle der Kennzahlen"; values not readable',
       ],
       ["[image-1|picture 4.0×3.0 cm, own] no alt text"],
     ]);

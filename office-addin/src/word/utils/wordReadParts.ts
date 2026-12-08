@@ -913,7 +913,10 @@ function mediaPart(
       : "picture";
   return {
     ...base,
-    access: context.access,
+    // A chart or table baked into a picture changes only by a new picture: its values and alt
+    // text are read-only, so a cheaper model does not rewrite the alt text instead (benchmark,
+    // results-shipped.md). A plain picture stays the reader's own.
+    access: chartLike || tableLike ? "ro" : context.access,
     kind: "image",
     label: `${kind} ${size}${floating}`,
     text: `${alt ? `alt: ${quoted(wordCutText(alt, WORD_PART_LIMITS.altBytes))}` : "no alt text"}${chartLike || tableLike ? "; values not readable" : ""}`,
