@@ -4,6 +4,7 @@ import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 
 import { PowerPointApplyOutcomeNote } from "../PowerPointApplyOutcomeNote";
 import { PowerPointApprovalItemCard } from "../PowerPointApprovalItemCard";
+import { PowerPointNothingToApplyNote } from "../PowerPointNothingToApplyNote";
 
 import type {
   ApprovalItemCardProps,
@@ -250,5 +251,60 @@ describe("PowerPointApplyOutcomeNote", () => {
       />,
     );
     expect(screen.queryByTestId("powerpoint-check-this")).toBeNull();
+  });
+});
+
+describe("PowerPointNothingToApplyNote", () => {
+  const receipt = (flags: unknown[]) => ({
+    status: "success",
+    submission: { status: "accepted" },
+    result: {
+      nothing_to_apply: true,
+      flags,
+      note: "Nothing was staged and nothing will change.",
+    },
+  });
+
+  it("lists a receipt's flags under Check this, without a card or an outcome", () => {
+    render(
+      <PowerPointNothingToApplyNote
+        toolName="powerpoint_submit_changes"
+        callId="call-submit"
+        output={receipt([
+          {
+            from: "/flags/0",
+            slide: 6,
+            kind: "speaker_notes",
+            proposed: "Q3 was the strongest quarter so far.",
+            reason: "Speaker notes cannot be written from the pane.",
+          },
+        ])}
+      />,
+    );
+    expect(screen.getByTestId("powerpoint-check-this")).toBeTruthy();
+    expect(screen.getByRole("listitem")).toHaveTextContent(
+      "Slide 6: Speaker notes “Q3 was the strongest quarter so far.”Speaker notes cannot be written from the pane.",
+    );
+  });
+
+  it("shows nothing for another tool or a receipt without flags", () => {
+    const flag = { slide: 2, kind: "chart", proposed: "238.6" };
+    const { unmount } = render(
+      <PowerPointNothingToApplyNote
+        toolName="word_submit_document_plan"
+        callId="call-submit"
+        output={receipt([flag])}
+      />,
+    );
+    expect(screen.queryByTestId("powerpoint-check-this")).toBeNull();
+    unmount();
+    render(
+      <PowerPointNothingToApplyNote
+        toolName="powerpoint_submit_changes"
+        callId="call-submit"
+        output={receipt([])}
+      />,
+    );
+    expect(screen.queryByTestId("powerpoint-nothing-to-apply")).toBeNull();
   });
 });

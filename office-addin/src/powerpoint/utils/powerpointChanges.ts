@@ -1333,10 +1333,9 @@ export function powerpointChangeActions(
     ops.has("replace_slide") ||
     changes.some((change) => isRoundTripOp(change.op));
   return [
-    // A change of flags alone writes nothing: no delete or replacement, which a facet may ask
-    // for every time. Shape and table-row deletes are plain changes and follow the user's choice.
-    ...(changes.length === 0 ||
-    changes.some(
+    // Shape and table-row deletes are plain changes and follow the user's choice. A change of
+    // flags alone has no card, so it needs no action (its receipt says nothing_to_apply).
+    ...(changes.some(
       (change) =>
         change.op !== "delete_slide" &&
         change.op !== "replace_slide" &&

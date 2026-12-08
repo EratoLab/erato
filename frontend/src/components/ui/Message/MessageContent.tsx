@@ -53,6 +53,7 @@ import {
 } from "@/lib/desktopSidecar/sidecarReviewLinks";
 import { useSidecarReviewStore } from "@/lib/desktopSidecar/sidecarReviewStore";
 import { useChatDetail } from "@/lib/generated/v1betaApi/v1betaApiComponents";
+import { nothingToApplyCallsOf } from "@/lib/toolCallGist/nothingToApply";
 import { ownProposalOf } from "@/lib/toolCallGist/ownProposal";
 import {
   WORD_EDITS_FENCE,
@@ -1568,6 +1569,12 @@ export const MessageContent = memo(function MessageContent({
     () => !!wordNothingToApplyReceipt(messageContent),
     [messageContent],
   );
+  // Other hosts' changes with nothing to apply have no outcome row: the host's note lists them.
+  const NothingToApplyNote = componentRegistry.NothingToApplyNote;
+  const nothingToApplyCalls = React.useMemo(
+    () => (NothingToApplyNote ? nothingToApplyCallsOf(messageContent) : []),
+    [NothingToApplyNote, messageContent],
+  );
   const wordHistoryRendering = React.useMemo(
     () => wordHistory && { ...wordHistory, planAccepted: foldsWordPlan },
     [wordHistory, foldsWordPlan],
@@ -2632,6 +2639,13 @@ export const MessageContent = memo(function MessageContent({
           <WordNothingToApplyNotice content={messageContent} />
         </React.Suspense>
       )}
+      {NothingToApplyNote &&
+        nothingToApplyCalls.map((call) => (
+          <NothingToApplyNote
+            key={`nothing-to-apply-${call.callId}`}
+            {...call}
+          />
+        ))}
       {tasksWaitingElsewhere.map((task) => (
         <ParkedTaskNotice
           key={`parked-task-${task.toolCallId}`}

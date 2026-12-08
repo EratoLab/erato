@@ -164,6 +164,35 @@ export async function liveSlide(
   return copy.isNullObject ? null : copy;
 }
 
+/** A slide number as a user or a model writes it: a whole number from 1, no sign or leading 0. */
+export const SLIDE_NUMBER = /^[1-9]\d*$/;
+
+/**
+ * The slide a read names: by its id as liveSlide finds it (a short id or a round trip's copy
+ * included), else, for a whole number from 1 to the slide count, the slide at that position. A
+ * slide's id in the file is at least 256 (p:sldId/@id), and so is the number a deck read's short
+ * id shows, so a number that names no slide by id can only be a slide number. `byPosition` says
+ * the slide was taken so. Only reads take a position; changes name slides by id.
+ */
+export async function slideToRead(
+  context: PowerPoint.RequestContext,
+  slideId: string,
+  paths: string,
+): Promise<{ slide: PowerPoint.Slide; byPosition: boolean } | null> {
+  const slide = await liveSlide(context, slideId, paths);
+  if (slide) return { slide, byPosition: false };
+  if (!SLIDE_NUMBER.test(slideId)) return null;
+  const slides = context.presentation.slides.load("items/id");
+  await context.sync();
+  const at = slides.items[Number(slideId) - 1];
+  if (!at) return null;
+  const numbered = context.presentation.slides
+    .getItemOrNullObject(at.id)
+    .load(paths);
+  await context.sync();
+  return numbered.isNullObject ? null : { slide: numbered, byPosition: true };
+}
+
 export function resolveReplacedSlides(
   ids: readonly string[],
 ): Promise<Map<string, string>> {

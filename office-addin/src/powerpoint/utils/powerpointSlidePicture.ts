@@ -4,7 +4,7 @@ import {
 } from "@erato/frontend/library";
 
 import { positions } from "./powerpointReads";
-import { liveSlide } from "./powerpointRoundTrip";
+import { slideToRead } from "./powerpointRoundTrip";
 import {
   PowerPointTimeoutError,
   powerpointErrorText,
@@ -153,6 +153,8 @@ export type SlidePictureById =
       /** 1-based position in the deck. */
       position: number;
       slideCount: number;
+      /** The slide was named by its number, which no slide has as its id. */
+      byPosition: boolean;
       file: File;
       size: { width: number; height: number } | null;
     }
@@ -163,7 +165,8 @@ export type SlidePictureById =
     };
 
 /**
- * Renders one slide by id, whether or not it is selected. The add-in API has no hidden flag, so a
+ * Renders one slide by id, or by its number where no slide has that id (slideToRead), whether or
+ * not it is selected. The add-in API has no hidden flag, so a
  * hidden slide is rendered like any other. The limit counts the wait behind other PowerPoint calls
  * too; a batch that has not started by then never starts, and one that hangs frees the queue.
  */
@@ -175,14 +178,16 @@ export async function renderSlidePicture(
   const work = runPowerPoint(async (context) => {
     if (gaveUp || signal?.aborted) return "stopped" as const;
     const all = context.presentation.slides.load("items/id");
-    const slide = await liveSlide(context, slideId, "id");
-    if (!slide) return null;
+    const found = await slideToRead(context, slideId, "id");
+    if (!found) return null;
+    const { slide, byPosition } = found;
     const image = slide.getImageAsBase64({ width: SLIDE_PICTURE_WIDTH });
     await context.sync();
     return {
       slideId: slide.id,
       position: positions(all).get(slide.id) ?? 0,
       slideCount: all.items.length,
+      byPosition,
       base64: image.value,
     };
   }, SLIDE_PICTURE_TIMEOUT_MS);
@@ -201,6 +206,7 @@ export async function renderSlidePicture(
       slideId: rendered.slideId,
       position: rendered.position,
       slideCount: rendered.slideCount,
+      byPosition: rendered.byPosition,
       file: new File([bytes], slidePictureFileName(rendered.position || null), {
         type: "image/png",
       }),

@@ -244,6 +244,58 @@ describe("one slide, full tier", () => {
     });
   });
 
+  it("reads a slide number that is no slide id by its position and names the id", async () => {
+    installFakePowerPoint(deck());
+    const result = ok(await readPowerPointSlide(FULL, { slideId: "2" }));
+    expect(result.note).toBe(
+      "No slide has the id 2, so slide 2 was read by its position. Its id is 257#: changes take that id, not the number.",
+    );
+    expect(result.slide).toMatchObject({ id: "257#", position: 2 });
+    expect(shapesOf(result).map((s) => s.text)).toEqual(["Next steps"]);
+  });
+
+  it("reads an id that exists as that slide, full or short, with no note", async () => {
+    installFakePowerPoint(deck());
+    for (const slideId of ["257#", "257"]) {
+      const result = ok(await readPowerPointSlide(FULL, { slideId }));
+      expect(result.slide).toMatchObject({ id: "257#", position: 2 });
+      expect(result).not.toHaveProperty("note");
+    }
+  });
+
+  it("refuses a number past the last slide, and anything else that is no whole number", async () => {
+    installFakePowerPoint(deck());
+    for (const slideId of ["3", "0", "02", "-1", "1.0", "slide 1"]) {
+      const read = await readPowerPointSlide(FULL, { slideId });
+      expect(read).toMatchObject({
+        ok: false,
+        validationErrors: [{ path: "/slideId", code: "invalid" }],
+      });
+    }
+    expect(await readPowerPointSlide(FULL, { slideId: "3" })).toMatchObject({
+      error:
+        "No slide has the id or the number 3. Read the presentation overview for the current ids.",
+    });
+  });
+
+  it("takes a short slide id before a position, also where the deck has that many slides", async () => {
+    // Ids start at 256 in the file, so only a deck of more than 256 slides has a position that
+    // looks like a deck read's short id.
+    installFakePowerPoint({
+      slides: Array.from({ length: 300 }, (_, i) => ({
+        id: `${256 + i}#`,
+        layout: "Title Only",
+        shapes: [{ ...title, id: "2", text: `Slide ${i + 1}` }],
+      })),
+    });
+    const byId = ok(await readPowerPointSlide(FULL, { slideId: "261" }));
+    expect(byId.slide).toMatchObject({ id: "261#", position: 6 });
+    expect(byId).not.toHaveProperty("note");
+    const byNumber = ok(await readPowerPointSlide(FULL, { slideId: "6" }));
+    expect(byNumber.slide).toMatchObject({ id: "261#", position: 6 });
+    expect(byNumber.note).toContain("slide 6 was read by its position");
+  });
+
   it("refuses a missing slide id without touching PowerPoint", async () => {
     const host = installFakePowerPoint(deck());
     const read = await readPowerPointSlide(FULL, {});
