@@ -6962,6 +6962,114 @@ describe("ChatInput", () => {
       );
     });
 
+    // A reopened chat whose answer still streams takes a queued draft before
+    // this page sent anything; it must not go out without the tools.
+    it("keeps a queued draft while the tools failed to load, and sends it once they are in", async () => {
+      const { i18n } = await import("@lingui/core");
+      const onSendMessage = vi.fn();
+      const failedFacets = {
+        data: undefined,
+        error: new Error("down"),
+        isLoading: false,
+        refetch: vi.fn(),
+      };
+      mockUseFacets.mockReturnValue(failedFacets);
+      const rerender = renderQueue(
+        { isPendingResponse: true },
+        onSendMessage,
+        i18n,
+      );
+
+      const textarea = screen.getByPlaceholderText("Type a message...");
+      fireEvent.change(textarea, { target: { value: "next message" } });
+      fireEvent.keyDown(textarea, { key: "Enter", shiftKey: false });
+      expect(
+        screen.getByTestId("chat-input-queued-message-edit"),
+      ).toHaveTextContent("next message");
+
+      rerender({ isPendingResponse: false });
+      await flushTimers();
+      expect(onSendMessage).not.toHaveBeenCalled();
+      expect(
+        screen.getByTestId("chat-input-queued-message-edit"),
+      ).toHaveTextContent("next message");
+      expect(
+        screen.getByText(
+          "Failed to load tools for this workspace. You can send once they load.",
+        ),
+      ).toBeInTheDocument();
+
+      mockUseFacets.mockReturnValue({
+        data: {
+          facets: [
+            { id: "search", display_name: "Search", default_enabled: true },
+          ],
+          global_facet_settings: undefined,
+        },
+        error: null,
+        isLoading: false,
+      });
+      rerender({ isPendingResponse: false });
+      await flushTimers();
+      expect(onSendMessage).toHaveBeenCalledTimes(1);
+      expect(onSendMessage).toHaveBeenCalledWith(
+        "next message",
+        undefined,
+        undefined,
+        ["search"],
+        [],
+      );
+    });
+
+    it("keeps a queued draft while the models are still loading", async () => {
+      const { i18n } = await import("@lingui/core");
+      const onSendMessage = vi.fn();
+      const selection = {
+        availableModels: [],
+        selectedModel: null,
+        setSelectedModel: vi.fn(),
+        isSelectionReady: false,
+        isModelsLoading: true,
+        isModelsLoaded: false,
+        modelsError: null,
+        refetchModels: vi.fn(),
+      };
+      mockUseActiveModelSelection.mockReturnValue(selection);
+      const rerender = renderQueue(
+        { isPendingResponse: true },
+        onSendMessage,
+        i18n,
+      );
+
+      const textarea = screen.getByPlaceholderText("Type a message...");
+      fireEvent.change(textarea, { target: { value: "next message" } });
+      fireEvent.keyDown(textarea, { key: "Enter", shiftKey: false });
+
+      rerender({ isPendingResponse: false });
+      await flushTimers();
+      expect(onSendMessage).not.toHaveBeenCalled();
+
+      const model = { chat_provider_id: "model-a", model_display_name: "A" };
+      mockUseActiveModelSelection.mockReturnValue({
+        ...selection,
+        availableModels: [model],
+        selectedModel: model,
+        isSelectionReady: true,
+        isModelsLoading: false,
+        isModelsLoaded: true,
+      });
+      rerender({ isPendingResponse: false });
+      await flushTimers();
+      expect(onSendMessage).toHaveBeenCalledTimes(1);
+      expect(onSendMessage).toHaveBeenCalledWith(
+        "next message",
+        undefined,
+        "model-a",
+        [],
+        [],
+      );
+    });
+
     it("holds the auto-send while the composer is disabled (add-in busy), then sends when it clears", async () => {
       const { i18n } = await import("@lingui/core");
       const onSendMessage = vi.fn();

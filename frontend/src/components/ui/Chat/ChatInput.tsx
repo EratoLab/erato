@@ -2451,6 +2451,13 @@ export const ChatInput = ({
     if (effectiveSizeLimit) {
       return;
     }
+    // A draft queued while a reopened chat's running answer streams can be
+    // due before the models or the tools are in: it stays queued until they
+    // are, never goes out without them. A failed list shows its error and
+    // retry; the effect re-runs once it loads.
+    if (!sendEssentialsReady) {
+      return;
+    }
     // Defer past this commit's post-render effects (a just-completed add-in
     // turn registers its confirmation card in one of them) before deciding.
     const timer = setTimeout(() => {
@@ -2510,6 +2517,7 @@ export const ChatInput = ({
     hasPendingConfirmation,
     disabled,
     effectiveSizeLimit,
+    sendEssentialsReady,
     getQueuedBySessionId,
     composeSessionId,
     chatId,
