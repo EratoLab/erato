@@ -53,7 +53,11 @@ import { useVirtualKeyboardViewport } from "@/hooks/ui/useVirtualKeyboardViewpor
 import { ADD_MENU_FIXTURES } from "@/lib/shell/menus/__fixtures__/addMenu.fixtures";
 import { describeAddMenu } from "@/lib/shell/menus/describeAddMenu";
 import { resetStartHolds, startHolds } from "@/lib/startHolds";
-import { expectStartReport, resetStartPhase } from "@/lib/startPhase";
+import {
+  expectStartReport,
+  markStartOver,
+  resetStartPhase,
+} from "@/lib/startPhase";
 import { messages as enMessages } from "@/locales/en/messages.json";
 import {
   emitHostShellEvent,
@@ -1827,6 +1831,44 @@ describe("ChatInput", () => {
         ),
       );
       expect(startHolds()).toEqual([]);
+    });
+
+    // Connectors alone make the "+" here, and their listing comes after the
+    // start: the bar still holds the cover, so it shows first, not the page's
+    // composer it would replace.
+    it("holds a covering app's start for its bar when only connectors make the +", async () => {
+      resetStartPhase();
+      expectStartReport();
+      onTestFinished(() => {
+        resetStartHolds();
+        resetStartPhase();
+      });
+      mockUseUserPreferencesFeature.mockReturnValue({
+        mcpServersTabEnabled: true,
+      });
+      mockUseListMcpServers.mockReturnValue({ data: undefined });
+      installHostShell(
+        { composerBar: 1, systemMenus: 1 },
+        shellAnswers({
+          "composerBar.set": () => new Promise(() => {}),
+          "composerBar.setText": { set: true },
+          "composerBar.hide": null,
+        }),
+      );
+      onTestFinished(removeHostShell);
+      await renderPhoneComposer({
+        touch: true,
+        facets: {
+          data: { facets: [], global_facet_settings: undefined },
+          error: null,
+        },
+      });
+
+      expect(mockUseListMcpServers).toHaveBeenLastCalledWith(
+        skipToken,
+        expect.any(Object),
+      );
+      expect(startHolds()).toEqual(["composerBar"]);
     });
 
     it("keeps the app's bar's send off while the models failed to load, with a retry", async () => {
@@ -9923,6 +9965,9 @@ describe("ChatInput", () => {
     it.each([true, false])(
       "uses explicit chat visibility %s independently of preferences",
       async (enabled) => {
+        // The listing is asked once the start is over; this test does not
+        // depend on an earlier one having ended it.
+        markStartOver();
         enableConnectors([CONNECTED, UNCONNECTED]);
         mockUseUserPreferencesFeature.mockReturnValue({
           mcpServersTabEnabled: !enabled,
@@ -10112,6 +10157,67 @@ describe("ChatInput", () => {
 
       expect(
         screen.queryByRole("group", { name: "Read only" }),
+      ).not.toBeInTheDocument();
+    });
+
+    it("shows the Read only mode while the listing is out and drops it when the listing finds none", async () => {
+      enableConnectors();
+      mockUseListMcpServers.mockReturnValue({ data: undefined });
+      mockUseChatDetail.mockReturnValue({
+        data: { id: "chat-1", mcp_write_tools_enabled: false },
+      });
+      const queryClient = new QueryClient({
+        defaultOptions: { queries: { retry: false } },
+      });
+      const { i18n } = await import("@lingui/core");
+      const ui = () => (
+        <QueryClientProvider client={queryClient}>
+          <I18nProvider i18n={i18n}>
+            <ChatInput onSendMessage={vi.fn()} chatId="chat-1" />
+          </I18nProvider>
+        </QueryClientProvider>
+      );
+      const view = render(ui());
+      expect(
+        screen.getByRole("group", { name: "Read only" }),
+      ).toBeInTheDocument();
+
+      mockUseListMcpServers.mockReturnValue({ data: { servers: [] } });
+      view.rerender(ui());
+      expect(
+        screen.queryByRole("group", { name: "Read only" }),
+      ).not.toBeInTheDocument();
+    });
+
+    // On a phone the listing decides, with nothing else in it, whether the
+    // composer has a "+" (and so whether an app draws its own bar). It comes
+    // after the start, so the first screen counts on it.
+    it("keeps the phone's + menu while the listing is out, and drops it only when it finds none", async () => {
+      mockUseIsMobile.mockReturnValue(true);
+      enableConnectors();
+      mockUseListMcpServers.mockReturnValue({ data: undefined });
+      const queryClient = new QueryClient({
+        defaultOptions: { queries: { retry: false } },
+      });
+      const { i18n } = await import("@lingui/core");
+      const ui = () => (
+        <QueryClientProvider client={queryClient}>
+          <I18nProvider i18n={i18n}>
+            <ChatInput onSendMessage={vi.fn()} chatId="chat-1" showControls />
+          </I18nProvider>
+        </QueryClientProvider>
+      );
+      const view = render(ui());
+      expect(screen.getByTestId("chat-input-add-controls")).toBeInTheDocument();
+
+      mockUseListMcpServers.mockReturnValue({ data: { servers: [CONNECTED] } });
+      view.rerender(ui());
+      expect(screen.getByTestId("chat-input-add-controls")).toBeInTheDocument();
+
+      mockUseListMcpServers.mockReturnValue({ data: { servers: [] } });
+      view.rerender(ui());
+      expect(
+        screen.queryByTestId("chat-input-add-controls"),
       ).not.toBeInTheDocument();
     });
 

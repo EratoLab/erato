@@ -2900,7 +2900,10 @@ export const ChatInput = ({
       hasAddMenuExtraContent ||
       showAssistantMenuRow ||
       (showDedicatedPicker && compaction.available) ||
-      canBrowseMcpTools);
+      // The listing comes after the start: counted while it may still find
+      // servers, so a covering app's first screen draws the composer it
+      // keeps (its bar). Only a listing that finds none changes it back.
+      mayBrowseMcpTools);
 
   const isNarrowTouchScreen = useIsNarrowTouchScreen();
   const isTouchPointer = useIsTouchPointer();
