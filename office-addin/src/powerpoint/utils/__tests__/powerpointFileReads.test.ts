@@ -371,6 +371,25 @@ describe("the deck's footer", () => {
         markdown(await readPowerPointDeck(MAC, {}, request("m2", 2))),
       ).toContain("Deck footer: none — nothing: the visible slides carry");
     });
+
+    it("names a footer with a field as such", async () => {
+      const footers = ["12/4/2026", "12/4/2026", "12/4/2026"];
+      host = installFakePowerPoint({
+        ...(await exampleDeck(footers, [])),
+        file: {
+          bytes: await templateDeck({
+            photoBytes: 1000,
+            footers,
+            fieldFooters: [0, 1, 2],
+          }),
+        },
+      });
+      expect(
+        markdown(await readPowerPointDeck(MAC, {}, request("m1", 1))),
+      ).toContain(
+        "Deck footer: a field — most of the visible slides carry a footer with a field",
+      );
+    });
   });
 
   it("marks a hidden slide past the slides read for the deck's footer", async () => {

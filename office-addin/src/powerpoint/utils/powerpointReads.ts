@@ -193,7 +193,12 @@ export const deckFootersReader: DeckFileReader = {
       text && text.length > MAX_HEADER_FOOTER
         ? `${text.slice(0, MAX_HEADER_FOOTER - 1)}…`
         : text;
-    const shown = capped === null ? "none" : `"${quotedDeckText(capped)}"`;
+    const shown =
+      capped !== null
+        ? `"${quotedDeckText(capped)}"`
+        : main.footer.field
+          ? "a field"
+          : "none";
     const which =
       masters.length > 1 ? " (on the master most visible slides use)" : "";
     return `${DECK_FOOTER_LINE}${shown}${which} — ${from}`;
