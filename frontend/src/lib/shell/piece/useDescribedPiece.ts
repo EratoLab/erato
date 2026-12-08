@@ -37,6 +37,12 @@ export interface DescribedPiece<Described = unknown> {
   shell: HostShell | null;
   /** The app answered `unsupported`: the page keeps its web piece for good. */
   refused: boolean;
+  /**
+   * The app answered a description of the piece, whatever it answered: the
+   * page shows the app's piece or its own from now on, not one then the
+   * other. Stays true.
+   */
+  answered: boolean;
 }
 
 /**
@@ -55,6 +61,7 @@ export function useDescribedPiece<Described>({
   const [shell] = useState(() => hostShellWithCapability(capability, version));
   const [drawnAs, setDrawnAs] = useState<Described | null>(null);
   const [refused, setRefused] = useState(false);
+  const [answered, setAnswered] = useState(false);
   const [session] = useState(() =>
     shell
       ? new PieceSession(
@@ -62,6 +69,7 @@ export function useDescribedPiece<Described>({
           capability,
           (drawn) => setDrawnAs(drawn as Described | null),
           () => setRefused(true),
+          () => setAnswered(true),
         )
       : null,
   );
@@ -93,6 +101,7 @@ export function useDescribedPiece<Described>({
     drawnAs: shell ? drawnAs : null,
     shell,
     refused,
+    answered,
   };
 }
 
@@ -111,6 +120,7 @@ class PieceSession {
     /** The description the app draws, or null for none. */
     private readonly setDrawn: (drawn: unknown) => void,
     private readonly setRefused: () => void,
+    private readonly setAnswered: () => void,
   ) {}
 
   async describe(described: unknown) {
@@ -149,6 +159,7 @@ class PieceSession {
     this.shown = true;
     this.shell.request(`${this.capability}.set`, wire).then(
       (answer) => {
+        this.setAnswered();
         if (json !== this.sent) return;
         const set = payloadField(answer, "set");
         if (set === true) {
@@ -162,6 +173,7 @@ class PieceSession {
         this.forget();
       },
       () => {
+        this.setAnswered();
         if (json === this.sent) this.forget();
       },
     );
