@@ -270,7 +270,7 @@ pub(super) async fn wait_completed(state: &erato::state::AppState, id: Uuid) {
 async fn durable_timeout_claim_and_continue_on_another_replica(pool: Pool<Postgres>) {
     let (state, _mock, recorder, chat_id) = setup(pool.clone(), 10).await;
     let request = park(&state, chat_id).await;
-    let mut replica = test_app_state(state.config.clone(), pool).await;
+    let mut replica = test_app_state((*state.config).clone(), pool).await;
     replica.client_operations = state.client_operations.clone();
     let current = replica.config.client_tools.tools.get_mut("page").unwrap();
     current.description = "Updated page reader".into();
@@ -883,7 +883,7 @@ async fn crashed_continuation_is_replayed_and_old_generation_is_fenced(pool: Poo
     old_task.request_abort(); // Stop this in-memory worker's heartbeat.
     state.db.execute_unprepared(&format!("UPDATE chats SET generation_state = 'running', generation_heartbeat_at = now() - interval '1 hour' WHERE id = '{chat_id}'")).await.unwrap();
     state.db.execute_unprepared("TRUNCATE temp_chat_generation_commands, temp_chat_generation_events, temp_chat_generations CASCADE").await.unwrap();
-    let mut replica = test_app_state(state.config.clone(), pool).await;
+    let mut replica = test_app_state((*state.config).clone(), pool).await;
     replica.client_operations = state.client_operations.clone();
     // The production maintenance pass must retain the durable stop.
     tokio::time::timeout(Duration::from_secs(5), async {
@@ -1728,7 +1728,7 @@ async fn crash_after_call_charge_reuses_counts_and_execution_identity(pool: Pool
         .await
         .unwrap();
     state.db.execute_unprepared("TRUNCATE temp_chat_generation_commands, temp_chat_generation_events, temp_chat_generations CASCADE").await.unwrap();
-    let mut replica = test_app_state(state.config.clone(), pool).await;
+    let mut replica = test_app_state((*state.config).clone(), pool).await;
     replica.client_operations = state.client_operations.clone();
     tokio::time::timeout(Duration::from_secs(5), async {
         loop {
@@ -2164,7 +2164,7 @@ async fn joint_replay_case(pool: Pool<Postgres>, withdraw: bool) {
     old_task.request_abort();
     state.db.execute_unprepared(&format!("UPDATE chats SET generation_state='running',generation_heartbeat_at=now()-interval '1 hour' WHERE id='{chat_id}'")).await.unwrap();
     state.db.execute_unprepared("TRUNCATE temp_chat_generation_commands, temp_chat_generation_events, temp_chat_generations CASCADE").await.unwrap();
-    let mut replica = test_app_state(state.config.clone(), pool).await;
+    let mut replica = test_app_state((*state.config).clone(), pool).await;
     replica.client_operations = state.client_operations.clone();
     tokio::time::timeout(Duration::from_secs(5), async {
         loop {

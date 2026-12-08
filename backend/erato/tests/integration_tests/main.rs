@@ -19,7 +19,7 @@ use std::collections::HashMap;
 use std::default::Default;
 use std::sync::Arc;
 use test_log::test;
-use tokio::sync::{RwLock, Semaphore};
+use tokio::sync::Semaphore;
 
 mod actors;
 mod api;
@@ -229,7 +229,7 @@ async fn test_app_state_internal(
             )
             .unwrap(),
         ),
-        config: app_config,
+        config: app_config.into(),
         scheduled_deliveries,
         actor_manager,
         langfuse_client,
@@ -239,7 +239,7 @@ async fn test_app_state_internal(
             erato::services::template_rendering::consumers::system_prompt::SystemPromptRenderer::new(
             ),
         distribution,
-        reloadable: Arc::new(RwLock::new(reloadable)),
+        reloadable: Arc::new(erato::distribution::runtime::Reloadable::new(reloadable)),
         genai_client_override: None,
         file_bytes_cache,
         file_contents_cache,

@@ -1283,7 +1283,7 @@ mod tests {
             system_prompt_renderer:
                 crate::services::template_rendering::consumers::system_prompt::SystemPromptRenderer::new(),
             distribution,
-            reloadable: Arc::new(tokio::sync::RwLock::new(reloadable)),
+            reloadable: Arc::new(crate::distribution::runtime::Reloadable::new(reloadable)),
             genai_client_override: None,
             file_bytes_cache: moka::future::Cache::new(0),
             file_contents_cache: moka::future::Cache::new(0),
@@ -1302,7 +1302,7 @@ mod tests {
             )
             .unwrap(),
             file_type_detector: None,
-            config,
+            config: config.into(),
         }
     }
 

@@ -19,7 +19,7 @@ use crate::db::entity::prelude::MsTeamsConversations;
 use crate::db::entity::scheduled_deliveries::{CreatedBy, Model};
 use crate::db::entity::scheduled_items::Model as ScheduledItem;
 use crate::db::entity::{ms_teams_conversations, users};
-use crate::distribution::runtime::ReloadableAppState;
+use crate::distribution::runtime::Reloadable;
 use crate::models::user_preference::{set_teams_nudges_opt_out, user_time_zone};
 use crate::query_metrics::named_statement_from_sql_and_values;
 use crate::services::scheduled_deliveries::{
@@ -46,7 +46,6 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
-use tokio::sync::RwLock;
 
 #[cfg(test)]
 mod delivery_tests;
@@ -70,11 +69,7 @@ fn statement(id: &'static str, sql: &str, values: Vec<sea_orm::Value>) -> Statem
 /// nudge on without a restart, and a replica only claims the kinds it has a
 /// producer for, so rows created before the nudge was switched off are
 /// cancelled at send time rather than left pending.
-pub fn register(
-    registry: &mut DeliveryRegistry,
-    bot: &Arc<TeamsBot>,
-    reloadable: Arc<RwLock<ReloadableAppState>>,
-) {
+pub fn register(registry: &mut DeliveryRegistry, bot: &Arc<TeamsBot>, reloadable: Arc<Reloadable>) {
     registry.register_channel(Arc::new(TeamsPersonalChannel { bot: bot.clone() }));
     registry.register_producer(Arc::new(InactivityNudgeProducer::reloadable(
         reloadable,
@@ -192,7 +187,7 @@ impl NudgeSettings {
 enum SettingsSource {
     /// A running server: the section in the reloadable state, which a
     /// configuration reload (an admin-panel change, say) replaces.
-    Reloadable(Arc<RwLock<ReloadableAppState>>),
+    Reloadable(Arc<Reloadable>),
     /// Tests and tools: one fixed section.
     Fixed {
         settings: Arc<NudgeSettings>,
@@ -247,7 +242,7 @@ impl InactivityNudgeProducer {
     /// The running server's producer, which reads the section from the
     /// reloadable state on every use.
     pub fn reloadable(
-        reloadable: Arc<RwLock<ReloadableAppState>>,
+        reloadable: Arc<Reloadable>,
         app_name: &str,
         public_base_url: Option<&str>,
     ) -> Self {
