@@ -87,6 +87,24 @@ describe("the start screen report", () => {
     expect(request).toHaveBeenCalledTimes(1);
   });
 
+  // What the first screen does not need waits for the report, so it holds
+  // neither the cover nor the first screen's own requests.
+  it("ends the start when it reports, not before", async () => {
+    installHostShell({ startScreen: 1 });
+    const { announceStartScreenReport, reportDrawnWhenSettled } = await load();
+    const { isStartOver } = await import("./startPhase");
+    announceStartScreenReport();
+    void window.fetch("/api/v1beta/me/profile");
+
+    reportDrawnWhenSettled();
+    await frames();
+    expect(isStartOver()).toBe(false);
+
+    answer[0]();
+    await frames();
+    expect(isStartOver()).toBe(true);
+  });
+
   it("waits for an image on its way", async () => {
     const request = installHostShell({ startScreen: 1 });
     const { reportDrawnWhenSettled } = await load();

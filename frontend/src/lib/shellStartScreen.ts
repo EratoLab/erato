@@ -1,5 +1,6 @@
 import { hostShellWithCapability } from "@/lib/hostShell";
 import { toHex } from "@/lib/shell/colors";
+import { expectStartReport, markStartOver } from "@/lib/startPhase";
 
 import type { HostShell } from "@/lib/hostShell";
 
@@ -32,6 +33,7 @@ export function announceStartScreenReport(): void {
   if (!shell) return;
   // eslint-disable-next-line lingui/no-unlocalized-strings
   void shell.request("startScreen.wait").catch(() => {});
+  expectStartReport();
   countRequests();
 }
 
@@ -72,6 +74,9 @@ export function reportDrawnWhenSettled(limitMs = SETTLE_LIMIT_MS): () => void {
     reported = true;
     stopCounting?.();
     sendReady(shell);
+    // What the first screen does not need is asked only now, so it held
+    // neither the report nor the first screen's own requests.
+    markStartOver();
   });
   return () => controller.abort();
 }
