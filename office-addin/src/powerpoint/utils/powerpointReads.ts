@@ -15,7 +15,7 @@ import {
 import { deckDateOut, deckFooterOut, footerKey } from "./powerpointFooterRule";
 import { heldDeckFileValue } from "./powerpointHeldDeckFile";
 import { officeFileId } from "./powerpointPackage";
-import { liveSlide } from "./powerpointRoundTrip";
+import { SLIDE_NUMBER, slideToRead } from "./powerpointRoundTrip";
 import { powerpointErrorText, runPowerPoint } from "./powerpointRun";
 import {
   capShape,
@@ -492,8 +492,9 @@ export function readPowerPointSlide(
   return guarded(async () => {
     const live = await runPowerPoint(async (context) => {
       const all = context.presentation.slides.load("items/id");
-      const slide = await liveSlide(context, slideId, "id,layout/name");
-      if (!slide) return null;
+      const found = await slideToRead(context, slideId, "id,layout/name");
+      if (!found) return null;
+      const { slide, byPosition } = found;
       const shapes = slide.shapes.load(shapeLoadPaths(support));
       await context.sync();
       return {
@@ -501,6 +502,7 @@ export function readPowerPointSlide(
         position: positions(all).get(slide.id) ?? 0,
         slideCount: all.items.length,
         layout: slide.layout.name,
+        byPosition,
         shapes: readingOrder(
           await readShapeContent(context, shapes.items, support),
         ),
@@ -521,6 +523,9 @@ export function readPowerPointSlide(
       : {};
     const result: Record<string, unknown> = {
       ...envelope(support),
+      ...(live.byPosition
+        ? { note: readByPosition(live.position, live.id) }
+        : {}),
       slide: {
         id: live.id,
         position: live.position,
@@ -549,8 +554,13 @@ export function readPowerPointSlide(
 export function slideNotFound(slideId: string): ClientToolExecutionResult {
   return invalid(
     "/slideId",
-    `No slide has the id ${slideId}. Read the presentation overview for the current ids.`,
+    `No slide has the id${SLIDE_NUMBER.test(slideId) ? " or the number" : ""} ${slideId}. Read the presentation overview for the current ids.`,
   );
+}
+
+/** What a read says when it took a slide number for a slide id, so a change names the slide by id. */
+export function readByPosition(position: number, id: string): string {
+  return `No slide has the id ${position}, so slide ${position} was read by its position. Its id is ${id}: changes take that id, not the number.`;
 }
 
 export function readPowerPointSelection(

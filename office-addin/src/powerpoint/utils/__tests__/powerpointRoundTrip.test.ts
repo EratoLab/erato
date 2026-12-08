@@ -389,7 +389,7 @@ describe("set_notes through the slide round trip", () => {
     expect(issueCodes(mixed.answer)).toEqual([["/changes/1", "conflict"]]);
   });
 
-  it("stays a flag where the host has no round trip, a receipt that writes nothing when nothing else is written", async () => {
+  it("stays a flag where the host has no round trip, accepted with nothing to apply when nothing else is written", async () => {
     const host = installFakePowerPoint(roundTripDeck());
     const executor = createPowerPointSubmissionExecutor({
       support: { ...CHANGE_SUPPORT, roundTrip: false },
@@ -412,9 +412,9 @@ describe("set_notes through the slide round trip", () => {
       },
       { toolCallId: "flag-1", messageId: "m1", chatId: "c1" },
     );
-    // A call of flags alone is an accepted receipt that writes nothing (no correction attempt).
+    // A call of flags alone is accepted with nothing to apply (no card, no correction attempt).
     const result = receiptOf(answer);
-    expect(result).toMatchObject({ changes: 0, undo_steps: 0 });
+    expect(result).toMatchObject({ nothing_to_apply: true });
     expect(result.flags).toEqual([
       expect.objectContaining({
         from: "/changes/0",
@@ -489,7 +489,7 @@ describe("set_chart_data through the slide round trip", () => {
     expect(result.status).toBe("applied");
   });
 
-  it("flags a linked chart and says why, a receipt that writes nothing when nothing else is written", async () => {
+  it("flags a linked chart and says why, accepted with nothing to apply when nothing else is written", async () => {
     const deck = roundTripDeck();
     const { answer, host } = await submitChange(deck, [
       {
@@ -500,7 +500,7 @@ describe("set_chart_data through the slide round trip", () => {
       },
     ]);
     const result = receiptOf(answer);
-    expect(result).toMatchObject({ changes: 0, undo_steps: 0 });
+    expect(result).toMatchObject({ nothing_to_apply: true });
     expect(result.warnings).toContain(
       "Slide 4: the data of “Chart 3” is flagged, not written: it comes from a workbook outside the presentation.",
     );
@@ -711,7 +711,7 @@ describe("what a round trip refuses, and what it keeps when the slide changes me
     });
     const mac = await submitChange(deck, [{ op: "hide_slide", slideId: S2 }]);
     const macResult = receiptOf(mac.answer);
-    expect(macResult).toMatchObject({ changes: 0, undo_steps: 0 });
+    expect(macResult).toMatchObject({ nothing_to_apply: true });
     expect(macResult.warnings).toContain(
       "Slide 2: PowerPoint's export does not show whether it has speaker notes, which the updated copy that would replace it could lose, so its notes, chart data or hidden state are flagged, not written.",
     );
@@ -736,7 +736,7 @@ describe("what a round trip refuses, and what it keeps when the slide changes me
       { op: "hide_slide", slideId: S2 },
     ]);
     const exportedResult = receiptOf(exported.answer);
-    expect(exportedResult).toMatchObject({ changes: 0, undo_steps: 0 });
+    expect(exportedResult).toMatchObject({ nothing_to_apply: true });
     expect(exportedResult.warnings).toContain(
       "Slide 2: it has comments, and the updated copy that would replace it keeps no comment thread, so its notes, chart data or hidden state are flagged, not written.",
     );
@@ -758,7 +758,7 @@ describe("what a round trip refuses, and what it keeps when the slide changes me
       { op: "hide_slide", slideId: S2 },
     ]);
     const fileResult = receiptOf(file.answer);
-    expect(fileResult).toMatchObject({ changes: 0, undo_steps: 0 });
+    expect(fileResult).toMatchObject({ nothing_to_apply: true });
     expect(fileResult.warnings.join(" ")).toContain("Slide 2: it has comments");
     expect(file.host.writeSyncs).toEqual([]);
 

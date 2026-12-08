@@ -1,7 +1,7 @@
 import { fetchUploadFile } from "@erato/frontend/library";
 
 import { powerpointPictureBudget } from "./powerpointLimits";
-import { invalid, slideNotFound } from "./powerpointReads";
+import { invalid, readByPosition, slideNotFound } from "./powerpointReads";
 import {
   renderSlidePicture,
   SLIDE_PICTURE_TIMEOUT_MS,
@@ -128,6 +128,9 @@ export function slidePictureTool(upload = uploadChatFile) {
     return {
       ok: true,
       result: {
+        ...(picture.byPosition
+          ? { note: readByPosition(picture.position, picture.slideId) }
+          : {}),
         slide: {
           id: picture.slideId,
           position: picture.position,

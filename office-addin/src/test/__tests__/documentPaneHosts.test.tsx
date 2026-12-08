@@ -169,12 +169,13 @@ describe.each([
     fileUrl: "/Users/someone/Documents/review.pptx",
     copyUrl: "/Users/someone/Documents/review copy.pptx",
     install: installPowerPointComponentRegistrations,
-    // The "+" menu's slide picture row, and the "Check this" list on the change card and under
-    // the change's outcome.
+    // The "+" menu's slide picture row, and the "Check this" list on the change card, under the
+    // change's outcome and after an answer whose change has nothing to apply.
     registryKeys: [
       "ChatAddMenuExtraContent",
       "ApprovalItemCard",
       "ChainedApplyOutcomeNote",
+      "NothingToApplyNote",
     ],
   },
 ])(

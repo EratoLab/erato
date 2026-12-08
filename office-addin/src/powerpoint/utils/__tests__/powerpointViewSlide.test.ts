@@ -157,6 +157,37 @@ describe("powerpoint_view_slide", () => {
     expect(upload).not.toHaveBeenCalled();
   });
 
+  it("renders a slide number that is no slide id by its position and says so", async () => {
+    const host = installFakePowerPoint(deck());
+    const { upload } = uploads();
+    const result = await slidePictureTool(upload)(
+      { slideId: "3" },
+      context(),
+      LIMITS,
+    );
+    expect(result).toMatchObject({
+      ok: true,
+      result: {
+        note: "No slide has the id 3, so slide 3 was read by its position. Its id is 258#: changes take that id, not the number.",
+        slide: { id: "258#", position: 3, slideCount: 3 },
+      },
+    });
+    expect(host.pictureRequests).toEqual([{ slideId: "258#", width: 960 }]);
+
+    // Past the last slide the number names nothing; it costs no picture.
+    const past = await slidePictureTool(upload)(
+      { slideId: "4" },
+      context(),
+      LIMITS,
+    );
+    expect(past).toMatchObject({
+      ok: false,
+      error:
+        "No slide has the id or the number 4. Read the presentation overview for the current ids.",
+    });
+    expect(upload).toHaveBeenCalledTimes(1);
+  });
+
   it("asks for a slide id when none is given", async () => {
     const host = installFakePowerPoint(deck());
     const tool = slidePictureTool();
