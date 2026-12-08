@@ -9600,6 +9600,33 @@ describe("ChatInput", () => {
       expect(browser()).toHaveAttribute("data-server-ids", "linear");
     });
 
+    // The listing probes every server and comes after the start; the chat's
+    // own row already says changes are off.
+    it("shows the Read only mode before the server listing has answered", async () => {
+      enableConnectors();
+      mockUseListMcpServers.mockReturnValue({ data: undefined });
+      mockUseChatDetail.mockReturnValue({
+        data: { id: "chat-1", mcp_write_tools_enabled: false },
+      });
+      await renderComposer("chat-1");
+
+      expect(
+        screen.getByRole("group", { name: "Read only" }),
+      ).toBeInTheDocument();
+    });
+
+    it("drops the Read only mode once the listing finds no servers", async () => {
+      enableConnectors([]);
+      mockUseChatDetail.mockReturnValue({
+        data: { id: "chat-1", mcp_write_tools_enabled: false },
+      });
+      await renderComposer("chat-1");
+
+      expect(
+        screen.queryByRole("group", { name: "Read only" }),
+      ).not.toBeInTheDocument();
+    });
+
     it("draws the Read only mode after the host's own modes", async () => {
       enableConnectors();
       mockUseChatDetail.mockReturnValue({

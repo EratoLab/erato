@@ -1238,11 +1238,17 @@ export const ChatInput = ({
   // --- Connectors: per-chat write switch and the tool browser ---------------
   // Gated like the mentions: on a host-injected feature flag plus a live
   // listing, never on env — the add-in gets the group through the same hook.
-  const { isAvailable: canBrowseMcpTools, servers: mcpServers } =
-    useBrowsableMcpServers({ assistantId, chatId });
+  const {
+    isAvailable: canBrowseMcpTools,
+    servers: mcpServers,
+    isListingPending: isMcpListingPending,
+  } = useBrowsableMcpServers({ assistantId, chatId });
+  // The chat's own row says whether changes are off, so its "Read only" mode
+  // shows with the first screen; the listing of servers comes after the start.
+  const mayBrowseMcpTools = canBrowseMcpTools || isMcpListingPending;
   const mcpWriteTools = useChatMcpWriteTools({
     chatId,
-    isAvailable: canBrowseMcpTools,
+    isAvailable: mayBrowseMcpTools,
   });
   const disabledMcpServers = useChatDisabledMcpServers({
     chatId,
@@ -2804,7 +2810,7 @@ export const ChatInput = ({
   // turns changes back on.
   const readOnlyMode = useMemo<ComposerMode | null>(
     () =>
-      canBrowseMcpTools && !mcpWriteTools.enabled
+      mayBrowseMcpTools && !mcpWriteTools.enabled
         ? {
             id: "connectors.read-only",
             label: t({
@@ -2829,7 +2835,7 @@ export const ChatInput = ({
           }
         : null,
     [
-      canBrowseMcpTools,
+      mayBrowseMcpTools,
       composeLocked,
       mcpWriteTools.enabled,
       mcpWriteTools.isSaving,
