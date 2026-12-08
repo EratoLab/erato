@@ -20,7 +20,7 @@ import {
 } from "../themeConfig";
 import themeLookupOrder from "./theme-lookup-order.json";
 
-import type { Env } from "@/app/env";
+import type { Env, ThemeStartConfig } from "@/app/env";
 import type { CustomThemeConfig } from "@/utils/themeUtils";
 
 const mockEnv = env as ReturnType<typeof vi.fn>;
@@ -837,6 +837,7 @@ describe("themeConfig", () => {
 
     describe("with the theme the server put into the page", () => {
       const acmePath = "/public/common/custom-theme/acme/theme.json";
+      const genericPath = "/public/common/custom-theme/theme.json";
       const acmeTheme: CustomThemeConfig = {
         ...mockTheme,
         icons: { status: { info: "./info.svg" } },
@@ -847,6 +848,7 @@ describe("themeConfig", () => {
           createMockEnv({
             themeCustomerName: "acme",
             themeStartConfig: {
+              absent: [],
               path: acmePath,
               json: JSON.stringify(acmeTheme),
             },
@@ -879,7 +881,8 @@ describe("themeConfig", () => {
         mockEnv.mockReturnValue(
           createMockEnv({
             themeStartConfig: {
-              path: "/public/common/custom-theme/theme.json",
+              absent: [],
+              path: genericPath,
               json: JSON.stringify(mockTheme),
             },
           }),
@@ -887,40 +890,101 @@ describe("themeConfig", () => {
 
         const result = await loadResolvedThemeConfig();
 
-        expect(result?.themeConfigPath).toBe(
-          "/public/common/custom-theme/theme.json",
-        );
+        expect(result?.themeConfigPath).toBe(genericPath);
         expect(global.fetch).not.toHaveBeenCalled();
         expect(console.warn).not.toHaveBeenCalled();
+      });
+
+      it("uses the location found past those the server answers 404", async () => {
+        mockEnv.mockReturnValue(
+          createMockEnv({
+            themeCustomerName: "acme",
+            themeStartConfig: {
+              absent: [acmePath],
+              path: genericPath,
+              json: JSON.stringify(mockTheme),
+            },
+          }),
+        );
+
+        const result = await loadResolvedThemeConfig();
+
+        expect(result).toEqual({
+          themeConfig: mockTheme,
+          themeConfigPath: genericPath,
+        });
+        expect(global.fetch).not.toHaveBeenCalled();
+        expect(console.warn).toHaveBeenCalledWith(
+          `Requested theme (customer name "acme") was not found. Loaded "${mockTheme.name}" from the fallback location ${genericPath} instead. Check the theme configuration and that the theme pack is deployed.`,
+        );
+      });
+
+      it("goes straight to the built-in theme when the server has none", async () => {
+        mockEnv.mockReturnValue(
+          createMockEnv({
+            themeStartConfig: { absent: [genericPath], path: null },
+          }),
+        );
+
+        expect(await loadResolvedThemeConfig()).toBeNull();
+        expect(global.fetch).not.toHaveBeenCalled();
+        expect(console.warn).not.toHaveBeenCalled();
+      });
+
+      it("still warns when a requested theme is on none of them", async () => {
+        mockEnv.mockReturnValue(
+          createMockEnv({
+            themeCustomerName: "acme",
+            themeStartConfig: { absent: [acmePath, genericPath], path: null },
+          }),
+        );
+
+        expect(await loadResolvedThemeConfig()).toBeNull();
+        expect(global.fetch).not.toHaveBeenCalled();
+        expect(console.warn).toHaveBeenCalledWith(
+          `Requested theme (customer name "acme") was not found at any location; falling back to the built-in default theme. Tried: ${acmePath}, ${genericPath}`,
+        );
       });
 
       it.each([
         [
           "names another location than the page's first",
           {
-            path: "/public/common/custom-theme/theme.json",
+            absent: [],
+            path: genericPath,
             json: JSON.stringify(mockTheme),
           },
         ],
-        ["cannot be read", { path: acmePath, json: "{" }],
-      ])("fetches as before when it %s", async (_, themeStartConfig) => {
-        mockEnv.mockReturnValue(
-          createMockEnv({ themeCustomerName: "acme", themeStartConfig }),
-        );
-        (global.fetch as ReturnType<typeof vi.fn>).mockResolvedValueOnce({
-          ok: true,
-          json: async () => acmeTheme,
-        });
+        [
+          "walked other locations than the page tries",
+          { absent: ["/elsewhere/theme.json"], path: genericPath, json: "{}" },
+        ],
+        ["cannot be read", { absent: [], path: acmePath, json: "{" }],
+        [
+          "says there is none after fewer locations than the page tries",
+          { absent: [acmePath], path: null },
+        ],
+      ] satisfies [string, ThemeStartConfig][])(
+        "fetches as before when it %s",
+        async (_, themeStartConfig) => {
+          mockEnv.mockReturnValue(
+            createMockEnv({ themeCustomerName: "acme", themeStartConfig }),
+          );
+          (global.fetch as ReturnType<typeof vi.fn>).mockResolvedValueOnce({
+            ok: true,
+            json: async () => acmeTheme,
+          });
 
-        const result = await loadResolvedThemeConfig();
+          const result = await loadResolvedThemeConfig();
 
-        expect(result).toEqual({
-          themeConfig: acmeTheme,
-          themeConfigPath: acmePath,
-        });
-        expect(global.fetch).toHaveBeenCalledWith(acmePath);
-        expect(global.fetch).toHaveBeenCalledTimes(1);
-      });
+          expect(result).toEqual({
+            themeConfig: acmeTheme,
+            themeConfigPath: acmePath,
+          });
+          expect(global.fetch).toHaveBeenCalledWith(acmePath);
+          expect(global.fetch).toHaveBeenCalledTimes(1);
+        },
+      );
 
       it("is not used by a pane that looks in its platform folder first", async () => {
         mockEnv.mockReturnValue(
@@ -929,6 +993,7 @@ describe("themeConfig", () => {
             frontendPublicBasePath: "/public/platform-office-addin",
             themeCustomerName: "acme",
             themeStartConfig: {
+              absent: [],
               path: acmePath,
               json: JSON.stringify(mockTheme),
             },

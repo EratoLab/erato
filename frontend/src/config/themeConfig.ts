@@ -491,16 +491,31 @@ const describeRequestedThemes = (): RequestedTheme[] => {
 };
 
 /**
- * The theme.json the server put into the page, when it is the one the first
- * request below would load. The server sends it only for the web app, and
- * only for the first location (it cannot know what another service would
- * answer for the ones before a fall-back); any other page fetches as before.
+ * What the server put into the page about the walk below: the theme.json it
+ * would load (`path`, `themeConfig`), or "none" when every location would be
+ * answered 404. Taken only when the server walked these very locations: it
+ * sends this for the web app alone, and only when it answers each location up
+ * to the one it found itself (another service may answer the others). Any
+ * other page, or a walk the server could not vouch for, fetches as before.
  */
-const startThemeConfig = (firstPath: string | undefined) => {
+const startTheme = (
+  pathsToTry: string[],
+): { path: string; themeConfig: CustomThemeConfig } | "none" | null => {
   const given = env().themeStartConfig;
-  if (!given || given.path !== firstPath) return null;
+  if (!given) return null;
+  const walked =
+    given.path === null ? given.absent : [...given.absent, given.path];
+  // "None" must cover every location; a theme found ends the walk early.
+  const sameWalk =
+    (given.path !== null || walked.length === pathsToTry.length) &&
+    walked.every((path, index) => path === pathsToTry[index]);
+  if (!sameWalk) return null;
+  if (given.path === null) return "none";
   try {
-    return JSON.parse(given.json) as CustomThemeConfig;
+    return {
+      path: given.path,
+      themeConfig: JSON.parse(given.json) as CustomThemeConfig,
+    };
   } catch {
     return null;
   }
@@ -537,10 +552,10 @@ export async function loadResolvedThemeConfig(
       };
     };
 
-    const given = startThemeConfig(pathsToTry[0]);
-    if (given) return loaded(given, pathsToTry[0]);
+    const given = startTheme(pathsToTry);
+    if (given && given !== "none") return loaded(given.themeConfig, given.path);
 
-    for (const path of pathsToTry) {
+    for (const path of given === "none" ? [] : pathsToTry) {
       try {
         const response = await fetch(path);
         if (response.ok) {
