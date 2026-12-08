@@ -85,7 +85,7 @@ export function registerPowerPointClientTools({
     [
       POWERPOINT_READ_PRESENTATION_TOOL,
       support.slides,
-      (input) => readPowerPointPresentation(support, input),
+      (input, context) => readPowerPointPresentation(support, input, context),
     ],
     [
       POWERPOINT_READ_SLIDE_TOOL,

@@ -127,7 +127,11 @@ interface SlideRef {
 export interface DeckFileReader {
   key: string;
   read(zip: OfficeZip, list: PptxSlideEntry[]): Promise<unknown>;
-  header?(value: unknown): string | null;
+  /** `common` the footer and date the header names as on most slides. */
+  header?(
+    value: unknown,
+    common: { footer: string | null; date: string | null },
+  ): string | null;
 }
 
 export interface DeckSnapshot {
@@ -671,7 +675,7 @@ function finish(
     common: render.common,
     extraLines: (input.readers ?? []).flatMap((reader) => {
       if (!reader.header || !parts.extras.has(reader.key)) return [];
-      const line = reader.header(parts.extras.get(reader.key));
+      const line = reader.header(parts.extras.get(reader.key), render.common);
       return line ? [line] : [];
     }),
     profile,
@@ -950,6 +954,29 @@ function hold(snapshot: DeckSnapshot): void {
 /** Drops the held snapshot if it is `key`: a read that overlapped a write must not be served again. */
 export function forgetDeckSnapshot(key: string): void {
   if (cached?.key === key) cached = null;
+}
+
+/**
+ * What file reader `key` gave the snapshot held for this request, while it holds (the same request,
+ * presentation and PowerPoint, no apply since): another read of the request takes it rather than
+ * reading the file again. Undefined otherwise, or where the reader gave nothing.
+ */
+export function heldDeckFileValue(
+  support: PowerPointReadSupport,
+  messageId: string | null,
+  key: string,
+): unknown {
+  const held = cached;
+  if (
+    !held ||
+    messageId === null ||
+    held.messageId !== messageId ||
+    held.support !== support ||
+    held.identity !== currentPowerPointIdentity() ||
+    held.version !== deckVersion()
+  )
+    return undefined;
+  return held.extras.get(key);
 }
 
 export interface DeckSnapshotResult {

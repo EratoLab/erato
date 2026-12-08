@@ -6,7 +6,7 @@ import {
   getDeckSnapshot,
 } from "./powerpointDeckSnapshot";
 import { deckVersion, deckWriting } from "./powerpointDeckVersion";
-import { invalid } from "./powerpointReads";
+import { deckFootersReader, invalid } from "./powerpointReads";
 import { powerpointErrorText } from "./powerpointRun";
 import { jsonBytes } from "./powerpointShapeRead";
 
@@ -34,8 +34,8 @@ const OVERLAPPED =
 const overlapped = (snapshot: DeckSnapshot) =>
   deckWriting() || deckVersion() !== snapshot.version;
 
-/** File readers that add to the deck read, e.g. the footers a deck declares. */
-const readers: DeckFileReader[] = [];
+/** File readers that add to the deck read: the footers a deck declares. */
+const readers: DeckFileReader[] = [deckFootersReader];
 
 /** Waits while the pane writes to the presentation; false when it still does, or the call stopped. */
 async function waitForWrites(signal?: AbortSignal): Promise<boolean> {
