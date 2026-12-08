@@ -1,3 +1,4 @@
+import { decodeDeckText } from "./powerpointDeckText";
 import { powerpointLimit } from "./powerpointLimits";
 import { TOP_INDENT_LEVEL } from "./powerpointShapeRead";
 import {
@@ -633,7 +634,12 @@ class Issues {
   }
 }
 
-/** A table cell's text: paragraphs go with \n; no other breaks. */
+const DECK_LINE_BREAK = "<br> in powerpoint_read_deck shows one";
+
+/**
+ * A table cell's text: paragraphs go with \n, or with <br> as powerpoint_read_deck shows a cell's
+ * paragraphs; no other breaks.
+ */
 function cellText(
   value: unknown,
   path: string,
@@ -643,7 +649,9 @@ function cellText(
     issues.add(path, "invalid", "Cell text must be a string.");
     return undefined;
   }
-  if (/[\r\v\u2028\u2029]/.test(value)) {
+  // Text copied from the deck read loses its escapes, and its <br> separates paragraphs.
+  const text = decodeDeckText(value, "\n").text;
+  if (/[\r\v\u2028\u2029]/.test(text)) {
     issues.add(
       path,
       "line_break",
@@ -651,7 +659,7 @@ function cellText(
     );
     return undefined;
   }
-  return value;
+  return text;
 }
 
 function newText(
@@ -664,7 +672,18 @@ function newText(
     issues.add(path, "invalid", `${what} must be a string.`);
     return undefined;
   }
-  if (LINE_BREAK.test(value)) {
+  // Text copied from the deck read loses its escapes.
+  const decoded = decodeDeckText(value);
+  if (decoded.breaks > 0) {
+    issues.add(
+      path,
+      "line_break",
+      `${what} must not contain line breaks (${DECK_LINE_BREAK}). Change one paragraph at a time.`,
+    );
+    return undefined;
+  }
+  const text = decoded.text;
+  if (LINE_BREAK.test(text)) {
     issues.add(
       path,
       "line_break",
@@ -672,7 +691,7 @@ function newText(
     );
     return undefined;
   }
-  return value;
+  return text;
 }
 
 function paragraphs(
@@ -755,6 +774,8 @@ function field(
         issues.add(path, "invalid", "find must not be empty.");
         return undefined;
       }
+      // Kept as given: the shape's text is matched as it is first, then as the deck read shows it.
+      if (typeof value === "string" && !LINE_BREAK.test(value)) return value;
       return newText(value, path, issues, "find");
     case "old":
       if (typeof value === "string") return value;

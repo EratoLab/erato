@@ -242,11 +242,19 @@ const contentType = (p: Pending) => p.out.holds ?? p.out.type;
  * be loaded and synced. Each step is one batch for all shapes, and groups are read level by level,
  * so the number of syncs does not grow with the number of shapes.
  */
+export interface ShapeReadOptions {
+  /** Filled with each shape's raw text as the host returned it, paragraph breaks included. */
+  raws?: Map<PowerPointShapeOut, string>;
+  /** False skips paragraph levels and bullets even where the host reads them. */
+  formats?: boolean;
+}
+
 export async function readShapeContent(
   context: PowerPoint.RequestContext,
   shapes: readonly PowerPoint.Shape[],
   support: PowerPointReadSupport,
   depth = 0,
+  options: ShapeReadOptions = {},
 ): Promise<PowerPointShapeOut[]> {
   const pending: Pending[] = shapes.map((proxy) => ({
     proxy,
@@ -267,9 +275,10 @@ export async function readShapeContent(
     });
   }
 
-  await readTexts(context, pending, support);
+  await readTexts(context, pending, support, options.raws);
   await readTables(context, pending, support);
-  if (support.bulletLevels) await readParagraphs(context, pending);
+  if (support.bulletLevels && options.formats !== false)
+    await readParagraphs(context, pending);
 
   for (const p of pending) {
     const opaque = OPAQUE_CONTENT[contentType(p)];
@@ -278,7 +287,7 @@ export async function readShapeContent(
       markUnread(p.out, UNDESCRIBED_UNREAD);
   }
 
-  await readGroups(context, pending, support, depth);
+  await readGroups(context, pending, support, depth, options);
   return pending.map((p) => p.out);
 }
 
@@ -286,6 +295,7 @@ async function readTexts(
   context: PowerPoint.RequestContext,
   pending: readonly Pending[],
   support: PowerPointReadSupport,
+  raws?: Map<PowerPointShapeOut, string>,
 ) {
   const safe = support.safeTextFrame;
   let candidates = pending.filter((p) =>
@@ -319,6 +329,7 @@ async function readTexts(
     if (raw) {
       p.raw = raw;
       p.out.text = capText(normalizePowerPointText(raw));
+      raws?.set(p.out, raw);
     }
   });
 }
@@ -421,6 +432,7 @@ async function readGroups(
   pending: readonly Pending[],
   support: PowerPointReadSupport,
   depth: number,
+  options: ShapeReadOptions,
 ) {
   const groups = pending.filter((p) => p.out.type === "Group");
   if (!support.groups) {
@@ -450,7 +462,13 @@ async function readGroups(
       children.push(child);
     }
   });
-  const read = await readShapeContent(context, children, support, depth + 1);
+  const read = await readShapeContent(
+    context,
+    children,
+    support,
+    depth + 1,
+    options,
+  );
   const byOwner = new Map<Pending, PowerPointShapeOut[]>();
   read.forEach((child, i) => {
     const list = byOwner.get(owners[i]) ?? [];
@@ -524,10 +542,14 @@ async function readParagraphs(
         : undefined,
     });
   });
-  const formatOf = new Map<string, (typeof formats)[number]>();
-  items.forEach(({ p, span }, i) =>
-    formatOf.set(`${p.out.id}:${span.start}`, formats[i]),
-  );
+  // By shape object, never by id: the shapes of several slides are read together, and ids repeat
+  // across slides.
+  const formatOf = new Map<Pending, Map<number, (typeof formats)[number]>>();
+  items.forEach(({ p, span }, i) => {
+    const own = formatOf.get(p) ?? new Map();
+    own.set(span.start, formats[i]);
+    formatOf.set(p, own);
+  });
 
   for (const p of pending) {
     if (!p.raw) continue;
@@ -537,7 +559,7 @@ async function readParagraphs(
         p.raw!.slice(span.start, span.start + span.length),
       );
       if (index >= MAX_PARAGRAPHS_PER_SHAPE) return { text };
-      const format = formatOf.get(`${p.out.id}:${span.start}`);
+      const format = formatOf.get(p)?.get(span.start);
       if (format === undefined || failed(format))
         return { text, level: TOP_INDENT_LEVEL };
       return {

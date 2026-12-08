@@ -318,6 +318,7 @@ describe("PowerPoint composer", () => {
   it("registers no selection read on PowerPointApi 1.4", () => {
     renderInput("1.4");
     expect([...mocks.available.keys()]).toEqual([
+      "powerpoint_read_deck",
       "powerpoint_read_presentation",
       "powerpoint_read_slide",
       "powerpoint_read_layouts",

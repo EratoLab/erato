@@ -4,6 +4,7 @@ import {
 } from "@erato/frontend/word-review";
 
 import { wordCommentAnchorText } from "./wordCommentPackage";
+import { hash53 } from "../../utils/hash53";
 
 import type {
   WordCommentEntryRecord,
@@ -127,24 +128,6 @@ export function wordCommentRefRegistry(
 /** What a pane teardown or reload does: every ref is forgotten and comes back by derivation. */
 export function forgetWordCommentRefs(): void {
   registries.clear();
-}
-
-/** cyrb53: a 53-bit string hash, so refs spread evenly over the ref space. */
-function hash53(text: string, seed: number): number {
-  let h1 = 0xdeadbeef ^ seed;
-  let h2 = 0x41c6ce57 ^ seed;
-  for (let i = 0; i < text.length; i += 1) {
-    const code = text.charCodeAt(i);
-    h1 = Math.imul(h1 ^ code, 2654435761);
-    h2 = Math.imul(h2 ^ code, 1597334677);
-  }
-  h1 =
-    Math.imul(h1 ^ (h1 >>> 16), 2246822507) ^
-    Math.imul(h2 ^ (h2 >>> 13), 3266489909);
-  h2 =
-    Math.imul(h2 ^ (h2 >>> 16), 2246822507) ^
-    Math.imul(h1 ^ (h1 >>> 13), 3266489909);
-  return 4294967296 * (2097151 & h2) + (h1 >>> 0);
 }
 
 const refOfNumber = (n: number) => `t${n.toString(36).padStart(2, "0")}`;

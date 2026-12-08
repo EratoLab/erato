@@ -73,8 +73,27 @@ export function sp(
   return `<p:sp><p:nvSpPr><p:cNvPr id="${id}" name="${options.name ?? `Shape ${id}`}"${options.hidden ? ' hidden="1"' : ""}/><p:cNvSpPr${options.textBox ? ' txBox="1"' : ""}/>${ph}</p:nvSpPr><p:spPr>${xfrm(box)}</p:spPr>${text ? txBody(text) : ""}</p:sp>`;
 }
 
-export function pic(id: string, box: Box, name = `Picture ${id}`) {
-  return `<p:pic><p:nvPicPr><p:cNvPr id="${id}" name="${name}"/><p:cNvPicPr/><p:nvPr/></p:nvPicPr><p:blipFill/><p:spPr>${xfrm(box)}</p:spPr></p:pic>`;
+export function pic(
+  id: string,
+  box: Box,
+  name = `Picture ${id}`,
+  {
+    placeholder,
+    media,
+  }: {
+    /** A placeholder type, e.g. "chart" for a picture pasted into a chart placeholder. */
+    placeholder?: string;
+    media?: "video" | "audio";
+  } = {},
+) {
+  const nvPr = `${placeholder ? `<p:ph type="${placeholder}" idx="1"/>` : ""}${
+    media === "video"
+      ? `<a:videoFile r:link="rIdMedia"/>`
+      : media === "audio"
+        ? `<a:audioFile r:link="rIdMedia"/>`
+        : ""
+  }`;
+  return `<p:pic><p:nvPicPr><p:cNvPr id="${id}" name="${escape(name)}"/><p:cNvPicPr/>${nvPr ? `<p:nvPr>${nvPr}</p:nvPr>` : "<p:nvPr/>"}</p:nvPicPr><p:blipFill/><p:spPr>${xfrm(box)}</p:spPr></p:pic>`;
 }
 
 /** A placeholder as layouts write it: type and idx, and no position where it takes the master's. */
@@ -192,9 +211,17 @@ export interface ChartSpec {
   kind?: string;
   title?: string;
   categories: string[];
-  series: { name: string; values: (number | null)[] }[];
+  series: { name: string; values: (number | null)[]; format?: string }[];
   /** Leave the value cache out, as a chart linked to a missing workbook can. */
   noCache?: boolean;
+  axisTitles?: { category?: string; value?: string };
+  /** A bar chart drawn sideways: categories on the left, values along the bottom. */
+  horizontal?: boolean;
+  /**
+   * c:externalData naming relationship rIdWb; FixtureSlide.chartLinks says whether its workbook is
+   * embedded or outside the file.
+   */
+  workbook?: boolean;
 }
 
 export function chartXml(spec: ChartSpec) {
@@ -211,15 +238,26 @@ export function chartXml(spec: ChartSpec) {
         .join("");
       const val = spec.noCache
         ? `<c:val><c:numRef><c:f>Sheet1!$B$2</c:f></c:numRef></c:val>`
-        : `<c:val><c:numRef><c:f>Sheet1!$B$2</c:f><c:numCache><c:formatCode>General</c:formatCode><c:ptCount val="${s.values.length}"/>${points}</c:numCache></c:numRef></c:val>`;
+        : `<c:val><c:numRef><c:f>Sheet1!$B$2</c:f><c:numCache><c:formatCode>${escape(s.format ?? "General")}</c:formatCode><c:ptCount val="${s.values.length}"/>${points}</c:numCache></c:numRef></c:val>`;
       return `<c:ser><c:idx val="${i}"/><c:order val="${i}"/><c:tx><c:strRef><c:f>Sheet1!$B$1</c:f><c:strCache><c:ptCount val="1"/><c:pt idx="0"><c:v>${escape(s.name)}</c:v></c:pt></c:strCache></c:strRef></c:tx>${cats}${val}</c:ser>`;
     })
     .join("");
-  const barDir = kind === "barChart" ? `<c:barDir val="col"/>` : "";
+  const barDir =
+    kind === "barChart"
+      ? `<c:barDir val="${spec.horizontal ? "bar" : "col"}"/>`
+      : "";
   const title = spec.title
     ? `<c:title><c:tx><c:rich><a:bodyPr/><a:p><a:r><a:t>${escape(spec.title)}</a:t></a:r></a:p></c:rich></c:tx></c:title><c:autoTitleDeleted val="0"/>`
     : `<c:autoTitleDeleted val="1"/>`;
-  return `<c:chartSpace xmlns:c="${NS.c}" xmlns:a="${NS.a}" xmlns:r="${NS.r}"><c:chart>${title}<c:plotArea><c:layout/><c:${kind}>${barDir}${series}</c:${kind}></c:plotArea></c:chart></c:chartSpace>`;
+  const axisTitle = (text?: string) =>
+    text
+      ? `<c:title><c:tx><c:rich><a:bodyPr/><a:p><a:r><a:t>${escape(text)}</a:t></a:r></a:p></c:rich></c:tx></c:title>`
+      : "";
+  const axes = spec.axisTitles
+    ? `<c:catAx><c:axId val="1"/><c:axPos val="${spec.horizontal ? "l" : "b"}"/>${axisTitle(spec.axisTitles.category)}</c:catAx><c:valAx><c:axId val="2"/><c:axPos val="${spec.horizontal ? "b" : "l"}"/>${axisTitle(spec.axisTitles.value)}</c:valAx>`
+    : "";
+  const workbook = spec.workbook ? `<c:externalData r:id="rIdWb"/>` : "";
+  return `<c:chartSpace xmlns:c="${NS.c}" xmlns:a="${NS.a}" xmlns:r="${NS.r}"><c:chart>${title}<c:plotArea><c:layout/><c:${kind}>${barDir}${series}</c:${kind}>${axes}</c:plotArea></c:chart>${workbook}</c:chartSpace>`;
 }
 
 export interface SmartArtNode {
@@ -264,6 +302,8 @@ export interface FixtureSlide {
   dropParts?: string[];
   /** The sldLayoutId of the layout the slide names. */
   layout?: number;
+  /** By chart relationship id: where the chart's workbook (rIdWb) is. */
+  chartLinks?: Record<string, "external" | "embedded">;
 }
 
 export interface ThemeSpec {
@@ -334,11 +374,17 @@ export function buildPptx(
     mediaBytes = 0,
     masters = [],
     slideSize,
+    sections,
+    stored = false,
   }: {
     mediaBytes?: number;
     masters?: FixtureMaster[];
     /** Points. */
     slideSize?: { width: number; height: number };
+    /** Written as PowerPoint 2010's p14:sectionLst in presentation.xml. */
+    sections?: { name: string; sldIds: number[] }[];
+    /** Parts stored without compression, so reading them needs no inflate outside fake timers. */
+    stored?: boolean;
   } = {},
 ): Uint8Array {
   const zip = CFB.utils.cfb_new();
@@ -391,7 +437,18 @@ export function buildPptx(
       .map((slide, i) => `<p:sldId id="${slide.sldId}" r:id="rId${i + 1}"/>`)
       .join(
         "",
-      )}</p:sldIdLst>${slideSize ? `<p:sldSz cx="${slideSize.width * EMU}" cy="${slideSize.height * EMU}"/>` : ""}</p:presentation>`,
+      )}</p:sldIdLst>${slideSize ? `<p:sldSz cx="${slideSize.width * EMU}" cy="${slideSize.height * EMU}"/>` : ""}${
+      sections
+        ? `<p:extLst><p:ext uri="{521415D9-36F7-43E2-AB2F-B90AF26B5E84}"><p14:sectionLst xmlns:p14="http://schemas.microsoft.com/office/powerpoint/2010/main">${sections
+            .map(
+              (section) =>
+                `<p14:section name="${escape(section.name)}" id="{${section.name.length}}"><p14:sldIdLst>${section.sldIds
+                  .map((id) => `<p14:sldId id="${id}"/>`)
+                  .join("")}</p14:sldIdLst></p14:section>`,
+            )
+            .join("")}</p14:sectionLst></p:ext></p:extLst>`
+        : ""
+    }</p:presentation>`,
   );
   add(
     "ppt/_rels/presentation.xml.rels",
@@ -488,6 +545,12 @@ export function buildPptx(
       });
       if (!slide.dropParts?.includes(relId))
         add(`ppt/charts/chart${chartCount}.xml`, xml);
+      const link = slide.chartLinks?.[relId];
+      if (link)
+        add(
+          `ppt/charts/_rels/chart${chartCount}.xml.rels`,
+          `<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rIdWb" Type="${REL}/${link === "external" ? "oleObject" : "package"}" Target="${link === "external" ? "file:///C:/Fictive/Workbook.xlsx" : "../embeddings/Workbook1.xlsx"}"${link === "external" ? ' TargetMode="External"' : ""}/></Relationships>`,
+        );
     }
     for (const [relId, xml] of Object.entries(slide.smartArt ?? {})) {
       dataCount += 1;
@@ -509,7 +572,7 @@ export function buildPptx(
     CFB.write(zip, {
       type: "array",
       fileType: "zip",
-      compression: true,
+      compression: !stored,
     }) as number[],
   );
 }

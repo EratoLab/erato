@@ -20,6 +20,7 @@ import {
   powerpointRecovery,
 } from "./powerpointChanges";
 import { noDeckFooters, readDeckFooters } from "./powerpointDeckFooters";
+import { deckReadSlideIds } from "./powerpointDeckVersion";
 import { planDeckEvenOut } from "./powerpointEvenOut";
 import { currentPowerPointPresentationName } from "./powerpointFacet";
 import { POWERPOINT_FILE_LIMITS, withPresentationFile } from "./powerpointFile";
@@ -29,6 +30,7 @@ import { powerpointEvenOut } from "./powerpointLimits";
 import { layoutTwin, readPptxLayouts } from "./powerpointPackage";
 import {
   checkRoundTrips,
+  expandShortSlideIds,
   isRoundTripDraft,
   resolveReplacedSlides,
 } from "./powerpointRoundTrip";
@@ -398,13 +400,32 @@ export function createPowerPointSubmissionExecutor({
     let deck: DeckState;
     try {
       // An id read before a round trip replaced its slide names the copy now.
-      const named = [...changes, ...flagInputs].flatMap((item) =>
+      let named = [...changes, ...flagInputs].flatMap((item) =>
         (["slideId", "afterSlideId"] as const).flatMap((key) => {
           const value = (item as Record<string, unknown>)[key];
           return typeof value === "string" ? [value] : [];
         }),
       );
       deck = await readDeckState(titled);
+      // The deck read's short ids ("256") name the slide it showed, else the one whose id starts
+      // "256#"; drafts, cards and results carry the full id.
+      const short = expandShortSlideIds(
+        named,
+        deck.slides.map((slide) => slide.id),
+        deckReadSlideIds(identity()),
+      );
+      if (short.size > 0) {
+        changes = withCurrentIds(changes, short);
+        flagInputs = withCurrentIds(flagInputs, short);
+        named = named.map((id) => short.get(id) ?? id);
+        let retitle = false;
+        for (const [from, to] of short)
+          if (titled.has(from)) {
+            titled.add(to);
+            retitle = true;
+          }
+        if (retitle) deck = await readDeckState(titled);
+      }
       const present = new Set(deck.slides.map((slide) => slide.id));
       const gone = named.filter(
         (id) => id !== "start" && id !== "end" && !present.has(id),
