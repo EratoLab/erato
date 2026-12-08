@@ -1,4 +1,3 @@
-import { heldDeckFileValue } from "./powerpointDeckSnapshot";
 import { quotedDeckText } from "./powerpointDeckText";
 import {
   POWERPOINT_FILE_LIMITS,
@@ -14,6 +13,7 @@ import {
   withFileContent,
 } from "./powerpointFileContent";
 import { deckDateOut, deckFooterOut, footerKey } from "./powerpointFooterRule";
+import { heldDeckFileValue } from "./powerpointHeldDeckFile";
 import { officeFileId } from "./powerpointPackage";
 import { liveSlide } from "./powerpointRoundTrip";
 import { powerpointErrorText, runPowerPoint } from "./powerpointRun";

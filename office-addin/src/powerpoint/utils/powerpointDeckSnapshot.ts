@@ -17,6 +17,7 @@ import {
   withPresentationFile,
 } from "./powerpointFile";
 import { FILE_UNMODELED, fileMismatch } from "./powerpointFileContent";
+import { holdDeckFile } from "./powerpointHeldDeckFile";
 import {
   missingSlideParts,
   pptxShapesById,
@@ -939,12 +940,24 @@ let builds = 0;
 
 export function forgetDeckSnapshotForTests(): void {
   cached = null;
+  holdDeckFile(null);
   queue = Promise.resolve();
 }
 
-/** Keeps `snapshot` for the request's later calls; the write path resolves its short ids by it. */
+/**
+ * Keeps `snapshot` for the request's later calls; the write path resolves its short ids by it, and
+ * the overview takes what its file readers gave.
+ */
 function hold(snapshot: DeckSnapshot): void {
   cached = snapshot;
+  holdDeckFile({
+    messageId: snapshot.messageId,
+    support: snapshot.support,
+    values: snapshot.extras,
+    current: () =>
+      snapshot.identity === currentPowerPointIdentity() &&
+      snapshot.version === deckVersion(),
+  });
   noteDeckReadSlides(
     snapshot.identity,
     snapshot.order.map((ref) => ref.id),
@@ -953,30 +966,9 @@ function hold(snapshot: DeckSnapshot): void {
 
 /** Drops the held snapshot if it is `key`: a read that overlapped a write must not be served again. */
 export function forgetDeckSnapshot(key: string): void {
-  if (cached?.key === key) cached = null;
-}
-
-/**
- * What file reader `key` gave the snapshot held for this request, while it holds (the same request,
- * presentation and PowerPoint, no apply since): another read of the request takes it rather than
- * reading the file again. Undefined otherwise, or where the reader gave nothing.
- */
-export function heldDeckFileValue(
-  support: PowerPointReadSupport,
-  messageId: string | null,
-  key: string,
-): unknown {
-  const held = cached;
-  if (
-    !held ||
-    messageId === null ||
-    held.messageId !== messageId ||
-    held.support !== support ||
-    held.identity !== currentPowerPointIdentity() ||
-    held.version !== deckVersion()
-  )
-    return undefined;
-  return held.extras.get(key);
+  if (cached?.key !== key) return;
+  cached = null;
+  holdDeckFile(null);
 }
 
 export interface DeckSnapshotResult {
