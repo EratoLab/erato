@@ -8,7 +8,7 @@ use axum::response::Response;
 /// cache. Resource facts are loaded lazily by authorization, without a global
 /// freshness barrier.
 pub(crate) async fn policy_engine_middleware(
-    State(app_state): State<AppState>,
+    State(app_state): State<std::sync::Arc<AppState>>,
     mut req: Request,
     next: Next,
 ) -> Result<Response, StatusCode> {

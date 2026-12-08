@@ -355,7 +355,7 @@ async fn the_sandbox_page_is_served_on_an_enabled_sandbox_origin_host_only(pool:
         let setup = setup(pool.clone(), "stateless", enabled).await;
         let app: Router = Router::new().fallback(|| async { "served" }).layer(
             axum::middleware::from_fn_with_state(
-                setup.state.clone(),
+                std::sync::Arc::new(setup.state.clone()),
                 erato::server::mcp_apps_sandbox_page::on_sandbox_hosts_only,
             ),
         );
