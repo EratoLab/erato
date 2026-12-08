@@ -28,6 +28,11 @@ export interface MessageControlsContext {
   isSharedDialog?: boolean;
   /** Whether the current user can edit messages in this chat (coarse chat-level permission) */
   canEdit?: boolean;
+  /**
+   * Whether a send can go out now: the models and the tools it names are in.
+   * Regenerate waits for it; unspecified means it can.
+   */
+  canSend?: boolean;
 }
 
 /**

@@ -203,7 +203,11 @@ const MessageEditorRow = ({
       onSubmit={(content, inputFileIds) =>
         messageEdit.submitEdit(messageId, content, inputFileIds)
       }
-      isSubmitBlocked={isTokenLimitExceeded || messageEdit.isStreaming === true}
+      isSubmitBlocked={
+        isTokenLimitExceeded ||
+        messageEdit.isStreaming === true ||
+        messageEdit.isSendWaiting === true
+      }
       initialFiles={messageFiles}
       onFilePreview={onFilePreview}
       isActionFacetAvailable={messageEdit.isActionFacetAvailable}
