@@ -308,7 +308,7 @@ async fn records_to_response(
     let config = &app_state.config.assistant_hub;
     let (available_models, editable_sources) = match app_state
         .global_policy_engine
-        .request_engine(&app_state.db, &app_state.config)
+        .request_engine(&app_state.db, app_state.config.arc())
         .await
     {
         Ok(policy) => {

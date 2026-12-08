@@ -66,9 +66,9 @@ impl GlobalPolicyEngine {
     pub async fn request_engine(
         &self,
         db: &DatabaseConnection,
-        config: &AppConfig,
+        config: &Arc<AppConfig>,
     ) -> Result<PolicyEngine, Report> {
-        self.engine.for_request(db, config).await
+        self.engine.for_request_shared(db, config).await
     }
 
     /// Create a request context without resource database queries
@@ -80,7 +80,7 @@ impl GlobalPolicyEngine {
         config: &AppConfig,
         _time_threshold: Duration,
     ) -> Result<PolicyEngine, Report> {
-        self.request_engine(db, config).await
+        self.engine.for_request(db, config).await
     }
 
     /// Initialize configuration for non-request callers.
