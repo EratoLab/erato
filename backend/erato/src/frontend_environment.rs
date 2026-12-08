@@ -240,7 +240,38 @@ impl FrontendRegistry {
             })
             .collect()
     }
+
+    /// The `theme.json` the web app asks for first, exactly as this server
+    /// answers that URL, so the page need not ask (`THEME_START_CONFIG`).
+    /// `{ path, json }`: `json` is the file's text, which the page parses as
+    /// it would parse the answer. Only for a first candidate this server
+    /// serves and has: anything else (a theme another service serves, a
+    /// missing file, `THEME_CONFIG_PATH`) leaves the page asking as before.
+    fn start_theme(&self, now: tokio::time::Instant) -> Option<Value> {
+        let path = self
+            .branding
+            .web_theme_json_candidates()?
+            .into_iter()
+            .next()?;
+        let candidates = self.branding.served_candidates(&path)?;
+        let asset = self
+            .assets
+            .load(&path, None, now, || Ok((candidates?, true)))
+            .ok()??;
+        if asset.bytes.len() > START_THEME_MAX_BYTES {
+            return None;
+        }
+        let text = std::str::from_utf8(&asset.bytes).ok()?;
+        // `Response.json()` skips a byte order mark; `JSON.parse` does not.
+        let text = text.strip_prefix('\u{feff}').unwrap_or(text);
+        serde_json::from_str::<serde::de::IgnoredAny>(text).ok()?;
+        Some(serde_json::json!({ "path": path, "json": text }))
+    }
 }
+
+/// A larger `theme.json` (embedded images) stays a request of its own rather
+/// than weigh on every page; themes are about 8 KB.
+const START_THEME_MAX_BYTES: usize = 64 * 1024;
 
 /// `voice_command_words` are the lists built at startup, whose checked
 /// confirmation phrases the web app shows.
@@ -1893,6 +1924,19 @@ pub mod axum {
                 ),
             );
             drop(reloadable);
+            // The web app only: the add-in panes look in their own platform
+            // folder first, and the desktop app's windows load a package.
+            if frontend.mount_path == MAIN_FRONTEND_MOUNT_PATH {
+                let registry = frontend_registry.clone();
+                let now = tokio::time::Instant::now();
+                if let Ok(Some(theme)) =
+                    tokio::task::spawn_blocking(move || registry.start_theme(now)).await
+                {
+                    frontend_environment
+                        .additional_environment
+                        .insert("THEME_START_CONFIG".into(), theme);
+                }
+            }
             if let Some(base) = frontend_environment
                 .additional_environment
                 .get(FRONTEND_ENV_KEY_FAVICON_PATH)
@@ -4195,6 +4239,74 @@ mod tests {
             header(&response, "cache-control"),
             Some("no-cache, no-store, must-revalidate, private")
         );
+    }
+
+    /// The `THEME_START_CONFIG` value a served page carries, if any.
+    fn start_theme_of(page: &[u8]) -> Option<Value> {
+        let page = String::from_utf8(page.to_vec()).unwrap();
+        let line = page
+            .lines()
+            .find_map(|line| line.strip_prefix("window.THEME_START_CONFIG = "))?;
+        Some(serde_json::from_str(line.strip_suffix(';').unwrap()).unwrap())
+    }
+
+    #[tokio::test]
+    async fn the_web_page_carries_the_theme_it_would_ask_for_and_the_panes_do_not() {
+        const THEME_URL: &str = "/public/common/custom-theme/acme/theme.json";
+        let fixture = FileServingFixture::new();
+        // `<` must not end the script; the page reads the same text.
+        let text =
+            "\u{feff}{\"name\":\"Acme</script>\",\"icons\":{\"status\":{\"ok\":\"./ok.svg\"}}}";
+        std::fs::write(fixture.web.join("custom-theme/acme/theme.json"), text).unwrap();
+
+        let (_, page) = fixture.get("/", &[]).await;
+        let theme = start_theme_of(&page).expect("web page carries the theme");
+        assert_eq!(theme["path"], THEME_URL);
+        let (response, served) = fixture.get(THEME_URL, &[]).await;
+        assert_eq!(response.status(), 200);
+        assert_eq!(
+            theme["json"].as_str().unwrap().as_bytes(),
+            &served[3..],
+            "the text the page would have fetched, without the byte order mark"
+        );
+        assert!(!String::from_utf8(page).unwrap().contains("Acme</script>"));
+
+        for pane in ["/public/platform-office-addin/", "/office-addin/"] {
+            let (response, page) = fixture.get(pane, &[]).await;
+            if response.status() == 200 {
+                assert_eq!(start_theme_of(&page), None, "{pane}");
+            }
+        }
+    }
+
+    #[tokio::test]
+    async fn a_theme_the_server_cannot_vouch_for_is_left_to_the_page() {
+        // The selected theme is missing here, perhaps served by another
+        // service: the generic theme the server has must not stand in for it.
+        let fixture = FileServingFixture::new();
+        std::fs::remove_file(fixture.web.join("custom-theme/acme/theme.json")).unwrap();
+        std::fs::create_dir_all(fixture.web.join("custom-theme")).unwrap();
+        std::fs::write(
+            fixture.web.join("custom-theme/theme.json"),
+            r#"{"name":"Generic"}"#,
+        )
+        .unwrap();
+        let (_, page) = fixture.get("/", &[]).await;
+        assert_eq!(start_theme_of(&page), None);
+
+        for text in ["{\"name\":", &format!("\"{}\"", "a".repeat(70 * 1024))] {
+            let fixture = FileServingFixture::new();
+            std::fs::write(fixture.web.join("custom-theme/acme/theme.json"), text).unwrap();
+            let (_, page) = fixture.get("/", &[]).await;
+            assert_eq!(start_theme_of(&page), None, "{}", &text[..8]);
+        }
+
+        // THEME_CONFIG_PATH may name a file served from anywhere.
+        let fixture = FileServingFixture::with_settings(serde_json::json!({
+            "additional_environment": { "THEME_CONFIG_PATH": "/brand/theme.json" }
+        }));
+        let (_, page) = fixture.get("/", &[]).await;
+        assert_eq!(start_theme_of(&page), None);
     }
 
     #[tokio::test]
