@@ -5,8 +5,8 @@ use eyre::Result;
 use futures::Stream;
 use genai::chat::ChatRole as GenAiChatRole;
 use genai::chat::MessageContent as GenAiMessageContent;
+use genai::chat::{CacheControl, ChatOptions, ChatRequest, ReasoningEffort, Verbosity};
 use genai::chat::{ChatMessage, ToolCall, ToolResponse};
-use genai::chat::{ChatOptions, ChatRequest, ReasoningEffort, Verbosity};
 use genai::chat::{ChatResponse, ChatStreamEvent};
 use serde_json::{Value as JsonValue, json};
 use std::pin::Pin;
@@ -412,6 +412,22 @@ pub fn build_chat_options_for_completion(
     apply_model_settings(options, model_settings, model_capabilities)
 }
 
+/// Options for the model calls of a chat answer. Each call of an answer
+/// repeats the previous call's input and adds to its end, so these calls ask
+/// for prompt caching. Without that intent, genai opts OpenAI GPT-5.6 and
+/// later out of caching altogether (`prompt_cache_options.mode = "explicit"`
+/// with no breakpoint); with it, OpenAI's automatic caching applies.
+/// `Ephemeral5m` adds no field to requests for older OpenAI models or
+/// OpenAI-compatible endpoints. One-shot calls keep the completion options:
+/// on GPT-5.6 and later a cache write costs 1.25 times the input price.
+pub fn build_chat_options_for_answer(
+    model_settings: &ModelSettings,
+    model_capabilities: &ModelCapabilities,
+) -> ChatOptions {
+    build_chat_options_for_completion(model_settings, model_capabilities)
+        .with_cache_control(CacheControl::Ephemeral5m)
+}
+
 pub fn build_chat_options_for_summary(
     model_settings: &ModelSettings,
     model_capabilities: &ModelCapabilities,
@@ -469,6 +485,101 @@ mod tests {
 
         assert_eq!(options.capture_reasoning_content, Some(true));
         assert_eq!(options.capture_encrypted_reasoning_content, Some(true));
+    }
+
+    #[test]
+    fn answer_options_ask_for_prompt_caching_and_one_shot_options_do_not() {
+        let settings = reasoning_model_settings();
+        let capabilities = ModelCapabilities::default();
+        let answer = build_chat_options_for_answer(&settings, &capabilities);
+        let one_shot = build_chat_options_for_completion(&settings, &capabilities);
+
+        assert_eq!(answer.cache_control, Some(CacheControl::Ephemeral5m));
+        assert_eq!(answer.prompt_cache_key, None);
+        assert_eq!(one_shot.cache_control, None);
+        assert_eq!(
+            format!("{:?}", answer.reasoning_effort),
+            format!("{:?}", one_shot.reasoning_effort)
+        );
+        assert_eq!(answer.capture_tool_calls, Some(true));
+    }
+
+    #[tokio::test]
+    async fn answer_requests_leave_openai_prompt_caching_on() {
+        use axum::{Json, Router, http::StatusCode, routing::post};
+        use genai::adapter::AdapterKind;
+        use genai::resolver::{AuthData, Endpoint, ServiceTargetResolver};
+        use genai::{ModelIden, ServiceTarget};
+
+        let (sender, mut bodies) = tokio::sync::mpsc::unbounded_channel();
+        let app = Router::new().route(
+            "/v1/responses",
+            post(async move |Json(body): Json<JsonValue>| {
+                sender.send(body).unwrap();
+                StatusCode::SERVICE_UNAVAILABLE
+            }),
+        );
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let local = format!("http://{}", listener.local_addr().unwrap());
+        let server = tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+        // genai sends OpenAI's cache fields only to OpenAI's own host, so
+        // requests addressed there reach the local server as a proxy.
+        let via_local = reqwest::Client::builder()
+            .proxy(reqwest::Proxy::http(&local).unwrap())
+            .build()
+            .unwrap();
+
+        let settings = ModelSettings::default();
+        let capabilities = ModelCapabilities::default();
+        let answer = build_chat_options_for_answer(&settings, &capabilities);
+        let one_shot = build_chat_options_for_completion(&settings, &capabilities);
+        let openai = "http://api.openai.com/v1/".to_string();
+        let compatible = format!("{local}/v1/");
+        let cases = [
+            (
+                &openai,
+                "gpt-6.1-sol",
+                &one_shot,
+                Some(json!({"mode": "explicit"})),
+            ),
+            (&openai, "gpt-6.1-sol", &answer, None),
+            (&openai, "gpt-5.4-mini", &answer, None),
+            (&compatible, "gpt-6.1-sol", &answer, None),
+        ];
+        for (base_url, model, options, expected_cache_options) in cases {
+            let target = ServiceTarget {
+                endpoint: Endpoint::from_owned(base_url.clone()),
+                auth: AuthData::from_single("test-key"),
+                model: ModelIden::new(AdapterKind::OpenAIResp, model),
+            };
+            let client = genai::Client::builder()
+                .with_reqwest(via_local.clone())
+                .with_service_target_resolver(ServiceTargetResolver::from_resolver_fn(
+                    move |_: ServiceTarget| -> Result<ServiceTarget, genai::resolver::Error> {
+                        Ok(target.clone())
+                    },
+                ))
+                .build()
+                .unwrap();
+            let _ = client
+                .exec_chat(
+                    "PLACEHOLDER_MODEL",
+                    ChatRequest::from_user("Hi"),
+                    Some(options),
+                )
+                .await;
+
+            let body = bodies.try_recv().unwrap();
+            assert_eq!(body["model"], model);
+            assert_eq!(
+                body.get("prompt_cache_options"),
+                expected_cache_options.as_ref(),
+                "{model} at {base_url}"
+            );
+            assert_eq!(body.get("prompt_cache_retention"), None, "{model}");
+            assert_eq!(body.get("prompt_cache_key"), None, "{model}");
+        }
+        server.abort();
     }
 
     #[tokio::test]

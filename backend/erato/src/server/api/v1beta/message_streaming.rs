@@ -41,7 +41,7 @@ use crate::services::budget::{
 use crate::services::client_operations::executor_stream;
 use crate::services::client_tools::{ClientToolDelivery, ClientToolOutcome};
 use crate::services::display_text::{MAX_DISPLAY_NAME_CHARS, sanitize_display_text};
-use crate::services::genai::{build_chat_options_for_completion, build_chat_options_for_summary};
+use crate::services::genai::{build_chat_options_for_answer, build_chat_options_for_summary};
 use crate::services::genai_langfuse::{
     TracedGenerationBuilder, create_otel_error_generation_from_chat, create_otel_tool_call_span,
     create_tool_call_span_from_chat, create_trace_from_chat, create_trace_metadata,
@@ -6029,7 +6029,7 @@ async fn prepare_chat_request_with_adapters_memory_inner(
             }
         }
     }
-    let chat_options = build_chat_options_for_completion(
+    let chat_options = build_chat_options_for_answer(
         &effective_model_settings,
         &chat_provider_config.model_capabilities,
     );
@@ -27857,8 +27857,7 @@ async fn resume_parked_generation(
     if let Some(snapshot) = &generation_parameters.reasoning_settings {
         model_settings.reasoning_effort = snapshot.effort;
     }
-    let chat_options =
-        build_chat_options_for_completion(&model_settings, &provider.model_capabilities);
+    let chat_options = build_chat_options_for_answer(&model_settings, &provider.model_capabilities);
     let headers_context = ChatProviderHeadersContext::new(&me_user.id, &me_user.id_token_claims)
         .with_chat_id(chat.id);
     let delegation = origin_user_message_id
