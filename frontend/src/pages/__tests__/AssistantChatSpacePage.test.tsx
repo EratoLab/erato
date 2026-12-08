@@ -250,6 +250,34 @@ describe("AssistantChatSpacePage", () => {
     );
   });
 
+  it("shows a cached assistant while a start link asks for it again", () => {
+    (useGetAssistant as Mock).mockReturnValue({
+      data: assistant,
+      error: null,
+      isError: false,
+      isLoading: false,
+      isFetching: true,
+      isFetchedAfterMount: false,
+    });
+    renderPage("/a/assistant-1");
+    expect(screen.getByTestId("chat")).toBeInTheDocument();
+    expect(screen.queryByText("Loading assistant...")).not.toBeInTheDocument();
+  });
+
+  it("waits for the new answer over a cached failure", () => {
+    (useGetAssistant as Mock).mockReturnValue({
+      data: assistant,
+      error: { status: 500 },
+      isError: true,
+      isLoading: false,
+      isFetching: true,
+      isFetchedAfterMount: false,
+    });
+    renderPage("/a/assistant-1");
+    expect(screen.queryByTestId("chat")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("alert")).not.toBeInTheDocument();
+  });
+
   it("retires the composer when a start link returns 404, even with cached data", () => {
     (useGetAssistant as Mock).mockReturnValue({
       data: assistant,

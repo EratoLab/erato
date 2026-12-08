@@ -205,13 +205,17 @@ export default function AssistantChatSpacePage() {
   // and the assistant space's delegated-runs segment both land here.
   const { header: chatHeader, composerLocked } = useChatHeader(effectiveChatId);
 
-  // Loading state
-  if (
+  // A start link asks again on every visit (an assistant archived since must
+  // not open). A cached assistant shows meanwhile, and goes if the answer
+  // says it is gone; a cached failure waits for the new answer.
+  const loadingAssistant =
     isLoadingAssistant ||
     (!chatId &&
       startAssistant.isFetching &&
-      !startAssistant.isFetchedAfterMount)
-  ) {
+      !startAssistant.isFetchedAfterMount &&
+      (startAssistant.isError || startAssistant.data === undefined));
+  // Loading state
+  if (loadingAssistant) {
     return (
       <div className="flex size-full flex-col">
         <div className="flex flex-1 items-center justify-center">
