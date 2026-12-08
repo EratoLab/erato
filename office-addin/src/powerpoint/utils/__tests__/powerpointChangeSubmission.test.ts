@@ -630,6 +630,18 @@ describe("powerpoint_submit_changes", () => {
     );
   });
 
+  it("refuses giving a slide the layout it already has, which only brings back empty placeholders", async () => {
+    const { submit } = setup();
+    const answer = await submit(
+      call([{ op: "change_layout", slideId: S2, layoutId: CONTENT_LAYOUT_ID }]),
+      context(),
+    );
+    expect(codes(answer)).toEqual([["/changes/0/layoutId", "same_layout"]]);
+    expect(JSON.stringify(answer)).toContain(
+      "applying it again only brings back its empty placeholders",
+    );
+  });
+
   it("keeps the summary within 500 characters and says Ctrl+Z on Windows", async () => {
     const { submit } = setup(undefined, { mac: false });
     const answer = receipt(

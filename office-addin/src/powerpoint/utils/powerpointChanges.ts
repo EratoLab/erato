@@ -333,6 +333,7 @@ export type PowerPointChangeCode =
   | "rotated"
   | "not_resizable"
   | "other_master"
+  | "same_layout"
   | "not_text"
   | "takes_no_text"
   | "cell_merged"

@@ -134,7 +134,6 @@ describe("powerpoint_template_file", () => {
         bytes: expect.any(Number),
         master: { id: MASTER_1_ID, name: "Fictive Nordwind" },
         layouts: 5,
-        mediaReplaced: [{ part: "ppt/media/image2.jpeg", bytes: 600 * 1024 }],
         footer: {
           text: "Fictive board · Q3",
           from: "the footer most of the visible slides carry",
@@ -153,6 +152,11 @@ describe("powerpoint_template_file", () => {
     );
     expect(zip.has("ppt/slideMasters/slideMaster1.xml")).toBe(true);
     expect(zip.has("ppt/slides/slide1.xml")).toBe(false);
+    // The large picture is a plain fill in the copy only, and the result does not list it.
+    const picture = zip
+      .entries()
+      .find((entry) => entry.name === "ppt/media/image2.jpeg");
+    expect(picture?.size).toBeLessThan(600 * 1024);
   });
 
   it("reports a title slide's line as the deck's footer without declaring it", async () => {
@@ -444,11 +448,21 @@ describe("powerpoint_template_file", () => {
     const restore = setPowerPointLimits({ kb_per_template_picture: 1024 });
     try {
       installFakePowerPoint(await fictiveDeck());
+      const upload = vi.fn().mockResolvedValue("file-1");
       const result = await templateFileTool({
         support: support(),
-        upload: vi.fn().mockResolvedValue("file-1"),
+        upload,
       })({ masterId: null }, context(), LIMITS);
-      expect(result).toMatchObject({ ok: true, result: { mediaReplaced: [] } });
+      expect(result).toMatchObject({ ok: true });
+      const zip = await openOfficeZip(
+        bytesSource(
+          new Uint8Array(await (upload.mock.calls[0][0] as File).arrayBuffer()),
+        ),
+      );
+      const picture = zip
+        .entries()
+        .find((entry) => entry.name === "ppt/media/image2.jpeg");
+      expect(picture?.size).toBe(600 * 1024);
     } finally {
       restore();
     }

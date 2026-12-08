@@ -1416,6 +1416,16 @@ export function validatePowerPointChanges({
         const exists = slideExists(change.slideId, `${path}/slideId`);
         const layout = layoutOf(change.layoutId, `${path}/layoutId`);
         if (!exists || !layout) return;
+        // Applying the layout a slide already has changes nothing visible: it only brings back
+        // the layout's empty placeholders, which a slide built on the deck's layout left off.
+        if (slides.get(change.slideId)!.slide.layoutId === layout.id) {
+          add(
+            `${path}/layoutId`,
+            "same_layout",
+            "This slide is already on this layout, with the deck's own pictures; applying it again only brings back its empty placeholders. Leave the slide as it is; to reset it, the user can use Home > Reset.",
+          );
+          return;
+        }
         if (
           sameMaster(
             layout,

@@ -712,4 +712,48 @@ describe("slides a change creates", () => {
     expect(done.slides?.[0].checks?.footers).toBe("missing");
     expect(done.status).toBe("applied");
   });
+
+  it("reports no missing footer on a new slide whose layout has no footer placeholder", async () => {
+    const section = layout(2147483651, "Section Header", "secHead", [
+      {
+        id: 2,
+        name: "Title 1",
+        xmlType: "title",
+        idx: null,
+        role: "Title",
+        box: [40, 200, 820, 120],
+      },
+    ]);
+    const layouts = [...LAYOUTS, section];
+    const deck = await openDeck(["Fictive board", "Fictive board"], {
+      masters: [
+        {
+          id: MASTER_ID,
+          name: "Fictive Nordwind",
+          layouts: layouts.map((item) => item.live),
+        },
+      ],
+      file: {
+        bytes: await templateDeck({
+          photoBytes: 1000,
+          layouts: layouts.map((item) => item.file),
+          footers: [null],
+          slideLayouts: [CONTENT.file.sldLayoutId],
+        }),
+      },
+    });
+    installFakePowerPoint(deck);
+    const staged = await submit([
+      {
+        op: "add_slide",
+        layoutId: section.live.id,
+        afterSlideId: "end",
+        fill: [{ key: "title", paragraphs: ["Strategy"] }],
+      },
+    ]);
+    expect(staged).toMatchObject({ ok: true });
+    const done = await apply();
+    expect(done.status).toBe("applied");
+    expect(done.slides?.[0].checks?.footers).toBeUndefined();
+  });
 });
