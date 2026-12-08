@@ -10,6 +10,11 @@ async function load(): Promise<Module> {
   return import("./shellStartScreen");
 }
 
+/** The holds of the module graph `load` gave. */
+async function holds() {
+  return import("./startHolds");
+}
+
 /** Lets promises settle and two animation frames pass. */
 async function frames() {
   await vi.advanceTimersByTimeAsync(50);
@@ -60,14 +65,14 @@ describe("the start screen report", () => {
     expect(request).toHaveBeenCalledWith("startScreen.wait");
   });
 
-  it("reports once the requests have answered, with the page's colour, once", async () => {
+  it("reports once the files have arrived, with the page's colour, once", async () => {
     const request = installHostShell({ startScreen: 1 });
     const { announceStartScreenReport, reportDrawnWhenSettled } = await load();
     const before = window.fetch;
     announceStartScreenReport();
     request.mockClear();
-    void window.fetch("/api/v1beta/me/recent_chats");
     void window.fetch("/custom-theme/theme.json");
+    void window.fetch("/custom-theme/icons/chat.svg");
 
     reportDrawnWhenSettled();
     await frames();
@@ -87,20 +92,79 @@ describe("the start screen report", () => {
     expect(request).toHaveBeenCalledTimes(1);
   });
 
+  // The server's data holds the report only where an essential holds it.
+  it("does not wait for the server's answers", async () => {
+    const request = installHostShell({ startScreen: 1 });
+    const { announceStartScreenReport, reportDrawnWhenSettled } = await load();
+    announceStartScreenReport();
+    request.mockClear();
+    void window.fetch("/api/v1beta/me/recent_chats");
+    void window.fetch(new Request("http://localhost/api/v1beta/me/budget"));
+
+    reportDrawnWhenSettled();
+    await frames();
+    expect(request).toHaveBeenCalledWith("startScreen.ready", {
+      background: "#111827",
+    });
+  });
+
+  it("waits until nothing holds the start", async () => {
+    const request = installHostShell({ startScreen: 1 });
+    const { announceStartScreenReport, reportDrawnWhenSettled } = await load();
+    const { holdStart } = await holds();
+    announceStartScreenReport();
+    request.mockClear();
+    const letGoModels = holdStart("models");
+    const letGoBar = holdStart("composerBar");
+
+    reportDrawnWhenSettled();
+    await frames();
+    letGoModels();
+    await frames();
+    expect(request).not.toHaveBeenCalled();
+
+    letGoBar();
+    await frames();
+    expect(request).toHaveBeenCalledTimes(1);
+  });
+
+  // A part that lets go as another takes over in the same commit (a page
+  // drawn where its spinner was) does not end the wait between them.
+  it("waits two frames after the last hold went before it reports", async () => {
+    const request = installHostShell({ startScreen: 1 });
+    const { announceStartScreenReport, reportDrawnWhenSettled } = await load();
+    const { holdStart } = await holds();
+    announceStartScreenReport();
+    request.mockClear();
+    const letGoAssistant = holdStart("assistant");
+
+    reportDrawnWhenSettled();
+    await frames();
+    letGoAssistant();
+    const letGoBar = holdStart("composerBar");
+    await frames();
+    expect(request).not.toHaveBeenCalled();
+
+    letGoBar();
+    await frames();
+    expect(request).toHaveBeenCalledTimes(1);
+  });
+
   // What the first screen does not need waits for the report, so it holds
   // neither the cover nor the first screen's own requests.
   it("ends the start when it reports, not before", async () => {
     installHostShell({ startScreen: 1 });
     const { announceStartScreenReport, reportDrawnWhenSettled } = await load();
+    const { holdStart } = await holds();
     const { isStartOver } = await import("./startPhase");
     announceStartScreenReport();
-    void window.fetch("/api/v1beta/me/profile");
+    const letGo = holdStart("profile");
 
     reportDrawnWhenSettled();
     await frames();
     expect(isStartOver()).toBe(false);
 
-    answer[0]();
+    letGo();
     await frames();
     expect(isStartOver()).toBe(true);
   });
@@ -125,16 +189,17 @@ describe("the start screen report", () => {
     expect(request).toHaveBeenCalledTimes(1);
   });
 
-  it("reports at the limit while a request is still open", async () => {
+  it("reports at the limit while something still holds it", async () => {
     const request = installHostShell({ startScreen: 1 });
     const {
       announceStartScreenReport,
       reportDrawnWhenSettled,
       SETTLE_LIMIT_MS,
     } = await load();
+    const { holdStart } = await holds();
     announceStartScreenReport();
     request.mockClear();
-    void window.fetch("/api/v1beta/stream");
+    holdStart("messages");
 
     reportDrawnWhenSettled();
     await vi.advanceTimersByTimeAsync(SETTLE_LIMIT_MS - 100);

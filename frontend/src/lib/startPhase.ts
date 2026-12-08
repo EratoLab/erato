@@ -7,9 +7,9 @@ import type { QueryClient } from "@tanstack/react-query";
  * Some requests serve nothing the first screen shows: the "+" menu's live
  * listing of connectors (which probes every server and takes seconds), the
  * voice's settings, the sidebar's warning dot, reminders. Asked while the
- * page starts, they queue with the first screen's own requests at the server
- * and hold a host app's start cover (`startScreen`), which waits until no
- * request is in flight. They wait for the start to be over instead.
+ * page starts, they queue at the server with the requests the first screen
+ * waits for, and so hold a host app's start cover (`startScreen`) too. They
+ * wait for the start to be over instead.
  *
  * The start is over when the page told a covering host it is drawn. Without
  * such a host (a browser, the Office add-in), it is over once no query has
@@ -31,6 +31,11 @@ const listeners = new Set<() => void>();
 /** A covering host will hear the page's report, which ends the start. */
 export function expectStartReport(): void {
   reportExpected = true;
+}
+
+/** Whether a covering host waits for the page's report. */
+export function isStartReportExpected(): boolean {
+  return reportExpected;
 }
 
 /** The start is over: deferred requests may go. Once per page load. */

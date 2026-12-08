@@ -174,6 +174,7 @@ import { compactChatLabel } from "@/lib/shell/menus/addMenuTexts";
 import { usePageCovered } from "@/lib/shell/piece/usePageCovered";
 import { useVoiceActivity } from "@/lib/shell/voiceActivity/useVoiceActivity";
 import { playHaptic } from "@/lib/shellHaptics";
+import { useStartHold } from "@/lib/startHolds";
 import {
   byLanguageTag,
   primaryLanguage,
@@ -859,9 +860,12 @@ export const ChatInput = ({
     selectedModel: internalSelectedModel,
     setSelectedModel: setInternalSelectedModel,
     isSelectionReady: internalIsSelectionReady,
+    isModelsLoading,
   } = useActiveModelSelection({
     initialModel,
   });
+  // A send needs the models: a covering app's start waits for them.
+  useStartHold("models", isModelsLoading);
 
   const availableModels = controlledAvailableModels ?? internalAvailableModels;
   const selectedModel = controlledSelectedModel ?? internalSelectedModel;
@@ -1194,7 +1198,13 @@ export const ChatInput = ({
     toggleDictationForCurrentTarget();
   }, [toggleDictationForCurrentTarget]);
 
-  const { data: facetsData, error: facetsError } = useFacets({});
+  const {
+    data: facetsData,
+    error: facetsError,
+    isLoading: isFacetsLoading,
+  } = useFacets({});
+  // A send needs the tools: a covering app's start waits for them.
+  useStartHold("facets", isFacetsLoading);
   const { fetcherOptions: fileFetchOptions } = useV1betaApiContext();
   const fileFetchOptionsRef = useRef(fileFetchOptions);
   const availableFacets = useMemo(() => facetsData?.facets ?? [], [facetsData]);
@@ -4492,6 +4502,19 @@ export const ChatInput = ({
   useLayoutEffect(() => {
     barRef.current = composerBar;
   });
+  // A covering app's start shows one composer: its own bar where it draws
+  // it, never the page's first. Until its first answer, unless the bar has
+  // nothing to draw (a state only the page's composer covers, a drawer or a
+  // dialog over it).
+  useStartHold(
+    // eslint-disable-next-line lingui/no-unlocalized-strings -- a name, never shown
+    "composerBar",
+    barOffered &&
+      !composerBar.answered &&
+      !webDrawerOpen &&
+      !pageCovered &&
+      (!barColors || !barAddMenu || !barSlot || barDescription !== null),
+  );
   useKeyboardCoversPage(composerBar.active && centered);
   const focusBarInstead = (event: ReactFocusEvent) => {
     if (event.target instanceof HTMLElement) event.target.blur();

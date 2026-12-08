@@ -1,6 +1,7 @@
 import { skipToken } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 
+import { useOptionalTheme } from "@/components/providers/ThemeProvider";
 import {
   useProfile,
   useStartingAssistant,
@@ -10,6 +11,7 @@ import {
   setStartMayResume,
   shellKeepsStartPage,
 } from "@/lib/shellStartScreen";
+import { useStartHold } from "@/lib/startHolds";
 
 import type {
   StartingAssistantResponse,
@@ -46,8 +48,10 @@ export function startMayResume(
 
 /**
  * Mounted with the app's layout: tells a host app that covers the starting
- * page (`startScreen`) once the layout and its first data are on screen, and
- * whether its next start may reopen this page.
+ * page (`startScreen`) once the layout and its essentials are on screen (the
+ * parts of the page that need one hold it, `useStartHold`), and whether its
+ * next start may reopen this page. Other data still on its way does not hold
+ * it; at the latest it goes `SETTLE_LIMIT_MS` after the layout appeared.
  */
 export function ShellStartScreenReady() {
   const [keepsPages] = useState(shellKeepsStartPage);
@@ -75,6 +79,11 @@ export function ShellStartScreenReady() {
   useEffect(() => {
     if (keepsPages) setStartMayResume(mayResume);
   }, [keepsPages, mayResume]);
+
+  // The layout shows once the theme is ready (ClientProviders); said here
+  // too, so the report never comes before it.
+  const themeReady = useOptionalTheme()?.isThemeReady ?? true;
+  useStartHold("theme", !themeReady);
 
   useEffect(() => reportDrawnWhenSettled(), []);
   return null;

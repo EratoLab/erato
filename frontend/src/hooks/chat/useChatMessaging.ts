@@ -93,6 +93,7 @@ import {
   useChatMessages,
   useUpdateChat,
 } from "@/lib/generated/v1betaApi/v1betaApiComponents";
+import { useStartHold } from "@/lib/startHolds";
 import {
   buildContinueStreamBody,
   isApprovalDecision,
@@ -651,6 +652,9 @@ export function useChatMessaging(
       [];
     setApiMessages(apiMessages, streamKey);
   }, [chatId, chatMessagesQuery.data, setApiMessages, streamKey]);
+  // A reopened chat shows its messages, not an empty chat, when a covering
+  // app's start ends: after the effect above put them in the store.
+  useStartHold("messages", chatMessagesQuery.isLoading);
 
   // --- Define handleRefetchAndClear callback ---
   const handleRefetchAndClear = useCallback(

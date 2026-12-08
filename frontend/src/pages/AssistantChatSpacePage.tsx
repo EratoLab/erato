@@ -16,6 +16,7 @@ import {
   useGetChatAssistant,
   useRecentChats,
 } from "@/lib/generated/v1betaApi/v1betaApiComponents";
+import { useStartHold } from "@/lib/startHolds";
 import { useChatSession } from "@/providers/ChatProvider";
 import {
   useAssistantsFeature,
@@ -214,6 +215,9 @@ export default function AssistantChatSpacePage() {
       startAssistant.isFetching &&
       !startAssistant.isFetchedAfterMount &&
       (startAssistant.isError || startAssistant.data === undefined));
+  // A covering app's start shows the assistant, not this spinner.
+  useStartHold("assistant", loadingAssistant);
+
   // Loading state
   if (loadingAssistant) {
     return (

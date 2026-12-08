@@ -3,6 +3,8 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { FILTER_MENU_FIXTURES } from "@/lib/shell/menus/__fixtures__/filterMenu.fixtures";
 import { playHaptic } from "@/lib/shellHaptics";
+import { resetStartHolds, startHolds } from "@/lib/startHolds";
+import { expectStartReport, resetStartPhase } from "@/lib/startPhase";
 import {
   emitHostShellEvent,
   installHostShell,
@@ -151,6 +153,49 @@ describe("useNativeChatListPanel", () => {
     const { result } = renderHook(() => useNativeChatListPanel(input()));
     expect(result.current.drawn).toBe(false);
     expect(request).not.toHaveBeenCalled();
+  });
+
+  describe("a covering app's start", () => {
+    afterEach(() => {
+      resetStartHolds();
+      resetStartPhase();
+    });
+
+    it("waits for the app's first answer, not for the list", async () => {
+      // Another test may have ended the start of this page load.
+      resetStartPhase();
+      expectStartReport();
+      let answer: () => void = () => {};
+      installHostShell(
+        { chatListPanel: 1, systemMenus: 1 },
+        shellAnswers({
+          "chatListPanel.set": () =>
+            new Promise((resolve) => {
+              answer = () => resolve({ set: true });
+            }),
+        }),
+      );
+      const { result } = renderHook(() =>
+        useNativeChatListPanel(input({ isLoading: true })),
+      );
+      expect(startHolds()).toEqual(["chatListPanel"]);
+      await act(() => Promise.resolve());
+      act(() => answer());
+      await waitFor(() => expect(result.current.drawn).toBe(true));
+      expect(startHolds()).toEqual([]);
+    });
+
+    it("does not wait where the app offers no panel, or on a wide screen", () => {
+      // Another test may have ended the start of this page load.
+      resetStartPhase();
+      expectStartReport();
+      installHostShell({ systemMenus: 1 });
+      renderHook(() => useNativeChatListPanel(input()));
+      removeHostShell();
+      offered();
+      renderHook(() => useNativeChatListPanel(input({ enabled: false })));
+      expect(startHolds()).toEqual([]);
+    });
   });
 
   it("sends the sidebar's list, and opens it on the page's ask", async () => {

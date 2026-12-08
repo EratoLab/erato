@@ -30,9 +30,17 @@ interface Data {
 }
 
 /** A fresh module graph per test: the page reports once per page load. */
-async function mount(start: Data, seen: unknown[] = []) {
+async function mount(
+  start: Data,
+  seen: unknown[] = [],
+  theme: { isThemeReady: boolean } | undefined = undefined,
+) {
   let data = start;
+  let themed = theme;
   vi.resetModules();
+  vi.doMock("@/components/providers/ThemeProvider", () => ({
+    useOptionalTheme: () => themed,
+  }));
   vi.doMock("@/lib/generated/v1betaApi/v1betaApiComponents", () => ({
     useProfile: (variables: unknown) => {
       seen.push(variables);
@@ -48,10 +56,19 @@ async function mount(start: Data, seen: unknown[] = []) {
     },
   }));
   const { ShellStartScreenReady } = await import("../ShellStartScreenReady");
+  if (theme) {
+    // The holds count once the page said it reports, as main.tsx does.
+    const { expectStartReport } = await import("@/lib/startPhase");
+    expectStartReport();
+  }
   const view = render(<ShellStartScreenReady />);
   return {
     change(next: Data) {
       data = next;
+      view.rerender(<ShellStartScreenReady />);
+    },
+    themeReady() {
+      themed = { isThemeReady: true };
       view.rerender(<ShellStartScreenReady />);
     },
   };
@@ -80,6 +97,25 @@ describe("ShellStartScreenReady", () => {
     // Skipped: a shell that keeps no page needs no start choice.
     expect(variables).not.toHaveLength(0);
     expect(variables.every((value) => typeof value === "symbol")).toBe(true);
+  });
+
+  it("reports only once the theme is ready", async () => {
+    const request = installHostShell({ startScreen: 1 });
+    const page = await mount({ profile: profile(), answer: {} }, [], {
+      isThemeReady: false,
+    });
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    expect(request).not.toHaveBeenCalledWith(
+      "startScreen.ready",
+      expect.anything(),
+    );
+
+    page.themeReady();
+    await waitFor(() =>
+      expect(request).toHaveBeenCalledWith("startScreen.ready", {
+        background: "#111827",
+      }),
+    );
   });
 
   it("lets a start resume when nobody chose a start screen", async () => {

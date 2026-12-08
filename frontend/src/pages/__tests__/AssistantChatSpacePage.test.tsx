@@ -7,7 +7,7 @@ import {
 } from "@tanstack/react-query";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { useToastStore } from "@/components/ui/Toast/toastStore";
 import { useGenerationStatusStore } from "@/hooks/chat/store/generationStatusStore";
@@ -17,6 +17,8 @@ import {
   useGetChatAssistant,
   useRecentChats,
 } from "@/lib/generated/v1betaApi/v1betaApiComponents";
+import { resetStartHolds, startHolds } from "@/lib/startHolds";
+import { expectStartReport, resetStartPhase } from "@/lib/startPhase";
 import { messages as enMessages } from "@/locales/en/messages.json";
 import { useChatContext } from "@/providers/ChatProvider";
 import { StaticFeatureConfigProvider } from "@/providers/FeatureConfigProvider";
@@ -176,7 +178,7 @@ const renderPage = (
     },
   });
 
-  return render(
+  const page = () => (
     <QueryClientProvider client={queryClient}>
       <StaticFeatureConfigProvider config={featureConfig}>
         <I18nProvider i18n={i18n}>
@@ -190,8 +192,10 @@ const renderPage = (
           </MemoryRouter>
         </I18nProvider>
       </StaticFeatureConfigProvider>
-    </QueryClientProvider>,
+    </QueryClientProvider>
   );
+  const view = render(page());
+  return { ...view, rerenderPage: () => view.rerender(page()) };
 };
 
 describe("AssistantChatSpacePage", () => {
@@ -276,6 +280,39 @@ describe("AssistantChatSpacePage", () => {
     renderPage("/a/assistant-1");
     expect(screen.queryByTestId("chat")).not.toBeInTheDocument();
     expect(screen.queryByTestId("alert")).not.toBeInTheDocument();
+  });
+
+  describe("a covering app's start", () => {
+    afterEach(() => {
+      resetStartHolds();
+      resetStartPhase();
+    });
+
+    it("waits for the assistant, not its spinner", () => {
+      // Another test may have ended the start of this page load.
+      resetStartPhase();
+      expectStartReport();
+      (useGetAssistant as Mock).mockReturnValue({
+        data: undefined,
+        error: null,
+        isLoading: true,
+        isFetching: true,
+        isFetchedAfterMount: false,
+      });
+      const view = renderPage("/a/assistant-1");
+      expect(startHolds()).toEqual(["assistant"]);
+
+      (useGetAssistant as Mock).mockReturnValue({
+        data: assistant,
+        error: null,
+        isLoading: false,
+        isFetching: false,
+        isFetchedAfterMount: true,
+      });
+      view.rerenderPage();
+      expect(screen.getByTestId("chat")).toBeInTheDocument();
+      expect(startHolds()).toEqual([]);
+    });
   });
 
   it("retires the composer when a start link returns 404, even with cached data", () => {

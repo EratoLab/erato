@@ -52,6 +52,8 @@ import { readTeamsTranscriptIndex } from "@/hooks/teams/useTeamsTranscriptIndex"
 import { useVirtualKeyboardViewport } from "@/hooks/ui/useVirtualKeyboardViewport";
 import { ADD_MENU_FIXTURES } from "@/lib/shell/menus/__fixtures__/addMenu.fixtures";
 import { describeAddMenu } from "@/lib/shell/menus/describeAddMenu";
+import { resetStartHolds, startHolds } from "@/lib/startHolds";
+import { expectStartReport, resetStartPhase } from "@/lib/startPhase";
 import { messages as enMessages } from "@/locales/en/messages.json";
 import {
   emitHostShellEvent,
@@ -654,6 +656,56 @@ describe("ChatInput", () => {
       expect(target).toHaveFocus();
     },
   );
+
+  it("holds a covering app's start until the models and the tools are in", async () => {
+    // Another test may have ended the start of this page load.
+    resetStartPhase();
+    expectStartReport();
+    onTestFinished(() => {
+      resetStartHolds();
+      resetStartPhase();
+    });
+    const selection = {
+      availableModels: [],
+      selectedModel: null,
+      setSelectedModel: vi.fn(),
+      isSelectionReady: false,
+    };
+    mockUseActiveModelSelection.mockReturnValue({
+      ...selection,
+      isModelsLoading: true,
+    });
+    mockUseFacets.mockReturnValue({ data: undefined, isLoading: true });
+    const queryClient = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    });
+    const { i18n } = await import("@lingui/core");
+    const ui = () => (
+      <QueryClientProvider client={queryClient}>
+        <I18nProvider i18n={i18n}>
+          <ChatInput onSendMessage={vi.fn()} />
+        </I18nProvider>
+      </QueryClientProvider>
+    );
+    const view = render(ui());
+    expect(startHolds().sort()).toEqual(["facets", "models"]);
+
+    mockUseActiveModelSelection.mockReturnValue({
+      ...selection,
+      isModelsLoading: false,
+    });
+    view.rerender(ui());
+    expect(startHolds()).toEqual(["facets"]);
+
+    // A failed load holds nothing: its error shows.
+    mockUseFacets.mockReturnValue({
+      data: undefined,
+      error: new Error("down"),
+      isLoading: false,
+    });
+    view.rerender(ui());
+    expect(startHolds()).toEqual([]);
+  });
 
   it("clears the shared upload error when the file error alert is dismissed", async () => {
     const queryClient = new QueryClient({
@@ -1518,6 +1570,64 @@ describe("ChatInput", () => {
         actions: ChatInputAddMenuActions;
         selectedToolCount?: number;
       };
+
+    it("holds a covering app's start until the app answered its bar", async () => {
+      // Another test may have ended the start of this page load.
+      resetStartPhase();
+      expectStartReport();
+      onTestFinished(() => {
+        resetStartHolds();
+        resetStartPhase();
+      });
+      let answer: () => void = () => {};
+      const request = installHostShell(
+        { composerBar: 1, systemMenus: 1 },
+        shellAnswers({
+          "composerBar.set": () =>
+            new Promise((resolve) => {
+              answer = () => resolve({ set: true });
+            }),
+          "composerBar.setText": { set: true },
+          "composerBar.hide": null,
+        }),
+      );
+      onTestFinished(removeHostShell);
+      const { container } = await renderPhoneComposer({ touch: true });
+      expect(startHolds()).toEqual(["composerBar"]);
+      const { composerBar } = mockChatInputAddControls.mock.calls.at(
+        -1,
+      )?.[0] as { composerBar?: { onAddMenu: (add: unknown) => void } };
+      act(() =>
+        composerBar?.onAddMenu({
+          menu: ADD_MENU_FIXTURES.tools,
+          entries: describeAddMenu(ADD_MENU_FIXTURES.tools),
+          busy: false,
+          disabled: false,
+          choose: vi.fn(),
+          toggle: vi.fn(),
+        }),
+      );
+      // Sent, not yet answered: the page's composer may still show.
+      await waitFor(() =>
+        expect(request).toHaveBeenCalledWith(
+          "composerBar.set",
+          expect.anything(),
+        ),
+      );
+      await act(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 50));
+      });
+      expect(startHolds()).toEqual(["composerBar"]);
+
+      act(() => answer());
+      await waitFor(() =>
+        expect(container.querySelector("form")).toHaveAttribute(
+          "aria-hidden",
+          "true",
+        ),
+      );
+      expect(startHolds()).toEqual([]);
+    });
 
     it("hands the composer to an app's bar that offers one, keeping the page's in its place", async () => {
       const request = installHostShell(
