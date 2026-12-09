@@ -4359,6 +4359,47 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn without_a_selected_theme_the_web_page_carries_the_generic_one() {
+        const GENERIC_URL: &str = "/public/common/custom-theme/theme.json";
+        let fixture = FileServingFixture::with_settings(serde_json::json!({ "theme": null }));
+        std::fs::write(
+            fixture.web.join("custom-theme/theme.json"),
+            r#"{"name":"Generic"}"#,
+        )
+        .unwrap();
+
+        let (_, page) = fixture.get("/", &[]).await;
+        assert_eq!(
+            start_theme_of(&page),
+            Some(serde_json::json!({
+                "absent": [],
+                "path": GENERIC_URL,
+                "json": r#"{"name":"Generic"}"#,
+            }))
+        );
+        let (response, served) = fixture.get(GENERIC_URL, &[]).await;
+        assert_eq!(response.status(), 200);
+        assert_eq!(&served[..], br#"{"name":"Generic"}"#);
+    }
+
+    #[tokio::test]
+    async fn a_theme_path_outside_the_shared_theme_folder_is_left_to_the_page() {
+        // No theme selected: THEME_PATH is the first location, and this
+        // server does not answer it, even with the generic theme behind it.
+        let fixture = FileServingFixture::with_settings(serde_json::json!({
+            "theme": null,
+            "additional_environment": { "THEME_PATH": "/brand" }
+        }));
+        std::fs::write(
+            fixture.web.join("custom-theme/theme.json"),
+            r#"{"name":"Generic"}"#,
+        )
+        .unwrap();
+        let (_, page) = fixture.get("/", &[]).await;
+        assert_eq!(start_theme_of(&page), None);
+    }
+
+    #[tokio::test]
     async fn a_theme_the_server_cannot_vouch_for_is_left_to_the_page() {
         // The selected theme is missing, and the next location is one another
         // service may serve: only the page can ask it.

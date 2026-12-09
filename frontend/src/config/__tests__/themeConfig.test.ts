@@ -986,6 +986,32 @@ describe("themeConfig", () => {
         },
       );
 
+      it("fetches from THEME_PATH when the server's walk left it out", async () => {
+        mockEnv.mockReturnValue(
+          createMockEnv({
+            themePath: "/brand",
+            themeStartConfig: {
+              absent: [],
+              path: genericPath,
+              json: JSON.stringify(mockTheme),
+            },
+          }),
+        );
+        (global.fetch as ReturnType<typeof vi.fn>).mockResolvedValueOnce({
+          ok: true,
+          json: async () => acmeTheme,
+        });
+
+        const result = await loadResolvedThemeConfig();
+
+        expect(result).toEqual({
+          themeConfig: acmeTheme,
+          themeConfigPath: "/brand/theme.json",
+        });
+        expect(global.fetch).toHaveBeenCalledWith("/brand/theme.json");
+        expect(global.fetch).toHaveBeenCalledTimes(1);
+      });
+
       it("is not used by a pane that looks in its platform folder first", async () => {
         mockEnv.mockReturnValue(
           createMockEnv({
