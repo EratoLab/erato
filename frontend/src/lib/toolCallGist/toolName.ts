@@ -96,15 +96,30 @@ const clientSourceName = (part: NamedPart): string | undefined => {
   return namespace === undefined ? undefined : namespaceName(namespace);
 };
 
+// The hosts Erato's own client tools run in, named the way their users know
+// them; product names, so they stay as they are in every language.
+/* eslint-disable lingui/no-unlocalized-strings -- product names */
+const BUILT_IN_NAMESPACE_NAMES: Record<string, string> = {
+  word: "Word",
+  outlook: "Outlook",
+  powerpoint: "PowerPoint",
+  excel: "Excel",
+  desktop: "Erato Desktop",
+};
+/* eslint-enable lingui/no-unlocalized-strings */
+
 const namespaceName = (namespace: string): string | undefined =>
   getOptionalTranslation(
     // eslint-disable-next-line lingui/no-unlocalized-strings -- catalog id
     `client_tools.namespaces.${namespace}.display_name`,
-  ) ?? undefined;
+  ) ??
+  (Object.hasOwn(BUILT_IN_NAMESPACE_NAMES, namespace)
+    ? BUILT_IN_NAMESPACE_NAMES[namespace]
+    : undefined);
 
 /**
- * Where a client tool's calls ran: the name content gives its namespace,
- * else this device.
+ * Where a client tool's calls ran: the name content gives its namespace, the
+ * host of one of Erato's own namespaces, else this device.
  */
 export const clientNamespaceLabel = (namespace: string | undefined): string =>
   (namespace ? namespaceName(namespace) : undefined) ??

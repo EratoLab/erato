@@ -7,19 +7,26 @@ const call = (
   id: string,
   name: string,
   serverName: string,
-  status: "success" | "in_progress",
+  status: "success" | "in_progress" | "error",
 ): ContentPart =>
   ({
     content_type: "tool_use",
     status,
     tool_call_id: id,
     tool_name: name,
-    display: {
-      title: name,
-      server_name: serverName,
-      description_truncated: false,
-      read_only: true,
-    },
+    display:
+      serverName === "desktop" || serverName === "word"
+        ? {
+            title: name,
+            client_namespace: serverName,
+            description_truncated: false,
+          }
+        : {
+            title: name,
+            server_name: serverName,
+            description_truncated: false,
+            read_only: true,
+          },
     input: { id },
     output: status === "success" ? { ok: true } : null,
     progress_message: null,
@@ -48,7 +55,8 @@ const steps: ContentPart[] = [
   planning,
   call("a", "get_account_info", "Granola", "success"),
   call("b", "get_agent_brief", "Granola", "success"),
-  call("c", "list_sidecar_mailboxes", "Erato Desktop", "success"),
+  call("c", "list_sidecar_mailboxes", "desktop", "success"),
+  call("e", "get_sidecar_document", "desktop", "error"),
 ];
 
 function LiveTrace({
@@ -108,4 +116,17 @@ export const Reasoning: Story = {
 
 export const ReasoningInPane: Story = {
   args: { content: [intro, ...steps, checking], width: 360 },
+};
+
+export const InWordPane: Story = {
+  args: {
+    content: [
+      intro,
+      planning,
+      call("w1", "read_document_blocks", "word", "success"),
+      call("w2", "read_document_blocks", "word", "success"),
+      call("w3", "search_meetings", "Granola", "in_progress"),
+    ],
+    width: 360,
+  },
 };

@@ -1652,11 +1652,11 @@ describe("ToolUseStep configured titles and client sources", () => {
     expect(screen.getAllByText("Read a document")).toHaveLength(2);
   });
 
-  it("shows a client tool without a title of its own by its tidied name and no source", () => {
+  it("shows a client tool without a title of its own by its tidied name and its host", () => {
     step(clientDisplay());
 
     const toggle = screen.getByRole("button", { name: /Get sidecar document/ });
-    expect(toggle).toHaveTextContent(/^Get sidecar document$/);
+    expect(toggle).toHaveTextContent(/^Get sidecar document\s*Erato Desktop$/);
   });
 
   it("names a client tool's source where content names its namespace", () => {

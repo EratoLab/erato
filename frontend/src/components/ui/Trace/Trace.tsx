@@ -145,7 +145,7 @@ function liveActivityLabel(
   latest: LogicalStep | undefined,
   latestLine: string | undefined,
   maskReasoningText: boolean,
-): { label: string; detail?: string } | undefined {
+): { label: string; detail?: string; waiting?: boolean } | undefined {
   if (
     waitingCall &&
     steps.some(
@@ -154,7 +154,7 @@ function liveActivityLabel(
         "waiting",
     )
   ) {
-    return { label: waitingForHostLabel(undefined) };
+    return { label: waitingForHostLabel(undefined), waiting: true };
   }
   if (hasLaterContent) return undefined;
 
@@ -360,6 +360,7 @@ export const Trace = ({
       hasError={!isStreaming && hasError}
       liveLabel={live?.label}
       liveDetail={live?.detail}
+      liveWaiting={live?.waiting}
       summary={summary}
     >
       {timeline}
@@ -373,6 +374,7 @@ function CollapsibleTrace({
   hasError,
   liveLabel,
   liveDetail,
+  liveWaiting,
   summary,
 }: {
   children: ReactNode;
@@ -380,6 +382,7 @@ function CollapsibleTrace({
   hasError: boolean;
   liveLabel?: string;
   liveDetail?: string;
+  liveWaiting?: boolean;
   summary?: TraceSummary;
 }) {
   const [isOpen, setIsOpen] = useState(false);
@@ -391,6 +394,7 @@ function CollapsibleTrace({
         hasError={hasError}
         liveLabel={liveLabel}
         liveDetail={liveDetail}
+        liveWaiting={liveWaiting}
         summary={summary}
         isOpen={isOpen}
         onToggle={() => setIsOpen((prev) => !prev)}

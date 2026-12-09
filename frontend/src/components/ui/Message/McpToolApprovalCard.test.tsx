@@ -1945,7 +1945,7 @@ describe("client tool approvals", () => {
     kind: "client_tool" as const,
   };
 
-  it("names this device even when a server name was saved", () => {
+  it("names the host, not a server name that was saved", () => {
     renderCard(
       <McpToolApprovalCard
         messageId="message-1"
@@ -1954,7 +1954,7 @@ describe("client tool approvals", () => {
           display: {
             title: "search_sidecar_index",
             description_truncated: false,
-            server_name: "Desktop",
+            server_name: "Saved server",
           },
         }}
         resolution={null}
@@ -1962,8 +1962,8 @@ describe("client tool approvals", () => {
     );
 
     const card = screen.getByTestId("mcp-tool-approval");
-    expect(card).toHaveTextContent("This device");
-    expect(card).not.toHaveTextContent("Desktop");
+    expect(card).toHaveTextContent("Erato Desktop");
+    expect(card).not.toHaveTextContent("Saved server");
   });
 
   it("names the device by the name content gives the namespace, as the trace does", () => {
@@ -1987,7 +1987,7 @@ describe("client tool approvals", () => {
     }
   });
 
-  it("asks on the same card as an MCP tool, naming this device instead of a server", () => {
+  it("asks on the same card as an MCP tool, naming the host instead of a server", () => {
     renderCard(
       <McpToolApprovalCard
         messageId="message-1"
@@ -1999,7 +1999,7 @@ describe("client tool approvals", () => {
     const card = screen.getByTestId("mcp-tool-approval");
     expect(card).toHaveAttribute("data-approval-kind", "client_tool");
     expect(card).toHaveTextContent("search_sidecar_index");
-    expect(card).toHaveTextContent("This device");
+    expect(card).toHaveTextContent("Erato Desktop");
     expect(card).not.toHaveTextContent("desktop");
     expect(
       screen.getAllByText("Allow this tool to run on your device?").length,
@@ -2391,7 +2391,7 @@ describe("approval queue", () => {
         />,
       );
 
-      expect(screen.getByText("This device")).toBeInTheDocument();
+      expect(screen.getByText("Word")).toBeInTheDocument();
       expect(
         screen.queryByText(/requires confirmation each time/),
       ).not.toBeInTheDocument();
@@ -2468,7 +2468,7 @@ describe("approval queue", () => {
       ],
     };
 
-    it("names this device, without the MCP warning, and offers Always allow", () => {
+    it("names the host, without the MCP warning, and offers Always allow", () => {
       renderCard(
         <McpToolApprovalCard
           messageId="message-1"
@@ -2479,7 +2479,7 @@ describe("approval queue", () => {
 
       const item = screen.getByTestId("delegated-task-approval-item");
       expect(item).toHaveTextContent("read_document_blocks");
-      expect(item).toHaveTextContent("This device");
+      expect(item).toHaveTextContent("Word");
       expect(item).not.toHaveTextContent("word");
       expect(
         screen.queryByText("This tool may send data to an external service."),
