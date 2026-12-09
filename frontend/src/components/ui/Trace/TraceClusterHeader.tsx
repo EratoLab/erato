@@ -1,7 +1,12 @@
 import { plural, t } from "@lingui/core/macro";
 import clsx from "clsx";
 
-import { BrainIcon, ChevronRightIcon } from "@/components/ui/icons";
+import { SpinnerIcon } from "@/components/ui/Feedback/SpinnerIcon";
+import {
+  BrainIcon,
+  ChevronRightIcon,
+  HourglassIcon,
+} from "@/components/ui/icons";
 import { stepCountLabel } from "@/lib/trace/stepCount";
 
 import { ToolSourceIcon } from "./ToolSourceIcon";
@@ -33,6 +38,8 @@ interface TraceClusterHeaderProps {
   liveLabel?: string;
   /** Shown after the live label, never announced: it changes too often. */
   liveDetail?: string;
+  /** The live step waits on a device rather than running. */
+  liveWaiting?: boolean;
   /**
    * Replaces "Thought for …" once the stretch has tool calls; while it runs,
    * its counts follow the live label.
@@ -97,6 +104,16 @@ const failedLabel = (failed: number) =>
     message: plural(failed, { one: "# failed", other: "# failed" }),
   });
 
+const Dot = () => (
+  <span aria-hidden="true" className="px-1.5 text-theme-fg-muted">
+    ·
+  </span>
+);
+
+/**
+ * One line that never wraps: the sources and thinking clip at the pane's
+ * edge, while the totals after them always stay in view.
+ */
 const SummaryLine = ({
   summary,
   durationMs,
@@ -108,50 +125,50 @@ const SummaryLine = ({
   live?: boolean;
 }) => {
   const duration = formatThinkingDuration(durationMs);
-  const items: { key: string; node: ReactNode }[] = summary.sources.map(
+  const lead: { key: string; node: ReactNode }[] = summary.sources.map(
     (source) => ({
       key: source.key,
       node: (
-        <span className="inline-flex min-w-0 items-center gap-1">
-          <span aria-hidden="true" className="contents">
-            <ToolSourceIcon kind={source.kind} className="size-3.5" />
+        <>
+          <span aria-hidden="true">
+            <ToolSourceIcon
+              kind={source.kind}
+              className="mr-1 inline-block size-3.5 align-[-0.15em]"
+            />
             {source.name !== undefined && (
-              <span
-                dir="auto"
-                className="min-w-0 max-w-48 truncate [unicode-bidi:isolate]"
-                title={source.name}
-              >
-                {source.name}
+              <span dir="auto" className="[unicode-bidi:isolate]">
+                {source.name}{" "}
               </span>
             )}
-            <span>{source.count}</span>
+            {source.count}
           </span>
           <span className="sr-only">{sourceAria(source)}</span>
-        </span>
+        </>
       ),
     }),
   );
   if (summary.thinking > 0) {
-    items.push({
+    lead.push({
       key: "thinking",
       node: (
-        <span className="inline-flex items-center gap-1">
-          <span aria-hidden="true" className="contents">
-            <BrainIcon className="size-3.5 shrink-0" />
-            <span>{summary.thinking}</span>
+        <>
+          <span aria-hidden="true">
+            <BrainIcon className="mr-1 inline-block size-3.5 align-[-0.15em]" />
+            {summary.thinking}
           </span>
           <span className="sr-only">{thinkingAria(summary.thinking)}</span>
-        </span>
+        </>
       ),
     });
   }
+  const tail: { key: string; node: ReactNode }[] = [];
   // With one counter the total only repeats it.
   if (live || summary.sources.length > 1 || summary.thinking > 0) {
-    items.push({ key: "steps", node: stepCountLabel(summary.steps) });
+    tail.push({ key: "steps", node: stepCountLabel(summary.steps) });
   }
-  if (duration) items.push({ key: "duration", node: duration });
+  if (duration) tail.push({ key: "duration", node: duration });
   if (summary.failed > 0) {
-    items.push({
+    tail.push({
       key: "failed",
       node: (
         <span className="text-theme-error-fg">
@@ -162,28 +179,30 @@ const SummaryLine = ({
   }
   return (
     <span
-      className={clsx(
-        "flex min-w-0 flex-wrap items-center gap-x-2",
-        live ? "text-theme-fg-muted" : "font-medium",
-      )}
+      className="flex min-w-0 items-center whitespace-nowrap font-medium"
       aria-hidden={live || undefined}
       data-testid={live ? "trace-live-counts" : "trace-summary"}
     >
-      {items.map(({ key, node }, index) => (
-        // The separator stays with its item, so a wrapped row never starts
-        // or ends with a lone dot.
-        <span
-          key={key}
-          className="inline-flex min-w-0 items-center gap-x-2 whitespace-nowrap"
-        >
-          {index > 0 && (
-            <span aria-hidden="true" className="text-theme-fg-muted">
-              ·
+      {lead.length > 0 && (
+        <span className="min-w-0 truncate">
+          {lead.map(({ key, node }, index) => (
+            <span key={key}>
+              {index > 0 && <Dot />}
+              {node}
             </span>
-          )}
-          {node}
+          ))}
         </span>
-      ))}
+      )}
+      {tail.length > 0 && (
+        <span className="shrink-0">
+          {tail.map(({ key, node }, index) => (
+            <span key={key}>
+              {(index > 0 || lead.length > 0) && <Dot />}
+              {node}
+            </span>
+          ))}
+        </span>
+      )}
     </span>
   );
 };
@@ -194,6 +213,7 @@ export const TraceClusterHeader = ({
   isOpen,
   liveLabel,
   liveDetail,
+  liveWaiting = false,
   summary,
   onToggle,
 }: TraceClusterHeaderProps) => {
@@ -203,52 +223,81 @@ export const TraceClusterHeader = ({
     summary !== undefined &&
     summary.sources.length > 0;
 
+  const chevron = (
+    <ChevronRightIcon
+      aria-hidden="true"
+      className={clsx(
+        "size-3 shrink-0 text-theme-fg-muted transition-transform",
+        isOpen ? "rotate-90" : "rotate-0",
+      )}
+    />
+  );
+  const buttonClass = clsx(
+    "pill-geometry flex max-w-full gap-2 px-3 py-1 text-sm",
+    "text-theme-fg-secondary transition-colors hover:text-theme-fg-primary",
+    "cursor-pointer",
+  );
+
+  if (liveLabel !== undefined) {
+    // The stretch so far on top, what runs now underneath.
+    return (
+      <button
+        type="button"
+        aria-expanded={isOpen}
+        onClick={onToggle}
+        className={clsx(buttonClass, "flex-col items-start gap-0.5")}
+      >
+        {summary !== undefined && summary.steps > 0 && (
+          <span className="flex w-full min-w-0 items-center gap-2">
+            <SummaryLine summary={summary} durationMs={null} live />
+            {chevron}
+          </span>
+        )}
+        <span
+          className="flex min-w-0 max-w-full items-center gap-1.5"
+          data-testid="trace-live-step"
+        >
+          {liveWaiting ? (
+            <HourglassIcon
+              aria-hidden="true"
+              className="size-3.5 shrink-0 text-theme-fg-muted"
+            />
+          ) : (
+            <SpinnerIcon size="sm" aria-hidden="true" className="shrink-0" />
+          )}
+          <span className="min-w-0 truncate">{liveLabel}</span>
+          {liveDetail && (
+            <span
+              aria-hidden="true"
+              dir="auto"
+              className="min-w-0 shrink-[999] truncate text-theme-fg-muted [unicode-bidi:isolate]"
+              data-testid="trace-live-detail"
+              title={liveDetail}
+            >
+              {liveDetail}
+            </span>
+          )}
+          {(summary === undefined || summary.steps === 0) && chevron}
+        </span>
+      </button>
+    );
+  }
+
   return (
     <button
       type="button"
       aria-expanded={isOpen}
       onClick={onToggle}
-      className={clsx(
-        "pill-geometry flex max-w-full items-center gap-2 px-3 py-1 text-sm",
-        "text-theme-fg-secondary transition-colors hover:text-theme-fg-primary",
-        "cursor-pointer",
-      )}
+      className={clsx(buttonClass, "items-center")}
     >
       {showsSummary ? (
         <SummaryLine summary={summary} durationMs={durationMs} />
-      ) : liveLabel === undefined ? (
+      ) : (
         <span className="min-w-0 truncate font-medium">
           {buildLabel(durationMs, hasError)}
         </span>
-      ) : (
-        // The counts wrap below the live line when the pane is narrow.
-        <span className="flex min-w-0 flex-wrap items-center gap-x-2">
-          <span className="flex min-w-0 max-w-full items-center gap-2">
-            <span className="min-w-0 truncate font-medium">{liveLabel}</span>
-            {liveDetail && (
-              <span
-                aria-hidden="true"
-                dir="auto"
-                className="min-w-0 shrink-[999] truncate text-theme-fg-muted [unicode-bidi:isolate]"
-                data-testid="trace-live-detail"
-                title={liveDetail}
-              >
-                {liveDetail}
-              </span>
-            )}
-          </span>
-          {summary !== undefined && summary.steps > 0 && (
-            <SummaryLine summary={summary} durationMs={null} live />
-          )}
-        </span>
       )}
-      <ChevronRightIcon
-        aria-hidden="true"
-        className={clsx(
-          "size-3 shrink-0 text-theme-fg-muted transition-transform",
-          isOpen ? "rotate-90" : "rotate-0",
-        )}
-      />
+      {chevron}
     </button>
   );
 };

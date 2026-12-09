@@ -313,7 +313,7 @@ describe("Trace — summary of a finished stretch", () => {
     );
 
     expect(header()).toHaveAccessibleName(
-      "Notes: 2 steps This device: 1 step 1 thinking step 4 steps 6s",
+      "Notes: 2 steps Erato Desktop: 1 step 1 thinking step 4 steps 6s",
     );
   });
 
@@ -365,27 +365,24 @@ describe("Trace — summary of a finished stretch", () => {
     expect(header()).toHaveAccessibleName("Thought for 23s");
   });
 
-  it("cuts a long source name instead of widening the pill", () => {
-    const name = "N".repeat(200);
-    renderTrace([read("a", { server_name: name })]);
-
-    const shown = screen.getByTitle(name);
-    expect(shown).toHaveClass("truncate", "max-w-48", "min-w-0");
-  });
-
-  it("keeps each separator with the item after it, so rows never start with a dot", () => {
+  it("keeps the line to one row: the sources clip, the totals stay", () => {
     renderTrace(
-      [reasoning("Looking"), read("a"), read("b", { server_name: "Records" })],
+      [
+        reasoning("Looking"),
+        read("a", { server_name: "N".repeat(200) }),
+        read("b", { server_name: "Records" }),
+        call("c", { status: "error", display: { ...READ } }),
+      ],
       { durationMs: 6_000 },
     );
 
     const summary = screen.getByTestId("trace-summary");
-    const items = [...summary.children];
-    expect(items).toHaveLength(5);
-    items.forEach((item, index) => {
-      expect(item).toHaveClass("whitespace-nowrap");
-      expect(item.firstElementChild?.textContent === "·").toBe(index > 0);
-    });
+    expect(summary).toHaveClass("whitespace-nowrap");
+    const [sources, totals] = [...summary.children];
+    expect(sources).toHaveClass("truncate", "min-w-0");
+    expect(sources).toHaveTextContent("Records");
+    expect(totals).toHaveClass("shrink-0");
+    expect(totals).toHaveTextContent(/4 steps\s*·\s*6s\s*·\s*1 failed$/);
   });
 
   it("leaves out the total when one counter already says it", () => {
@@ -444,7 +441,7 @@ describe("Trace — summary of a writing step", () => {
 
     expect(screen.getByTestId("trace-submission-step")).toBeInTheDocument();
     expect(header()).toHaveAccessibleName(
-      "This device: 4 steps 2 thinking steps 6 steps 9s 1 failed",
+      "Word: 4 steps 2 thinking steps 6 steps 9s 1 failed",
     );
   });
 });
@@ -490,6 +487,26 @@ describe("Trace — live header in compact mode", () => {
     );
     expect(header()).toHaveAccessibleName("Get sidecar document…");
     expect(screen.getByTestId("trace-live-detail")).toHaveClass("truncate");
+  });
+
+  it("puts the counts on top and the running step underneath", () => {
+    renderTrace(
+      [
+        read("a"),
+        call("b", { status: "in_progress", tool_name: "search_meetings" }),
+      ],
+      { isStreaming: true },
+    );
+
+    const counts = screen.getByTestId("trace-live-counts");
+    const step = screen.getByTestId("trace-live-step");
+    expect(counts).toHaveTextContent(/2 steps/);
+    expect(step).toHaveTextContent("Search meetings…");
+    expect(step).not.toHaveTextContent(/steps/);
+    expect(
+      counts.compareDocumentPosition(step) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+    expect(step.querySelector('[data-ui="spinner"]')).not.toBeNull();
   });
 
   it("cycles through what runs and counts the steps so far", () => {

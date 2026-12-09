@@ -94,8 +94,21 @@ describe("counterSourceOf", () => {
     expect(rowSourceName(call)).toBe("Notes");
   });
 
-  it("counts a client call under This device without a catalog name", () => {
+  it("counts a client call of Erato's own namespace under its host", () => {
     const call = part("get_x", { title: "get_x", client_namespace: "desktop" });
+    expect(counterSourceOf(call)).toEqual({
+      kind: "client",
+      name: "Erato Desktop",
+    });
+    expect(
+      counterSourceOf(
+        part("read", { title: "read", client_namespace: "word" }),
+      ),
+    ).toEqual({ kind: "client", name: "Word" });
+  });
+
+  it("counts a client call under This device without any name", () => {
+    const call = part("get_x", { title: "get_x", client_namespace: "acme" });
     expect(counterSourceOf(call)).toEqual({
       kind: "client",
       name: "This device",
