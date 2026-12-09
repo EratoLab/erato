@@ -63,12 +63,26 @@ impl GlobalPolicyEngine {
         }
     }
 
+    /// A request engine for the effective configuration
+    /// ([`AppState::effective_config`]). The engine remembers the template of
+    /// the one configuration it saw last, so pass only that configuration
+    /// here; a caller with any other one uses [`Self::request_engine_for`],
+    /// or the two would keep displacing each other's template.
     pub async fn request_engine(
         &self,
         db: &DatabaseConnection,
         config: &Arc<AppConfig>,
     ) -> Result<PolicyEngine, Report> {
         self.engine.for_request_shared(db, config).await
+    }
+
+    /// A request engine for any configuration, looked up by its content.
+    pub async fn request_engine_for(
+        &self,
+        db: &DatabaseConnection,
+        config: &AppConfig,
+    ) -> Result<PolicyEngine, Report> {
+        self.engine.for_request(db, config).await
     }
 
     /// Create a request context without resource database queries
@@ -80,7 +94,7 @@ impl GlobalPolicyEngine {
         config: &AppConfig,
         _time_threshold: Duration,
     ) -> Result<PolicyEngine, Report> {
-        self.engine.for_request(db, config).await
+        self.request_engine_for(db, config).await
     }
 
     /// Initialize configuration for non-request callers.

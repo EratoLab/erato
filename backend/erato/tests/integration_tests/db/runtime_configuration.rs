@@ -1,4 +1,6 @@
-use crate::test_utils::{JwtTokenBuilder, hermetic_app_config};
+use crate::test_utils::{
+    JwtTokenBuilder, TEST_JWT_TOKEN, TestRequestAuthExt, create_test_server, hermetic_app_config,
+};
 use crate::{MIGRATOR, test_app_state};
 use erato::config::ConfigSourceFile;
 use erato::db::entity::prelude::RuntimeConfiguration;
@@ -570,6 +572,82 @@ async fn concurrent_mirrors_leave_one_complete_source_set(pool: Pool<Postgres>) 
         filenames == vec!["first-a.toml", "first-b.toml"]
             || filenames == vec!["second-a.toml", "second-b.toml"]
     );
+}
+
+/// Requests prepare their policy from a shared effective configuration and
+/// a remembered template. After a reload, the next request through the
+/// router must be authorized against the reloaded configuration: a server
+/// the reload adds is listed, and a permission it narrows applies.
+#[sqlx::test(migrator = "MIGRATOR")]
+async fn reloaded_mcp_servers_and_permissions_reach_the_next_request(pool: Pool<Postgres>) {
+    let app_state = app_state_with_encryption(pool).await;
+    let server = create_test_server(app_state.clone());
+    let listed = || async {
+        let response = server
+            .get("/api/v1beta/me/mcp_servers")
+            .with_bearer_token(TEST_JWT_TOKEN)
+            .await;
+        response.assert_status_ok();
+        response.json::<Value>()["servers"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|server| server["id"].as_str().unwrap().to_owned())
+            .collect::<Vec<_>>()
+    };
+    // Twice, so the effective configuration and its policy template are
+    // cached and reused before the reload.
+    assert!(listed().await.is_empty());
+    assert!(listed().await.is_empty());
+
+    // Nothing listens on port 1, so the listing's connection probe fails fast.
+    let docs = r#"
+[mcp_servers.docs]
+transport_type = "streamable_http"
+url = "http://127.0.0.1:1/mcp"
+"#;
+    let row = |contents: &str| runtime_configuration::ActiveModel {
+        source_service: Set(ADMIN_PANEL_SOURCE_SERVICE.to_string()),
+        source_type: Set(ERATO_TOML_SOURCE_TYPE.to_string()),
+        source_filename: Set(Some("mcp.toml".to_string())),
+        config: Set(app_state.encrypt(contents).unwrap()),
+        ..Default::default()
+    };
+    RuntimeConfiguration::insert(row(docs))
+        .exec(&app_state.db)
+        .await
+        .unwrap();
+    let reloaded = ReloadableAppState::load(&app_state).await.unwrap();
+    *app_state.reloadable.write().await = reloaded;
+    assert_eq!(listed().await, ["docs"]);
+
+    RuntimeConfiguration::delete_many()
+        .filter(runtime_configuration::Column::SourceService.eq(ADMIN_PANEL_SOURCE_SERVICE))
+        .exec(&app_state.db)
+        .await
+        .unwrap();
+    RuntimeConfiguration::insert(row(&format!(
+        r#"{docs}
+[mcp_server_permissions.rules.docs-for-a-group]
+rule_type = "allow-for-group-members"
+mcp_server_ids = ["docs"]
+groups = ["a-group-the-test-user-is-not-in"]
+"#
+    )))
+    .exec(&app_state.db)
+    .await
+    .unwrap();
+    let reloaded = ReloadableAppState::load(&app_state).await.unwrap();
+    assert!(
+        reloaded
+            .mcp
+            .config
+            .mcp_server_permissions
+            .rules
+            .contains_key("docs-for-a-group")
+    );
+    *app_state.reloadable.write().await = reloaded;
+    assert!(listed().await.is_empty());
 }
 
 #[sqlx::test(migrator = "MIGRATOR")]
