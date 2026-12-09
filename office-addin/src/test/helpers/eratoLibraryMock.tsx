@@ -499,6 +499,7 @@ export const DEFAULT_STUBS = {
     selectedModel: null,
     setSelectedModel: noop,
     isSelectionReady: true,
+    isModelsLoaded: true,
   }),
   useArchiveChatEndpoint: () => ({
     mutateAsync: async () => ({
