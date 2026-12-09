@@ -2328,6 +2328,21 @@ msgid "officeAddin.powerpoint.flags.unlink"
 msgstr "移除链接"
 
 #. js-lingui-explicit-id
+#: src/powerpoint/components/PowerPointApprovalItemCard.tsx
+msgid "officeAddin.powerpoint.openChecks.emptyPlaceholders"
+msgstr "{empty, plural, other {第 {slide} 张幻灯片：# 个空文本占位符}}"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/components/PowerPointApprovalItemCard.tsx
+msgid "officeAddin.powerpoint.openChecks.moreSlides"
+msgstr "{more, plural, other {还有 # 张幻灯片需要检查}}"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/components/PowerPointApprovalItemCard.tsx
+msgid "officeAddin.powerpoint.openChecks.noFooter"
+msgstr "第 {slide} 张幻灯片没有页脚"
+
+#. js-lingui-explicit-id
 #: src/powerpoint/components/PowerPointSettingsDialog.tsx
 msgid "officeAddin.powerpoint.settings.serverChanges"
 msgstr "更改"

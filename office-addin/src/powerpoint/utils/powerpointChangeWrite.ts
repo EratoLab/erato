@@ -18,6 +18,7 @@ import {
   readShapes,
 } from "./powerpointLayouts";
 import { powerpointLimit } from "./powerpointLimits";
+import { footerlessSlide, openChecksOf } from "./powerpointOpenChecks";
 import { TITLE_PLACEHOLDER_TYPES } from "./powerpointPackage";
 import { fitWrites } from "./powerpointPlanFit";
 import {
@@ -70,6 +71,10 @@ import type {
   LayoutPlaceholder,
   ShapeRead,
 } from "./powerpointLayouts";
+import type {
+  PowerPointOpenChecks,
+  SlideOpenChecks,
+} from "./powerpointOpenChecks";
 import type { RoundTrip } from "./powerpointRoundTrip";
 import type { PowerPointNewShape } from "./powerpointShapeAdds";
 import type { ShapeTargets } from "./powerpointShapeWrite";
@@ -150,6 +155,11 @@ export interface PowerPointApplyResult {
   dependents?: PowerPointDependent[];
   /** Slides replaced by an updated copy: old id → the copy's id. */
   replacedSlideIds?: Record<string, string>;
+  /**
+   * What the slides the change created or laid out anew leave for the user to check, in short:
+   * listed under the change and kept in later turns, which see no `slides`.
+   */
+  openChecks?: PowerPointOpenChecks;
 }
 
 interface CreatedSlide {
@@ -495,7 +505,7 @@ function checksOf(
   read: SlideRead,
   analysis: LayoutAnalysis | undefined,
   slideSize: Size | null,
-): { checks: PowerPointSlideChecks; followUp: boolean } {
+): { checks: PowerPointSlideChecks; followUp: boolean; emptyCount: number } {
   const placeholders = placeholdersOf(read.shapes);
   const typed = placeholders.every((shape) => shape.type !== null);
   const title = placeholders.find(
@@ -550,6 +560,8 @@ function checksOf(
       collisions.length > 0 ||
       offSlide.length > 0 ||
       emptyTitleOrSubtitle,
+    // All of them; the list names at most MAX_CHECKS.
+    emptyCount: empty.length,
   };
 }
 
@@ -1437,17 +1449,18 @@ async function verify(
     checked.map(({ slideId }) => presentation.slides.getItem(slideId)),
   );
   let followUp = edited.followUp || followUpFromAdds;
+  const open = new Map<string, SlideOpenChecks>();
   checked.forEach(({ slideId, layoutId }, i) => {
     const read = reads[i];
     const report = reports.find(
       (item) => item.id === slideId && item.change !== "moved",
     );
     if (!read || !report) return;
-    const { checks, followUp: flag } = checksOf(
-      read,
-      draft.analyses.get(layoutId),
-      slideSize,
-    );
+    const {
+      checks,
+      followUp: flag,
+      emptyCount,
+    } = checksOf(read, draft.analyses.get(layoutId), slideSize);
     report.checks = checks;
     followUp ||= flag;
     const analysis = draft.analyses.get(layoutId);
@@ -1520,7 +1533,18 @@ async function verify(
         );
     }
     if (footersMissing) checks.footers = "missing";
+    open.set(slideId, {
+      slide: position(slideId),
+      empty: emptyCount,
+      noFooter:
+        footersMissing &&
+        !footerlessSlide(analysis, {
+          placeholderTypes: placeholders.map((shape) => shape.type),
+          ownShapes: read.shapes.length - placeholders.length,
+        }),
+    });
   });
+  const openChecks = openChecksOf([...open.values()]);
   if (evened) {
     leftOut.push(...evened.leftOut);
     const deckSlides = [...evened.touched].filter(
@@ -1692,5 +1716,6 @@ async function verify(
     slides: listed(reports),
     ...(layoutsAdded.length > 0 ? { layoutsAdded: listed(layoutsAdded) } : {}),
     ...(leftOff.length > 0 ? { leftOff: listed(leftOff) } : {}),
+    ...(openChecks ? { openChecks } : {}),
   };
 }

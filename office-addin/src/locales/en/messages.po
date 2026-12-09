@@ -2602,6 +2602,21 @@ msgid "officeAddin.powerpoint.flags.unlink"
 msgstr "remove the link"
 
 #. js-lingui-explicit-id
+#: src/powerpoint/components/PowerPointApprovalItemCard.tsx
+msgid "officeAddin.powerpoint.openChecks.emptyPlaceholders"
+msgstr "{empty, plural, one {Slide {slide}: # empty text placeholder} other {Slide {slide}: # empty text placeholders}}"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/components/PowerPointApprovalItemCard.tsx
+msgid "officeAddin.powerpoint.openChecks.moreSlides"
+msgstr "{more, plural, one {# more slide to check} other {# more slides to check}}"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/components/PowerPointApprovalItemCard.tsx
+msgid "officeAddin.powerpoint.openChecks.noFooter"
+msgstr "Slide {slide} has no footer line"
+
+#. js-lingui-explicit-id
 #: src/powerpoint/components/PowerPointSettingsDialog.tsx
 msgid "officeAddin.powerpoint.settings.serverChanges"
 msgstr "Changes"
