@@ -145,15 +145,20 @@ const moreSlides = (more: number) =>
     }),
   });
 
+/** The note names this many slides' open checks and counts the rest. */
+const MAX_OPEN_CHECK_SLIDES = 10;
+
 /** The lines of what the slides leave to check, in slide order. */
 function openCheckLines(open: ShownOpenChecks | null): string[] {
   if (!open) return [];
+  const listed = open.slides.slice(0, MAX_OPEN_CHECK_SLIDES);
+  const more = open.more + open.slides.length - listed.length;
   return [
-    ...open.slides.flatMap(({ slide, empty, noFooter: missing }) => [
+    ...listed.flatMap(({ slide, empty, noFooter: missing }) => [
       ...(empty > 0 ? [emptyPlaceholders(slide, empty)] : []),
       ...(missing ? [noFooter(slide)] : []),
     ]),
-    ...(open.more > 0 ? [moreSlides(open.more)] : []),
+    ...(more > 0 ? [moreSlides(more)] : []),
   ];
 }
 

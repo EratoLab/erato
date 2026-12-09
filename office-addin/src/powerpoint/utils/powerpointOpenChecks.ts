@@ -1,4 +1,5 @@
-import { layoutRoles, roleWeights } from "./powerpointLayoutRoles";
+import { isBigTitle, layoutRoles, roleWeights } from "./powerpointLayoutRoles";
+import { TITLE_PLACEHOLDER_TYPES } from "./powerpointPackage";
 
 import type { LayoutAnalysis } from "./powerpointLayouts";
 
@@ -10,9 +11,15 @@ import type { LayoutAnalysis } from "./powerpointLayouts";
  * to 512 bytes).
  */
 export interface PowerPointOpenChecks {
-  /** Empty text placeholders, by slide position. */
+  /**
+   * Empty text placeholders, by slide position; an empty title or subtitle asks for a model round
+   * already and is left out.
+   */
   emptyPlaceholders?: Record<string, number>;
-  /** New slides without the deck's footer, date or slide number; title and closing slides aside. */
+  /**
+   * New slides without the deck's footer, date or slide number; title, section and closing slides
+   * aside.
+   */
   noFooter?: number[];
   /** Further slides with open checks, past the size cap. */
   moreSlides?: number;
@@ -20,7 +27,7 @@ export interface PowerPointOpenChecks {
 
 export interface SlideOpenChecks {
   slide: number;
-  /** Empty text placeholders. */
+  /** Empty text placeholders other than a title or subtitle. */
   empty: number;
   noFooter: boolean;
 }
@@ -71,19 +78,22 @@ export function openChecksOf(
 
 /** Layout roles whose slides go without the deck's footer line by convention. */
 const FOOTERLESS_ROLES = new Set(["title", "closing"]);
-/**
- * <p:sldLayout type> of title and section slides. Section goes by type alone: the role reads some
- * title-only content layouts, with a subline under the title, as section.
- */
+/** <p:sldLayout type> of title and section slides. */
 const FOOTERLESS_TYPES = new Set(["title", "secHead"]);
-/** A slide with this many shapes besides its placeholders carries content of its own. */
-const OWN_CONTENT_SHAPES = 3;
+/**
+ * A slide with this many shapes besides its placeholders carries content of its own. Content on a
+ * divider layout runs to 16 shapes and more; a closing slide's logo or contact lines to a few.
+ */
+const OWN_CONTENT_SHAPES = 8;
 
 /**
  * Whether a new slide may go without the deck's footer line: a title, section or closing slide, by
  * its layout's type or role (from the layout alone, without its master's order), or one with a
- * title-slide title. A slide that carries a graphic of its own (OWN_CONTENT_SHAPES or more shapes
- * besides its placeholders) is a content slide on such a layout and should carry the footer.
+ * title-slide title. The section role counts only with a big title: with a small title and a
+ * subline it is a title-only content layout, with a big one a closing or divider slide on a
+ * layout typed otherwise. A slide that carries a graphic of its own (OWN_CONTENT_SHAPES or more
+ * shapes besides its placeholders) is a content slide on such a layout and should carry the
+ * footer.
  */
 export function footerlessSlide(
   analysis: LayoutAnalysis | undefined,
@@ -99,7 +109,8 @@ export function footerlessSlide(
     return true;
   const type = analysis?.twin?.type ?? null;
   if (type && FOOTERLESS_TYPES.has(type)) return true;
-  if (!analysis?.slideSize || placeholders.length === 0) return false;
+  const slideSize = analysis?.slideSize;
+  if (!slideSize || placeholders.length === 0) return false;
   const [role] = layoutRoles(
     [
       {
@@ -110,8 +121,15 @@ export function footerlessSlide(
         })),
       },
     ],
-    analysis.slideSize,
+    slideSize,
     { ...roleWeights(), order: 0 },
   );
-  return !!role && FOOTERLESS_ROLES.has(role);
+  if (!role) return false;
+  if (FOOTERLESS_ROLES.has(role)) return true;
+  const title = placeholders.find(
+    (item) => item.type && TITLE_PLACEHOLDER_TYPES.has(item.type),
+  );
+  return (
+    role === "section" && !!title && isBigTitle(title.box, slideSize.height)
+  );
 }

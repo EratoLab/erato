@@ -159,7 +159,21 @@ const AGENDA = layout(2147483654, "Agenda", "cust", [
   body(5, 15, [40, 380, 400, 100]),
   FOOTER,
 ]);
-const LAYOUTS = [TITLE_SLIDE, CONTENT, CLOSING, TITLE_ONLY, TEXT, AGENDA];
+/** A house-style closing layout typed title-only: a big title over a subline. */
+const HOUSE_CLOSING = layout(2147483655, "Final words", "titleOnly", [
+  title([160, 150, 640, 120]),
+  body(3, 13, [160, 300, 640, 120]),
+  FOOTER,
+]);
+const LAYOUTS = [
+  TITLE_SLIDE,
+  CONTENT,
+  CLOSING,
+  TITLE_ONLY,
+  TEXT,
+  AGENDA,
+  HOUSE_CLOSING,
+];
 
 beforeAll(() => i18n.loadAndActivate({ locale: "en", messages: {} }));
 beforeEach(() => {
@@ -323,6 +337,45 @@ describe("open checks of the last change", () => {
     expect(items()).toEqual(["Slide 4 has no footer line"]);
   });
 
+  it("never shows a missing footer on a closing slide on a title-only layout with a big title and a subline", async () => {
+    installFakePowerPoint(await openDeck(2));
+    const done = await submitAndApply([
+      addSlide(
+        CONTENT.live.id,
+        withFooter("Revenue", [{ key: "idx:1", paragraphs: ["Up 4 %"] }]),
+      ),
+      addSlide(
+        HOUSE_CLOSING.live.id,
+        withFooter("Thank you", [
+          { key: "idx:13", paragraphs: ["Questions welcome"] },
+        ]),
+      ),
+    ]);
+    expect(done).toMatchObject({ status: "applied", needs_follow_up: false });
+    expect(done.slides?.map((item) => item.checks?.footers)).toEqual([
+      "missing",
+      "missing",
+    ]);
+    expect(done.openChecks).toEqual({ noFooter: [3] });
+    renderNote(done);
+    expect(items()).toEqual(["Slide 3 has no footer line"]);
+  });
+
+  it("leaves an empty title out, which asks for a model round already", async () => {
+    installFakePowerPoint(await openDeck(2));
+    const done = await submitAndApply([
+      addSlide(HOUSE_CLOSING.live.id, [
+        { key: "idx:13", paragraphs: ["Questions welcome"] },
+        { key: "idx:11", paragraphs: ["Fictive board"] },
+      ]),
+    ]);
+    expect(done).toMatchObject({ status: "applied", needs_follow_up: true });
+    expect(
+      done.slides?.[0]?.checks?.emptyPlaceholders.map((item) => item.type),
+    ).toEqual(["Title"]);
+    expect(done.openChecks).toBeUndefined();
+  });
+
   it("lists the empty placeholders twelve re-laid-out slides leave on three of them, without a model round", async () => {
     const deck = await openDeck(12);
     installFakePowerPoint(deck);
@@ -371,6 +424,15 @@ describe("open checks of the last change", () => {
     expect(
       new TextEncoder().encode(JSON.stringify(done.openChecks)).length,
     ).toBeLessThan(512);
+    // The note names ten slides and counts the rest.
+    renderNote(done);
+    expect(items()).toEqual([
+      ...Array.from(
+        { length: 10 },
+        (_, i) => `Slide ${i + 1}: 3 empty text placeholders`,
+      ),
+      "20 more slides to check",
+    ]);
   });
 
   it("adds nothing where the slides leave nothing open, and shows no note for it", async () => {

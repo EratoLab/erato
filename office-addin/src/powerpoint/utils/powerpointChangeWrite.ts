@@ -535,12 +535,11 @@ function checksOf(
     (placeholder) =>
       placeholder.type && TITLE_PLACEHOLDER_TYPES.has(placeholder.type),
   );
-  const emptyTitleOrSubtitle = empty.some(
-    (shape) =>
-      shape === title ||
-      shape.type === "Subtitle" ||
-      (subtitleKey !== null && keyOf.get(shape) === subtitleKey),
-  );
+  const titleOrSubtitle = (shape: ShapeRead) =>
+    shape === title ||
+    shape.type === "Subtitle" ||
+    (subtitleKey !== null && keyOf.get(shape) === subtitleKey);
+  const emptyTitleOrSubtitle = empty.some(titleOrSubtitle);
   const checks: PowerPointSlideChecks = {
     titlePlaceholder: typed ? !!title : null,
     collisions: collisions.slice(0, MAX_CHECKS),
@@ -560,8 +559,9 @@ function checksOf(
       collisions.length > 0 ||
       offSlide.length > 0 ||
       emptyTitleOrSubtitle,
-    // All of them; the list names at most MAX_CHECKS.
-    emptyCount: empty.length,
+    // All of them but an empty title or subtitle, which asks for a model round already; the list
+    // names at most MAX_CHECKS.
+    emptyCount: empty.filter((shape) => !titleOrSubtitle(shape)).length,
   };
 }
 

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { layoutRoles, roleWeights } from "../powerpointLayoutRoles";
+import { isBigTitle, layoutRoles, roleWeights } from "../powerpointLayoutRoles";
 import {
   footerlessSlide,
   MAX_OPEN_CHECKS_BYTES,
@@ -62,6 +62,26 @@ const TITLE_AND_SUBLINE = analysis("cust", [
   ph("Body", [40, 95, 820, 30]),
   FOOTER,
 ]);
+/**
+ * A house-style closing layout typed title-only: a big title with a subline under it, which the
+ * role reads as section.
+ */
+const HOUSE_CLOSING = analysis("titleOnly", [
+  ph("Title", [160, 150, 640, 120]),
+  ph("Body", [160, 300, 640, 120]),
+  FOOTER,
+]);
+const roleOf = (layout: LayoutAnalysis) =>
+  layoutRoles(
+    [
+      {
+        type: layout.twin?.type ?? null,
+        placeholders: layout.placeholders ?? [],
+      },
+    ],
+    SLIDE,
+    { ...roleWeights(), order: 0 },
+  )[0];
 
 const slide = (ownShapes = 0, placeholderTypes: string[] = ["Title"]) => ({
   placeholderTypes,
@@ -81,26 +101,47 @@ describe("footerlessSlide", () => {
 
   it("keeps content slides, also a title-only one with a subline that the role reads as section", () => {
     expect(footerlessSlide(CONTENT, slide(1))).toBe(false);
-    expect(
-      layoutRoles(
-        [
-          {
-            type: "cust",
-            placeholders: TITLE_AND_SUBLINE.placeholders ?? [],
-          },
-        ],
-        SLIDE,
-        { ...roleWeights(), order: 0 },
-      ),
-    ).toEqual(["section"]);
+    expect(roleOf(TITLE_AND_SUBLINE)).toBe("section");
     expect(footerlessSlide(TITLE_AND_SUBLINE, slide(2))).toBe(false);
     expect(footerlessSlide(undefined, slide())).toBe(false);
   });
 
+  it("takes a closing slide on a title-only layout with a big title and a subline, which the role reads as section", () => {
+    expect(roleOf(HOUSE_CLOSING)).toBe("section");
+    expect(footerlessSlide(HOUSE_CLOSING, slide(0, ["Title", "Body"]))).toBe(
+      true,
+    );
+    // A logo and contact lines are not content of its own.
+    expect(footerlessSlide(HOUSE_CLOSING, slide(4, ["Title", "Body"]))).toBe(
+      true,
+    );
+    // The same subline under a small title stays a content slide.
+    expect(roleOf(TITLE_AND_SUBLINE)).toBe(roleOf(HOUSE_CLOSING));
+    expect(footerlessSlide(TITLE_AND_SUBLINE, slide(0))).toBe(false);
+  });
+
+  it("tells a big title as the layout roles do", () => {
+    const box = (top: number, height: number) => ({
+      left: 0,
+      top,
+      width: 800,
+      height,
+    });
+    // A quarter of the slide's height, wherever it sits.
+    expect(isBigTitle(box(20, 135), SLIDE.height)).toBe(true);
+    expect(isBigTitle(box(20, 134), SLIDE.height)).toBe(false);
+    // Below the top fifth, 15 % is enough.
+    expect(isBigTitle(box(109, 81), SLIDE.height)).toBe(true);
+    expect(isBigTitle(box(108, 81), SLIDE.height)).toBe(false);
+    expect(isBigTitle(box(109, 80), SLIDE.height)).toBe(false);
+  });
+
   it("keeps a slide that carries a graphic of its own, whatever its layout", () => {
     expect(footerlessSlide(SECTION, slide(30))).toBe(false);
-    expect(footerlessSlide(CLOSING, slide(3))).toBe(false);
-    expect(footerlessSlide(CLOSING, slide(2))).toBe(true);
+    expect(footerlessSlide(SECTION, slide(16))).toBe(false);
+    expect(footerlessSlide(HOUSE_CLOSING, slide(16))).toBe(false);
+    expect(footerlessSlide(CLOSING, slide(8))).toBe(false);
+    expect(footerlessSlide(CLOSING, slide(7))).toBe(true);
   });
 });
 
