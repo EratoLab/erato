@@ -13,6 +13,7 @@ import { WORD_READ_PAGE_BYTES } from "./wordReadFragments";
 import { WORD_READ_PARTS_ARG } from "./wordReadParts";
 import { wordSelectionWithoutKeptItems } from "./wordSelectionAnchor";
 import { wordSelectionFacetArgs } from "./wordSelectionArgs";
+import { wordWriteLimits } from "./wordWriteLimits";
 import { advertisedFacetArgs } from "../../core/clientActions/actionFacetArgs";
 
 import type {
@@ -324,8 +325,12 @@ function wordAuthoringStatus(authoring: WordAuthoringSnapshot): string {
   if (authoring.issue)
     return `${authoring.issue}${authoring.issueDetails?.length ? ` (${authoring.issueDetails.join(", ")})` : ""}`;
   // Starts with "available" because the facet prompt only submits plans when the status is available.
+  // The write limits follow, so the model knows before it submits what this host refuses.
+  const limits = wordWriteLimits(authoring.trackingMode);
   if (authoring.completeReadIssue)
-    return `available for scoped reads and scoped edits only. Complete reads, whole-document plans and repairs are unavailable (${authoring.completeReadIssue}: the document exceeds the complete-read limit). Read the sections the request needs from the Outline with read_document_blocks section:{ref}, in pages of up to ${WORD_READ_PAGE_BYTES / 1024} KiB that use no write scope. Use target, target.queries and table_cell reads only for what you edit, up to ${MAX_WORD_SCOPE_TARGETS} targets and ${MAX_WORD_SCOPE_BYTES / 1024} KiB per response; submit scoped_edit or table_cell changes.`;
+    return `available for scoped reads and scoped edits only. Complete reads, whole-document plans and repairs are unavailable (${authoring.completeReadIssue}: the document exceeds the complete-read limit). Read the sections the request needs from the Outline with read_document_blocks section:{ref}, in pages of up to ${WORD_READ_PAGE_BYTES / 1024} KiB that use no write scope. Use target, target.queries and table_cell reads only for what you edit, up to ${MAX_WORD_SCOPE_TARGETS} targets and ${MAX_WORD_SCOPE_BYTES / 1024} KiB per response; submit scoped_edit or table_cell changes.${limits ? ` ${limits.note}` : ""}`;
+  if (limits)
+    return `available for ${limits.writes === "none" ? "reads" : "in-place edits"} only. ${limits.note}`;
   return "available";
 }
 
