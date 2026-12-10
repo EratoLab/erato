@@ -9244,6 +9244,31 @@ msgid "sharing.type.user"
 msgstr "Benutzer"
 
 #. js-lingui-explicit-id
+#: src/lib/shell/spotlightActions/describeSpotlightActions.ts
+msgid "shell.spotlight.dictate.subtitle"
+msgstr "Nachricht sprechen, prüfen und senden"
+
+#. js-lingui-explicit-id
+#: src/lib/shell/spotlightActions/describeSpotlightActions.ts
+msgid "shell.spotlight.transcribe.subtitle"
+msgstr "Audio aufnehmen und das Transkript anhängen"
+
+#. js-lingui-explicit-id
+#: src/lib/shell/spotlightActions/describeSpotlightActions.ts
+msgid "shell.spotlight.transcribe.title"
+msgstr "Audio-Transkript aufnehmen"
+
+#. js-lingui-explicit-id
+#: src/lib/shell/spotlightActions/describeSpotlightActions.ts
+msgid "shell.spotlight.voice.subtitle"
+msgstr "Sprechen, jede Pause sendet das Gesagte"
+
+#. js-lingui-explicit-id
+#: src/lib/shell/spotlightActions/describeSpotlightActions.ts
+msgid "shell.spotlight.voice.title"
+msgstr "Gespräch starten"
+
+#. js-lingui-explicit-id
 #: src/components/ui/DesktopSidecar/SidecarIndexingCard.tsx
 #~ msgid "sidecar.indexing.attachments"
 #~ msgstr "{indexed} / {total} Anhänge indexiert"
@@ -14331,6 +14356,7 @@ msgid "Start audio mode"
 msgstr "Audiomodus starten"
 
 #: src/lib/shell/composer/composerTexts.ts
+#: src/lib/shell/spotlightActions/describeSpotlightActions.ts
 msgid "Start dictation"
 msgstr "Audiodiktat starten"
 

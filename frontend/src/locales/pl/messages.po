@@ -9244,6 +9244,31 @@ msgid "sharing.type.user"
 msgstr "Użytkownik"
 
 #. js-lingui-explicit-id
+#: src/lib/shell/spotlightActions/describeSpotlightActions.ts
+msgid "shell.spotlight.dictate.subtitle"
+msgstr "Podyktuj wiadomość, sprawdź ją i wyślij"
+
+#. js-lingui-explicit-id
+#: src/lib/shell/spotlightActions/describeSpotlightActions.ts
+msgid "shell.spotlight.transcribe.subtitle"
+msgstr "Nagraj dźwięk i dołącz jego transkrypcję"
+
+#. js-lingui-explicit-id
+#: src/lib/shell/spotlightActions/describeSpotlightActions.ts
+msgid "shell.spotlight.transcribe.title"
+msgstr "Nagraj transkrypcję audio"
+
+#. js-lingui-explicit-id
+#: src/lib/shell/spotlightActions/describeSpotlightActions.ts
+msgid "shell.spotlight.voice.subtitle"
+msgstr "Mów, a każda pauza wysyła to, co powiedziano"
+
+#. js-lingui-explicit-id
+#: src/lib/shell/spotlightActions/describeSpotlightActions.ts
+msgid "shell.spotlight.voice.title"
+msgstr "Rozpocznij rozmowę"
+
+#. js-lingui-explicit-id
 #: src/components/ui/DesktopSidecar/SidecarIndexingCard.tsx
 #~ msgid "sidecar.indexing.attachments"
 #~ msgstr "Zindeksowane załączniki: {indexed} / {total}"
@@ -14331,6 +14356,7 @@ msgid "Start audio mode"
 msgstr ""
 
 #: src/lib/shell/composer/composerTexts.ts
+#: src/lib/shell/spotlightActions/describeSpotlightActions.ts
 msgid "Start dictation"
 msgstr "Rozpocznij dyktowanie"
 

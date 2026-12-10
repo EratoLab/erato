@@ -53,6 +53,7 @@ import { CHAT_LIST_ICONS } from "@/lib/shell/icons/chatListIcons";
 import { chatListSections } from "@/lib/shell/panel/chatListSections";
 import { generationSummary, panelTexts } from "@/lib/shell/panel/panelTexts";
 import { useNativeChatListPanel } from "@/lib/shell/panel/useNativeChatListPanel";
+import { clearSpotlightActions } from "@/lib/shell/spotlightActions/useSpotlightActions";
 import {
   NativeTopBarButtons,
   useTopBarButton,
@@ -886,6 +887,7 @@ export const ChatHistorySidebar = memo<ChatHistorySidebarProps>(
       try {
         const signOutUrl = "/oauth2/sign_out"; // eslint-disable-line lingui/no-unlocalized-strings
         discardComposeDraftsOnUnload();
+        clearSpotlightActions();
         window.location.href = signOutUrl;
 
         setTimeout(() => {
