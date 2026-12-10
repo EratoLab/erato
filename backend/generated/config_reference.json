@@ -3666,6 +3666,12 @@
     "security_relevance": "unreviewed",
     "stability": "unreviewed"
   },
+  "frontend.citation_style": {
+    "default_value_security": "unknown_none",
+    "introduced_in": "0.11.0",
+    "security_relevance": "none",
+    "stability": "beta"
+  },
   "frontend.component_kits.directory": {
     "default_value_security": "unreviewed",
     "introduced_in": "0.6.2",

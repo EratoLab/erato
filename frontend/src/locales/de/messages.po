@@ -2365,6 +2365,41 @@ msgid "chat.audio.voiceActivity.hint"
 msgstr "Sie können das Gespräch auch vom Sperrbildschirm aus steuern."
 
 #. js-lingui-explicit-id
+#: src/components/ui/Message/citations/CitationChip.tsx
+msgid "chat.citations.count"
+msgstr "{count, plural, one {# Quelle} other {# Quellen}}"
+
+#. js-lingui-explicit-id
+#: src/components/ui/Message/citations/CitationChip.tsx
+msgid "chat.citations.list"
+msgstr "Quellen"
+
+#. js-lingui-explicit-id
+#: src/components/ui/Message/citations/CitationChip.tsx
+msgid "chat.citations.message"
+msgstr "Nachricht {message}"
+
+#. js-lingui-explicit-id
+#: src/components/ui/Message/citations/CitationChip.tsx
+msgid "chat.citations.more"
+msgstr "+{more}"
+
+#. js-lingui-explicit-id
+#: src/components/ui/Message/citations/CitationChip.tsx
+msgid "chat.citations.page"
+msgstr "Seite {page}"
+
+#. js-lingui-explicit-id
+#: src/components/ui/Message/citations/CitationChip.tsx
+msgid "chat.citations.source"
+msgstr "Quelle: {title}"
+
+#. js-lingui-explicit-id
+#: src/components/ui/Message/citations/CitationChip.tsx
+msgid "chat.citations.sources"
+msgstr "{more, plural, one {Quellen: {title} und # weitere} other {Quellen: {title} und # weitere}}"
+
+#. js-lingui-explicit-id
 #: src/lib/shell/menus/addMenuTexts.ts
 msgid "chat.compaction.action"
 msgstr "Chatverlauf komprimieren"

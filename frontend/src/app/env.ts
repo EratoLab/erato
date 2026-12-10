@@ -53,6 +53,7 @@ export type Env = {
   disableChatInputAutofocus: boolean;
   keepToolsDropdownOpen?: boolean;
   showUsageAdvisory?: boolean;
+  citationStyle?: "footnotes" | "inline_chips";
   chatInputEmptyStateLayout: "bottom" | "centered";
   disableLogout: boolean;
   assistantsEnabled: boolean;
@@ -207,6 +208,7 @@ declare global {
     SHARING_USER_DISPLAY_MODE?: SharingUserDisplayMode;
     ASSISTANT_GROUP_SHARING_NOTICE?: string;
     SHOW_USAGE_ADVISORY?: boolean;
+    CITATION_STYLE?: string;
     CHAT_INPUT_EMPTY_STATE_LAYOUT?: string;
     DISABLE_LOGOUT?: boolean;
     ASSISTANTS_ENABLED?: boolean;
@@ -422,6 +424,13 @@ export const env = (): Env => {
     import.meta.env.VITE_SHOW_USAGE_ADVISORY !== undefined
       ? import.meta.env.VITE_SHOW_USAGE_ADVISORY === "true"
       : (window.SHOW_USAGE_ADVISORY ?? false);
+  /* eslint-disable lingui/no-unlocalized-strings */
+  const citationStyle =
+    (import.meta.env.VITE_CITATION_STYLE ?? window.CITATION_STYLE) ===
+    "inline_chips"
+      ? "inline_chips"
+      : "footnotes";
+  /* eslint-enable lingui/no-unlocalized-strings */
   const disableLogout =
     import.meta.env.VITE_DISABLE_LOGOUT === "true"
       ? true
@@ -741,6 +750,7 @@ export const env = (): Env => {
     keepToolsDropdownOpen,
     sharingUserDisplayMode: sharingUserDisplayMode(),
     showUsageAdvisory,
+    citationStyle,
     chatInputEmptyStateLayout,
     disableLogout,
     assistantsEnabled,

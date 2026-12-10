@@ -2365,6 +2365,41 @@ msgid "chat.audio.voiceActivity.hint"
 msgstr "Puede controlar la conversación desde la pantalla de bloqueo."
 
 #. js-lingui-explicit-id
+#: src/components/ui/Message/citations/CitationChip.tsx
+msgid "chat.citations.count"
+msgstr "{count, plural, one {# fuente} other {# fuentes}}"
+
+#. js-lingui-explicit-id
+#: src/components/ui/Message/citations/CitationChip.tsx
+msgid "chat.citations.list"
+msgstr "Fuentes"
+
+#. js-lingui-explicit-id
+#: src/components/ui/Message/citations/CitationChip.tsx
+msgid "chat.citations.message"
+msgstr "Mensaje {message}"
+
+#. js-lingui-explicit-id
+#: src/components/ui/Message/citations/CitationChip.tsx
+msgid "chat.citations.more"
+msgstr "+{more}"
+
+#. js-lingui-explicit-id
+#: src/components/ui/Message/citations/CitationChip.tsx
+msgid "chat.citations.page"
+msgstr "Página {page}"
+
+#. js-lingui-explicit-id
+#: src/components/ui/Message/citations/CitationChip.tsx
+msgid "chat.citations.source"
+msgstr "Fuente: {title}"
+
+#. js-lingui-explicit-id
+#: src/components/ui/Message/citations/CitationChip.tsx
+msgid "chat.citations.sources"
+msgstr "{more, plural, one {Fuentes: {title} y # más} other {Fuentes: {title} y # más}}"
+
+#. js-lingui-explicit-id
 #: src/lib/shell/menus/addMenuTexts.ts
 msgid "chat.compaction.action"
 msgstr "Compactar historial del chat"

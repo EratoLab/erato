@@ -2280,6 +2280,41 @@ msgid "chat.audio.voiceActivity.hint"
 msgstr "您可以从锁定屏幕控制对话。"
 
 #. js-lingui-explicit-id
+#: src/components/ui/Message/citations/CitationChip.tsx
+msgid "chat.citations.count"
+msgstr "{count, plural, other {# 个来源}}"
+
+#. js-lingui-explicit-id
+#: src/components/ui/Message/citations/CitationChip.tsx
+msgid "chat.citations.list"
+msgstr "来源"
+
+#. js-lingui-explicit-id
+#: src/components/ui/Message/citations/CitationChip.tsx
+msgid "chat.citations.message"
+msgstr "消息 {message}"
+
+#. js-lingui-explicit-id
+#: src/components/ui/Message/citations/CitationChip.tsx
+msgid "chat.citations.more"
+msgstr "+{more}"
+
+#. js-lingui-explicit-id
+#: src/components/ui/Message/citations/CitationChip.tsx
+msgid "chat.citations.page"
+msgstr "第 {page} 页"
+
+#. js-lingui-explicit-id
+#: src/components/ui/Message/citations/CitationChip.tsx
+msgid "chat.citations.source"
+msgstr "来源：{title}"
+
+#. js-lingui-explicit-id
+#: src/components/ui/Message/citations/CitationChip.tsx
+msgid "chat.citations.sources"
+msgstr "{more, plural, other {来源：{title} 等 # 个}}"
+
+#. js-lingui-explicit-id
 #: src/lib/shell/menus/addMenuTexts.ts
 msgid "chat.compaction.action"
 msgstr "压缩聊天记录"

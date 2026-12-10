@@ -40,6 +40,7 @@ const FRONTEND_ENV_KEY_KEEP_TOOLS_DROPDOWN_OPEN: &str = "KEEP_TOOLS_DROPDOWN_OPE
 const FRONTEND_ENV_KEY_SHARING_USER_DISPLAY_MODE: &str = "SHARING_USER_DISPLAY_MODE";
 const FRONTEND_ENV_KEY_ASSISTANT_GROUP_SHARING_NOTICE: &str = "ASSISTANT_GROUP_SHARING_NOTICE";
 const FRONTEND_ENV_KEY_SHOW_USAGE_ADVISORY: &str = "SHOW_USAGE_ADVISORY";
+const FRONTEND_ENV_KEY_CITATION_STYLE: &str = "CITATION_STYLE";
 const FRONTEND_ENV_KEY_CHAT_INPUT_EMPTY_STATE_LAYOUT: &str = "CHAT_INPUT_EMPTY_STATE_LAYOUT";
 const FRONTEND_ENV_KEY_DISABLE_LOGOUT: &str = "DISABLE_LOGOUT";
 const FRONTEND_ENV_KEY_ASSISTANTS_ENABLED: &str = "ASSISTANTS_ENABLED";
@@ -597,6 +598,10 @@ fn build_frontend_environment_with(
     env.additional_environment.insert(
         FRONTEND_ENV_KEY_SHOW_USAGE_ADVISORY.to_string(),
         Value::Bool(config.frontend.show_usage_advisory),
+    );
+    env.additional_environment.insert(
+        FRONTEND_ENV_KEY_CITATION_STYLE.to_string(),
+        Value::String(config.frontend.citation_style.as_str().to_string()),
     );
     env.additional_environment.insert(
         FRONTEND_ENV_KEY_CHAT_INPUT_EMPTY_STATE_LAYOUT.to_string(),

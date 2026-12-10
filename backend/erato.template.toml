@@ -413,6 +413,8 @@ chat_provider_ids = ["test-token-limit"]
 # # Show the "you are interacting with an AI" notice beneath the chat input (default: false).
 # # It never shows on phone-sized screens.
 # show_usage_advisory = true
+# # How answers show their sources: "footnotes" (default) or "inline_chips"
+# citation_style = "inline_chips"
 # # Layout of the chat input before a conversation starts: "centered" (default) or "bottom"
 # chat_input_empty_state_layout = "bottom"
 # # Whether to hide logout functionality from the UI (default: false)
