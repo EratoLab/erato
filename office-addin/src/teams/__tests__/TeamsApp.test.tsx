@@ -241,7 +241,7 @@ describe("Teams personal tab composition", () => {
         ([node]) =>
           node instanceof HTMLScriptElement &&
           URL.canParse(node.src) &&
-          new URL(node.src).hostname === "appsforoffice.microsoft.com",
+          /\/(?:office|microsoftajax)\.js$/i.test(new URL(node.src).pathname),
       ),
     ).toBe(false);
   });

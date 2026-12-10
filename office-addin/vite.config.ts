@@ -23,6 +23,7 @@ import {
   SHARED_MODULES,
   type SharedModuleEntry,
 } from "../frontend/shared-modules.config";
+import { officeRuntimePath } from "./src/utils/officeRuntimePath";
 
 import type { ServerResponse } from "node:http";
 
@@ -80,6 +81,8 @@ const copy404Plugin = () => {
 const contentTypeForPath = (filePath: string): string => {
   const extension = path.extname(filePath).toLowerCase();
   switch (extension) {
+    case ".html":
+      return "text/html; charset=utf-8";
     case ".css":
       return "text/css; charset=utf-8";
     case ".js":
@@ -373,8 +376,9 @@ const stageFrontendLibraryAssetsPlugin = (): Plugin => {
   };
 };
 
-const sendVoiceRuntimeFile = (
+const sendRuntimeFile = (
   sourceDir: string,
+  directory: string,
   requestPath: string,
   response: ServerResponse,
 ): boolean => {
@@ -384,8 +388,8 @@ const sendVoiceRuntimeFile = (
 
   const normalizedPath = requestPath.split("?")[0].split("#")[0];
   const requestPrefixes = [
-    "/public/platform-office-addin/voice-runtime/",
-    "/office-addin/voice-runtime/",
+    `/public/platform-office-addin/${directory}/`,
+    `/office-addin/${directory}/`,
   ];
   const matchedPrefix = requestPrefixes.find((prefix) =>
     normalizedPath.startsWith(prefix),
@@ -428,6 +432,33 @@ const sendVoiceRuntimeFile = (
   return true;
 };
 
+const stageOfficeRuntimePlugin = (): Plugin => {
+  const sourceDir = path.resolve(
+    __dirname,
+    "node_modules/@erato/office-js-runtime/dist",
+  );
+  return {
+    name: "stage-office-js-runtime",
+    configureServer(server) {
+      server.middlewares.use((request, response, next) => {
+        if (
+          !request.url ||
+          !sendRuntimeFile(sourceDir, officeRuntimePath, request.url, response)
+        ) {
+          next();
+        }
+      });
+    },
+    writeBundle(options) {
+      fs.cpSync(
+        sourceDir,
+        path.join(options.dir ?? "dist", officeRuntimePath),
+        { recursive: true },
+      );
+    },
+  };
+};
+
 const stageFrontendVoiceRuntimeAssetsPlugin = (): Plugin => {
   return {
     name: "stage-frontend-voice-runtime-assets",
@@ -449,7 +480,7 @@ const stageFrontendVoiceRuntimeAssetsPlugin = (): Plugin => {
         const sourceDir = resolveFrontendVoiceRuntimeDir();
         if (
           sourceDir &&
-          sendVoiceRuntimeFile(sourceDir, request.url, response)
+          sendRuntimeFile(sourceDir, "voice-runtime", request.url, response)
         ) {
           return;
         }
@@ -826,6 +857,7 @@ export default defineConfig(({ mode }) => {
       serveRootPublicAssetAliasesPlugin(),
       stageFrontendLibraryAssetsPlugin(),
       stagePlatformLocalesPlugin(),
+      stageOfficeRuntimePlugin(),
       stageFrontendVoiceRuntimeAssetsPlugin(),
       rewriteLibraryWorkerUrlsPlugin(isDevServer),
       watchLinkedFrontendPublicOutputPlugin(linkedFrontend),

@@ -1,0 +1,33 @@
+# Office.js for internal deployments
+
+Erato serves the Microsoft Office.js runtime under the add-in's own origin. The
+snapshot dated 2026-12-10 contains Office.js build `16.0.20710.15050`, the
+Outlook, Word, Excel and PowerPoint host scripts, locale files and runtime
+helpers. The add-in loads Microsoft Ajax locally before Office.js because some
+classic Outlook builds otherwise request it from the ASP.NET CDN.
+
+The files in `runtime.tgz` are unmodified Microsoft assets. Their original
+names and relative paths matter because Office.js locates its own script tag
+and builds sibling URLs from it. The package is installed from this directory
+during the normal pnpm install and included in the add-in's dependency
+inventory. Both the development server and the production build serve its
+`dist/` directory, including the Microsoft license.
+
+## Updating the snapshot
+
+1. Unpack `runtime.tgz` in a temporary directory. Refresh the files under
+   `package/dist/` from Microsoft's production CDN and the license from the
+   OfficeDev repository. Check the new loader's host/version table, supported
+   locales, and any new filenames requested by the host scripts. Record the
+   new loader build here. [Microsoft production loader](https://officeapis.public.onecdn.static.microsoft/1/office.js) · [Microsoft license](https://github.com/OfficeDev/office-js/blob/release/LICENSE.md)
+2. Update the date-based package version, regenerate `SHA256SUMS` from the
+   contents of `package/dist/`, and repack the `package/` directory into
+   `runtime.tgz`. Update the pnpm lockfile integrity for the new archive.
+   To verify an extracted copy, run `shasum -a 256 -c /path/to/SHA256SUMS`
+   in its `dist/` directory.
+3. Test a cold task-pane launch with public script hosts blocked. In classic
+   Outlook, open a message and confirm the pane can read its subject. Exercise
+   the document hosts as well because they use the same loader.
+
+Microsoft does not maintain, update, or support the Erato add-in. Microsoft
+requires its CDN reference for Marketplace submissions. [Office.js distribution guidance](https://learn.microsoft.com/en-us/office/dev/add-ins/develop/referencing-the-javascript-api-for-office-library-from-its-cdn)

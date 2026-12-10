@@ -12,6 +12,7 @@ import {
 } from "./officeAudioAccess";
 import { activateHostLocale } from "../utils/activateHostLocale";
 import { detectExchangeOnPrem } from "../utils/detectExchangeOnPrem";
+import { officeRuntimePath } from "../utils/officeRuntimePath";
 
 interface MailboxUser {
   emailAddress: string;
@@ -46,30 +47,33 @@ const OfficeContext = createContext<OfficeContextValue>({
   itemTrackingRequiresPin: false,
 });
 
-const OFFICE_JS_CDN =
-  "https://appsforoffice.microsoft.com/lib/1/hosted/office.js";
-
 let officeJsPromise: Promise<void> | null = null;
 
-function loadOfficeJs(): Promise<void> {
-  if (!officeJsPromise) {
-    officeJsPromise = new Promise((resolve, reject) => {
-      if (
-        typeof Office !== "undefined" &&
-        typeof Office.onReady === "function"
-      ) {
-        resolve();
-        return;
-      }
+function loadRuntimeScript(filename: string): Promise<void> {
+  return new Promise((resolve, reject) => {
+    const script = document.createElement("script");
+    script.src = `${import.meta.env.BASE_URL}${officeRuntimePath}/${filename}`;
+    script.onload = () => resolve();
+    script.onerror = () => reject(new Error(`Failed to load ${filename}`));
+    document.head.appendChild(script);
+  });
+}
 
-      const script = document.createElement("script");
-      script.src = OFFICE_JS_CDN;
-      script.onload = () => resolve();
-      script.onerror = () => reject(new Error("Failed to load Office.js"));
-      document.head.appendChild(script);
-    });
+function loadOfficeJs(): Promise<void> {
+  if (officeJsPromise) return officeJsPromise;
+  if (typeof Office !== "undefined" && typeof Office.onReady === "function") {
+    return Promise.resolve();
   }
 
+  // Older Outlook hosts can request Microsoft Ajax from a second public CDN.
+  // Initialize the bundled copy before Office.js checks for its globals.
+  const { Sys } = window as Window & {
+    Sys?: { Serialization?: { JavaScriptSerializer?: unknown } };
+  };
+  const ajaxReady = Sys?.Serialization?.JavaScriptSerializer
+    ? Promise.resolve()
+    : loadRuntimeScript("microsoftajax.js");
+  officeJsPromise = ajaxReady.then(() => loadRuntimeScript("office.js"));
   return officeJsPromise;
 }
 

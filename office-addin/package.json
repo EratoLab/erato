@@ -37,6 +37,7 @@
     "@azure/msal-common": "^16.10.0",
     "@erato/frontend": "file:../frontend/dist-package/erato-frontend.tgz",
     "@erato/frontend-utils": "file:../frontend-utils",
+    "@erato/office-js-runtime": "file:vendor/office-js/runtime.tgz",
     "@lingui/core": "5.9.4",
     "@lingui/react": "5.9.4",
     "@microsoft/teams-js": "2.54.0",

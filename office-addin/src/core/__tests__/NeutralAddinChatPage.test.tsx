@@ -305,7 +305,7 @@ describe("NeutralAddinChatPage host boundary", () => {
     );
   };
 
-  it("renders the full neutral page without Office.js or its CDN script", () => {
+  it("renders the full neutral page without Office.js or its runtime scripts", () => {
     const appendChild = vi.spyOn(document.head, "appendChild");
 
     expect(renderPage).not.toThrow();
@@ -320,7 +320,7 @@ describe("NeutralAddinChatPage host boundary", () => {
         ([node]) =>
           node instanceof HTMLScriptElement &&
           URL.canParse(node.src) &&
-          new URL(node.src).hostname === "appsforoffice.microsoft.com",
+          /\/(?:office|microsoftajax)\.js$/i.test(new URL(node.src).pathname),
       ),
     ).toBe(false);
   });
