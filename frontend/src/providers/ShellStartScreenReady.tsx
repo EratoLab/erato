@@ -79,6 +79,9 @@ export function ShellStartScreenReady() {
   useEffect(() => {
     if (keepsPages) setStartMayResume(mayResume);
   }, [keepsPages, mayResume]);
+  // The first report says it: a shell that heard "no" forgets the kept page.
+  // An answer that failed holds nothing.
+  useStartHold("startingAssistant", keepsPages && answerQuery.isLoading);
 
   // The layout shows once the theme is ready (ClientProviders); said here
   // too, so the report never comes before it.
