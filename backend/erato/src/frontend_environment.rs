@@ -21,7 +21,7 @@ use std::io;
 
 // Default maximum body limit in bytes (50MB) - must match DEFAULT_MAX_BODY_LIMIT_BYTES in server/api/v1beta/mod.rs
 const DEFAULT_MAX_BODY_LIMIT_BYTES: u64 = 50 * 1024 * 1024;
-/// Where the add-in build keeps the vendored Office.js runtime (office-addin/src/utils/officeRuntimePath.ts).
+/// Where the add-in build puts the vendored Office.js runtime (office-addin/vite.config.ts).
 const OFFICE_JS_RUNTIME_DIR: &str = "office-js/";
 
 // The following keys are aligned with the `env.ts` of the frontend.

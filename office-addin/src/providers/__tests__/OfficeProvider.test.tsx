@@ -1,9 +1,13 @@
-import microsoftAjax from "@erato/office-js-runtime/dist/microsoftajax.js?raw";
 import { i18n } from "@lingui/core";
 import { act, cleanup, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { readRuntimeArchive } from "../../../vendor/office-js/runtime.mjs";
 import { OfficeProvider } from "../OfficeProvider";
+
+const microsoftAjax = readRuntimeArchive()
+  .get("package/dist/microsoftajax.js")!
+  .toString("utf8");
 
 const spies = vi.hoisted(() => ({
   beforeReload: null as (() => void) | null,

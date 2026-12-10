@@ -24,9 +24,6 @@ importers:
       '@erato/frontend-utils':
         specifier: file:../frontend-utils
         version: file:../frontend-utils(typescript@5.9.3)
-      '@erato/office-js-runtime':
-        specifier: file:vendor/office-js/runtime.tgz
-        version: file:vendor/office-js/runtime.tgz
       '@lingui/core':
         specifier: 5.9.4
         version: 5.9.4(@lingui/babel-plugin-lingui-macro@5.9.4(typescript@5.9.3))
@@ -529,10 +526,6 @@ packages:
       react-dom: ^19.0.0
       react-router: 6.30.3
       react-router-dom: 6.30.3
-
-  '@erato/office-js-runtime@file:vendor/office-js/runtime.tgz':
-    resolution: {integrity: sha512-FfHKt+sjKdWXjnmOmwsu95vTj/pvQ6tcBzu9t1Lhiza7qfoNWRQ6aOUXh6pvb7Wx8gCgXTIu2CsA7e/wCYd4Ew==, tarball: file:vendor/office-js/runtime.tgz}
-    version: 2026.12.10
 
   '@esbuild/aix-ppc64@0.25.12':
     resolution: {integrity: sha512-Hhmwd6CInZ3dwpuGTF8fJG6yoWmsToE+vYgD4nytZVxcu1ulHpUQRAB1UJ8+N1Am3Mz4+xOByoQoSZf4D+CpkA==}
@@ -4999,8 +4992,6 @@ snapshots:
       - use-sync-external-store
       - vite
       - vue
-
-  '@erato/office-js-runtime@file:vendor/office-js/runtime.tgz': {}
 
   '@esbuild/aix-ppc64@0.25.12':
     optional: true

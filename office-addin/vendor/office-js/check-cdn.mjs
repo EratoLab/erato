@@ -7,7 +7,8 @@ import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { gunzipSync } from "node:zlib";
+
+import { readRuntimeArchive } from "./runtime.mjs";
 
 const CDN = "https://officeapis.public.onecdn.static.microsoft/1/";
 const SHIPPED_HOSTS = ["excel", "outlook", "powerpoint", "word"];
@@ -17,28 +18,6 @@ const flag = (name) => {
   const i = args.indexOf(name);
   return i >= 0 ? args[i + 1] : undefined;
 };
-
-function snapshotFile(name) {
-  // runtime.tgz is a plain ustar archive, so one member can be read without a tar dependency.
-  const tar = gunzipSync(readFileSync(join(here, "runtime.tgz")));
-  for (let at = 0; at + 512 <= tar.length; ) {
-    const header = tar.subarray(at, at + 512);
-    if (header.every((byte) => byte === 0)) break;
-    const text = (start, length) =>
-      header
-        .subarray(start, start + length)
-        .toString("latin1")
-        .replace(/\0.*$/s, "");
-    const prefix = text(345, 155);
-    const path = (prefix ? `${prefix}/` : "") + text(0, 100);
-    const size = parseInt(text(124, 12).trim() || "0", 8);
-    if (path === name) {
-      return tar.subarray(at + 512, at + 512 + size).toString("utf8");
-    }
-    at += 512 + Math.ceil(size / 512) * 512;
-  }
-  throw new Error(`${name} is not in runtime.tgz`);
-}
 
 function loaderFacts(source) {
   const build = source.match(/FileVersion:"([\d.]+)"/)?.[1];
@@ -78,7 +57,9 @@ async function main() {
       .filter(Boolean)
       .map(([, hash, path]) => [path, hash]),
   );
-  const ours = loaderFacts(snapshotFile("package/dist/office.js"));
+  const ours = loaderFacts(
+    readRuntimeArchive().get("package/dist/office.js").toString("utf8"),
+  );
   const liveLoader = await fetchText("office.js");
   if (!liveLoader) throw new Error("office.js is gone from the CDN");
   const live = loaderFacts(liveLoader.toString("utf8"));

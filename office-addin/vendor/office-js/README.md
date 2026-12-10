@@ -13,10 +13,12 @@ back once Microsoft Ajax has loaded.
 
 The files in `runtime.tgz` are unmodified Microsoft assets. Their original
 names and relative paths matter because Office.js locates its own script tag
-and builds sibling URLs from it. The package is installed from this directory
-during the normal pnpm install and included in the add-in's dependency
-inventory. Both the development server and the production build serve its
-`dist/` directory, including the Microsoft license.
+and builds sibling URLs from it. The archive is not an npm dependency: the
+add-in's Vite config unpacks its `package/dist/` files once
+(`runtime.mjs`, into `node_modules/.cache/office-js-runtime/`), serves them in
+development and copies them into the build under `office-js/<version>/`,
+including the Microsoft license. Nothing outside the add-in bundle, such as the
+image build or its generated third-party notices, knows about the runtime.
 
 ## Updating the snapshot
 
@@ -32,12 +34,12 @@ same for automation. Run it before every Erato release.
    `package/dist/` from Microsoft's production CDN and the license from the
    OfficeDev repository. Check the new loader's host/version table, supported
    locales, and any new filenames requested by the host scripts. Record the
-   new loader build here. Copy `package/dist/LICENSE.md` to `package/LICENSE.md`
-   so the image's third-party notice generator includes the full license.
+   new loader build here.
    [Microsoft production loader](https://officeapis.public.onecdn.static.microsoft/1/office.js) · [Microsoft license](https://github.com/OfficeDev/office-js/blob/release/LICENSE.md)
 2. Update the date-based package version, regenerate `SHA256SUMS` from the
    contents of `package/dist/`, and repack the `package/` directory into
-   `runtime.tgz`. Update the pnpm lockfile integrity for the new archive.
+   `runtime.tgz`. The version names the path the add-in serves the files
+   under, so browsers never mix two snapshots.
    To verify an extracted copy, run `shasum -a 256 -c /path/to/SHA256SUMS`
    in its `dist/` directory.
 3. Test a cold task-pane launch with public script hosts blocked. In classic

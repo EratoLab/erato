@@ -23,7 +23,7 @@ import {
   SHARED_MODULES,
   type SharedModuleEntry,
 } from "../frontend/shared-modules.config";
-import { officeRuntimePath } from "./src/utils/officeRuntimePath";
+import { unpackOfficeJsRuntime } from "./vendor/office-js/runtime.mjs";
 
 import type { ServerResponse } from "node:http";
 
@@ -432,11 +432,10 @@ const sendRuntimeFile = (
   return true;
 };
 
-const stageOfficeRuntimePlugin = (): Plugin => {
-  const sourceDir = path.resolve(
-    __dirname,
-    "node_modules/@erato/office-js-runtime/dist",
-  );
+const stageOfficeRuntimePlugin = (
+  sourceDir: string,
+  officeRuntimePath: string,
+): Plugin => {
   return {
     name: "stage-office-js-runtime",
     configureServer(server) {
@@ -805,11 +804,21 @@ export default defineConfig(({ mode }) => {
   const apiRootUrl = env.VITE_API_ROOT_URL;
   const linkedFrontend = mode === "linked";
   const isDevServer = mode !== "production";
-  const define = Object.fromEntries(
-    Object.entries(env)
-      .filter(([key]) => key.startsWith("VITE_"))
-      .map(([key, value]) => [`import.meta.env.${key}`, JSON.stringify(value)]),
+  const officeJs = unpackOfficeJsRuntime(
+    path.resolve(__dirname, "node_modules/.cache/office-js-runtime"),
   );
+  const officeRuntimePath = `office-js/${officeJs.version}`;
+  const define = {
+    ...Object.fromEntries(
+      Object.entries(env)
+        .filter(([key]) => key.startsWith("VITE_"))
+        .map(([key, value]) => [
+          `import.meta.env.${key}`,
+          JSON.stringify(value),
+        ]),
+    ),
+    __OFFICE_JS_RUNTIME_PATH__: JSON.stringify(officeRuntimePath),
+  };
 
   const apiProxy =
     apiRootUrl && !apiRootUrl.startsWith("http://localhost:3002")
@@ -857,7 +866,7 @@ export default defineConfig(({ mode }) => {
       serveRootPublicAssetAliasesPlugin(),
       stageFrontendLibraryAssetsPlugin(),
       stagePlatformLocalesPlugin(),
-      stageOfficeRuntimePlugin(),
+      stageOfficeRuntimePlugin(officeJs.dir, officeRuntimePath),
       stageFrontendVoiceRuntimeAssetsPlugin(),
       rewriteLibraryWorkerUrlsPlugin(isDevServer),
       watchLinkedFrontendPublicOutputPlugin(linkedFrontend),

@@ -43,7 +43,6 @@ RUN NODE_OPTIONS=--max-old-space-size=8192 pnpm run build
 # Compressed copies the backend sends by content negotiation.
 RUN node scripts/precompress-static-files.mjs out
 
-COPY office-addin/vendor/office-js/runtime.tgz /app/office-addin/vendor/office-js/runtime.tgz
 COPY office-addin/package.json office-addin/pnpm-lock.yaml office-addin/pnpm-workspace.yaml /app/office-addin/
 WORKDIR /app/office-addin
 RUN --mount=type=cache,id=pnpm,target=/pnpm/store pnpm update @erato/frontend --config.confirmModulesPurge=false
