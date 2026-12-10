@@ -6000,6 +6000,24 @@ pub enum SharingUserDisplayMode {
     NameAndEmail,
 }
 
+#[derive(Debug, Default, Deserialize, Serialize, PartialEq, Eq, Clone, Copy, Facet, HeapSize)]
+#[serde(rename_all = "snake_case")]
+#[repr(C)]
+pub enum CitationStyle {
+    #[default]
+    Footnotes,
+    InlineChips,
+}
+
+impl CitationStyle {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Footnotes => "footnotes",
+            Self::InlineChips => "inline_chips",
+        }
+    }
+}
+
 #[derive(Debug, Deserialize, PartialEq, Eq, Clone, Facet, HeapSize)]
 pub struct FrontendConfig {
     #[serde(default)]
@@ -6109,6 +6127,14 @@ pub struct FrontendConfig {
     #[facet(erato_config::stability(level = "beta"))]
     #[facet(erato_config::security_relevance(level = "none"))]
     pub show_usage_advisory: bool,
+
+    // How an answer shows the sources it cites: "footnotes" (default), a numbered list
+    // under the answer, or "inline_chips", a small chip where the answer cites them.
+    #[serde(default)]
+    #[facet(erato_config::introduced_in(version = "0.11.0"))]
+    #[facet(erato_config::stability(level = "beta"))]
+    #[facet(erato_config::security_relevance(level = "none"))]
+    pub citation_style: CitationStyle,
 
     // Layout of the chat input before a conversation has started: "centered" (default)
     // or "bottom".
@@ -6242,6 +6268,7 @@ impl Default for FrontendConfig {
             keep_tools_dropdown_open: false,
             sharing: FrontendSharingConfig::default(),
             show_usage_advisory: false,
+            citation_style: CitationStyle::default(),
             chat_input_empty_state_layout: default_chat_input_empty_state_layout(),
             disable_logout: false,
             enable_message_editing: true,

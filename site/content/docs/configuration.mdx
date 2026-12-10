@@ -403,6 +403,26 @@ The notice never shows on phone-sized screens (narrower than 768 px), even when 
 show_usage_advisory = true
 ```
 
+#### `frontend.citation_style`
+
+{/* erato_toml_config_key: frontend.citation_style */}
+
+How an answer shows the sources it cites.
+
+- `"footnotes"`: numbered markers in the text and a list of sources under the answer.
+- `"inline_chips"`: a small chip where the answer cites a source. A website shows as a coloured tile with its first letter, the same for every chip of that site; a file shows a document icon. Sources cited one after another share a chip that shows the first one and the number of others. Hovering or tapping a chip lists its sources; a file opens in the preview, at the cited page for PDFs. The list under the answer is left out.
+
+**Default value:** `"footnotes"`
+
+**Type:** `string`
+
+**Example:**
+
+```toml
+[frontend]
+citation_style = "inline_chips"
+```
+
 #### `frontend.disable_logout`
 
 {/* erato_toml_config_key: frontend.disable_logout */}

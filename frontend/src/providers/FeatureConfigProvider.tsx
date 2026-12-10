@@ -235,6 +235,13 @@ interface MessageActionsFeatureConfig {
   readAloudEnabled: boolean;
 }
 
+export type CitationStyle = "footnotes" | "inline_chips";
+
+/** How an answer shows the sources it cites. */
+export interface CitationsFeatureConfig {
+  style: CitationStyle;
+}
+
 /** Actions offered on text the user marks in a chat message. */
 export interface MessageTextActionsFeatureConfig {
   quoteEnabled: boolean;
@@ -316,6 +323,7 @@ export interface FeatureConfig {
   /** Presentation controls; these do not change API permissions */
   messageActions: MessageActionsFeatureConfig;
   messageTextActions: MessageTextActionsFeatureConfig;
+  citations: CitationsFeatureConfig;
   /** Error report display flags */
   errorReport: ErrorReportFeatureConfig;
   /** Sidebar feature flags */
@@ -408,6 +416,7 @@ export const defaultStaticFeatureConfig: FeatureConfig = {
     quoteEnabled: false,
     explainEnabled: false,
   },
+  citations: { style: "footnotes" },
   messageFeedback: {
     enabled: false,
     commentsEnabled: false,
@@ -587,6 +596,7 @@ function createFeatureConfig(
       quoteEnabled: environment.messageTextQuoteEnabled ?? false,
       explainEnabled: environment.messageTextExplainEnabled ?? false,
     },
+    citations: { style: environment.citationStyle ?? "footnotes" },
     messageFeedback: {
       enabled: environment.messageFeedbackEnabled,
       commentsEnabled: environment.messageFeedbackCommentsEnabled,
@@ -677,6 +687,7 @@ function mergeFeatureConfig(
       ...baseConfig.messageTextActions,
       ...overrides.messageTextActions,
     },
+    citations: { ...baseConfig.citations, ...overrides.citations },
     messageFeedback: {
       ...baseConfig.messageFeedback,
       ...overrides.messageFeedback,
@@ -921,6 +932,13 @@ export function useUserPreferencesFeature(): UserPreferencesFeatureConfig {
 export function useCloudProvidersFeature(): CloudProvidersFeatureConfig {
   const config = useFeatureConfig();
   return config.cloudProviders;
+}
+
+export function useCitationsFeature(): CitationsFeatureConfig {
+  return (
+    useOptionalFeatureConfig()?.citations ??
+    defaultStaticFeatureConfig.citations
+  );
 }
 
 export function useMessageActionsFeature(): MessageActionsFeatureConfig {

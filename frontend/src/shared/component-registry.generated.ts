@@ -440,6 +440,15 @@ export type { ChainedApplyState } from "@/components/ui/Message/chainedApplyOutc
 export { ChainedApplyOutcomeRow } from "@/components/ui/Message/ChainedApplyOutcomeRow";
 export { ChainedApprovalItem } from "@/components/ui/Message/ChainedApprovalItem";
 export { ChainedChangeHeading } from "@/components/ui/Message/ChainedChangeHeading";
+export { CitationChip } from "@/components/ui/Message/citations/CitationChip";
+export { siteName } from "@/components/ui/Message/citations/CitationChip";
+export { siteTile } from "@/components/ui/Message/citations/CitationChip";
+export { toCitationItems } from "@/components/ui/Message/citations/CitationChip";
+export type { CitationFileResolver } from "@/components/ui/Message/citations/CitationChip";
+export type { CitationItem } from "@/components/ui/Message/citations/CitationChip";
+export { citationSourcesOf } from "@/components/ui/Message/citations/rehypeCitationChips";
+export { rehypeCitationChips } from "@/components/ui/Message/citations/rehypeCitationChips";
+export type { CitationSource } from "@/components/ui/Message/citations/rehypeCitationChips";
 export { ClientToolFileApprovals } from "@/components/ui/Message/ClientToolFileApproval";
 export { CollapsibleCodeBlock } from "@/components/ui/Message/CollapsibleCodeBlock";
 export type { CollapsibleCodeBlockProps } from "@/components/ui/Message/CollapsibleCodeBlock";
