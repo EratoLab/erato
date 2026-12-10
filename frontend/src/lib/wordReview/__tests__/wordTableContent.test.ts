@@ -10,6 +10,7 @@ import {
   compileWordTableBlock,
   parseWordTableBlock,
   readWordTableContent,
+  wordTableCellGrid,
 } from "../wordTableContent";
 
 import type { WordPlanDiagnostics } from "../wordPlanDiagnostics";
@@ -510,5 +511,138 @@ describe("table diagnostics", () => {
     expect(issuesFor(raw([row], { styleRef: 7 }))).toEqual([
       { path: "/t/styleRef", code: "style-shape" },
     ]);
+  });
+});
+
+describe("merged cells and the table grid", () => {
+  const tc = (text: string, props = "") =>
+    `<w:tc><w:tcPr>${props}</w:tcPr><w:p><w:r><w:t>${text}</w:t></w:r></w:p></w:tc>`;
+  const span = (n: number) => `<w:gridSpan w:val="${n}"/>`;
+  const restart = '<w:vMerge w:val="restart"/>';
+  const cont = "<w:vMerge/>";
+  const before = (n: number) => `<w:trPr><w:gridBefore w:val="${n}"/></w:trPr>`;
+  const table = (grid: number[], rows: string[]) =>
+    new DOMParser().parseFromString(
+      `<w:tbl xmlns:w="${W}"><w:tblPr/><w:tblGrid>${grid
+        .map((w) => `<w:gridCol w:w="${w}"/>`)
+        .join("")}</w:tblGrid>${rows
+        .map((r) => (r.startsWith("<w:sdt") ? r : `<w:tr>${r}</w:tr>`))
+        .join("")}</w:tbl>`,
+      "application/xml",
+    ).documentElement;
+  // Columns, row by row, as the grid helper places the read's cells.
+  const placed = (content: ReturnType<typeof readWordTableContent>) => {
+    const { start, cover } = wordTableCellGrid(content);
+    return {
+      starts: content.rows.map((row) =>
+        row.cells.map((cell) => [cell.text, start.get(cell)]),
+      ),
+      cover: cover.map((row) =>
+        Array.from(row, (cell) => (cell ? cell.text : null)),
+      ),
+    };
+  };
+
+  it("places a two-level merged header by grid column, not by physical index", () => {
+    const content = readWordTableContent(
+      table(
+        [2000, 2000, 2000, 2000, 2000],
+        [
+          tc("Region", restart) + tc("2026", span(2)) + tc("2025", span(2)),
+          tc("", cont) + tc("H1") + tc("H2") + tc("H1") + tc("H2"),
+          tc("North") + tc("10") + tc("11") + tc("8") + tc("9"),
+        ],
+      ),
+    );
+    expect(placed(content)).toEqual({
+      starts: [
+        [
+          ["Region", 0],
+          ["2026", 1],
+          ["2025", 3],
+        ],
+        [
+          ["H1", 1],
+          ["H2", 2],
+          ["H1", 3],
+          ["H2", 4],
+        ],
+        [
+          ["North", 0],
+          ["10", 1],
+          ["11", 2],
+          ["8", 3],
+          ["9", 4],
+        ],
+      ],
+      cover: [
+        ["Region", "2026", "2026", "2025", "2025"],
+        ["Region", "H1", "H2", "H1", "H2"],
+        ["North", "10", "11", "8", "9"],
+      ],
+    });
+  });
+
+  it("starts a gridBefore row at its offset and keeps a vertical merge continued from it", () => {
+    const content = readWordTableContent(
+      table(
+        [2000, 2000, 2000],
+        [
+          tc("Region") + tc("Q1") + tc("Q2"),
+          before(1) + tc("10") + tc("12"),
+          tc("South") + tc("5", restart) + tc("6"),
+          before(1) + tc("", cont) + tc("7"),
+        ],
+      ),
+    );
+    expect(content.rows.map((row) => row.gridBefore)).toEqual([
+      undefined,
+      1,
+      undefined,
+      1,
+    ]);
+    expect(content.rows[2].cells[1]).toMatchObject({ text: "5", rowSpan: 2 });
+    expect(content.rows[3].cells).toEqual([{ sourceIndex: 1, text: "7" }]);
+    expect(placed(content).cover).toEqual([
+      ["Region", "Q1", "Q2"],
+      [null, "10", "12"],
+      ["South", "5", "6"],
+      [null, "5", "7"],
+    ]);
+    // gridBefore rows stay outside source patching, so the read describes them and writes refuse.
+    expect(content.sourcePatchSupported).toBe(false);
+  });
+
+  it("reads a nested table's cells apart and a row inside a content control", () => {
+    const nested = `<w:tbl><w:tblPr/><w:tblGrid><w:gridCol w:w="2000"/><w:gridCol w:w="2000"/></w:tblGrid><w:tr>${tc("Phase") + tc("Weeks")}</w:tr><w:tr>${tc("Build") + tc("6")}</w:tr></w:tbl>`;
+    expect(
+      readWordTableContent(
+        table(
+          [2000, 4000],
+          [
+            tc("Plan") +
+              `<w:tc><w:tcPr/><w:p><w:r><w:t>Phases</w:t></w:r></w:p>${nested}<w:p/></w:tc>`,
+          ],
+        ),
+      ).rows[0].cells[1].text,
+    ).toBe("Phases\nPhase\tWeeks\nBuild\t6\n");
+
+    const wrapped = readWordTableContent(
+      table(
+        [3000, 3000],
+        [
+          tc("Name") + tc("Role"),
+          `<w:sdt><w:sdtPr/><w:sdtContent><w:tr>${tc("Ada") + tc("Lead")}</w:tr></w:sdtContent></w:sdt>`,
+          tc("Ben") +
+            `<w:customXml w:element="role">${tc("Dev")}</w:customXml>`,
+        ],
+      ),
+    );
+    expect(wrapped.rows.map((r) => r.cells.map((c) => c.text))).toEqual([
+      ["Name", "Role"],
+      ["Ada", "Lead"],
+      ["Ben", "Dev"],
+    ]);
+    expect(wrapped.sourcePatchSupported).toBe(false);
   });
 });
