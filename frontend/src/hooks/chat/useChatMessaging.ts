@@ -1081,15 +1081,17 @@ export function useChatMessaging(
     if (!isSubmittingForKey(streamKey) && !currentStreaming.isStreaming) {
       return;
     }
-    const stopResend =
-      stopResendByKeyRef.current.get(streamKey) ??
-      stopResendByKeyRef.current.get(
-        resolveStreamAlias(
-          useMessagingStore.getState().streamKeyAliases,
-          streamKey,
-        ),
-      );
-    stopResend?.();
+    // Matched by comparing keys, never called by a key the URL gave.
+    const aliasKey = resolveStreamAlias(
+      useMessagingStore.getState().streamKeyAliases,
+      streamKey,
+    );
+    for (const [key, stopResend] of stopResendByKeyRef.current) {
+      if (key === streamKey || key === aliasKey) {
+        stopResend();
+        break;
+      }
+    }
 
     const storeSnapshot = useMessagingStore.getState();
     const aliasResolvedNewChatKey = resolveStreamAlias(
