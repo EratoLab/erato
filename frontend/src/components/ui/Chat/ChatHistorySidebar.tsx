@@ -95,7 +95,10 @@ import {
 import { SidebarToggle } from "./SidebarToggle";
 import { useSidebarPushesPage } from "./sidebarPage";
 import { useChatHistoryFilterMenu } from "./useChatHistoryFilterMenu";
-import { useSidebarDrawerSwipe } from "./useSidebarDrawerSwipe";
+import {
+  useSidebarDrawerSwipe,
+  useSidebarEdgeOpen,
+} from "./useSidebarDrawerSwipe";
 import { Button } from "../Controls/Button";
 import { UserProfileThemeDropdown } from "../Controls/UserProfileThemeDropdown";
 import { CopyErrorButton } from "../Feedback/CopyErrorButton";
@@ -1003,10 +1006,22 @@ export const ChatHistorySidebar = memo<ChatHistorySidebarProps>(
         ? edgeShell
         : null;
     const edgeOpensDrawer = drawerEdgeShell !== null;
+    // On a wide screen the sidebar stands beside the page; in a host app a
+    // drag from the left edge opens it there too, instead of going back.
+    const besideEdgeShell =
+      !isNarrowScreen && onToggleCollapse ? edgeShell : null;
+    const edgeOpensBeside = besideEdgeShell !== null;
+    // One shell either way, so a fold between widths keeps the claim.
+    const claimedEdgeShell = drawerEdgeShell ?? besideEdgeShell;
     useEffect(
-      () => (drawerEdgeShell ? claimLeftEdge(drawerEdgeShell) : undefined),
-      [drawerEdgeShell],
+      () => (claimedEdgeShell ? claimLeftEdge(claimedEdgeShell) : undefined),
+      [claimedEdgeShell],
     );
+    useSidebarEdgeOpen({
+      enabled: edgeOpensBeside && isHiddenMode,
+      edgeRef,
+      onOpen: openDrawer,
+    });
     useSidebarDrawerSwipe({
       enabled:
         isNarrowScreen && Boolean(onToggleCollapse) && !nativePanel.drawn,
@@ -1058,7 +1073,7 @@ export const ChatHistorySidebar = memo<ChatHistorySidebarProps>(
           >
             {generationAnnouncement}
           </div>
-          {edgeOpensDrawer && (
+          {(edgeOpensDrawer || edgeOpensBeside) && (
             <div
               ref={edgeRef}
               aria-hidden="true"

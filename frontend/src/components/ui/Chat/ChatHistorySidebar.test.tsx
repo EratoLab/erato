@@ -2069,16 +2069,63 @@ describe("ChatHistorySidebar", () => {
       expect(sidebarMode()).toBe("hidden");
     });
 
-    it("changes nothing on a wide screen", async () => {
+    it("does not drag the sidebar beside the page on a wide screen", async () => {
       mockedNarrowScreen = false;
       await renderDrawer(true);
 
-      expect(screen.queryByTestId("sidebar-edge")).not.toBeInTheDocument();
+      // The open sidebar stands where the strip is; the strip lets touches by.
+      expect(screen.getByTestId("sidebar-edge")).toHaveClass(
+        "pointer-events-none",
+      );
       const move = drag(drawer(), 250, 60, 600);
 
       expect(move.defaultPrevented).toBe(false);
       expect(drawer().style.transform).toBe("");
       expect(sidebarMode()).toBe("expanded");
+    });
+
+    it("opens the sidebar beside the page from the left edge on a wide screen", async () => {
+      mockedNarrowScreen = false;
+      mockClaimLeftEdge.mockClear();
+      await renderDrawer(false);
+
+      // The host's back swipe would take the edge otherwise.
+      expect(mockClaimLeftEdge).toHaveBeenCalledWith(window.ERATO_SHELL);
+      const edge = screen.getByTestId("sidebar-edge");
+      expect(edge).not.toHaveClass("pointer-events-none");
+
+      touch(edge, "touchstart", 5, 400, 0);
+      const move = touch(edge, "touchmove", 30, 400, 300);
+      expect(move.defaultPrevented).toBe(true);
+      expect(sidebarMode()).toBe("hidden");
+
+      touch(edge, "touchmove", 60, 400, 500);
+
+      // Nothing follows the finger: the sidebar is not a drawer here.
+      expect(drawer().style.transform).toBe("");
+      expect(sidebarMode()).toBe("expanded");
+      expect(haptics()).toHaveLength(1);
+    });
+
+    it("keeps the claim on the left edge when the width changes", async () => {
+      mockClaimLeftEdge.mockClear();
+      mockReleaseLeftEdge.mockClear();
+      const { i18n } = await import("@lingui/core");
+      // A new element each time, so the second render reads the width again.
+      const tree = () => (
+        <MemoryRouter initialEntries={["/chat/chat-1"]}>
+          <I18nProvider i18n={i18n}>
+            <ToggleHarness initiallyOpen={false} />
+          </I18nProvider>
+        </MemoryRouter>
+      );
+      const { rerender } = render(tree());
+      mockedNarrowScreen = false;
+      rerender(tree());
+      expect(screen.getByTestId("sidebar-edge")).toBeInTheDocument();
+
+      expect(mockClaimLeftEdge).toHaveBeenCalledTimes(1);
+      expect(mockReleaseLeftEdge).not.toHaveBeenCalled();
     });
 
     describe("out of reach beside the open drawer", () => {
