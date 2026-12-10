@@ -172,10 +172,7 @@ import { useComposerSlot } from "@/lib/shell/composer/useComposerSlot";
 import { COMPOSER_ICONS } from "@/lib/shell/icons/composerIcons";
 import { compactChatLabel } from "@/lib/shell/menus/addMenuTexts";
 import { usePageCovered } from "@/lib/shell/piece/usePageCovered";
-import {
-  takeComposerStart,
-  useComposerStartStore,
-} from "@/lib/shell/spotlightActions/composerStart";
+import { useComposerStart } from "@/lib/shell/spotlightActions/composerStart";
 import { useVoiceActivity } from "@/lib/shell/voiceActivity/useVoiceActivity";
 import { playHaptic } from "@/lib/shellHaptics";
 import {
@@ -3449,27 +3446,15 @@ export const ChatInput = ({
   ]);
 
   // A start chosen in the phone's search opened a new chat: its composer
-  // starts it once it could start it by hand. A chat already open leaves it.
-  const composerStartPending = useComposerStartStore(
-    (state) => state.pending !== null,
-  );
-  const composerStartReady =
-    !chatId && isSelectionReady && !isAudioModeButtonDisabled;
-  useEffect(() => {
-    if (!composerStartPending || !composerStartReady) return;
-    const start = takeComposerStart();
-    if (start === "voice") startConversationalAudioMode();
-    else if (start === "transcribe") startTranscriptAudioMode();
-    else if (start === "dictate" && microphonePhase === "off")
-      toggleDictationByHand();
-  }, [
-    composerStartPending,
-    composerStartReady,
-    microphonePhase,
-    startConversationalAudioMode,
-    startTranscriptAudioMode,
-    toggleDictationByHand,
-  ]);
+  // starts it once it could start it by hand.
+  useComposerStart({
+    chatId,
+    ready: isSelectionReady && !isAudioModeButtonDisabled,
+    microphoneOff: microphonePhase === "off",
+    startConversation: startConversationalAudioMode,
+    startDictation: toggleDictationByHand,
+    startTranscript: startTranscriptAudioMode,
+  });
 
   const stopAudioRecordingByHand = useCallback(() => {
     playHaptic("light");
