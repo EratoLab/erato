@@ -101,6 +101,7 @@ import type { ChatContextValue } from "@/providers/ChatProvider";
 import type { I18n, Messages } from "@lingui/core";
 import type {
   ButtonHTMLAttributes,
+  ComponentProps,
   FormEvent,
   ReactElement,
   HTMLAttributes,
@@ -750,7 +751,10 @@ describe("ChatInput", () => {
       isLoading: true,
     };
 
-    const renderComposer = async () => {
+    const renderComposer = async (
+      initialProps: Partial<ComponentProps<typeof ChatInput>> = {},
+    ) => {
+      let props = initialProps;
       // A submit that goes unless the composer says it is busy or disabled.
       mockUseChatInputHandlers.mockReturnValue({
         attachedFiles: [],
@@ -784,7 +788,7 @@ describe("ChatInput", () => {
       const ui = () => (
         <QueryClientProvider client={queryClient}>
           <I18nProvider i18n={i18n}>
-            <ChatInput onSendMessage={onSendMessage} />
+            <ChatInput onSendMessage={onSendMessage} {...props} />
           </I18nProvider>
         </QueryClientProvider>
       );
@@ -795,7 +799,12 @@ describe("ChatInput", () => {
         ...view,
         field,
         onSendMessage,
-        rerender: () => view.rerender(ui()),
+        rerender: (
+          nextProps: Partial<ComponentProps<typeof ChatInput>> = props,
+        ) => {
+          props = nextProps;
+          view.rerender(ui());
+        },
         send: () => fireEvent.submit(field.closest("form")!),
         sendButton: () => screen.getByTestId("chat-input-send-message"),
       };
@@ -871,6 +880,156 @@ describe("ChatInput", () => {
       await act(async () => {});
       expect(composer.onSendMessage).not.toHaveBeenCalled();
       expect(composer.field).toHaveValue("Later");
+    });
+
+    it("ends a held send with a switch to another chat, sending nothing on return", async () => {
+      mockUseActiveModelSelection.mockReturnValue(loadingModels);
+      mockUseFacets.mockReturnValue(loadingFacets);
+      const composer = await renderComposer({ chatId: "held-chat-a" });
+      composer.send();
+      expect(heldNotice()).toBeInTheDocument();
+
+      composer.rerender({ chatId: "held-chat-b" });
+      await waitFor(() => expect(composer.field).toHaveValue(""));
+      expect(heldNotice()).not.toBeInTheDocument();
+      fireEvent.change(composer.field, { target: { value: "B's draft" } });
+
+      mockUseActiveModelSelection.mockReturnValue(loadedModels);
+      mockUseFacets.mockReturnValue(loadedFacets);
+      composer.rerender();
+      await act(async () => {});
+
+      composer.rerender({ chatId: "held-chat-a" });
+      await waitFor(() => expect(composer.field).toHaveValue("Hello"));
+      await act(async () => {});
+      expect(composer.onSendMessage).not.toHaveBeenCalled();
+      expect(composer.field).toHaveValue("Hello");
+      expect(heldNotice()).not.toBeInTheDocument();
+
+      composer.rerender({ chatId: "held-chat-b" });
+      await waitFor(() => expect(composer.field).toHaveValue("B's draft"));
+      expect(composer.onSendMessage).not.toHaveBeenCalled();
+    });
+
+    it("keeps a held send while the composer is disabled, and sends it once free", async () => {
+      mockUseActiveModelSelection.mockReturnValue(loadingModels);
+      mockUseFacets.mockReturnValue(loadingFacets);
+      const composer = await renderComposer();
+      composer.send();
+
+      // The add-in raises `disabled` while it stages an email.
+      composer.rerender({ disabled: true });
+      mockUseActiveModelSelection.mockReturnValue(loadedModels);
+      mockUseFacets.mockReturnValue(loadedFacets);
+      composer.rerender();
+      await act(async () => {});
+      expect(composer.onSendMessage).not.toHaveBeenCalled();
+      expect(composer.field).toHaveValue("Hello");
+      expect(heldNotice()).toBeInTheDocument();
+
+      composer.rerender({ disabled: false });
+      await waitFor(() =>
+        expect(composer.onSendMessage).toHaveBeenCalledWith(
+          "Hello",
+          undefined,
+          "model-a",
+          [],
+          [],
+        ),
+      );
+      expect(composer.onSendMessage).toHaveBeenCalledTimes(1);
+      expect(heldNotice()).not.toBeInTheDocument();
+    });
+
+    it("keeps a held send while a file uploads, and sends it once done", async () => {
+      mockUseActiveModelSelection.mockReturnValue(loadingModels);
+      mockUseFacets.mockReturnValue(loadingFacets);
+      const composer = await renderComposer();
+      composer.send();
+
+      mockUseChatContext.mockReturnValue({
+        isPendingResponse: false,
+        isMessagingLoading: false,
+        isUploading: true,
+        cancelMessage: vi.fn(),
+      });
+      mockUseActiveModelSelection.mockReturnValue(loadedModels);
+      mockUseFacets.mockReturnValue(loadedFacets);
+      composer.rerender();
+      await act(async () => {});
+      expect(composer.onSendMessage).not.toHaveBeenCalled();
+      expect(heldNotice()).toBeInTheDocument();
+
+      mockUseChatContext.mockReturnValue({
+        isPendingResponse: false,
+        isMessagingLoading: false,
+        isUploading: false,
+        cancelMessage: vi.fn(),
+      });
+      composer.rerender();
+      await waitFor(() =>
+        expect(composer.onSendMessage).toHaveBeenCalledTimes(1),
+      );
+    });
+
+    it("queues a held send behind a reply that began meanwhile", async () => {
+      useMessageQueueStore.setState({ queuedBySessionId: {} });
+      onTestFinished(() =>
+        useMessageQueueStore.setState({ queuedBySessionId: {} }),
+      );
+      mockUseActiveModelSelection.mockReturnValue(loadingModels);
+      mockUseFacets.mockReturnValue(loadingFacets);
+      const composer = await renderComposer({ chatId: "held-chat-reply" });
+      composer.send();
+
+      // A reopened chat's running answer reattached.
+      mockUseChatContext.mockReturnValue({
+        isPendingResponse: true,
+        isMessagingLoading: false,
+        isUploading: false,
+        cancelMessage: vi.fn(),
+      });
+      mockUseActiveModelSelection.mockReturnValue(loadedModels);
+      mockUseFacets.mockReturnValue(loadedFacets);
+      composer.rerender();
+      await waitFor(() =>
+        expect(
+          Object.values(useMessageQueueStore.getState().queuedBySessionId),
+        ).toEqual([expect.objectContaining({ message: "Hello" })]),
+      );
+      expect(composer.onSendMessage).not.toHaveBeenCalled();
+      expect(composer.field).toHaveValue("");
+      expect(heldNotice()).not.toBeInTheDocument();
+    });
+
+    it("sends a held send with a default tool that came in last", async () => {
+      mockUseActiveModelSelection.mockReturnValue(loadedModels);
+      mockUseFacets.mockReturnValue(loadingFacets);
+      const composer = await renderComposer();
+      composer.send();
+      expect(composer.onSendMessage).not.toHaveBeenCalled();
+
+      mockUseFacets.mockReturnValue({
+        ...loadedFacets,
+        data: {
+          facets: [
+            { id: "search", display_name: "Search", default_enabled: true },
+            { id: "files", display_name: "Files", default_enabled: false },
+          ],
+          global_facet_settings: undefined,
+        },
+      });
+      composer.rerender();
+      await waitFor(() =>
+        expect(composer.onSendMessage).toHaveBeenCalledTimes(1),
+      );
+      expect(composer.onSendMessage).toHaveBeenCalledWith(
+        "Hello",
+        undefined,
+        "model-a",
+        ["search"],
+        [],
+      );
     });
 
     it("holds for a model to be chosen, not only for the list", async () => {
@@ -9042,6 +9201,54 @@ describe("ChatInput", () => {
         [{ id: "assistant-research", name: "Researcher" }],
         "background",
       );
+    });
+
+    it("forgets a choice made for a held send that ended unsent", async () => {
+      enableDelegation();
+      mockUseActiveModelSelection.mockReturnValue({
+        availableModels: [],
+        selectedModel: null,
+        setSelectedModel: vi.fn(),
+        isSelectionReady: false,
+        isModelsLoading: true,
+        isModelsLoaded: false,
+      });
+      mockUseFacets.mockReturnValue({
+        data: undefined,
+        error: null,
+        isLoading: true,
+      });
+      const onSendMessage = vi.fn();
+      const { textarea, rerenderWithPending } =
+        await renderComposer(onSendMessage);
+
+      draftWithMention(textarea, "@Researcher please dig in");
+      fireEvent.keyDown(textarea, { key: "Enter", shiftKey: false });
+      fireEvent.click(
+        screen.getByTestId("chat-input-delegation-run-mode-background"),
+      );
+      // Held while the models and the tools load; emptied, it ends unsent.
+      expect(onSendMessage).not.toHaveBeenCalled();
+      fireEvent.change(textarea, { target: { value: "" } });
+
+      mockUseActiveModelSelection.mockReturnValue({
+        availableModels: [],
+        selectedModel: null,
+        setSelectedModel: vi.fn(),
+        isSelectionReady: true,
+      });
+      mockUseFacets.mockReturnValue({
+        data: { facets: [], global_facet_settings: undefined },
+        error: null,
+      });
+      rerenderWithPending(false);
+      await act(async () => {});
+
+      // A later mentioned send is asked about again, not sent in background.
+      draftWithMention(textarea, "@Researcher another question");
+      fireEvent.keyDown(textarea, { key: "Enter", shiftKey: false });
+      expect(popover()).toBeInTheDocument();
+      expect(onSendMessage).not.toHaveBeenCalled();
     });
 
     it("resolves Enter to wait: the safe option holds focus and a stray Enter never backgrounds", async () => {

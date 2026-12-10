@@ -1230,6 +1230,16 @@ export const ChatInput = ({
     null,
   );
   const isSendHeld = sendHeldInSession === composeSessionId;
+  // The essentials as the last commit saw them: a held send goes one render
+  // after they come in, so the tools they bring (the defaults, an
+  // assistant's, those kept from before) are chosen by then.
+  const [sendEssentialsSettled, setSendEssentialsSettled] =
+    useState(sendEssentialsReady);
+  useEffect(() => {
+    setSendEssentialsSettled(sendEssentialsReady);
+  }, [sendEssentialsReady]);
+  // Counts the submits that sent, or handed the send to the run-mode choice.
+  const sendsGoneRef = useRef(0);
 
   const [selectedFacetIds, setSelectedFacetIds] = useState<string[]>([]);
 
@@ -1953,6 +1963,11 @@ export const ChatInput = ({
       return;
     }
 
+    // A held send ends with the chat it was held in: its text stays there as
+    // a draft, and nothing goes when the person comes back.
+    setSendHeldInSession(null);
+    pendingRunModeChoiceRef.current = null;
+
     // Leaving a chat with a queued message drops it back to a draft on that
     // chat (ERMAIN-470): it never auto-sends in the background and reappears in
     // the composer when the user returns.
@@ -2231,6 +2246,7 @@ export const ChatInput = ({
       if (isDictationCompleting) {
         return;
       }
+      sendsGoneRef.current += 1;
       // A conversation's turns go by themselves, often with the phone put away.
       if (!isAudioMode) playHaptic("light");
 
@@ -3192,6 +3208,7 @@ export const ChatInput = ({
     !isDictating &&
     !isDictationStarting &&
     !isCapturingAudio;
+  const canSendNow = Boolean(canSendMessage) && !isSendDisabled;
 
   // Chokepoint in front of handleSubmit (form submit, Enter, and the
   // post-choice resubmit all pass through): a mentioned send that has not
@@ -3209,6 +3226,7 @@ export const ChatInput = ({
       shouldAskDelegationRunMode(message.trim(), mentionedAssistants)
     ) {
       e.preventDefault();
+      sendsGoneRef.current += 1;
       setDelegationRunModeIntent("send");
       return;
     }
@@ -3253,22 +3271,60 @@ export const ChatInput = ({
 
   // A held send goes once the models and the tools are in, through the same
   // submit as a press then, so it carries the model and tools chosen by
-  // then. Emptying the composer ends the hold. A failed list keeps it: its
-  // notice offers a retry, and the send goes once that loads.
+  // then. Emptying the composer or switching chats ends the hold. A failed
+  // list keeps it: its notice offers a retry, and the send goes once that
+  // loads. While the composer could not send (disabled, a file uploading, a
+  // recording or transcript unfinished) it stays held; a reply that began
+  // meanwhile gets the message queued after it, as a press then would.
   useEffect(() => {
     if (!isSendHeld) {
       return;
     }
-    if (!hasComposeContent) {
+    const endHold = () => {
+      // A run-mode choice made for this send must not reach a later one.
+      pendingRunModeChoiceRef.current = null;
       setSendHeldInSession(null);
+    };
+    if (!hasComposeContent) {
+      endHold();
       return;
     }
-    if (!sendEssentialsReady) {
+    if (!sendEssentialsReady || !sendEssentialsSettled) {
       return;
     }
-    setSendHeldInSession(null);
+    // The composer shows another chat's draft: never send it into this one.
+    if (activeComposeSessionIdRef.current !== composeSessionId) {
+      endHold();
+      return;
+    }
+    if (isPendingResponse) {
+      if (
+        canQueueMessage &&
+        enqueueCurrentMessage(pendingRunModeChoiceRef.current ?? undefined)
+      ) {
+        endHold();
+      }
+      return;
+    }
+    if (!canSendNow) {
+      return;
+    }
+    const sendsGone = sendsGoneRef.current;
     formRef.current?.requestSubmit();
-  }, [isSendHeld, hasComposeContent, sendEssentialsReady]);
+    if (sendsGoneRef.current !== sendsGone) {
+      setSendHeldInSession(null);
+    }
+  }, [
+    isSendHeld,
+    hasComposeContent,
+    sendEssentialsReady,
+    sendEssentialsSettled,
+    composeSessionId,
+    isPendingResponse,
+    canQueueMessage,
+    enqueueCurrentMessage,
+    canSendNow,
+  ]);
 
   // Escape/click-away: the send is abandoned entirely and the draft stays.
   const cancelDelegationRunModeChoice = useCallback(() => {
@@ -4349,7 +4405,6 @@ export const ChatInput = ({
   ];
   /* eslint-enable lingui/no-unlocalized-strings */
   const speechShown = isAudioMode && speechEnabled;
-  const canSendNow = Boolean(canSendMessage) && !isSendDisabled;
   const dictationDisabled =
     disabled ||
     isLoading ||
