@@ -1,7 +1,7 @@
 import { i18n } from "@lingui/core";
 import { I18nProvider } from "@lingui/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { render } from "@testing-library/react";
+import { fireEvent, render } from "@testing-library/react";
 import { Profiler } from "react";
 import { beforeAll, describe, expect, it, vi } from "vitest";
 
@@ -204,6 +204,12 @@ describe("MessageList while a reply streams", () => {
     ).toHaveLength(FINISHED_TURNS + 1);
 
     expect(renders.markdown).toContain("The table has three columns.");
+    expect(renders.json).toEqual([]);
+    for (const toggle of container.querySelectorAll(
+      '[data-testid="tool-call-item"] button[aria-expanded]',
+    )) {
+      fireEvent.click(toggle);
+    }
     expect(renders.json).toHaveLength(2 * (FINISHED_TURNS + 1));
 
     renders.rows.length = 0;

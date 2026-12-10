@@ -3,6 +3,7 @@ import clsx from "clsx";
 import { useId, useMemo, useState } from "react";
 import { ErrorBoundary } from "react-error-boundary";
 
+import { DeferUntilOpened } from "@/components/ui/Controls/Collapse";
 import { DisclosureButton } from "@/components/ui/Controls/Disclosure";
 import {
   changeRowHasDetails,
@@ -442,10 +443,12 @@ const PlainToolUseStep = ({
     ) : part.input != null || part.output != null ? (
       <div className="space-y-3 py-2">
         <ToolCallFiles toolCallId={toolCallId} />
-        {part.input != null && <ToolCallInput input={part.input} />}
-        {part.output != null && (
-          <ToolCallOutput output={part.output} isError={status === "error"} />
-        )}
+        <DeferUntilOpened>
+          {part.input != null && <ToolCallInput input={part.input} />}
+          {part.output != null && (
+            <ToolCallOutput output={part.output} isError={status === "error"} />
+          )}
+        </DeferUntilOpened>
       </div>
     ) : undefined;
   const proposalLine = proposal && ownProposalLine(proposal, phase);
