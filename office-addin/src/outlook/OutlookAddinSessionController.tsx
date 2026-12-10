@@ -255,6 +255,8 @@ export function OutlookAddinSessionController({
     selectChat,
     adoptNewChatId: selectChat,
     clearNewlyCreatedChatIdRef,
+    // The pane's URL never changes; the item it is about does.
+    viewKey: JSON.stringify(currentAnchor),
   };
   return children(controller);
 }

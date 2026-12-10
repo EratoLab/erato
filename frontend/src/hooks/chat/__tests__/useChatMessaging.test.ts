@@ -3,6 +3,7 @@ import { createElement } from "react";
 import { MemoryRouter, useLocation, useNavigate } from "react-router-dom";
 import { vi, describe, it, expect, beforeEach, afterEach } from "vitest";
 
+import { SignedOutError } from "@/auth/authRecovery";
 import { setIdToken } from "@/auth/tokenStore";
 import { SCHEDULED_ITEMS_QUERY_KEY } from "@/components/ui/Scheduled/scheduledApi";
 import {
@@ -6608,6 +6609,42 @@ describe("useChatMessaging", () => {
       },
     );
 
+    it.each([
+      ["is not taken up once the host's view changed", "item-b", null],
+      ["is taken up while the host's view stayed", "item-a", "chat-late-1"],
+    ])(
+      "a new chat announced over a resend %s, though the route never changes",
+      async (_name, viewAtAnswer, adopted) => {
+        mockCreateSSEConnection.mockImplementation((url, callbacks) => {
+          if (!url.includes("/resumestream")) sseCallbacks = callbacks;
+          return vi.fn();
+        });
+        const { result, rerender } = renderHook(
+          ({ viewKey }: { viewKey: string }) =>
+            useChatMessaging({ chatId: null, viewKey }),
+          { wrapper: TestWrapper, initialProps: { viewKey: "item-a" } },
+        );
+        await act(async () => {
+          await result.current.sendMessage("Sent about item A");
+        });
+        await act(async () => {
+          submitOptions().resend?.onResending?.(true);
+        });
+        rerender({ viewKey: viewAtAnswer });
+        await act(async () => {
+          sseCallbacks.onMessage?.({
+            data: JSON.stringify({
+              message_type: "chat_created",
+              chat_id: "chat-late-1",
+            }),
+            type: "message",
+          });
+        });
+        expect(result.current.newlyCreatedChatId).toBe(adopted);
+        expect(useMessagingStore.getState().newlyCreatedChatId).toBe(adopted);
+      },
+    );
+
     it("puts its text back when a proxy page answered the last try", async () => {
       const { startStreaming } = setupChatMessagingTest(null);
       await startStreaming("Behind a proxy");
@@ -6624,6 +6661,22 @@ describe("useChatMessaging", () => {
       expect(
         store.takeRefusedDraft(store.resolveSessionId("__new-chat__"))?.message,
       ).toBe("Behind a proxy");
+    });
+
+    it("puts its text back with its id when a resend finds the session over", async () => {
+      const { startStreaming } = setupChatMessagingTest();
+      await startStreaming("Sent as the session ran out");
+      const firstId = sentId();
+      await act(async () => {
+        submitOptions().onError(new SignedOutError());
+      });
+      const store = useComposeSessionStore.getState();
+      expect(
+        store.takeRefusedDraft(store.resolveSessionId("chat1"))?.message,
+      ).toBe("Sent as the session ran out");
+
+      await startStreaming("Sent as the session ran out");
+      expect(sentId()).toBe(firstId);
     });
 
     it("says it waits for the connection while it does", async () => {
@@ -6655,6 +6708,64 @@ describe("useChatMessaging", () => {
 
       await startStreaming("Lost in a tunnel");
       expect(sentId()).toBe(firstId);
+    });
+
+    describe("put back beside other text", () => {
+      const sent = () =>
+        JSON.parse(submitOptions().body) as {
+          user_message: string;
+          client_message_id?: string;
+        };
+      const resendHeader = () =>
+        (submitOptions() as unknown as { headers: Record<string, string> })
+          .headers["X-Erato-Resend"];
+      const composerGetsBack = () => {
+        const store = useComposeSessionStore.getState();
+        return store.takeRefusedDraft(store.resolveSessionId("chat1"))?.message;
+      };
+      const giveUp = async () => {
+        await act(async () => {
+          submitOptions().onError(lostOnTheWay());
+        });
+        // The composer took the returned text.
+        expect(composerGetsBack()).toBe("Lost in a tunnel");
+      };
+
+      it.each([
+        // The composer held text typed while the send waited: the returned
+        // text goes in front of it.
+        ["typed while it waited", "Lost in a tunnel\nAnd one more thing"],
+        // A queued follow-up comes back in front of the returned text.
+        ["a queued follow-up", "And one more thing\nLost in a tunnel"],
+      ])(
+        "goes again alone with its id beside %s, and the rest stays in the composer",
+        async (_name, composerText) => {
+          const { startStreaming } = setupChatMessagingTest();
+          await startStreaming("Lost in a tunnel");
+          const firstId = sentId();
+          await giveUp();
+
+          await startStreaming(composerText);
+          expect(sent().user_message).toBe("Lost in a tunnel");
+          expect(sent().client_message_id).toBe(firstId);
+          expect(resendHeader()).toBe("1");
+          expect(composerGetsBack()).toBe("And one more thing");
+        },
+      );
+
+      it("is a new message when its own text was changed", async () => {
+        const { startStreaming } = setupChatMessagingTest();
+        await startStreaming("Lost in a tunnel");
+        const firstId = sentId();
+        await giveUp();
+
+        await startStreaming("Lost in a long tunnel\nAnd one more thing");
+        expect(sent().user_message).toBe(
+          "Lost in a long tunnel\nAnd one more thing",
+        );
+        expect(sent().client_message_id).not.toBe(firstId);
+        expect(composerGetsBack()).toBeUndefined();
+      });
     });
 
     it("gets a new id when the text was changed before sending again", async () => {

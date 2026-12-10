@@ -28,6 +28,7 @@ import {
 } from "react";
 import { useLocation } from "react-router-dom";
 
+import { SignedOutError } from "@/auth/authRecovery";
 import { getIdToken } from "@/auth/tokenStore";
 import { parkedWaitsOnly } from "@/components/ui/Message/approvalItems";
 import { getErrorDescription } from "@/components/ui/Message/messageErrorCopy";
@@ -209,6 +210,35 @@ const newClientMessageId = (): string => {
   return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
 };
 
+/**
+ * `content` without `returned`, when it holds that text as a block of its own
+ * beside other text, as the composer joins a returned send to what was
+ * already there; else null.
+ */
+const textBesideReturned = (
+  content: string,
+  returned: string,
+): string | null => {
+  const rest = content.startsWith(`${returned}\n`)
+    ? content.slice(returned.length + 1)
+    : content.endsWith(`\n${returned}`)
+      ? content.slice(0, -returned.length - 1)
+      : "";
+  return returned && rest.trim() ? rest.trim() : null;
+};
+
+/** A send that gave up and put its text back, kept to send it again as itself. */
+interface UnsentSend {
+  /** Everything the send was made with; the same again keeps its id. */
+  fingerprint: string;
+  text: string;
+  fileIds: string[];
+  mentions: AssistantMention[] | undefined;
+  /** Model, assistant, tools and action it was sent with. */
+  settings: string;
+  clientMessageId: string;
+}
+
 /** What a submit stream sends before its answer: a repeat replays just these. */
 const OPENING_EVENTS = new Set(["chat_created", "user_message_saved"]);
 
@@ -308,6 +338,12 @@ interface UseChatMessagingParams {
   silentChatId?: string | null;
   /** Platform identifier sent via X-Erato-Platform header. Defaults to "web". */
   platform?: string;
+  /**
+   * What the person is looking at. A new chat that a late resend creates
+   * leads there only while this is unchanged. Defaults to the route's path;
+   * a host whose path never changes (the Office add-in) names its own.
+   */
+  viewKey?: string;
 }
 
 function resolveStreamAlias(
@@ -401,6 +437,10 @@ export function useChatMessaging(
     typeof chatIdOrParams === "object" && chatIdOrParams !== null
       ? (chatIdOrParams.platform ?? "web")
       : "web";
+  const hostViewKey =
+    typeof chatIdOrParams === "object" && chatIdOrParams !== null
+      ? chatIdOrParams.viewKey
+      : undefined;
   const streamKey = useMemo(
     () => getStreamKey(chatId ?? silentChatId),
     [chatId, silentChatId],
@@ -547,10 +587,11 @@ export function useChatMessaging(
   const explicitNav = useExplicitNavigation();
   // Where the person is now, for a send that arrives long after it was made.
   const { pathname } = useLocation();
-  const livePathRef = useRef(pathname);
+  const liveView = hostViewKey ?? pathname;
+  const liveViewRef = useRef(liveView);
   useLayoutEffect(() => {
-    livePathRef.current = pathname;
-  }, [pathname]);
+    liveViewRef.current = liveView;
+  }, [liveView]);
 
   useEffect(() => {
     const currentChatId = chatId; // Capture chatId for cleanup
@@ -1063,9 +1104,7 @@ export function useChatMessaging(
   const stopResendByKeyRef = useRef(new Map<string, () => void>());
 
   /** Per compose session: the last send that gave up, by its text and files. */
-  const unsentSendsRef = useRef<
-    Record<string, { fingerprint: string; clientMessageId: string }>
-  >({});
+  const unsentSendsRef = useRef<Record<string, UnsentSend>>({});
 
   const cancelMessage = useCallback(() => {
     stopSpeechPlaybackByUser();
@@ -1515,7 +1554,9 @@ export function useChatMessaging(
                     "[DEBUG_REDIRECT] processStreamEvent: the person left the view this resent send was made from; not navigating.",
                   );
                   // What the navigation would clear, without moving them:
-                  // a new-chat page they open later is not this chat's.
+                  // a new-chat page they open later is not this chat's, and
+                  // a host adopting new chats (the add-in) gets none.
+                  setNewlyCreatedChatId(null);
                   useFileUploadStore.getState().setSilentChatId(null);
                   useMessagingStore
                     .getState()
@@ -2436,31 +2477,63 @@ export function useChatMessaging(
       );
       const draftFiles = composeStore.getDraft(composeSessionId).attachedFiles;
       const uploadFiles = useFileUploadStore.getState().uploadedFiles;
-      const submittedFiles = (inputFileIds ?? []).map(
-        (id) =>
-          uploadFiles.find((file) => file.id === id) ??
-          draftFiles.find((file) => file.id === id),
-      );
+      const fileById = (id: string) =>
+        uploadFiles.find((file) => file.id === id) ??
+        draftFiles.find((file) => file.id === id);
       // A send that gave up put its text back in this composer. Sent again
       // unchanged, it keeps its id: had the server saved it after all, the
       // repeat replays that message instead of saving a second.
-      const sendFingerprint = JSON.stringify([
-        content,
-        inputFileIds ?? [],
+      const sendSettings = JSON.stringify([
         modelId,
         assistantId,
         selectedFacetIds,
         actionFacet,
-        mentionedAssistants,
       ]);
       const unsent = unsentSendsRef.current[composeSessionId];
       delete unsentSendsRef.current[composeSessionId];
+      // Joined to other text in the composer (typed while it waited, or a
+      // queued follow-up put back with it), it still goes as itself, with its
+      // id, and the rest stays in the composer to be sent next. Sent as one
+      // new message, it would be saved a second time.
+      const besideReturned =
+        unsent?.settings === sendSettings &&
+        unsent.fileIds.every((id) => inputFileIds?.includes(id))
+          ? textBesideReturned(content, unsent.text)
+          : null;
+      if (unsent && besideReturned !== null) {
+        composeStore.saveRefusedDraft(composeSessionId, {
+          message: besideReturned,
+          attachedFiles: (inputFileIds ?? [])
+            .filter((id) => !unsent.fileIds.includes(id))
+            .map(fileById)
+            .filter((file) => file !== undefined),
+          mentionedAssistants: mentionedAssistants ?? [],
+        });
+        content = unsent.text;
+        inputFileIds = unsent.fileIds.length > 0 ? unsent.fileIds : undefined;
+        mentionedAssistants = unsent.mentions;
+      }
+      const submittedFiles = (inputFileIds ?? []).map(fileById);
+      const sendFingerprint = JSON.stringify([
+        content,
+        inputFileIds ?? [],
+        mentionedAssistants,
+        sendSettings,
+      ]);
       const reusesClientMessageId = unsent?.fingerprint === sendFingerprint;
       const clientMessageId = reusesClientMessageId
         ? unsent.clientMessageId
         : newClientMessageId();
-      // The route the send was made from: a late resend leads nowhere else.
-      const sentFromPath = livePathRef.current;
+      const unsentAgain: UnsentSend = {
+        fingerprint: sendFingerprint,
+        text: content,
+        fileIds: inputFileIds ?? [],
+        mentions: mentionedAssistants,
+        settings: sendSettings,
+        clientMessageId,
+      };
+      // The view the send was made from: a late resend leads nowhere else.
+      const sentFromView = liveViewRef.current;
 
       // Create optimistic user message immediately on submit so UI updates
       // first. The tracked mentions ride along so the highlight shows before
@@ -2715,10 +2788,7 @@ export function useChatMessaging(
         let resendingUnderKey: string | null = null;
         let heardAnything = false;
         const putTextBack = (key: string) => {
-          unsentSendsRef.current[composeSessionId] = {
-            fingerprint: sendFingerprint,
-            clientMessageId,
-          };
+          unsentSendsRef.current[composeSessionId] = unsentAgain;
           useComposeSessionStore.getState().saveRefusedDraft(composeSessionId, {
             message: content,
             attachedFiles: submittedFiles.filter((file) => file !== undefined),
@@ -2747,7 +2817,7 @@ export function useChatMessaging(
               // Arriving later than the send, a new chat leads to itself only
               // while its person is still where they sent it from.
               connectionStreamKeyRef.stillOnSendView = () =>
-                livePathRef.current === sentFromPath;
+                liveViewRef.current === sentFromView;
               // Once something arrived, a Stop takes the usual way.
               if (heardAnything) return;
               // Stop while it waits to go again: nothing more goes out, and
@@ -2854,18 +2924,17 @@ export function useChatMessaging(
             // carry no composer draft to hand off, so attaching there would
             // swallow the error and leave the user's edit silently undone.
             const refusal = readConflictRefusal(connectionError);
-            // The resends ran out and the server never confirmed the save:
-            // the text goes back to its composer, keeping its id.
+            // The resends ran out, or found the session over, and the server
+            // never confirmed the save: the text goes back to its composer,
+            // keeping its id, so signing in again does not cost it.
             const neverConfirmed =
               (isNetworkFailure(connectionError) ||
-                isGatewayAnswer(connectionError)) &&
+                isGatewayAnswer(connectionError) ||
+                connectionError instanceof SignedOutError) &&
               userMessage.id in
                 useMessagingStore.getState().getUserMessages(activeStreamKey);
             if (neverConfirmed) {
-              unsentSendsRef.current[composeSessionId] = {
-                fingerprint: sendFingerprint,
-                clientMessageId,
-              };
+              unsentSendsRef.current[composeSessionId] = unsentAgain;
             }
             if (isBudgetLimitRefusal(refusal) || neverConfirmed) {
               restoreGenerationStatus?.();

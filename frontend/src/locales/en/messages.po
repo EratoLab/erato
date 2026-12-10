@@ -14669,7 +14669,7 @@ msgstr "Using tools"
 #~ msgid "View all assistants"
 #~ msgstr "View all assistants"
 
-#: src/providers/ChatProvider.tsx
+#: src/utils/chat/waitingForConnection.ts
 msgid "Waiting for the connection…"
 msgstr "Waiting for the connection…"
 

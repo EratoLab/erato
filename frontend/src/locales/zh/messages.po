@@ -13140,7 +13140,7 @@ msgstr "使用如此多的上下文可能会限制聊天会话，并减少上传
 msgid "Using tools"
 msgstr "正在使用工具"
 
-#: src/providers/ChatProvider.tsx
+#: src/utils/chat/waitingForConnection.ts
 msgid "Waiting for the connection…"
 msgstr "正在等待网络连接…"
 

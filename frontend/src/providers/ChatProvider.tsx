@@ -1,6 +1,5 @@
 "use client";
 
-import { t } from "@lingui/core/macro";
 import {
   createContext,
   useCallback,
@@ -33,6 +32,7 @@ import {
   useValueStore,
   useValueStoreSelector,
 } from "@/utils/chat/valueStore";
+import { waitingForConnectionText } from "@/utils/chat/waitingForConnection";
 
 import { useChatInputFeature } from "./FeatureConfigProvider";
 import { useFileCapabilitiesContext } from "./FileCapabilitiesProvider";
@@ -502,7 +502,7 @@ export function ChatProvider({
                 loading: {
                   state: loadingState,
                   ...(waitingForNetwork && msg.id.startsWith("temp-assistant-")
-                    ? { context: t`Waiting for the connection…` }
+                    ? { context: waitingForConnectionText() }
                     : {}),
                 },
               };

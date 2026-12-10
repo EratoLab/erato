@@ -41,6 +41,7 @@ import {
   AddinHistoryFilterStoreContext,
   getAddinChatHistoryFilterStore,
 } from "./addinChatHistoryFilterStore";
+import { placeholderContext } from "./placeholderContext";
 
 import type { ComponentType, MutableRefObject, ReactNode } from "react";
 
@@ -62,6 +63,11 @@ export interface AddinSessionController {
   selectChat: (chatId: string) => void;
   adoptNewChatId: (chatId: string) => void;
   clearNewlyCreatedChatIdRef: MutableRefObject<() => void>;
+  /**
+   * What the pane is about (an Outlook item), when it can change under an open
+   * pane: a new chat that arrives late is not adopted once it changed.
+   */
+  viewKey?: string;
 }
 
 export interface AddinSessionControllerProps {
@@ -323,6 +329,7 @@ function AddinChatDataProvider({
     isLoading: isMessagingLoading,
     isStreaming,
     pendingLabel,
+    waitingForNetwork,
     isPendingResponse,
     isFinalizing,
     streamingContent,
@@ -339,6 +346,7 @@ function AddinChatDataProvider({
     chatId: session.effectiveChatId,
     silentChatId,
     platform,
+    ...(session.viewKey !== undefined ? { viewKey: session.viewKey } : {}),
   });
   session.clearNewlyCreatedChatIdRef.current = clearNewlyCreatedChatId;
 
@@ -394,6 +402,11 @@ function AddinChatDataProvider({
                   message.id.includes("temp-")));
 
             if (isStreamingMessage) {
+              const context = placeholderContext(
+                message.id,
+                pendingLabel,
+                waitingForNetwork,
+              );
               const isOptimisticPlaceholder =
                 !isStreaming &&
                 message.status === "sending" &&
@@ -408,9 +421,7 @@ function AddinChatDataProvider({
                     : isStreaming
                       ? "typing"
                       : "done",
-                  ...(pendingLabel && message.id.startsWith("temp-assistant-")
-                    ? { context: pendingLabel }
-                    : {}),
+                  ...(context ? { context } : {}),
                 },
               };
             } else {
@@ -420,7 +431,7 @@ function AddinChatDataProvider({
           },
           {} as Record<string, AddinChatMessage>,
         ),
-      [messages, isStreaming, pendingLabel],
+      [messages, isStreaming, pendingLabel, waitingForNetwork],
     ),
   );
   const messageOrder = useStableValue(

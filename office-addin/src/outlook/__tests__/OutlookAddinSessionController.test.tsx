@@ -121,6 +121,16 @@ describe("OutlookAddinSessionController policy gate", () => {
     });
   });
 
+  it("names the item it is about as its view, so a late new chat is not adopted for another", () => {
+    const { rerender } = render(<Harness anchor={ANCHOR_A} />);
+    const viewOfA = captured.current?.viewKey;
+    rerender(<Harness anchor={{ ...ANCHOR_A }} />);
+    expect(captured.current?.viewKey).toBe(viewOfA);
+    rerender(<Harness anchor={ANCHOR_B} />);
+    expect(viewOfA).toEqual(expect.any(String));
+    expect(captured.current?.viewKey).not.toBe(viewOfA);
+  });
+
   it("dismisses pending session toasts on any explicit decision", () => {
     render(<Harness anchor={ANCHOR_A} />);
     spies.dismissToasts.mockClear();
