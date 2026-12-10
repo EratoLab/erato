@@ -1060,7 +1060,7 @@ export function useChatMessaging(
 
   // For backward compatibility with tests
   /** Per stream key: ends a send that waits to go again, when Stop is pressed. */
-  const stopResendByKeyRef = useRef<Record<string, () => void>>({});
+  const stopResendByKeyRef = useRef(new Map<string, () => void>());
 
   /** Per compose session: the last send that gave up, by its text and files. */
   const unsentSendsRef = useRef<
@@ -1082,13 +1082,13 @@ export function useChatMessaging(
       return;
     }
     const stopResend =
-      stopResendByKeyRef.current[streamKey] ??
-      stopResendByKeyRef.current[
+      stopResendByKeyRef.current.get(streamKey) ??
+      stopResendByKeyRef.current.get(
         resolveStreamAlias(
           useMessagingStore.getState().streamKeyAliases,
           streamKey,
-        )
-      ];
+        ),
+      );
     stopResend?.();
 
     const storeSnapshot = useMessagingStore.getState();
@@ -2726,7 +2726,7 @@ export function useChatMessaging(
             onResending: (active) => {
               if (!active) {
                 if (resendingUnderKey !== null) {
-                  delete stopResendByKeyRef.current[resendingUnderKey];
+                  stopResendByKeyRef.current.delete(resendingUnderKey);
                   resendingUnderKey = null;
                 }
                 return;
@@ -2741,7 +2741,7 @@ export function useChatMessaging(
               // the text goes back to its composer with its id. The server
               // still hears the stop, in case an earlier try reached it.
               resendingUnderKey = connectionStreamKeyRef.current;
-              stopResendByKeyRef.current[resendingUnderKey] = () => {
+              stopResendByKeyRef.current.set(resendingUnderKey, () => {
                 stoppedWhileResending = true;
                 const activeKey = connectionStreamKeyRef.current;
                 if (
@@ -2762,7 +2762,7 @@ export function useChatMessaging(
                 endWaitTurn(activeKey);
                 resetStreaming(activeKey);
                 setSubmittingForKey(activeKey, false);
-              };
+              });
             },
             onWaitingForNetwork: (waiting) =>
               useMessagingStore
@@ -2775,7 +2775,7 @@ export function useChatMessaging(
           onMessage: (sseEvent) => {
             heardAnything = true;
             if (resendingUnderKey !== null) {
-              delete stopResendByKeyRef.current[resendingUnderKey];
+              stopResendByKeyRef.current.delete(resendingUnderKey);
               resendingUnderKey = null;
             }
             if (!answerStartedHere)
