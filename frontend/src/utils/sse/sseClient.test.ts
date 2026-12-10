@@ -12,6 +12,7 @@ import { FrontendRequestError } from "@/utils/errorReport";
 
 import {
   createSSEConnection,
+  RESEND_HEADER,
   RESEND_MAX_ATTEMPTS,
   type SSEEvent,
 } from "./sseClient";
@@ -628,6 +629,7 @@ describe("sseClient resend", () => {
       onClose: vi.fn(),
     };
     const waiting: boolean[] = [];
+    const resending: boolean[] = [];
     const cleanup = createSSEConnection("/api/test", {
       method: "POST",
       body: BODY,
@@ -637,12 +639,13 @@ describe("sseClient resend", () => {
         resend: {
           mayResend: resend?.mayResend ?? (() => true),
           onWaitingForNetwork: (value: boolean) => waiting.push(value),
+          onResending: (value: boolean) => resending.push(value),
         },
       }),
     });
     const received = () =>
       handlers.onMessage.mock.calls.map(([event]) => (event as SSEEvent).data);
-    return { ...handlers, waiting, cleanup, received };
+    return { ...handlers, waiting, resending, cleanup, received };
   };
 
   it("without the option, hands a failed send to onError as before", async () => {
@@ -670,6 +673,7 @@ describe("sseClient resend", () => {
     await vi.advanceTimersByTimeAsync(0);
     expect(sse.received()).toEqual(["one"]);
     expect(sse.waiting).toEqual([]);
+    expect(sse.resending).toEqual([]);
     expect(sse.onError).not.toHaveBeenCalled();
     expect(sse.onClose).toHaveBeenCalledTimes(1);
   });
@@ -765,11 +769,13 @@ describe("sseClient resend", () => {
     await vi.advanceTimersByTimeAsync(0);
     expect(sends).toHaveLength(1);
     expect(sse.waiting).toEqual([true]);
+    expect(sse.resending).toEqual([true]);
 
     network.comeBack();
     await vi.advanceTimersByTimeAsync(1_100);
 
     expect(sends).toHaveLength(2);
+    expect(sse.resending).toEqual([true, false]);
     expect(sends.map((init) => init.body)).toEqual([BODY, BODY]);
     expect(sends[1]).not.toBe(sends[0]);
     expect(sends[1].signal?.aborted).toBe(false);
@@ -782,31 +788,37 @@ describe("sseClient resend", () => {
   it.each([
     [502, "<html>Bad gateway</html>", "text/html"],
     [504, "", "text/plain"],
-    [503, "<html>Service unavailable</html>", "text/html"],
-  ])("sends again after a gateway's %i", async (code, text, contentType) => {
-    vi.useFakeTimers();
-    fakeNetwork();
-    const sends = answerSends(
-      status(code, text, contentType),
-      streamOf("data: one\n\n"),
-    );
+    [503, "<html>Service unavailable</html>", "text/plain"],
+    [503, "Service unavailable", "text/html"],
+  ])(
+    "sends again after a gateway's %i (%s, %s)",
+    async (code, text, contentType) => {
+      vi.useFakeTimers();
+      fakeNetwork();
+      const sends = answerSends(
+        status(code, text, contentType),
+        streamOf("data: one\n\n"),
+      );
 
-    const sse = connect();
-    await vi.advanceTimersByTimeAsync(1_100);
+      const sse = connect();
+      await vi.advanceTimersByTimeAsync(1_100);
 
-    expect(sends).toHaveLength(2);
-    expect(sse.received()).toEqual(["one"]);
-    expect(sse.onError).not.toHaveBeenCalled();
-    // The server answered the probe all along: nothing to wait for.
-    expect(sse.waiting).toEqual([]);
-  });
+      expect(sends).toHaveLength(2);
+      expect(sse.received()).toEqual(["one"]);
+      expect(sse.onError).not.toHaveBeenCalled();
+      // The server answered the probe all along: nothing to wait for.
+      expect(sse.waiting).toEqual([]);
+      expect(sse.resending).toEqual([true, false]);
+    },
+  );
 
   it.each([
     [503, '{"detail":"overloaded"}', "application/json"],
+    [503, "cannot verify spending", "text/plain"],
     [400, "invalid request", "text/plain"],
     [409, '{"detail":"generation_running"}', "application/json"],
   ])(
-    "hands the server's own %i to onError without sending again",
+    "hands the server's own %i (%s) to onError without sending again",
     async (code, text, contentType) => {
       vi.useFakeTimers();
       fakeNetwork();
@@ -823,6 +835,7 @@ describe("sseClient resend", () => {
       const error = sse.onError.mock.calls[0][0] as FrontendRequestError;
       expect(error.response?.status).toBe(code);
       expect(isNetworkFailure(error)).toBe(false);
+      expect(sse.resending).toEqual([]);
     },
   );
 
@@ -844,7 +857,8 @@ describe("sseClient resend", () => {
     await vi.advanceTimersByTimeAsync(1_100);
 
     expect(sends).toHaveLength(2);
-    expect(mayResend).toHaveBeenCalledTimes(1);
+    // When the stream broke, and again right before the resend.
+    expect(mayResend).toHaveBeenCalledTimes(2);
     expect(sse.received()).toEqual(["one", "two"]);
     expect(sse.onOpen).toHaveBeenCalledTimes(2);
     expect(sse.onError).not.toHaveBeenCalled();
@@ -896,6 +910,7 @@ describe("sseClient resend", () => {
     expect(mayResend).toHaveBeenCalledTimes(1);
     expect(sends).toHaveLength(1);
     expect(sse.waiting).toEqual([]);
+    expect(sse.resending).toEqual([]);
     expect(sse.onError).toHaveBeenCalledTimes(1);
     const error = sse.onError.mock.calls[0][0] as FrontendRequestError;
     expect(error).toBeInstanceOf(FrontendRequestError);
@@ -913,7 +928,9 @@ describe("sseClient resend", () => {
     await vi.advanceTimersByTimeAsync(0);
     expect(sse.waiting).toEqual([true]);
 
+    expect(sse.resending).toEqual([true]);
     sse.cleanup();
+    expect(sse.resending).toEqual([true, false]);
     await vi.advanceTimersByTimeAsync(0);
     expect(sse.waiting).toEqual([true, false]);
     expect(sse.onClose).toHaveBeenCalledTimes(1);
@@ -923,6 +940,7 @@ describe("sseClient resend", () => {
     expect(sends).toHaveLength(1);
     expect(sse.onError).not.toHaveBeenCalled();
     expect(sse.onClose).toHaveBeenCalledTimes(1);
+    expect(sse.resending).toEqual([true, false]);
   });
 
   it("gives up with the last error once the server stays out of reach", async () => {
@@ -937,10 +955,61 @@ describe("sseClient resend", () => {
     await vi.advanceTimersByTimeAsync(1_000);
     expect(sends).toHaveLength(1);
     expect(sse.waiting).toEqual([true, false]);
+    expect(sse.resending).toEqual([true, false]);
     expect(sse.onError).toHaveBeenCalledTimes(1);
     const error = sse.onError.mock.calls[0][0] as FrontendRequestError;
     expect(error.message).toBe("Failed to fetch");
     expect(isNetworkFailure(error)).toBe(true);
+  });
+
+  it("asks mayResend again after the wait and gives up with the last error when it says no", async () => {
+    vi.useFakeTimers();
+    const network = fakeNetwork();
+    const sends = answerSends(noAnswer, streamOf("data: one\n\n"));
+    let wanted = true;
+    const mayResend = vi.fn(() => wanted);
+
+    const sse = connect({ mayResend });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(sse.waiting).toEqual([true]);
+
+    // Stop pressed during the wait.
+    wanted = false;
+    network.comeBack();
+    await vi.advanceTimersByTimeAsync(NETWORK_WAIT_MS);
+
+    expect(mayResend).toHaveBeenCalledTimes(2);
+    expect(sends).toHaveLength(1);
+    expect(sse.onError).toHaveBeenCalledTimes(1);
+    const error = sse.onError.mock.calls[0][0] as FrontendRequestError;
+    expect(error.message).toBe("Failed to fetch");
+    expect(error.request.body).toBe(BODY);
+    expect(isNetworkFailure(error)).toBe(true);
+    expect(sse.waiting).toEqual([true, false]);
+    expect(sse.resending).toEqual([true, false]);
+  });
+
+  it("numbers each resend in a header; the first send has none", async () => {
+    vi.useFakeTimers();
+    const network = fakeNetwork();
+    const sends = answerSends(noAnswer, noAnswer, streamOf("data: one\n\n"));
+
+    const sse = connect();
+    await vi.advanceTimersByTimeAsync(0);
+    network.comeBack();
+    await vi.advanceTimersByTimeAsync(0);
+    network.comeBack();
+    await vi.advanceTimersByTimeAsync(2_000);
+
+    expect(sends).toHaveLength(3);
+    const resendHeaders = sends.map(
+      (init) => (init.headers as Record<string, string>)[RESEND_HEADER],
+    );
+    expect(resendHeaders).toEqual([undefined, "1", "2"]);
+    expect(sends[0].headers).toEqual({ "Content-Type": "application/json" });
+    expect(sse.received()).toEqual(["one"]);
+    expect(sse.onError).not.toHaveBeenCalled();
+    expect(sse.resending).toEqual([true, false]);
   });
 
   it("gives up after its tries with the gateway's answer, as before", async () => {

@@ -53,44 +53,52 @@ export interface SSEOptions {
   connectTimeoutMs?: number;
   /**
    * Send the same request again when it got no answer: the fetch failed, a
-   * gateway answered in the server's place (502, 504, a 503 that is not
-   * JSON), or the stream broke or stalled before it ended. Each resend waits
-   * until the server is reachable. Every other answer goes to `onError`.
+   * gateway answered in the server's place (502, 504, a 503 page), or the
+   * stream broke or stalled before it ended. Each resend waits until the
+   * server is reachable and carries `X-Erato-Resend: <n>`. Every other answer
+   * goes to `onError`.
    */
   resend?: {
-    /** Asked before each resend; false hands the failure to onError as today. */
+    /**
+     * Asked when a send fails and again right before each resend goes out;
+     * false hands the last failure to onError as today.
+     */
     mayResend: () => boolean;
     /** true while waiting for the network before a resend, false when it goes on or gives up. */
     onWaitingForNetwork?: (waiting: boolean) => void;
+    /**
+     * true when a failed send is about to be sent again, false once the
+     * connection settles: the stream ended, the resends gave up, or it was
+     * aborted.
+     */
+    onResending?: (active: boolean) => void;
   };
 }
 
 /** Tries in all for a request with `resend`, the first send included. */
 export const RESEND_MAX_ATTEMPTS = 5;
 
+/** Counts the resends of a request (1, 2, …); the first send has none. */
+export const RESEND_HEADER = "X-Erato-Resend";
+
 const logger = createLogger("NETWORK", "SSE_CLIENT");
 
 const isAbortError = (error: unknown) =>
   error instanceof Error && error.name === "AbortError";
 
-const isJson = (text: string) => {
-  try {
-    JSON.parse(text);
-    return true;
-  } catch {
-    return false;
-  }
-};
-
 /**
  * A gateway's error page in place of the server's answer: the request may
- * never have reached the server, so it counts as no answer.
+ * never have reached the server, so it counts as no answer. Our server's own
+ * 503 (plain text or JSON) is an answer.
  */
 const isGatewayAnswer = (error: unknown) => {
   const response = error instanceof FrontendRequestError && error.response;
   if (!response) return false;
-  const { status, body = "" } = response;
-  return status === 502 || status === 504 || (status === 503 && !isJson(body));
+  const { status, body = "", headers } = response;
+  const isPage =
+    body.trim().startsWith("<") ||
+    (headers?.["content-type"] ?? "").includes("html");
+  return status === 502 || status === 504 || (status === 503 && isPage);
 };
 
 const gotNoAnswer = (error: unknown) =>
@@ -134,6 +142,12 @@ export function createSSEConnection(url: string, options: SSEOptions = {}) {
   let abortController: AbortController | null = null;
   let isConnected = false;
   let isClosed = false;
+  let resending = false;
+  const setResending = (active: boolean) => {
+    if (resending === active) return;
+    resending = active;
+    resend?.onResending?.(active);
+  };
   // Set when the caller's own handler threw: its bug, not a lost connection.
   let callerThrew = false;
   // Read through a call, like isStalled.
@@ -358,12 +372,15 @@ export function createSSEConnection(url: string, options: SSEOptions = {}) {
   };
 
   // One send of the request: resolves when the stream ends or is aborted,
-  // rejects with the error for onError.
-  const sendOnce = async () => {
+  // rejects with the error for onError. `resendNumber` marks a resend.
+  const sendOnce = async (resendNumber?: number) => {
+    const resendHeaders: Record<string, string> = resendNumber
+      ? { [RESEND_HEADER]: String(resendNumber) }
+      : {};
     const requestContext = {
       method,
       url,
-      headers: sanitizeHeaders(effectiveHeaders),
+      headers: sanitizeHeaders({ ...effectiveHeaders, ...resendHeaders }),
       body: method === "POST" ? body : undefined,
     };
     let response: Response | undefined;
@@ -391,6 +408,7 @@ export function createSSEConnection(url: string, options: SSEOptions = {}) {
         headers: mergeApiAuthHeaders({
           ...(method === "POST" && { "Content-Type": "application/json" }),
           ...headers,
+          ...resendHeaders,
         }),
         body: method === "POST" ? body : undefined,
         signal: attemptSignal,
@@ -519,15 +537,19 @@ export function createSSEConnection(url: string, options: SSEOptions = {}) {
       if (signal.aborted || !gotNoAnswer(error) || !mayResend()) throw error;
       lastError = error;
     }
-    let firstResend = true;
+    setResending(true);
+    let resends = 0;
     const resendOnce = async () => {
       // sendWhenOnline checks the sign-in before its own resends only.
-      if (firstResend) {
-        firstResend = false;
-        if (!(await isStillSignedIn())) throw new SignedOutError();
+      if (resends === 0 && !(await isStillSignedIn())) {
+        throw new SignedOutError();
       }
+      // Asked again after the wait: the caller may have given up meanwhile.
+      // Not a network failure, so sendWhenOnline stops; ends with lastError.
+      if (!mayResend()) throw new Error("Resend no longer wanted");
+      resends += 1;
       try {
-        await sendOnce();
+        await sendOnce(resends);
       } catch (error) {
         lastError = error;
         // sendWhenOnline sends again after a network failure only.
@@ -547,6 +569,8 @@ export function createSSEConnection(url: string, options: SSEOptions = {}) {
       // An abort is the caller's; it is handled below.
       if (error instanceof SignedOutError) throw error;
       throw lastError;
+    } finally {
+      setResending(false);
     }
   };
 
@@ -572,6 +596,7 @@ export function createSSEConnection(url: string, options: SSEOptions = {}) {
       abortController.abort();
       abortController = null;
       isConnected = false;
+      setResending(false);
       closeOnce();
     }
   };
