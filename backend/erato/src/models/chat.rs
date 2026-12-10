@@ -2848,6 +2848,43 @@ pub async fn delete_unstarted_delegated_chat(
     Ok(())
 }
 
+/// Delete a chat that holds no message, along with the file links made for
+/// it, and tell whether it was deleted.
+///
+/// For a chat a submit created that then saved nothing: one that lost the race
+/// to save a re-sent message. Such a chat was never announced to the client,
+/// and the chat lists leave a chat without messages out, so nobody saw it.
+pub async fn delete_chat_if_empty(
+    conn: &DatabaseConnection,
+    chat_id: &Uuid,
+) -> Result<bool, Report> {
+    let txn = conn.begin().await?;
+    // Locked so no message lands between the check and the delete: a message
+    // insert takes a key-share lock on its chat.
+    let Some(_chat) = Chats::find_by_id(*chat_id)
+        .lock_exclusive()
+        .one(&txn)
+        .await?
+    else {
+        return Ok(false);
+    };
+    let holds_messages = messages::Entity::find()
+        .filter(messages::Column::ChatId.eq(*chat_id))
+        .one(&txn)
+        .await?
+        .is_some();
+    if holds_messages {
+        return Ok(false);
+    }
+    crate::db::entity::chat_file_uploads::Entity::delete_many()
+        .filter(crate::db::entity::chat_file_uploads::Column::ChatId.eq(*chat_id))
+        .exec(&txn)
+        .await?;
+    Chats::delete_by_id(*chat_id).exec(&txn).await?;
+    txn.commit().await?;
+    Ok(true)
+}
+
 /// Archive a chat by setting its archived_at timestamp and clearing its pin.
 /// An already-archived chat keeps its original timestamp.
 pub async fn archive_chat(

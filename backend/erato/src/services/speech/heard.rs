@@ -591,6 +591,7 @@ mod tests {
 
     fn row(chat_id: Uuid, role: &str) -> messages::Model {
         messages::Model {
+            client_message_id: None,
             id: Uuid::new_v4(),
             chat_id,
             raw_message: serde_json::json!({

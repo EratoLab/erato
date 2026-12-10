@@ -1845,6 +1845,21 @@ pub struct MessageSubmitRequest {
     #[serde(default, deserialize_with = "crate::models::message::readable_or_none")]
     #[schema(nullable = false, example = "Morgen um zwei.")]
     interrupted_reply_heard: Option<String>,
+    /// An id the client gives this message, new for every message it sends,
+    /// so that sending the same request again after a network failure cannot
+    /// save the message twice. Kept on the saved message as its
+    /// `client_message_id`.
+    ///
+    /// A request whose id a saved message of the caller already carries starts
+    /// nothing: no budget check, no new chat, no answer. Its stream replays the
+    /// original one: `chat_created` (when the request names neither
+    /// `existing_chat_id` nor `previous_message_id`), `user_message_saved` for
+    /// the saved message, then the events of the answer to it while that is
+    /// still being generated, and `stream_end`. An id another user's message
+    /// carries is answered as an unknown chat.
+    #[serde(default)]
+    #[schema(nullable = false, example = "00000000-0000-0000-0000-000000000000")]
+    client_message_id: Option<Uuid>,
 }
 
 impl MessageSubmitRequest {
@@ -1853,6 +1868,12 @@ impl MessageSubmitRequest {
         self.spoken_language
             .as_deref()
             .and_then(crate::services::spoken_language::language_code)
+    }
+
+    /// Whether the request asks for a new chat, which its stream announces
+    /// with `chat_created`.
+    fn opens_new_chat(&self) -> bool {
+        self.existing_chat_id.is_none() && self.previous_message_id.is_none()
     }
 }
 
@@ -3760,13 +3781,18 @@ async fn bg_stream_save_user_message(
         me_user,
         chat,
         previous_message_id,
-        vec![json!({
-            "content_type": "text",
-            "text": user_message.to_owned()})],
+        user_text_parts(user_message),
         input_files_ids,
         input_parameters,
     )
     .await
+}
+
+/// The content of a user row the user typed.
+fn user_text_parts(user_message: &str) -> Vec<JsonValue> {
+    vec![json!({
+        "content_type": "text",
+        "text": user_message.to_owned()})]
 }
 
 /// Persist one user-role row and announce it on the chat's stream.
@@ -3786,13 +3812,48 @@ pub(crate) async fn bg_stream_save_user_row(
     input_files_ids: &[Uuid],
     input_parameters: Option<crate::models::message::InputParameters>,
 ) -> Result<messages::Model, Report> {
+    let saved_user_message = save_user_row(
+        app_state,
+        policy,
+        me_user,
+        chat,
+        previous_message_id,
+        content_parts,
+        input_files_ids,
+        input_parameters,
+        None,
+    )
+    .await
+    .wrap_err("Failed to submit user message")?;
+
+    bg_stream_announce_user_row(task, app_state, &saved_user_message).await?;
+
+    Ok(saved_user_message)
+}
+
+/// Persist one user-role row, carrying the id the client gave it if any.
+///
+/// When a saved message already carries `client_message_id` the error is a
+/// [`crate::models::message::ClientMessageIdTaken`] and nothing is written.
+#[allow(clippy::too_many_arguments)]
+async fn save_user_row(
+    app_state: &AppState,
+    policy: &PolicyEngine,
+    me_user: &MeProfile,
+    chat: &chats::Model,
+    previous_message_id: Option<&Uuid>,
+    content_parts: Vec<JsonValue>,
+    input_files_ids: &[Uuid],
+    input_parameters: Option<crate::models::message::InputParameters>,
+    client_message_id: Option<Uuid>,
+) -> Result<messages::Model, Report> {
     let user_message_json = json!({
         "role": "user",
         "content": content_parts,
         "name": me_user.id
     });
 
-    let saved_user_message = submit_message(
+    crate::models::message::submit_message_with_client_id(
         &app_state.db,
         policy,
         &me_user.to_subject(),
@@ -3805,13 +3866,9 @@ pub(crate) async fn bg_stream_save_user_row(
         None,
         None,
         input_parameters,
+        client_message_id,
     )
     .await
-    .wrap_err("Failed to submit user message")?;
-
-    bg_stream_announce_user_row(task, app_state, &saved_user_message).await?;
-
-    Ok(saved_user_message)
 }
 
 /// Announce a user row that is already committed.
@@ -3825,6 +3882,19 @@ pub(crate) async fn bg_stream_announce_user_row(
     app_state: &AppState,
     saved_user_message: &messages::Model,
 ) -> Result<(), Report> {
+    task.send_event(user_message_saved_event(app_state, saved_user_message).await?)
+        .await
+        .map_err(Report::msg)?;
+
+    Ok(())
+}
+
+/// The `user_message_saved` event for a committed user row: the one its
+/// submit sent, and the one a repeat of that submit replays.
+async fn user_message_saved_event(
+    app_state: &AppState,
+    saved_user_message: &messages::Model,
+) -> Result<StreamingEvent, Report> {
     // Resolved here so the live event carries the same display pairs the read
     // API serves — the just-sent message highlights without a refetch.
     let saved_user_message_wrapped = ChatMessage::from_model(saved_user_message.clone())
@@ -3832,14 +3902,10 @@ pub(crate) async fn bg_stream_announce_user_row(
         .with_mentioned_assistants(&app_state.db, saved_user_message)
         .await;
 
-    task.send_event(StreamingEvent::UserMessageSaved {
+    Ok(StreamingEvent::UserMessageSaved {
         message_id: saved_user_message.id,
         message: saved_user_message_wrapped,
     })
-    .await
-    .map_err(Report::msg)?;
-
-    Ok(())
 }
 
 fn ensure_saved_assistant_content_for_abort(mut content: Vec<ContentPart>) -> Vec<ContentPart> {
@@ -4586,6 +4652,7 @@ impl MessageSubmitRequest {
             delegation_run_mode: None,
             spoken_language: None,
             interrupted_reply_heard: None,
+            client_message_id: None,
         }
     }
 
@@ -4625,6 +4692,7 @@ impl MessageSubmitRequest {
             delegation_run_mode: None,
             spoken_language: None,
             interrupted_reply_heard: None,
+            client_message_id: None,
         }
     }
 
@@ -4654,6 +4722,7 @@ impl MessageSubmitRequest {
             delegation_run_mode: None,
             spoken_language: None,
             interrupted_reply_heard: None,
+            client_message_id: None,
         }
     }
 }
@@ -18805,8 +18874,450 @@ pub(crate) struct StartedGeneration {
     pub client_stream_guard: ClientStreamGuard,
 }
 
+/// A submit that repeats one whose message is already saved: a client sent
+/// the same request again, not knowing whether the first one arrived.
+pub(crate) struct RepeatedSubmit {
+    /// The saved message. Always the caller's own.
+    pub message: messages::Model,
+    /// Whether the original stream opened with `chat_created`.
+    pub announce_chat_created: bool,
+}
+
+/// What a submit request started.
+pub(crate) enum SubmitStart {
+    /// A new turn: its message is about to be saved and answered.
+    Started(StartedGeneration),
+    /// The request repeats a submit whose message is saved. Nothing started.
+    Repeated(Box<RepeatedSubmit>),
+}
+
+/// How long a repeat that finds the chat's lease held waits for the request
+/// it repeats to save the message.
+const REPEAT_SAVE_WAIT: Duration = Duration::from_secs(2);
+/// How long a repeat waits for a running generation to tell which message it
+/// answers.
+const REPEAT_TURN_WAIT: Duration = Duration::from_secs(2);
+const REPEAT_POLL_INTERVAL: Duration = Duration::from_millis(50);
+
+/// The saved message `request` repeats, if its `client_message_id` names one.
+///
+/// Only the caller's own message counts. An id another user's message
+/// carries is answered as an unknown chat is, and is never reused.
+async fn find_repeated_submit(
+    app_state: &AppState,
+    policy: &PolicyEngine,
+    me_user: &MeProfile,
+    request: &MessageSubmitRequest,
+) -> Result<Option<RepeatedSubmit>, StreamRouteError> {
+    let Some(client_message_id) = request.client_message_id else {
+        return Ok(None);
+    };
+    let lookup = async {
+        let Some(message) = crate::models::message::find_message_by_client_message_id(
+            &app_state.db,
+            client_message_id,
+        )
+        .await?
+        else {
+            return Ok(None);
+        };
+        let owned = chats::Entity::find_by_id(message.chat_id)
+            .one(&app_state.db)
+            .await?
+            .is_some_and(|chat| chat.owner_user_id == me_user.id);
+        Ok::<_, Report>(Some((message, owned)))
+    };
+    let found = lookup.await.map_err(|error| {
+        tracing::warn!(%error, %client_message_id, "Failed to look up a re-sent message");
+        (
+            axum::http::StatusCode::INTERNAL_SERVER_ERROR,
+            "Failed to look up the message".to_string(),
+        )
+    })?;
+    let Some((message, owned)) = found else {
+        return Ok(None);
+    };
+    let readable = owned
+        && get_message_by_id(&app_state.db, policy, &me_user.to_subject(), &message.id)
+            .await
+            .is_ok();
+    if !readable {
+        return Err((
+            axum::http::StatusCode::NOT_FOUND,
+            "Chat not found".to_string(),
+        )
+            .into());
+    }
+    Ok(Some(RepeatedSubmit {
+        message,
+        announce_chat_created: request.opens_new_chat(),
+    }))
+}
+
+/// [`find_repeated_submit`] for a repeat that found the chat's lease held:
+/// the request it repeats may hold it and be about to save the message.
+async fn wait_for_repeated_submit(
+    app_state: &AppState,
+    policy: &PolicyEngine,
+    me_user: &MeProfile,
+    request: &MessageSubmitRequest,
+) -> Result<Option<RepeatedSubmit>, StreamRouteError> {
+    let deadline = tokio::time::Instant::now() + REPEAT_SAVE_WAIT;
+    loop {
+        if let Some(repeat) = find_repeated_submit(app_state, policy, me_user, request).await? {
+            return Ok(Some(repeat));
+        }
+        if tokio::time::Instant::now() >= deadline {
+            return Ok(None);
+        }
+        tokio::time::sleep(REPEAT_POLL_INTERVAL).await;
+    }
+}
+
+/// The events a repeated submit opens with, as the original stream sent them.
+async fn repeated_submit_opening(
+    app_state: &AppState,
+    repeat: &RepeatedSubmit,
+) -> Result<Vec<StreamingEvent>, Report> {
+    let mut events = Vec::with_capacity(2);
+    if repeat.announce_chat_created {
+        events.push(StreamingEvent::ChatCreated {
+            chat_id: repeat.message.chat_id,
+        });
+    }
+    events.push(user_message_saved_event(app_state, &repeat.message).await?);
+    Ok(events)
+}
+
+/// Whether `event` is one a repeated submit already sent in its opening.
+fn repeats_opening(event: &StreamingEvent, message: &messages::Model) -> bool {
+    match event {
+        StreamingEvent::ChatCreated { chat_id } => *chat_id == message.chat_id,
+        StreamingEvent::UserMessageSaved { message_id, .. } => *message_id == message.id,
+        _ => false,
+    }
+}
+
+/// Which turn a running generation answers, as far as it has told.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum TurnMatch {
+    /// It answers the message in question.
+    Answers,
+    /// It answers another message.
+    Other,
+    /// It has not announced a message or an answer yet.
+    NotYetKnown,
+}
+
+/// Whether a generation answers `message_id`: its events announce that
+/// message, or the assistant row it writes (whose `previous_message_id` is
+/// `assistant_previous_message_id`) hangs off it. A continuation of the turn
+/// announces nothing and is known by its row.
+fn match_generation_turn(
+    events: &[StreamingEvent],
+    assistant_previous_message_id: Option<Uuid>,
+    message_id: Uuid,
+) -> TurnMatch {
+    let mut announced = assistant_previous_message_id.is_some();
+    for event in events {
+        match event {
+            StreamingEvent::UserMessageSaved {
+                message_id: saved, ..
+            } if *saved == message_id => return TurnMatch::Answers,
+            StreamingEvent::UserMessageSaved { .. }
+            | StreamingEvent::AssistantMessageStarted { .. } => announced = true,
+            _ => {}
+        }
+    }
+    if assistant_previous_message_id == Some(message_id) {
+        TurnMatch::Answers
+    } else if announced {
+        TurnMatch::Other
+    } else {
+        TurnMatch::NotYetKnown
+    }
+}
+
+/// The generation running on `message`'s chat that answers it, if one does.
+/// `exclude` names a generation never to follow: the caller's own.
+///
+/// A generation that has not yet said what it answers is watched for a short
+/// while, because the request that saved the message announces it just after
+/// the save.
+async fn find_turn_generation(
+    app_state: &AppState,
+    message: &messages::Model,
+    exclude: Option<Uuid>,
+) -> Result<Option<RunningGeneration>, Report> {
+    let deadline = tokio::time::Instant::now() + REPEAT_TURN_WAIT;
+    loop {
+        let Some(generation) = RunningGeneration::find(app_state, message.chat_id).await? else {
+            return Ok(None);
+        };
+        if Some(generation.generation_id) == exclude {
+            return Ok(None);
+        }
+        let (events, assistant_id) = generation.progress(app_state).await?;
+        let assistant_previous_message_id = match assistant_id {
+            Some(id) => messages::Entity::find_by_id(id)
+                .one(&app_state.db)
+                .await?
+                .and_then(|row| row.previous_message_id),
+            None => None,
+        };
+        match match_generation_turn(&events, assistant_previous_message_id, message.id) {
+            TurnMatch::Answers => return Ok(Some(generation)),
+            TurnMatch::Other => return Ok(None),
+            TurnMatch::NotYetKnown if tokio::time::Instant::now() >= deadline => {
+                return Ok(None);
+            }
+            TurnMatch::NotYetKnown => tokio::time::sleep(REPEAT_POLL_INTERVAL).await,
+        }
+    }
+}
+
+/// The stream of a repeated submit: its opening, then the answer to the
+/// message while that is still being generated, else just `stream_end`. It
+/// starts nothing, even when the message has no answer.
+async fn repeated_submit_events(
+    app_state: &AppState,
+    headers: &HeaderMap,
+    repeat: RepeatedSubmit,
+) -> Result<SseEventStream, StreamRouteError> {
+    let opening = repeated_submit_opening(app_state, &repeat)
+        .await
+        .map_err(|error| {
+            log_and_capture_error("replay a re-sent message", &error);
+            (
+                axum::http::StatusCode::INTERNAL_SERVER_ERROR,
+                "Failed to load the message".to_string(),
+            )
+        })?;
+    let opening = futures::stream::iter(opening.into_iter().map(Ok::<_, Report>));
+    let generation = find_turn_generation(app_state, &repeat.message, None)
+        .await
+        .map_err(|error| {
+            tracing::warn!(%error, "Could not look up the answer to a re-sent message");
+            (
+                axum::http::StatusCode::SERVICE_UNAVAILABLE,
+                "Could not look up the running generation".to_string(),
+            )
+        })?;
+    let Some(generation) = generation else {
+        // Follows no generation, so its guard has none to bind executors to.
+        let end = futures::stream::iter([Ok(StreamingEvent::StreamEnd)]);
+        return Ok(owned_streaming_events_to_sse(
+            futures::StreamExt::chain(opening, end),
+            ClientStreamGuard::new(None, Uuid::nil(), Uuid::new_v4(), None),
+        ));
+    };
+    let guard = generation.follower_guard(app_state, headers).await;
+    let message = repeat.message;
+    let answer = futures::StreamExt::filter(generation.events(app_state).await, move |event| {
+        futures::future::ready(!matches!(event, Ok(event) if repeats_opening(event, &message)))
+    });
+    Ok(owned_streaming_events_to_sse(
+        futures::StreamExt::chain(opening, answer),
+        guard,
+    ))
+}
+
+#[cfg(test)]
+mod repeated_submit_tests {
+    use super::*;
+
+    fn user_row(chat_id: Uuid, client_message_id: Option<Uuid>) -> messages::Model {
+        let now = chrono::Utc::now().into();
+        messages::Model {
+            id: Uuid::new_v4(),
+            chat_id,
+            raw_message: json!({
+                "role": "user",
+                "content": [{"content_type": "text", "text": "Hello"}],
+            }),
+            created_at: now,
+            updated_at: now,
+            previous_message_id: None,
+            sibling_message_id: None,
+            is_message_in_active_thread: true,
+            generation_input_messages: None,
+            input_file_uploads: None,
+            generation_parameters: None,
+            generation_metadata: None,
+            input_parameters: None,
+            client_message_id,
+        }
+    }
+
+    fn saved(row: &messages::Model) -> StreamingEvent {
+        StreamingEvent::UserMessageSaved {
+            message_id: row.id,
+            message: ChatMessage::from_model(row.clone()).unwrap(),
+        }
+    }
+
+    fn request(body: serde_json::Value) -> MessageSubmitRequest {
+        serde_json::from_value(body).unwrap()
+    }
+
+    #[test]
+    fn a_generation_that_announced_the_message_answers_it() {
+        let row = user_row(Uuid::new_v4(), None);
+        let events = [
+            StreamingEvent::ChatCreated {
+                chat_id: row.chat_id,
+            },
+            saved(&row),
+        ];
+        assert_eq!(
+            match_generation_turn(&events, None, row.id),
+            TurnMatch::Answers
+        );
+    }
+
+    #[test]
+    fn a_generation_that_announced_another_message_answers_that_one() {
+        let row = user_row(Uuid::new_v4(), None);
+        let other = user_row(row.chat_id, None);
+        assert_eq!(
+            match_generation_turn(&[saved(&other)], None, row.id),
+            TurnMatch::Other
+        );
+        let started = StreamingEvent::AssistantMessageStarted {
+            message_id: Uuid::new_v4(),
+        };
+        assert_eq!(
+            match_generation_turn(&[started], None, row.id),
+            TurnMatch::Other
+        );
+    }
+
+    #[test]
+    fn a_continuation_is_known_by_the_row_it_writes() {
+        let row = user_row(Uuid::new_v4(), None);
+        assert_eq!(
+            match_generation_turn(&[], Some(row.id), row.id),
+            TurnMatch::Answers
+        );
+        assert_eq!(
+            match_generation_turn(&[], Some(Uuid::new_v4()), row.id),
+            TurnMatch::Other
+        );
+    }
+
+    #[test]
+    fn a_generation_that_announced_nothing_yet_is_not_yet_known() {
+        let row = user_row(Uuid::new_v4(), None);
+        assert_eq!(
+            match_generation_turn(&[], None, row.id),
+            TurnMatch::NotYetKnown
+        );
+    }
+
+    #[test]
+    fn only_the_opening_of_this_turn_is_left_out_of_the_followed_answer() {
+        let row = user_row(Uuid::new_v4(), None);
+        let other = user_row(Uuid::new_v4(), None);
+        assert!(repeats_opening(
+            &StreamingEvent::ChatCreated {
+                chat_id: row.chat_id
+            },
+            &row
+        ));
+        assert!(repeats_opening(&saved(&row), &row));
+        assert!(!repeats_opening(
+            &StreamingEvent::ChatCreated {
+                chat_id: other.chat_id
+            },
+            &row
+        ));
+        assert!(!repeats_opening(&saved(&other), &row));
+        assert!(!repeats_opening(
+            &StreamingEvent::AssistantMessageStarted { message_id: row.id },
+            &row
+        ));
+        assert!(!repeats_opening(&StreamingEvent::StreamEnd, &row));
+    }
+
+    #[test]
+    fn only_a_request_for_a_new_chat_opens_with_chat_created() {
+        let id = Uuid::new_v4();
+        assert!(request(json!({"user_message": "Hi"})).opens_new_chat());
+        assert!(!request(json!({"user_message": "Hi", "existing_chat_id": id})).opens_new_chat());
+        assert!(
+            !request(json!({"user_message": "Hi", "previous_message_id": id})).opens_new_chat()
+        );
+    }
+
+    #[test]
+    fn the_client_message_id_is_optional() {
+        let id = Uuid::new_v4();
+        assert_eq!(
+            request(json!({"user_message": "Hi"})).client_message_id,
+            None
+        );
+        assert_eq!(
+            request(json!({"user_message": "Hi", "client_message_id": id})).client_message_id,
+            Some(id)
+        );
+    }
+
+    #[test]
+    fn the_read_model_carries_the_client_message_id_only_when_given() {
+        let id = Uuid::new_v4();
+        let with = serde_json::to_value(
+            ChatMessage::from_model(user_row(Uuid::new_v4(), Some(id))).unwrap(),
+        )
+        .unwrap();
+        assert_eq!(with["client_message_id"], json!(id));
+        let without =
+            serde_json::to_value(ChatMessage::from_model(user_row(Uuid::new_v4(), None)).unwrap())
+                .unwrap();
+        assert!(without.get("client_message_id").is_none());
+    }
+}
+
+/// Serve a submit whose save lost to another request with the same
+/// `client_message_id` on this request's own stream: replay the saved
+/// message, then follow the answer to it while it runs. Starts nothing.
+#[instrument(skip_all, fields(%client_message_id))]
+async fn replay_submit_on_task(
+    task: &Arc<StreamingTask>,
+    app_state: &AppState,
+    policy: &PolicyEngine,
+    me_user: &MeProfile,
+    request: &MessageSubmitRequest,
+    client_message_id: Uuid,
+) -> Result<(), Report> {
+    let repeat = find_repeated_submit(app_state, policy, me_user, request)
+        .await
+        .map_err(|_| eyre!("The message saved under this client message id is not the caller's"))?
+        .ok_or_else(|| eyre!("The message saved under this client message id is gone"))?;
+    for event in repeated_submit_opening(app_state, &repeat).await? {
+        task.send_event(event).await.map_err(Report::msg)?;
+    }
+    let Some(generation) =
+        find_turn_generation(app_state, &repeat.message, Some(task.generation_id)).await?
+    else {
+        return Ok(());
+    };
+    let mut answer = generation.events(app_state).await;
+    while let Some(event) = futures::StreamExt::next(&mut answer).await {
+        let event = event?;
+        if matches!(event, StreamingEvent::StreamEnd) {
+            // This task's own lifecycle ends its stream.
+            break;
+        }
+        if !repeats_opening(&event, &repeat.message) {
+            task.send_event(event).await.map_err(Report::msg)?;
+        }
+    }
+    Ok(())
+}
+
 /// Validate a submit, take the chat's generation lease and spawn the
-/// generation. Shared by the SSE route and in-process surfaces (Teams bot).
+/// generation. Shared by the SSE route and in-process surfaces (Teams bot),
+/// which never name a `client_message_id` and so never repeat a submit.
 pub(crate) async fn start_message_submit(
     app_state: &AppState,
     policy: &PolicyEngine,
@@ -18814,6 +19325,39 @@ pub(crate) async fn start_message_submit(
     generation_request_context: GenerationRequestContext,
     request: MessageSubmitRequest,
 ) -> Result<StartedGeneration, StreamRouteError> {
+    match start_or_repeat_message_submit(
+        app_state,
+        policy,
+        me_user,
+        generation_request_context,
+        request,
+    )
+    .await?
+    {
+        SubmitStart::Started(started) => Ok(started),
+        SubmitStart::Repeated(_) => Err((
+            axum::http::StatusCode::INTERNAL_SERVER_ERROR,
+            "A submit without a client message id cannot repeat one".to_string(),
+        )
+            .into()),
+    }
+}
+
+/// [`start_message_submit`], or, for a request that repeats a submit whose
+/// message is saved, the saved message to replay.
+pub(crate) async fn start_or_repeat_message_submit(
+    app_state: &AppState,
+    policy: &PolicyEngine,
+    me_user: &MeProfile,
+    generation_request_context: GenerationRequestContext,
+    request: MessageSubmitRequest,
+) -> Result<SubmitStart, StreamRouteError> {
+    // A repeat is answered before anything else: it asks for nothing new, so
+    // no check that guards a new turn (budget, lease, validation) applies.
+    if let Some(repeat) = find_repeated_submit(app_state, policy, me_user, &request).await? {
+        return Ok(SubmitStart::Repeated(Box::new(repeat)));
+    }
+
     // Validate request parameters
     validate_submit_request(
         app_state,
@@ -18962,9 +19506,25 @@ pub(crate) async fn start_message_submit(
 
     // Take the chat's generation lease. message_id is set later.
     let (broadcast_rx, task) =
-        acquire_user_generation_lease(app_state, chat_id, Uuid::new_v4()).await?;
+        match acquire_user_generation_lease(app_state, chat_id, Uuid::new_v4()).await {
+            Ok(lease) => lease,
+            // The request this one repeats may hold the lease, not yet having
+            // saved the message when the check above ran.
+            Err(StreamRouteError::GenerationRunning(held))
+                if request.client_message_id.is_some() =>
+            {
+                return match wait_for_repeated_submit(app_state, policy, me_user, &request).await? {
+                    Some(repeat) => Ok(SubmitStart::Repeated(Box::new(repeat))),
+                    None => Err(StreamRouteError::GenerationRunning(held)),
+                };
+            }
+            Err(error) => return Err(error),
+        };
 
     let client_stream_guard = task.client_stream_guard();
+    // A chat this request created holds nothing once its run is over when
+    // another request with the same client_message_id saved the message first.
+    let discard_chat_if_empty = chat_was_created && request.client_message_id.is_some();
 
     // Clone variables for the background task
     let app_state_bg = app_state.clone();
@@ -19012,15 +19572,27 @@ pub(crate) async fn start_message_submit(
                 outcome,
             )
             .await;
+            // Never announced, since such a request announces its chat only
+            // after saving the message.
+            if discard_chat_if_empty {
+                match crate::models::chat::delete_chat_if_empty(&app_state_bg.db, &chat_id).await
+                {
+                    Ok(true) => tracing::info!("Deleted the chat of a submit that saved nothing"),
+                    Ok(false) => {}
+                    Err(error) => {
+                        tracing::warn!(%error, "Failed to delete the chat of a submit that saved nothing")
+                    }
+                }
+            }
         }
         .in_current_span(),
     );
 
-    Ok(StartedGeneration {
+    Ok(SubmitStart::Started(StartedGeneration {
         chat_id,
         events: broadcast_rx,
         client_stream_guard,
-    })
+    }))
 }
 
 #[utoipa::path(
@@ -19049,11 +19621,7 @@ pub async fn message_submit_sse(
     Json(request): Json<MessageSubmitRequest>,
 ) -> Result<Sse<impl Stream<Item = Result<Event, Report>>>, StreamRouteError> {
     let generation_request_context = generation_request_context_from_headers(&headers);
-    let StartedGeneration {
-        events: broadcast_rx,
-        client_stream_guard,
-        ..
-    } = start_message_submit(
+    let started = start_or_repeat_message_submit(
         &app_state,
         &policy,
         &me_user,
@@ -19062,8 +19630,18 @@ pub async fn message_submit_sse(
     )
     .await?;
 
-    let events = live_streaming_events(broadcast_rx);
-    let event_stream = owned_streaming_events_to_sse(events, client_stream_guard);
+    let event_stream = match started {
+        SubmitStart::Started(StartedGeneration {
+            events: broadcast_rx,
+            client_stream_guard,
+            ..
+        }) => {
+            owned_streaming_events_to_sse(live_streaming_events(broadcast_rx), client_stream_guard)
+        }
+        SubmitStart::Repeated(repeat) => {
+            repeated_submit_events(&app_state, &headers, *repeat).await?
+        }
+    };
     Ok(Sse::new(event_stream).keep_alive(
         axum::response::sse::KeepAlive::new()
             .interval(Duration::from_secs(1))
@@ -19101,6 +19679,7 @@ mod reasoning_replay_tests {
         let draft_id = Uuid::new_v4();
         let now = chrono::Utc::now().into();
         let row = |id, previous_message_id, role, content| messages::Model {
+            client_message_id: None,
             id,
             chat_id: Uuid::new_v4(),
             created_at: now,
@@ -19186,6 +19765,7 @@ mod reasoning_replay_tests {
         let draft_id = Uuid::new_v4();
         let now = chrono::Utc::now().into();
         let row = |id, previous_message_id, role, text: &str| messages::Model {
+            client_message_id: None,
             id,
             chat_id: Uuid::new_v4(),
             created_at: now,
@@ -20215,8 +20795,21 @@ mod generation_failure_diagnostic_tests {
     }
 }
 
+/// What saving a submit's user message came to.
+pub(crate) enum SavedSubmit {
+    /// The message is saved and announced; the answer to it is next.
+    Saved(Box<(chats::Model, messages::Model)>),
+    /// Another request with the same `client_message_id` saved the message
+    /// first. Nothing was written or announced.
+    AlreadySaved(Uuid),
+}
+
 /// Emit `ChatCreated` if this request created the chat, load the chat, and
 /// persist + announce the user's message.
+///
+/// A request with a `client_message_id` announces the chat only once the
+/// message is saved, so a request that loses the race to save it has
+/// announced nothing.
 ///
 /// Split from [`run_generation_after_user_message`] because a delivered task
 /// result enters the generation half with a user row this function did not
@@ -20232,12 +20825,12 @@ pub(crate) async fn save_user_message_for_submit(
     request: &MessageSubmitRequest,
     chat_id: Uuid,
     chat_was_created: bool,
-) -> Result<(chats::Model, messages::Model), Report> {
+) -> Result<SavedSubmit, Report> {
     tracing::info!("run_message_submit_task started for chat_id: {}", chat_id);
 
     // The insert is committed before navigation. Other
     // requests and replicas can authorize the new chat directly by ID.
-    if chat_was_created {
+    if chat_was_created && request.client_message_id.is_none() {
         tracing::info!("Sending ChatCreated event for chat_id: {}", chat_id);
         task.send_event(StreamingEvent::ChatCreated { chat_id })
             .await
@@ -20332,19 +20925,54 @@ pub(crate) async fn save_user_message_for_submit(
         other => other,
     };
 
-    let saved_user_message = bg_stream_save_user_message(
-        task,
-        app_state,
-        policy,
-        me_user,
-        &chat,
-        effective_previous_message_id.as_ref(),
-        &request.user_message,
-        &request.input_files_ids,
-        user_input_parameters,
-    )
-    .await
-    .wrap_err("Failed to save user message")?;
+    let saved_user_message = match request.client_message_id {
+        None => bg_stream_save_user_message(
+            task,
+            app_state,
+            policy,
+            me_user,
+            &chat,
+            effective_previous_message_id.as_ref(),
+            &request.user_message,
+            &request.input_files_ids,
+            user_input_parameters,
+        )
+        .await
+        .wrap_err("Failed to save user message")?,
+        Some(client_message_id) => {
+            let saved = save_user_row(
+                app_state,
+                policy,
+                me_user,
+                &chat,
+                effective_previous_message_id.as_ref(),
+                user_text_parts(&request.user_message),
+                &request.input_files_ids,
+                user_input_parameters,
+                Some(client_message_id),
+            )
+            .await;
+            let saved = match saved {
+                Ok(saved) => saved,
+                Err(error)
+                    if error
+                        .downcast_ref::<crate::models::message::ClientMessageIdTaken>()
+                        .is_some() =>
+                {
+                    tracing::info!(%client_message_id, "Another request saved this message first");
+                    return Ok(SavedSubmit::AlreadySaved(client_message_id));
+                }
+                Err(error) => return Err(error.wrap_err("Failed to save user message")),
+            };
+            if chat_was_created {
+                task.send_event(StreamingEvent::ChatCreated { chat_id })
+                    .await
+                    .map_err(Report::msg)?;
+            }
+            bg_stream_announce_user_row(task, app_state, &saved).await?;
+            saved
+        }
+    };
 
     tracing::info!("User message saved, id: {}", saved_user_message.id);
 
@@ -20363,7 +20991,7 @@ pub(crate) async fn save_user_message_for_submit(
         tracing::warn!(%error, "Failed to reconcile deliveries after a submit");
     }
 
-    Ok((chat, saved_user_message))
+    Ok(SavedSubmit::Saved(Box::new((chat, saved_user_message))))
 }
 
 /// What the user heard of the reply the submitted message answers, when the
@@ -20881,7 +21509,7 @@ pub(crate) async fn run_message_submit_task(
     reasoning_efforts: serde_json::Value,
     delegation_targets: Vec<crate::services::delegation::DelegationTarget>,
 ) -> Result<(), Report> {
-    let (mut chat, saved_user_message) = save_user_message_for_submit(
+    let saved = save_user_message_for_submit(
         task,
         app_state,
         policy,
@@ -20891,6 +21519,20 @@ pub(crate) async fn run_message_submit_task(
         chat_was_created,
     )
     .await?;
+    let (mut chat, saved_user_message) = match saved {
+        SavedSubmit::Saved(saved) => *saved,
+        SavedSubmit::AlreadySaved(client_message_id) => {
+            return replay_submit_on_task(
+                task,
+                app_state,
+                policy,
+                me_user,
+                request,
+                client_message_id,
+            )
+            .await;
+        }
+    };
     chat.reasoning_efforts = reasoning_efforts;
     run_generation_after_user_message(
         task,
@@ -28265,6 +28907,109 @@ pub(crate) async fn run_client_operation_continuation(
     .await
 }
 
+/// A generation running on a chat, as `resumestream` follows it.
+pub(crate) struct RunningGeneration {
+    chat_id: Uuid,
+    generation_id: Uuid,
+    /// This replica's task, when the generation runs here.
+    local: Option<Arc<StreamingTask>>,
+}
+
+type StreamingEventStream = Pin<Box<dyn Stream<Item = Result<StreamingEvent, Report>> + Send>>;
+
+impl RunningGeneration {
+    /// This replica's generation on the chat, else one leased elsewhere.
+    async fn find(app_state: &AppState, chat_id: Uuid) -> Result<Option<Self>, sea_orm::DbErr> {
+        if let Some(task) = app_state.background_tasks.get_task(&chat_id).await {
+            return Ok(Some(Self {
+                chat_id,
+                generation_id: task.generation_id,
+                local: Some(task),
+            }));
+        }
+        Ok(app_state
+            .background_tasks
+            .try_get_shared_generation(&chat_id)
+            .await?
+            .map(|(generation_id, _)| Self {
+                chat_id,
+                generation_id,
+                local: None,
+            }))
+    }
+
+    /// The generation's events from its start, then live until it ends.
+    async fn events(&self, app_state: &AppState) -> StreamingEventStream {
+        match &self.local {
+            Some(task) => {
+                let event_history = task.get_event_history().await;
+                let broadcast_rx = task.subscribe();
+                let history = futures::stream::iter(event_history.into_iter().map(Ok::<_, Report>));
+                let live = live_streaming_events(broadcast_rx);
+                Box::pin(futures::StreamExt::chain(history, live))
+            }
+            None => Box::pin(shared_generation_event_stream(
+                app_state.background_tasks.clone(),
+                self.generation_id,
+            )),
+        }
+    }
+
+    /// The events so far, and the assistant row the generation writes once
+    /// it has one.
+    async fn progress(
+        &self,
+        app_state: &AppState,
+    ) -> Result<(Vec<StreamingEvent>, Option<Uuid>), Report> {
+        if let Some(task) = &self.local {
+            return Ok((task.get_event_history().await, Some(task.message_id())));
+        }
+        let events = app_state
+            .background_tasks
+            .get_shared_events(self.generation_id, 0)
+            .await
+            .map_err(Report::msg)?;
+        let assistant_id = app_state
+            .background_tasks
+            .try_get_shared_generation(&self.chat_id)
+            .await?
+            .filter(|(generation_id, _)| *generation_id == self.generation_id)
+            .and_then(|(_, message_id)| message_id);
+        Ok((
+            events.into_iter().map(|(_, event)| event).collect(),
+            assistant_id,
+        ))
+    }
+
+    /// The stream guard of a client that joins the generation, with the
+    /// executors its headers bind.
+    async fn follower_guard(&self, app_state: &AppState, headers: &HeaderMap) -> ClientStreamGuard {
+        let db = app_state
+            .config
+            .client_tools
+            .durable_operations_enabled
+            .then(|| app_state.db.clone());
+        let primary = crate::services::client_operations::ExecutorBinding::from_headers(headers);
+        let additional =
+            crate::services::client_operations::ExecutorBinding::additional_from_headers(
+                headers,
+                primary.as_ref(),
+            );
+        let guard = ClientStreamGuard::resume(
+            db,
+            self.chat_id,
+            self.generation_id,
+            primary.into_iter().chain(additional).collect(),
+            crate::services::client_tools::registered_client_tools(headers),
+        )
+        .await;
+        match &self.local {
+            Some(task) => guard.with_local_stream(task),
+            None => guard,
+        }
+    }
+}
+
 #[utoipa::path(
     post,
     path = "/me/messages/resumestream",
@@ -28310,71 +29055,29 @@ pub async fn resume_message_sse(
     })?
     .0;
 
-    let local = app_state.background_tasks.get_task(&request.chat_id).await;
     // A client takes 404 as "the answer finished" and shows the stored copy,
     // so a failed lookup must not look like one.
-    let shared = if local.is_some() {
-        None
-    } else {
-        app_state
-            .background_tasks
-            .try_get_shared_generation(&request.chat_id)
-            .await
-            .map_err(|error| {
-                tracing::warn!(
-                    chat_id = %request.chat_id,
-                    error = %error,
-                    "Could not look up a running generation to resume"
-                );
-                (
-                    axum::http::StatusCode::SERVICE_UNAVAILABLE,
-                    "Could not look up the running generation".to_string(),
-                )
-            })?
-    };
-    let generation_id = if let Some(task) = &local {
-        task.generation_id
-    } else if let Some((generation_id, _)) = shared {
-        generation_id
-    } else {
-        return Err((
-            axum::http::StatusCode::NOT_FOUND,
-            "No active generation task found for this chat".to_string(),
-        ));
-    };
-    let db = app_state
-        .config
-        .client_tools
-        .durable_operations_enabled
-        .then(|| app_state.db.clone());
-    let primary = crate::services::client_operations::ExecutorBinding::from_headers(&headers);
-    let additional = crate::services::client_operations::ExecutorBinding::additional_from_headers(
-        &headers,
-        primary.as_ref(),
-    );
-    let guard = ClientStreamGuard::resume(
-        db,
-        request.chat_id,
-        generation_id,
-        primary.into_iter().chain(additional).collect(),
-        crate::services::client_tools::registered_client_tools(&headers),
-    )
-    .await;
-    let event_stream = if let Some(task) = local {
-        let event_history = task.get_event_history().await;
-        let broadcast_rx = task.subscribe();
-        let history = futures::stream::iter(event_history.into_iter().map(Ok::<_, Report>));
-        let live = live_streaming_events(broadcast_rx);
-        owned_streaming_events_to_sse(
-            futures::StreamExt::chain(history, live),
-            guard.with_local_stream(&task),
-        )
-    } else {
-        owned_streaming_events_to_sse(
-            shared_generation_event_stream(app_state.background_tasks.clone(), generation_id),
-            guard,
-        )
-    };
+    let generation = RunningGeneration::find(&app_state, request.chat_id)
+        .await
+        .map_err(|error| {
+            tracing::warn!(
+                chat_id = %request.chat_id,
+                error = %error,
+                "Could not look up a running generation to resume"
+            );
+            (
+                axum::http::StatusCode::SERVICE_UNAVAILABLE,
+                "Could not look up the running generation".to_string(),
+            )
+        })?
+        .ok_or_else(|| {
+            (
+                axum::http::StatusCode::NOT_FOUND,
+                "No active generation task found for this chat".to_string(),
+            )
+        })?;
+    let guard = generation.follower_guard(&app_state, &headers).await;
+    let event_stream = owned_streaming_events_to_sse(generation.events(&app_state).await, guard);
 
     Ok(Sse::new(event_stream).keep_alive(
         axum::response::sse::KeepAlive::new()

@@ -2283,6 +2283,12 @@ pub struct ChatMessage {
     submission_outcome: Option<crate::services::submission_correction::SubmissionOutcome>,
     /// The unique ID of the message
     id: String,
+    /// The id the client gave this message when it submitted it
+    /// (`client_message_id` of the submit request), if it gave one. A client
+    /// that re-sends a submit uses it to recognise the message it sent.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schema(nullable = false)]
+    client_message_id: Option<Uuid>,
     /// The ID of the chat this message belongs to
     chat_id: String,
     /// Role of the message sender. May be on of "user", "assistant", "system"
@@ -3217,6 +3223,7 @@ impl ChatMessage {
                 .as_ref()
                 .and_then(|metadata| metadata.submission_outcome.clone()),
             id: msg.id.to_string(),
+            client_message_id: msg.client_message_id,
             chat_id: msg.chat_id.to_string(),
             role: parsed_message.role.to_string(),
             chat_provider_id,

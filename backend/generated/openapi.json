@@ -8589,6 +8589,11 @@
             "type": "string",
             "description": "The chat provider used to generate this message, if available."
           },
+          "client_message_id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "The id the client gave this message when it submitted it\n(`client_message_id` of the submit request), if it gave one. A client\nthat re-sends a submit uses it to recognise the message it sent."
+          },
           "content": {
             "type": "array",
             "items": {
@@ -12528,6 +12533,12 @@
             "type": "string",
             "description": "The ID of the chat provider to use for generation. If not provided, will use the highest priority model for the user.",
             "example": "primary"
+          },
+          "client_message_id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "An id the client gives this message, new for every message it sends,\nso that sending the same request again after a network failure cannot\nsave the message twice. Kept on the saved message as its\n`client_message_id`.\n\nA request whose id a saved message of the caller already carries starts\nnothing: no budget check, no new chat, no answer. Its stream replays the\noriginal one: `chat_created` (when the request names neither\n`existing_chat_id` nor `previous_message_id`), `user_message_saved` for\nthe saved message, then the events of the answer to it while that is\nstill being generated, and `stream_end`. An id another user's message\ncarries is answered as an unknown chat.",
+            "example": "00000000-0000-0000-0000-000000000000"
           },
           "conversational_audio_back": {
             "type": "boolean",
