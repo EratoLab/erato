@@ -1223,6 +1223,13 @@ export const ChatInput = ({
   const facetsReady = facetsData !== undefined;
   const sendEssentialsReady = modelsReady && facetsReady;
   const modelsFailed = !modelsReady && Boolean(modelsError);
+  // A send asked for before then is held, not dropped: the draft stays in
+  // the composer and goes, as if sent at that moment, once both are in. Kept
+  // per compose session, so it ends with a switch to another chat.
+  const [sendHeldInSession, setSendHeldInSession] = useState<string | null>(
+    null,
+  );
+  const isSendHeld = sendHeldInSession === composeSessionId;
 
   const [selectedFacetIds, setSelectedFacetIds] = useState<string[]>([]);
 
@@ -3152,7 +3159,6 @@ export const ChatInput = ({
   // Use isPendingResponse instead of isStreaming to disable immediately when send is clicked
   const canSendMessage =
     (message.trim() || attachedFiles.length > 0) &&
-    sendEssentialsReady &&
     !isLoading &&
     !isPendingResponse &&
     !disabled &&
@@ -3206,6 +3212,14 @@ export const ChatInput = ({
       setDelegationRunModeIntent("send");
       return;
     }
+    // Before the models and the tools are in, a send is held and goes once
+    // they are (the effect below). A delegation choice already made is kept
+    // for that send.
+    if (!sendEssentialsReady && Boolean(canSendMessage) && !isSendDisabled) {
+      e.preventDefault();
+      setSendHeldInSession(composeSessionId);
+      return;
+    }
     try {
       // The submit callback inside handleSubmit reads the choice from the ref
       // synchronously; clearing in `finally` keeps a submit that never reaches
@@ -3236,6 +3250,25 @@ export const ChatInput = ({
     },
     [delegationRunModeIntent, enqueueCurrentMessage, focusInput],
   );
+
+  // A held send goes once the models and the tools are in, through the same
+  // submit as a press then, so it carries the model and tools chosen by
+  // then. Emptying the composer ends the hold. A failed list keeps it: its
+  // notice offers a retry, and the send goes once that loads.
+  useEffect(() => {
+    if (!isSendHeld) {
+      return;
+    }
+    if (!hasComposeContent) {
+      setSendHeldInSession(null);
+      return;
+    }
+    if (!sendEssentialsReady) {
+      return;
+    }
+    setSendHeldInSession(null);
+    formRef.current?.requestSubmit();
+  }, [isSendHeld, hasComposeContent, sendEssentialsReady]);
 
   // Escape/click-away: the send is abandoned entirely and the draft stays.
   const cancelDelegationRunModeChoice = useCallback(() => {
@@ -4243,18 +4276,33 @@ export const ChatInput = ({
   });
   // Tools that came once and failed to refresh hold no send.
   const facetsErrorText = !facetsReady
-    ? t({
-        id: "chat.facets.loadErrorSendWaits",
-        message:
-          "Failed to load tools for this workspace. You can send once they load.",
-      })
+    ? isSendHeld
+      ? t({
+          id: "chat.facets.loadErrorSendHeld",
+          message:
+            "Failed to load tools for this workspace. Your message goes once they load.",
+        })
+      : t({
+          id: "chat.facets.loadErrorSendWaits",
+          message:
+            "Failed to load tools for this workspace. You can send once they load.",
+        })
     : t({
         id: "chat.facets.loadError",
         message: "Failed to load tools for this workspace.",
       });
-  const modelsErrorText = t({
-    id: "chat.models.loadErrorSendWaits",
-    message: "Failed to load the models. You can send once they load.",
+  const modelsErrorText = isSendHeld
+    ? t({
+        id: "chat.models.loadErrorSendHeld",
+        message: "Failed to load the models. Your message goes once they load.",
+      })
+    : t({
+        id: "chat.models.loadErrorSendWaits",
+        message: "Failed to load the models. You can send once they load.",
+      });
+  const sendHeldText = t({
+    id: "chat.sendEssentials.held",
+    message: "Your message goes as soon as the models and tools are in.",
   });
   const retryLoadLabel = t({
     id: "chat.sendEssentials.retry",
@@ -4264,6 +4312,16 @@ export const ChatInput = ({
   const retryFacets = () => void refetchFacets();
   /* eslint-disable lingui/no-unlocalized-strings -- the notices' ids */
   const essentialsNotices: ComposerNotice[] = [
+    ...(isSendHeld && !modelsFailed && !(facetsError && !facetsReady)
+      ? [
+          {
+            id: "sendHeld",
+            tone: "info" as const,
+            text: sendHeldText,
+            busy: true,
+          },
+        ]
+      : []),
     ...(modelsFailed
       ? [
           {
@@ -5402,7 +5460,7 @@ export const ChatInput = ({
           {essentialsNotices.map((notice) => (
             <Alert
               key={notice.id}
-              type="error"
+              type={notice.tone}
               className="mb-1"
               action={notice.actions?.map((action) => (
                 <Button

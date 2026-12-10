@@ -2366,6 +2366,11 @@ msgstr "加载此工作区的工具失败。"
 
 #. js-lingui-explicit-id
 #: src/components/ui/Chat/ChatInput.tsx
+msgid "chat.facets.loadErrorSendHeld"
+msgstr "加载此工作区的工具失败。加载完成后将发送你的消息。"
+
+#. js-lingui-explicit-id
+#: src/components/ui/Chat/ChatInput.tsx
 msgid "chat.facets.loadErrorSendWaits"
 msgstr "加载此工作区的工具失败。加载完成后即可发送。"
 
@@ -3355,6 +3360,11 @@ msgstr "提交"
 
 #. js-lingui-explicit-id
 #: src/components/ui/Chat/ChatInput.tsx
+msgid "chat.models.loadErrorSendHeld"
+msgstr "加载模型失败。加载完成后将发送你的消息。"
+
+#. js-lingui-explicit-id
+#: src/components/ui/Chat/ChatInput.tsx
 msgid "chat.models.loadErrorSendWaits"
 msgstr "加载模型失败。加载完成后即可发送。"
 
@@ -3370,6 +3380,11 @@ msgstr "新建聊天"
 #: src/utils/chatSendErrorMessage.ts
 msgid "chat.send.error.actionFacetArgTooLarge"
 msgstr "此草稿过长，AI 无法处理（实际 {actualKb} KB / 最大 {maxKb} KB）。请尝试缩短它，或仅选中回复的新部分并使用重写操作。"
+
+#. js-lingui-explicit-id
+#: src/components/ui/Chat/ChatInput.tsx
+msgid "chat.sendEssentials.held"
+msgstr "模型和工具加载完成后，你的消息将立即发送。"
 
 #. js-lingui-explicit-id
 #: src/components/ui/Chat/ChatInput.tsx

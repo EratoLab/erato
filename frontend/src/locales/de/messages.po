@@ -2451,6 +2451,11 @@ msgstr "Tools für diesen Workspace konnten nicht geladen werden."
 
 #. js-lingui-explicit-id
 #: src/components/ui/Chat/ChatInput.tsx
+msgid "chat.facets.loadErrorSendHeld"
+msgstr "Tools für diesen Workspace konnten nicht geladen werden. Deine Nachricht wird gesendet, sobald sie geladen sind."
+
+#. js-lingui-explicit-id
+#: src/components/ui/Chat/ChatInput.tsx
 msgid "chat.facets.loadErrorSendWaits"
 msgstr "Tools für diesen Workspace konnten nicht geladen werden. Senden ist möglich, sobald sie geladen sind."
 
@@ -3515,6 +3520,11 @@ msgstr "Senden"
 
 #. js-lingui-explicit-id
 #: src/components/ui/Chat/ChatInput.tsx
+msgid "chat.models.loadErrorSendHeld"
+msgstr "Die Modelle konnten nicht geladen werden. Deine Nachricht wird gesendet, sobald sie geladen sind."
+
+#. js-lingui-explicit-id
+#: src/components/ui/Chat/ChatInput.tsx
 msgid "chat.models.loadErrorSendWaits"
 msgstr "Die Modelle konnten nicht geladen werden. Senden ist möglich, sobald sie geladen sind."
 
@@ -3530,6 +3540,11 @@ msgstr "Neuer Chat"
 #: src/utils/chatSendErrorMessage.ts
 msgid "chat.send.error.actionFacetArgTooLarge"
 msgstr "Dieser Entwurf ist zu lang, damit die KI ihn verarbeiten kann ({actualKb} KB / {maxKb} KB max). Kürze ihn oder markiere nur den neuen Teil deiner Antwort und nutze die Umschreiben-Aktion."
+
+#. js-lingui-explicit-id
+#: src/components/ui/Chat/ChatInput.tsx
+msgid "chat.sendEssentials.held"
+msgstr "Deine Nachricht wird gesendet, sobald Modelle und Tools geladen sind."
 
 #. js-lingui-explicit-id
 #: src/components/ui/Chat/ChatInput.tsx
