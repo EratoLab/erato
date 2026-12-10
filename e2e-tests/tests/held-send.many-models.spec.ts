@@ -1,6 +1,10 @@
 import { expect, Page, test } from "@playwright/test";
 
-import { chatIsReadyToChat } from "./shared";
+import {
+  chatIsReadyToChat,
+  ensureOpenSidebar,
+  sendFirstMessage,
+} from "./shared";
 import { TAG_CI } from "./tags";
 import { watchView } from "./viewWatch";
 
@@ -18,6 +22,9 @@ const HELD = "Your message goes as soon as the models and tools are in.";
 
 const textbox = (page: Page) =>
   page.getByRole("textbox", { name: "Type a message..." });
+
+const sidebarRowLink = (page: Page, chatId: string) =>
+  page.getByRole("complementary").locator(`a:has([data-chat-id="${chatId}"])`);
 
 const selectMockModel = async (page: Page) => {
   const modelSelectorButton = page.locator(
@@ -78,5 +85,79 @@ test(
     await expect(textbox(page)).toHaveValue("");
     expect(submits, "sent once").toHaveLength(1);
     await view.expectNoReload({ acrossRedirect: true });
+  },
+);
+
+test(
+  "a held send ends with a switch to another chat: nothing goes, and each chat keeps its draft",
+  { tag: TAG_CI },
+  async ({ page }) => {
+    test.setTimeout(90000);
+
+    // Two chats to switch between.
+    await page.goto("/");
+    await chatIsReadyToChat(page);
+    await selectMockModel(page);
+    const chatA = await sendFirstMessage(page, "fast held-switch one");
+    await chatIsReadyToChat(page, { expectAssistantResponse: true });
+    await page
+      .getByRole("complementary")
+      .getByRole("link", { name: "New Chat", exact: true })
+      .filter({ has: page.locator('[data-ui="sidebar-new-chat-item"]') })
+      .click();
+    await expect(page).toHaveURL(/\/chat\/new$/);
+    const chatB = await sendFirstMessage(page, "fast held-switch two");
+    await chatIsReadyToChat(page, { expectAssistantResponse: true });
+
+    // A fresh start in the first chat, its tools slowed.
+    let releaseFacets: () => void = () => {};
+    const facetsReleased = new Promise<void>((resolve) => {
+      releaseFacets = resolve;
+    });
+    await page.route(FACETS, async (route) => {
+      await facetsReleased;
+      await route.continue();
+    });
+    await page.goto(`/chat/${chatA}`);
+    await expect(page.getByTestId("message-user")).toHaveCount(1);
+    await expect(textbox(page)).toBeEnabled();
+
+    const submits: string[] = [];
+    page.on("request", (request) => {
+      if (request.url().includes("/api/v1beta/me/messages/submitstream")) {
+        submits.push(request.url());
+      }
+    });
+    const held = `held-switch ${Math.random().toString(16).slice(2, 10)}`;
+    await textbox(page).fill(held);
+    await textbox(page).press("Enter");
+    await expect(page.getByText(HELD)).toBeVisible();
+
+    // Away to the other chat: the hold ends there, with nothing sent.
+    await ensureOpenSidebar(page);
+    await sidebarRowLink(page, chatB).click();
+    await expect(page).toHaveURL(new RegExp(`/chat/${chatB}$`));
+    await expect(page.getByText(HELD)).toHaveCount(0);
+    await textbox(page).fill("the other chat's draft");
+
+    const facetsAnswered = page.waitForResponse((response) =>
+      response.url().includes("/api/v1beta/me/facets"),
+    );
+    releaseFacets();
+    await facetsAnswered;
+
+    // Back: the held text is a draft again, and nothing goes.
+    await sidebarRowLink(page, chatA).click();
+    await expect(page).toHaveURL(new RegExp(`/chat/${chatA}$`));
+    await expect(textbox(page)).toHaveValue(held);
+    // eslint-disable-next-line playwright/no-wait-for-timeout -- nothing to wait for: a send that should not happen
+    await page.waitForTimeout(1500);
+    expect(submits, "nothing sent").toHaveLength(0);
+    await expect(textbox(page)).toHaveValue(held);
+    await expect(page.getByTestId("message-user")).toHaveCount(1);
+
+    await sidebarRowLink(page, chatB).click();
+    await expect(textbox(page)).toHaveValue("the other chat's draft");
+    expect(submits, "nothing sent").toHaveLength(0);
   },
 );
