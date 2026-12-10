@@ -207,6 +207,30 @@ const newClientMessageId = (): string => {
   return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
 };
 
+/** What a submit stream sends before its answer: a repeat replays just these. */
+const OPENING_EVENTS = new Set(["chat_created", "user_message_saved"]);
+
+const isOpeningEvent = (event: SSEEvent): boolean => {
+  try {
+    const type = (JSON.parse(event.data) as { message_type?: unknown })
+      .message_type;
+    return typeof type === "string" && OPENING_EVENTS.has(type);
+  } catch {
+    return false;
+  }
+};
+
+/**
+ * A proxy's answer in place of our server's: a 502 or 504, or a 503 page.
+ * Like a lost connection, it leaves open whether the message arrived.
+ */
+const isGatewayAnswer = (error: unknown): boolean => {
+  if (!(error instanceof FrontendRequestError)) return false;
+  const status = error.response?.status;
+  if (status === 502 || status === 504) return true;
+  return status === 503 && (error.response?.body ?? "").trim().startsWith("<");
+};
+
 /**
  * A user's decision on a parked MCP tool approval. `toolCallId` / `toolName` /
  * `toolInput` come from the `tool_approval_request` part being answered: they
@@ -1038,6 +1062,14 @@ export function useChatMessaging(
   );
 
   // For backward compatibility with tests
+  /** Per stream key: ends a send that waits to go again, when Stop is pressed. */
+  const stopResendByKeyRef = useRef<Record<string, () => void>>({});
+
+  /** Per compose session: the last send that gave up, by its text and files. */
+  const unsentSendsRef = useRef<
+    Record<string, { fingerprint: string; clientMessageId: string }>
+  >({});
+
   const cancelMessage = useCallback(() => {
     stopSpeechPlaybackByUser();
     const preparation = preparationAbortByKeyRef.current[streamKey];
@@ -1052,6 +1084,15 @@ export function useChatMessaging(
     if (!isSubmittingForKey(streamKey) && !currentStreaming.isStreaming) {
       return;
     }
+    const stopResend =
+      stopResendByKeyRef.current[streamKey] ??
+      stopResendByKeyRef.current[
+        resolveStreamAlias(
+          useMessagingStore.getState().streamKeyAliases,
+          streamKey,
+        )
+      ];
+    stopResend?.();
 
     const storeSnapshot = useMessagingStore.getState();
     const aliasResolvedNewChatKey = resolveStreamAlias(
@@ -1318,11 +1359,6 @@ export function useChatMessaging(
   useInsertionEffect(() => {
     latestTranscriptRef.current = { messages, messageOrder };
   });
-
-  /** Per compose session: the last send that gave up, by its text and files. */
-  const unsentSendsRef = useRef<
-    Record<string, { fingerprint: string; clientMessageId: string }>
-  >({});
 
   const isStreamCurrentlyActive = useCallback((targetStreamKey: string) => {
     return useMessagingStore.getState().getStreaming(targetStreamKey)
@@ -2641,6 +2677,23 @@ export function useChatMessaging(
         );
 
         const connectionStreamKeyRef = { current: streamKey };
+        // Anything past the opening events means the answer started on this
+        // connection; from then on resuming it, not sending again, recovers.
+        let answerStartedHere = false;
+        let stoppedWhileResending = false;
+        let resendingUnderKey: string | null = null;
+        const putTextBack = (key: string) => {
+          unsentSendsRef.current[composeSessionId] = {
+            fingerprint: sendFingerprint,
+            clientMessageId,
+          };
+          useComposeSessionStore.getState().saveRefusedDraft(composeSessionId, {
+            message: content,
+            attachedFiles: submittedFiles.filter((file) => file !== undefined),
+            mentionedAssistants: mentionedAssistants ?? [],
+          });
+          removeUserMessages([userMessage.id], key);
+        };
 
         // Store the abort function in both the ref AND the global store
         // This allows external code (like createNewChat) to abort the connection
@@ -2650,8 +2703,42 @@ export function useChatMessaging(
           // it was: the server saves a message once per client id and replays
           // the first stream. Once the answer streams, resuming it takes over.
           resend: {
-            mayResend: () =>
-              !isStreamCurrentlyActive(connectionStreamKeyRef.current),
+            mayResend: () => !answerStartedHere && !stoppedWhileResending,
+            onResending: (active) => {
+              if (!active) {
+                if (resendingUnderKey !== null) {
+                  delete stopResendByKeyRef.current[resendingUnderKey];
+                  resendingUnderKey = null;
+                }
+                return;
+              }
+              // Stop while it waits to go again: nothing more goes out, and
+              // the text goes back to its composer with its id. The server
+              // still hears the stop, in case an earlier try reached it.
+              resendingUnderKey = connectionStreamKeyRef.current;
+              stopResendByKeyRef.current[resendingUnderKey] = () => {
+                stoppedWhileResending = true;
+                const activeKey = connectionStreamKeyRef.current;
+                if (
+                  userMessage.id in
+                  useMessagingStore.getState().getUserMessages(activeKey)
+                ) {
+                  putTextBack(activeKey);
+                  restoreGenerationStatus?.();
+                  if (silentChatId) {
+                    setAwaitingFirstStreamChunkForNewChat(false);
+                    setNewlyCreatedChatId(null);
+                    setNewlyCreatedChatIdInStore(null);
+                  }
+                }
+                getSSECleanupForKey(activeKey)?.();
+                setSSECleanupForKey(activeKey, null);
+                setSSEAbortCallback(null, activeKey);
+                endWaitTurn(activeKey);
+                resetStreaming(activeKey);
+                setSubmittingForKey(activeKey, false);
+              };
+            },
             onWaitingForNetwork: (waiting) =>
               useMessagingStore
                 .getState()
@@ -2660,8 +2747,11 @@ export function useChatMessaging(
                   connectionStreamKeyRef.current,
                 ),
           },
-          onMessage: (sseEvent) =>
-            processStreamEvent(sseEvent, connectionStreamKeyRef),
+          onMessage: (sseEvent) => {
+            if (!answerStartedHere)
+              answerStartedHere = !isOpeningEvent(sseEvent);
+            processStreamEvent(sseEvent, connectionStreamKeyRef);
+          },
           onError: (errorEvent) => {
             const connectionError = getSSEConnectionError(
               errorEvent,
@@ -2724,7 +2814,8 @@ export function useChatMessaging(
             // The resends ran out and the server never confirmed the save:
             // the text goes back to its composer, keeping its id.
             const neverConfirmed =
-              isNetworkFailure(connectionError) &&
+              (isNetworkFailure(connectionError) ||
+                isGatewayAnswer(connectionError)) &&
               userMessage.id in
                 useMessagingStore.getState().getUserMessages(activeStreamKey);
             if (neverConfirmed) {

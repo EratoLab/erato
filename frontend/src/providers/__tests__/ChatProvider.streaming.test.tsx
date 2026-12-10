@@ -214,4 +214,62 @@ describe("the web ChatProvider while a reply streams", () => {
       `Now I compare${" the totals".repeat(CHUNKS + 1)}`,
     );
   });
+
+  it("says the thinking placeholder waits for the connection while it does", async () => {
+    const queryClient = new QueryClient({
+      defaultOptions: { queries: { retry: false, staleTime: Infinity } },
+    });
+    queryClient.setQueryData(
+      chatMessagesQuery({ pathParams: { chatId: CHAT_ID } }).queryKey,
+      storedChat(),
+    );
+    const { container } = render(
+      <QueryClientProvider client={queryClient}>
+        <StaticFeatureConfigProvider>
+          <ThemeProvider>
+            <I18nProvider i18n={i18n}>
+              <MemoryRouter initialEntries={[`/chat/${CHAT_ID}`]}>
+                <Routes>
+                  <Route
+                    path="/chat/:id"
+                    element={
+                      <ProfileProvider>
+                        <FileCapabilitiesProvider>
+                          <ChatProvider>
+                            <ChatPageStructure>{null}</ChatPageStructure>
+                          </ChatProvider>
+                        </FileCapabilitiesProvider>
+                      </ProfileProvider>
+                    }
+                  />
+                </Routes>
+              </MemoryRouter>
+            </I18nProvider>
+          </ThemeProvider>
+        </StaticFeatureConfigProvider>
+      </QueryClientProvider>,
+    );
+    await settle();
+    const thinking = {
+      isStreaming: false,
+      currentMessageId: "temp-assistant-1",
+      content: [],
+      createdAt: new Date(Date.UTC(2026, 0, 2)).toISOString(),
+    };
+    act(() =>
+      useMessagingStore
+        .getState()
+        .setStreaming({ ...thinking, waitingForNetwork: true }, CHAT_ID),
+    );
+    await settle();
+    expect(container.textContent).toContain("Waiting for the connection…");
+
+    act(() =>
+      useMessagingStore
+        .getState()
+        .setStreaming({ waitingForNetwork: false }, CHAT_ID),
+    );
+    await settle();
+    expect(container.textContent).not.toContain("Waiting for the connection…");
+  });
 });

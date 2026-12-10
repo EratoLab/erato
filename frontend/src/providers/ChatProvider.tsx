@@ -501,7 +501,7 @@ export function ChatProvider({
                 authorId: "assistant_id",
                 loading: {
                   state: loadingState,
-                  ...(waitingForNetwork && isOptimisticPlaceholder
+                  ...(waitingForNetwork && msg.id.startsWith("temp-assistant-")
                     ? { context: t`Waiting for the connection…` }
                     : {}),
                 },

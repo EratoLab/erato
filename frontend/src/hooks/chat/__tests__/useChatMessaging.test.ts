@@ -6373,6 +6373,7 @@ describe("useChatMessaging", () => {
         resend?: {
           mayResend: () => boolean;
           onWaitingForNetwork?: (waiting: boolean) => void;
+          onResending?: (active: boolean) => void;
         };
         onError: (error: unknown) => void;
       };
@@ -6411,6 +6412,78 @@ describe("useChatMessaging", () => {
         message_id: "assistant-live-id",
       });
       expect(resend?.mayResend()).toBe(false);
+      // A finished answer is not streaming any more, and still never goes
+      // again: a replay would stream it a second time.
+      await sendSSEEvent({
+        message_type: "assistant_message_completed",
+        message_id: "assistant-live-id",
+        message: {
+          id: "assistant-live-id",
+          role: "assistant",
+          created_at: "2026-02-18T12:00:01.000Z",
+          updated_at: "2026-02-18T12:00:01.000Z",
+          content: [{ content_type: "text", text: "Here." }],
+          input_files_ids: [],
+          is_message_in_active_thread: true,
+        },
+      });
+      expect(resend?.mayResend()).toBe(false);
+    });
+
+    it("may go again after the opening events alone", async () => {
+      const { startStreaming, sendSSEEvent } = setupChatMessagingTest();
+      await startStreaming("Saved, then lost");
+      await sendSSEEvent({
+        message_type: "user_message_saved",
+        message_id: "user-real",
+        message: {
+          id: "user-real",
+          role: "user",
+          created_at: "2026-02-18T12:00:00.000Z",
+          updated_at: "2026-02-18T12:00:00.000Z",
+          content: [{ content_type: "text", text: "Saved, then lost" }],
+          input_files_ids: [],
+          is_message_in_active_thread: true,
+        },
+      });
+      expect(submitOptions().resend?.mayResend()).toBe(true);
+    });
+
+    it("ends a send that waits to go again when Stop is pressed, and puts its text back", async () => {
+      const { result, startStreaming } = setupChatMessagingTest(null);
+      await startStreaming("Stop me");
+      const { resend } = submitOptions();
+      await act(async () => {
+        resend?.onResending?.(true);
+      });
+      await act(async () => {
+        result.current.cancelMessage();
+      });
+      expect(resend?.mayResend()).toBe(false);
+      const store = useComposeSessionStore.getState();
+      expect(
+        store.takeRefusedDraft(store.resolveSessionId("__new-chat__"))?.message,
+      ).toBe("Stop me");
+      expect(result.current.messageOrder).toHaveLength(0);
+      expect(result.current.isPendingResponse).toBe(false);
+    });
+
+    it("puts its text back when a proxy page answered the last try", async () => {
+      const { startStreaming } = setupChatMessagingTest(null);
+      await startStreaming("Behind a proxy");
+      await act(async () => {
+        submitOptions().onError(
+          new FrontendRequestError(
+            "SSE request failed: 502 Bad Gateway",
+            { method: "POST", url: "/api/v1beta/me/messages/submitstream" },
+            { status: 502, statusText: "Bad Gateway", body: "<html>…</html>" },
+          ),
+        );
+      });
+      const store = useComposeSessionStore.getState();
+      expect(
+        store.takeRefusedDraft(store.resolveSessionId("__new-chat__"))?.message,
+      ).toBe("Behind a proxy");
     });
 
     it("says it waits for the connection while it does", async () => {
