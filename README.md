@@ -26,3 +26,7 @@ git clone git@github.com:EratoLab/erato.git
 ## License
 
 Erato is distributed under the [AGPL-3.0-only](./LICENSE) license.
+
+The Microsoft Office.js runtime bundled with the Office add-in is distributed
+under its own Microsoft license. The add-in serves the terms next to the runtime
+files. [Office.js distribution details](./office-addin/vendor/office-js/README.md)
