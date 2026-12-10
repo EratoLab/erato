@@ -2602,6 +2602,21 @@ msgid "officeAddin.powerpoint.flags.unlink"
 msgstr ""
 
 #. js-lingui-explicit-id
+#: src/powerpoint/components/PowerPointApprovalItemCard.tsx
+msgid "officeAddin.powerpoint.openChecks.emptyPlaceholders"
+msgstr "{empty, plural, one {Slajd {slide}: # pusty symbol zastępczy tekstu} few {Slajd {slide}: # puste symbole zastępcze tekstu} many {Slajd {slide}: # pustych symboli zastępczych tekstu} other {Slajd {slide}: # pustego symbolu zastępczego tekstu}}"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/components/PowerPointApprovalItemCard.tsx
+msgid "officeAddin.powerpoint.openChecks.moreSlides"
+msgstr "{more, plural, one {# kolejny slajd do sprawdzenia} few {# kolejne slajdy do sprawdzenia} many {# kolejnych slajdów do sprawdzenia} other {# kolejnego slajdu do sprawdzenia}}"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/components/PowerPointApprovalItemCard.tsx
+msgid "officeAddin.powerpoint.openChecks.noFooter"
+msgstr "Slajd {slide} nie ma stopki"
+
+#. js-lingui-explicit-id
 #: src/powerpoint/components/PowerPointSettingsDialog.tsx
 msgid "officeAddin.powerpoint.settings.serverChanges"
 msgstr ""

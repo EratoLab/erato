@@ -1,5 +1,5 @@
 import { useConversationMessage } from "@erato/frontend/library";
-import { t } from "@lingui/core/macro";
+import { plural, t } from "@lingui/core/macro";
 
 import { toolUseOf } from "../../core/clientActions/chainedCall";
 import { cap } from "../utils/powerpointApprovalPreview";
@@ -80,6 +80,86 @@ export function resultDependents(output: unknown): ShownDependent[] {
         ]
       : [],
   );
+}
+
+interface ShownOpenChecks {
+  slides: { slide: number; empty: number; noFooter: boolean }[];
+  more: number;
+}
+
+const count = (value: unknown): value is number =>
+  typeof value === "number" && Number.isInteger(value) && value > 0;
+
+/**
+ * What the slides an apply created or laid out anew leave to check, from its result's openChecks:
+ * empty text placeholders and missing footer lines, by slide. Null where it names none.
+ */
+export function resultOpenChecks(output: unknown): ShownOpenChecks | null {
+  const result = object(output) && object(output.result) ? output.result : null;
+  const open = result && object(result.openChecks) ? result.openChecks : null;
+  if (!open) return null;
+  const slides = new Map<number, ShownOpenChecks["slides"][number]>();
+  const at = (slide: number) => {
+    const entry = slides.get(slide) ?? { slide, empty: 0, noFooter: false };
+    slides.set(slide, entry);
+    return entry;
+  };
+  if (object(open.emptyPlaceholders))
+    for (const [key, value] of Object.entries(open.emptyPlaceholders)) {
+      const slide = Number(key);
+      if (/^\d+$/.test(key) && count(slide) && count(value))
+        at(slide).empty = value;
+    }
+  if (Array.isArray(open.noFooter))
+    for (const slide of open.noFooter)
+      if (count(slide)) at(slide).noFooter = true;
+  const more = count(open.moreSlides) ? open.moreSlides : 0;
+  if (slides.size === 0 && more === 0) return null;
+  return {
+    slides: [...slides.values()].sort((a, b) => a.slide - b.slide),
+    more,
+  };
+}
+
+const emptyPlaceholders = (slide: number, empty: number) =>
+  t({
+    id: "officeAddin.powerpoint.openChecks.emptyPlaceholders",
+    message: plural(empty, {
+      one: `Slide ${slide}: # empty text placeholder`,
+      other: `Slide ${slide}: # empty text placeholders`,
+    }),
+  });
+
+const noFooter = (slide: number) =>
+  t({
+    id: "officeAddin.powerpoint.openChecks.noFooter",
+    message: `Slide ${slide} has no footer line`,
+  });
+
+const moreSlides = (more: number) =>
+  t({
+    id: "officeAddin.powerpoint.openChecks.moreSlides",
+    message: plural(more, {
+      one: "# more slide to check",
+      other: "# more slides to check",
+    }),
+  });
+
+/** The note names this many slides' open checks and counts the rest. */
+const MAX_OPEN_CHECK_SLIDES = 10;
+
+/** The lines of what the slides leave to check, in slide order. */
+function openCheckLines(open: ShownOpenChecks | null): string[] {
+  if (!open) return [];
+  const listed = open.slides.slice(0, MAX_OPEN_CHECK_SLIDES);
+  const more = open.more + open.slides.length - listed.length;
+  return [
+    ...listed.flatMap(({ slide, empty, noFooter: missing }) => [
+      ...(empty > 0 ? [emptyPlaceholders(slide, empty)] : []),
+      ...(missing ? [noFooter(slide)] : []),
+    ]),
+    ...(more > 0 ? [moreSlides(more)] : []),
+  ];
 }
 
 function dependentHint(kind: ShownDependent["kind"]): string {
@@ -181,9 +261,11 @@ function where(flag: ShownFlag): string {
 export function PowerPointCheckThis({
   flags,
   dependents = [],
+  openChecks = null,
 }: {
   flags: readonly ShownFlag[];
   dependents?: readonly ShownDependent[];
+  openChecks?: ShownOpenChecks | null;
 }) {
   return (
     <div
@@ -222,6 +304,11 @@ export function PowerPointCheckThis({
             </span>
             <span>{` “${shorten(item.text)}”`}</span>
             <span className="block text-xs">{dependentHint(item.kind)}</span>
+          </li>
+        ))}
+        {openCheckLines(openChecks).map((line, i) => (
+          <li key={`open-${i}`} dir="auto" className="[overflow-wrap:anywhere]">
+            {line}
           </li>
         ))}
       </ul>

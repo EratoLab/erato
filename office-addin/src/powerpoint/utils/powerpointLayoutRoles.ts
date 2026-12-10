@@ -97,6 +97,17 @@ export interface RoleLayout {
 
 type Placed = RolePlaceholder & { type: string; box: Box };
 
+/**
+ * Whether a title is the big one of a title, section or closing slide: at least a quarter of the
+ * slide's height tall, or starting below its top fifth and at least 15 % of its height tall.
+ */
+export function isBigTitle(title: Box, slideHeight: number): boolean {
+  return (
+    title.height >= 0.25 * slideHeight ||
+    (title.top > 0.2 * slideHeight && title.height >= 0.15 * slideHeight)
+  );
+}
+
 const right = (box: Box) => box.left + box.width;
 const bottom = (box: Box) => box.top + box.height;
 const across = (a: Box, b: Box) =>
@@ -154,10 +165,7 @@ function scoresOf(
       BODY_TYPES.has(p.type) &&
       p.box.height >= LARGE_SHARE * tall,
   );
-  const bigTitle =
-    !!title &&
-    (title.box.height >= 0.25 * tall ||
-      (title.box.top > 0.2 * tall && title.box.height >= 0.15 * tall));
+  const bigTitle = !!title && isBigTitle(title.box, tall);
   // A body under a big title that is no larger than the title is its subline, not a body for items.
   const realBodies = bodies.filter(
     (body) => !(bigTitle && title && body.box.height <= title.box.height),

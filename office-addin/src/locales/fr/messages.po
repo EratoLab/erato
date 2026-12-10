@@ -2602,6 +2602,21 @@ msgid "officeAddin.powerpoint.flags.unlink"
 msgstr ""
 
 #. js-lingui-explicit-id
+#: src/powerpoint/components/PowerPointApprovalItemCard.tsx
+msgid "officeAddin.powerpoint.openChecks.emptyPlaceholders"
+msgstr "{empty, plural, one {Diapositive {slide} : # espace réservé de texte vide} other {Diapositive {slide} : # espaces réservés de texte vides}}"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/components/PowerPointApprovalItemCard.tsx
+msgid "officeAddin.powerpoint.openChecks.moreSlides"
+msgstr "{more, plural, one {# autre diapositive à vérifier} other {# autres diapositives à vérifier}}"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/components/PowerPointApprovalItemCard.tsx
+msgid "officeAddin.powerpoint.openChecks.noFooter"
+msgstr "La diapositive {slide} n’a pas de pied de page"
+
+#. js-lingui-explicit-id
 #: src/powerpoint/components/PowerPointSettingsDialog.tsx
 msgid "officeAddin.powerpoint.settings.serverChanges"
 msgstr ""
