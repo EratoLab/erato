@@ -19,7 +19,9 @@ inventory. Both the development server and the production build serve its
    `package/dist/` from Microsoft's production CDN and the license from the
    OfficeDev repository. Check the new loader's host/version table, supported
    locales, and any new filenames requested by the host scripts. Record the
-   new loader build here. [Microsoft production loader](https://officeapis.public.onecdn.static.microsoft/1/office.js) · [Microsoft license](https://github.com/OfficeDev/office-js/blob/release/LICENSE.md)
+   new loader build here. Copy `package/dist/LICENSE.md` to `package/LICENSE.md`
+   so the image's third-party notice generator includes the full license.
+   [Microsoft production loader](https://officeapis.public.onecdn.static.microsoft/1/office.js) · [Microsoft license](https://github.com/OfficeDev/office-js/blob/release/LICENSE.md)
 2. Update the date-based package version, regenerate `SHA256SUMS` from the
    contents of `package/dist/`, and repack the `package/` directory into
    `runtime.tgz`. Update the pnpm lockfile integrity for the new archive.

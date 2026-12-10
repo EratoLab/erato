@@ -531,7 +531,7 @@ packages:
       react-router-dom: 6.30.3
 
   '@erato/office-js-runtime@file:vendor/office-js/runtime.tgz':
-    resolution: {integrity: sha512-rZiYERYflk/BO1WxXC7Ab1eMYcb1Nf1jgo+WqjKA7pKvZjOcuKVKb/KmYjb1k3U/rU5GgrgOwasmsI/WvwHUgw==, tarball: file:vendor/office-js/runtime.tgz}
+    resolution: {integrity: sha512-FfHKt+sjKdWXjnmOmwsu95vTj/pvQ6tcBzu9t1Lhiza7qfoNWRQ6aOUXh6pvb7Wx8gCgXTIu2CsA7e/wCYd4Ew==, tarball: file:vendor/office-js/runtime.tgz}
     version: 2026.12.10
 
   '@esbuild/aix-ppc64@0.25.12':
