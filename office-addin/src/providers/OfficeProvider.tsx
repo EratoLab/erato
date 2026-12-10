@@ -59,20 +59,40 @@ function loadRuntimeScript(filename: string): Promise<void> {
   });
 }
 
+// Microsoft Ajax replaces these with versions that ignore a start position.
+const AJAX_STRING_METHODS = [
+  "startsWith",
+  "endsWith",
+  "trim",
+  "trimStart",
+  "trimEnd",
+] as const;
+
+function loadMicrosoftAjax(): Promise<void> {
+  const native = AJAX_STRING_METHODS.map(
+    (name) => [name, String.prototype[name]] as const,
+  );
+  return loadRuntimeScript("microsoftajax.js").then(() => {
+    for (const [name, method] of native) {
+      Object.defineProperty(String.prototype, name, { value: method });
+    }
+  });
+}
+
 function loadOfficeJs(): Promise<void> {
   if (officeJsPromise) return officeJsPromise;
   if (typeof Office !== "undefined" && typeof Office.onReady === "function") {
     return Promise.resolve();
   }
 
-  // Older Outlook hosts can request Microsoft Ajax from a second public CDN.
-  // Initialize the bundled copy before Office.js checks for its globals.
+  // Older Office builds (2016 MSI, older classic Outlook) fetch Microsoft Ajax
+  // from a public CDN unless it is already there when Office.js starts.
   const { Sys } = window as Window & {
     Sys?: { Serialization?: { JavaScriptSerializer?: unknown } };
   };
   const ajaxReady = Sys?.Serialization?.JavaScriptSerializer
     ? Promise.resolve()
-    : loadRuntimeScript("microsoftajax.js");
+    : loadMicrosoftAjax();
   officeJsPromise = ajaxReady.then(() => loadRuntimeScript("office.js"));
   return officeJsPromise;
 }

@@ -3,8 +3,13 @@
 Erato serves the Microsoft Office.js runtime under the add-in's own origin. The
 snapshot dated 2026-12-10 contains Office.js build `16.0.20710.15050`, the
 Outlook, Word, Excel and PowerPoint host scripts, locale files and runtime
-helpers. The add-in loads Microsoft Ajax locally before Office.js because some
-classic Outlook builds otherwise request it from the ASP.NET CDN.
+helpers. The add-in loads Microsoft Ajax locally before Office.js because older
+Office builds otherwise request it from the ASP.NET CDN: Office 2016 MSI Word,
+Excel and PowerPoint (`*-win32-16.00.js`) and classic Outlook builds that get
+`outlook-win32-16.00.js` or `-16.01.js`. Microsoft Ajax replaces the browser's
+`startsWith`, `endsWith` and `trim` methods with its own, and its `startsWith`
+and `endsWith` ignore a start position. The add-in puts the browser's methods
+back once Microsoft Ajax has loaded.
 
 The files in `runtime.tgz` are unmodified Microsoft assets. Their original
 names and relative paths matter because Office.js locates its own script tag

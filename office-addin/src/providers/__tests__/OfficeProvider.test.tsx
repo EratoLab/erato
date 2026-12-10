@@ -1,3 +1,4 @@
+import microsoftAjax from "@erato/office-js-runtime/dist/microsoftajax.js?raw";
 import { i18n } from "@lingui/core";
 import { act, cleanup, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -57,7 +58,7 @@ describe("OfficeProvider", () => {
     vi.unstubAllGlobals();
   });
 
-  it("loads the same-origin runtime and its Ajax prerequisite in order", async () => {
+  it("loads the same-origin runtime after its Ajax prerequisite and keeps the browser's String methods", async () => {
     const host = globalThis.Office;
     vi.stubGlobal("Office", undefined);
     const appended = vi.spyOn(document.head, "appendChild");
@@ -80,8 +81,13 @@ describe("OfficeProvider", () => {
       expect(new URL(ajax.src).pathname).toMatch(
         /\/office-js\/[^/]+\/microsoftajax\.js$/,
       );
+      // Microsoft's file, run in this realm as the pane's script tag would.
+      globalThis.eval(microsoftAjax);
+      expect("ab".startsWith("b", 1)).toBe(false);
       ajax.dispatchEvent(new Event("load"));
       await waitFor(() => expect(scripts()).toHaveLength(2));
+      expect("ab".startsWith("b", 1)).toBe(true);
+      expect("abc".endsWith("b", 2)).toBe(true);
       const office = scripts()[1];
       expect(office.src).toBe(new URL("office.js", ajax.src).href);
       vi.stubGlobal("Office", host);
