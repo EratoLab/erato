@@ -67,6 +67,8 @@ const watchSubmits = (page: Page): SubmitSeen[] => {
 };
 
 type ServerMessage = {
+  id: string;
+  previous_message_id?: string;
   role: string;
   is_message_in_active_thread: boolean;
   client_message_id?: string;
@@ -94,11 +96,19 @@ const savedTurn = async (page: Page, chatId: string, text: string) => {
   const messages = (await serverMessages(page, chatId)).filter(
     (message) => message.is_message_in_active_thread,
   );
+  const users = messages.filter(
+    (message) => message.role === "user" && textOf(message).includes(text),
+  );
+  const userIds = new Set(users.map((message) => message.id));
   return {
-    users: messages.filter(
-      (message) => message.role === "user" && textOf(message).includes(text),
+    users,
+    // Only the answers to this text: an earlier turn's answer is not one.
+    assistants: messages.filter(
+      (message) =>
+        message.role === "assistant" &&
+        message.previous_message_id !== undefined &&
+        userIds.has(message.previous_message_id),
     ),
-    assistants: messages.filter((message) => message.role === "assistant"),
   };
 };
 
