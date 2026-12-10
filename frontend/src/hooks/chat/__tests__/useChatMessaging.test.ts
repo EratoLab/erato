@@ -6502,6 +6502,71 @@ describe("useChatMessaging", () => {
       expect(result.current.isStreaming).toBe(true);
     });
 
+    it("goes no more once stopped after its opening events were heard", async () => {
+      const { result, startStreaming, sendSSEEvent } = setupChatMessagingTest();
+      await startStreaming("Saved, then stopped");
+      await sendSSEEvent({
+        message_type: "user_message_saved",
+        message_id: "user-real",
+        message: {
+          id: "user-real",
+          role: "user",
+          created_at: "2026-02-18T12:00:00.000Z",
+          updated_at: "2026-02-18T12:00:00.000Z",
+          content: [{ content_type: "text", text: "Saved, then stopped" }],
+          input_files_ids: [],
+          is_message_in_active_thread: true,
+        },
+      });
+      const { resend } = submitOptions();
+      await act(async () => {
+        resend?.onResending?.(true);
+      });
+      await act(async () => {
+        result.current.cancelMessage();
+      });
+      // A resend now would start the stopped answer again.
+      expect(resend?.mayResend()).toBe(false);
+      expect(mockFetchAbortMessageStream).toHaveBeenCalled();
+      const store = useComposeSessionStore.getState();
+      expect(
+        store.takeRefusedDraft(store.resolveSessionId("chat1")),
+      ).toBeUndefined();
+    });
+
+    it("goes no more when a new chat was stopped before its connection dropped", async () => {
+      const { result, rerender } = renderHook(
+        ({ chatId }: { chatId: string | null }) => useChatMessaging(chatId),
+        {
+          wrapper: TestWrapper,
+          initialProps: { chatId: null as string | null },
+        },
+      );
+      await act(async () => {
+        await result.current.sendMessage("New, then stopped");
+      });
+      const { resend } = submitOptions();
+      act(() =>
+        sseCallbacks.onMessage?.({
+          data: JSON.stringify({
+            message_type: "chat_created",
+            chat_id: "chat-stopped-new",
+          }),
+          type: "message",
+        }),
+      );
+      // The redirect to the new chat's address.
+      rerender({ chatId: "chat-stopped-new" });
+      await act(async () => {
+        result.current.cancelMessage();
+      });
+      expect(mockFetchAbortMessageStream).toHaveBeenCalled();
+      await act(async () => {
+        resend?.onResending?.(true);
+      });
+      expect(resend?.mayResend()).toBe(false);
+    });
+
     it("marks a message sent again after it gave up as a resend", async () => {
       const { startStreaming } = setupChatMessagingTest(null);
       await startStreaming("Lost in a tunnel");

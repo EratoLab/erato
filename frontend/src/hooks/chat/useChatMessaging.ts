@@ -2784,8 +2784,8 @@ export function useChatMessaging(
         // Anything past the opening events means the answer started on this
         // connection; from then on resuming it, not sending again, recovers.
         let answerStartedHere = false;
-        let stoppedWhileResending = false;
-        let resendingUnderKey: string | null = null;
+        let stopPressed = false;
+        let resending = false;
         let heardAnything = false;
         const putTextBack = (key: string) => {
           unsentSendsRef.current[composeSessionId] = unsentAgain;
@@ -2796,6 +2796,51 @@ export function useChatMessaging(
           });
           removeUserMessages([userMessage.id], key);
         };
+        // A Stop once something was heard, or while it waits to go again,
+        // means nothing more goes out: the server takes a resend of a stopped
+        // send for a new try and would start the stopped answer again. Once
+        // something arrived, the Stop otherwise takes the usual way.
+        const stopThisSend = () => {
+          if (!heardAnything && !resending) return;
+          stopPressed = true;
+          if (heardAnything) return;
+          // Stop while it waits to go again: the text goes back to its
+          // composer with its id. The server still hears the stop, in case
+          // an earlier try reached it.
+          const activeKey = connectionStreamKeyRef.current;
+          if (
+            userMessage.id in
+            useMessagingStore.getState().getUserMessages(activeKey)
+          ) {
+            putTextBack(activeKey);
+            restoreGenerationStatus?.();
+            if (silentChatId) {
+              setAwaitingFirstStreamChunkForNewChat(false);
+              setNewlyCreatedChatId(null);
+              setNewlyCreatedChatIdInStore(null);
+            }
+          }
+          getSSECleanupForKey(activeKey)?.();
+          setSSECleanupForKey(activeKey, null);
+          setSSEAbortCallback(null, activeKey);
+          endWaitTurn(activeKey);
+          resetStreaming(activeKey);
+          setSubmittingForKey(activeKey, false);
+        };
+        // Kept under the key the send streams under, which a new chat's
+        // first event changes; never removes a later send's stop.
+        let stopUnderKey: string | null = null;
+        const keepStopUnder = (key: string | null) => {
+          const stopsByKey = stopResendByKeyRef.current;
+          if (
+            stopUnderKey !== null &&
+            stopsByKey.get(stopUnderKey) === stopThisSend
+          )
+            stopsByKey.delete(stopUnderKey);
+          stopUnderKey = key;
+          if (key !== null) stopsByKey.set(key, stopThisSend);
+        };
+        keepStopUnder(streamKey);
 
         // Store the abort function in both the ref AND the global store
         // This allows external code (like createNewChat) to abort the connection
@@ -2805,47 +2850,17 @@ export function useChatMessaging(
           // it was: the server saves a message once per client id and replays
           // the first stream. Once the answer streams, resuming it takes over.
           resend: {
-            mayResend: () => !answerStartedHere && !stoppedWhileResending,
+            mayResend: () => !answerStartedHere && !stopPressed,
             onResending: (active) => {
+              resending = active;
               if (!active) {
-                if (resendingUnderKey !== null) {
-                  stopResendByKeyRef.current.delete(resendingUnderKey);
-                  resendingUnderKey = null;
-                }
+                keepStopUnder(null);
                 return;
               }
               // Arriving later than the send, a new chat leads to itself only
               // while its person is still where they sent it from.
               connectionStreamKeyRef.stillOnSendView = () =>
                 liveViewRef.current === sentFromView;
-              // Once something arrived, a Stop takes the usual way.
-              if (heardAnything) return;
-              // Stop while it waits to go again: nothing more goes out, and
-              // the text goes back to its composer with its id. The server
-              // still hears the stop, in case an earlier try reached it.
-              resendingUnderKey = connectionStreamKeyRef.current;
-              stopResendByKeyRef.current.set(resendingUnderKey, () => {
-                stoppedWhileResending = true;
-                const activeKey = connectionStreamKeyRef.current;
-                if (
-                  userMessage.id in
-                  useMessagingStore.getState().getUserMessages(activeKey)
-                ) {
-                  putTextBack(activeKey);
-                  restoreGenerationStatus?.();
-                  if (silentChatId) {
-                    setAwaitingFirstStreamChunkForNewChat(false);
-                    setNewlyCreatedChatId(null);
-                    setNewlyCreatedChatIdInStore(null);
-                  }
-                }
-                getSSECleanupForKey(activeKey)?.();
-                setSSECleanupForKey(activeKey, null);
-                setSSEAbortCallback(null, activeKey);
-                endWaitTurn(activeKey);
-                resetStreaming(activeKey);
-                setSubmittingForKey(activeKey, false);
-              });
             },
             onWaitingForNetwork: (waiting) =>
               useMessagingStore
@@ -2857,15 +2872,17 @@ export function useChatMessaging(
           },
           onMessage: (sseEvent) => {
             heardAnything = true;
-            if (resendingUnderKey !== null) {
-              stopResendByKeyRef.current.delete(resendingUnderKey);
-              resendingUnderKey = null;
-            }
             if (!answerStartedHere)
               answerStartedHere = !isOpeningEvent(sseEvent);
             processStreamEvent(sseEvent, connectionStreamKeyRef);
+            if (
+              stopUnderKey !== null &&
+              stopUnderKey !== connectionStreamKeyRef.current
+            )
+              keepStopUnder(connectionStreamKeyRef.current);
           },
           onError: (errorEvent) => {
+            keepStopUnder(null);
             const connectionError = getSSEConnectionError(
               errorEvent,
               "SSE connection error",
@@ -3017,6 +3034,7 @@ export function useChatMessaging(
             );
           },
           onClose: () => {
+            keepStopUnder(null);
             const activeStreamKey = connectionStreamKeyRef.current;
             const currentlyStreaming = isStreamCurrentlyActive(activeStreamKey);
             const recentlyCompletedAt =
