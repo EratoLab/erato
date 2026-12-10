@@ -283,6 +283,63 @@ describe("typed Word table authoring", () => {
     expect(inventory.sourcePatchSupported).toBe(true);
   });
 
+  it("reads spans of 1 and empty cell formats as absent, and retains a merged table from that inventory", () => {
+    const plan = parseWordTableBlock(
+      raw(
+        [
+          {
+            cells: [
+              { colSpan: 2, rowSpan: 2, blocks: [p("Merged")] },
+              { blocks: [p("Right top")] },
+            ],
+          },
+          { cells: [{ blocks: [p("Right bottom")] }] },
+          {
+            cells: [
+              { blocks: [p("A")] },
+              { format: { shading: "112233" }, blocks: [p("B")] },
+              { colSpan: 1, rowSpan: 1, blocks: [p("C")] },
+            ],
+          },
+        ],
+        { columns: [100, 100, 100] },
+      ),
+      parseBlock,
+    )!;
+    const d = doc();
+    const original = compileWordTableBlock(d, plan, compile(d));
+    const inventory = readWordTableContent(original);
+    expect(inventory.rows.map((r) => r.cells)).toEqual([
+      [
+        { sourceIndex: 0, text: "Merged", colSpan: 2, rowSpan: 2 },
+        { sourceIndex: 1, text: "Right top" },
+      ],
+      [{ sourceIndex: 1, text: "Right bottom" }],
+      [
+        { sourceIndex: 0, text: "A" },
+        { sourceIndex: 1, text: "B", format: { shading: "112233" } },
+        { sourceIndex: 2, text: "C" },
+      ],
+    ]);
+
+    const retained = parseWordTableBlock(
+      raw(
+        inventory.rows.map((row) => ({
+          sourceIndex: row.sourceIndex,
+          cells: row.cells.map(({ text: _text, ...cell }) => cell),
+        })),
+        { sourceRef: "b2" },
+      ),
+      parseBlock,
+    )!;
+    const table = compileWordTableBlock(d, retained, compile(d), original);
+    expect(readWordTableContent(table)).toEqual(inventory);
+    for (const name of ["gridSpan", "vMerge"])
+      expect(table.getElementsByTagNameNS(W, name)).toHaveLength(
+        original.getElementsByTagNameNS(W, name).length,
+      );
+  });
+
   it("preserves content and native metadata inside a retained vertical continuation", () => {
     const original = new DOMParser().parseFromString(
       `<w:tbl xmlns:w="${W}" xmlns:x="urn:extension"><w:tblGrid><w:gridCol w:w="2000"/></w:tblGrid><w:tr><w:tc><w:tcPr><w:vMerge w:val="restart"/></w:tcPr><w:p><w:r><w:t>Top</w:t></w:r></w:p></w:tc></w:tr><w:tr><w:tc x:hidden="kept"><w:tcPr><w:vMerge/></w:tcPr><w:p><w:r><w:t>Hidden</w:t></w:r></w:p></w:tc></w:tr></w:tbl>`,

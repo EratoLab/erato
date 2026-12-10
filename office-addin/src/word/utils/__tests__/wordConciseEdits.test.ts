@@ -304,6 +304,128 @@ describe("concise Word table-cell submissions", () => {
   });
 });
 
+describe("a table in the read", () => {
+  it("is sent once: its rows under content, its object only names it", async () => {
+    const snapshot = readySnapshot(
+      packageXml(paragraph("Before") + table() + paragraph("After")),
+    );
+    const session = new WordDocumentReadSession();
+    session.activate(snapshot, context);
+    const read = await session.execute(
+      { snapshot: snapshot.token },
+      { ...context, toolCallId: "read-A" },
+    );
+    if (!read.ok) throw new Error(JSON.stringify(read));
+    const fragments = (
+      read.result as { blocks: { ref: string; structureJson?: string }[] }
+    ).blocks.filter((b) => b.ref === "b2");
+    const structure = JSON.parse(
+      fragments.map((f) => f.structureJson ?? "").join(""),
+    );
+    expect(
+      structure.content.rows.map((r: { cells: { text: string }[] }) =>
+        r.cells.map((c) => c.text),
+      ),
+    ).toEqual([
+      ["Team", "Hours"],
+      ["East", "18"],
+      ["West", "18"],
+    ]);
+    expect(structure.objects).toEqual([
+      { ref: "b2_table_1", kind: "table", selector: "table-1" },
+    ]);
+    expect(JSON.stringify(structure).split('"East"')).toHaveLength(2);
+  });
+
+  it("lists cells by their addresses without a span of 1 or an empty format, as compact JSON", async () => {
+    const snapshot = readySnapshot(
+      packageXml(paragraph("Before") + table() + paragraph("After")),
+    );
+    const session = new WordDocumentReadSession();
+    session.activate(snapshot, context);
+    const read = await session.execute(
+      { snapshot: snapshot.token },
+      { ...context, toolCallId: "read-A" },
+    );
+    if (!read.ok) throw new Error(JSON.stringify(read));
+    const sent = (
+      read.result as { blocks: { ref: string; structureJson?: string }[] }
+    ).blocks
+      .filter((b) => b.ref === "b2")
+      .map((f) => f.structureJson ?? "")
+      .join("");
+    const structure = JSON.parse(sent);
+    expect(sent).toBe(JSON.stringify(structure));
+    expect(structure.content.rows[1]).toEqual({
+      sourceIndex: 1,
+      format: {},
+      cells: [
+        { sourceIndex: 0, text: "East" },
+        { sourceIndex: 1, text: "18" },
+      ],
+    });
+    expect(sent).not.toMatch(/"(?:colSpan|rowSpan)":1\b/);
+  });
+
+  it.each(["b2", "b2_table_1"])(
+    "still takes the table's block or object ref (%s) for a cell edit and a full plan",
+    async (sourceRef) => {
+      const { snapshot, input, submit } = await setup();
+      const concise = await submit(
+        { ...input, table_cell: { ...input.table_cell, sourceRef } },
+        context,
+      );
+      expect(concise.ok).toBe(true);
+
+      const plan = parseWordDocumentPlan(
+        JSON.stringify({
+          version: 1,
+          snapshot: snapshot.token,
+          readToken: snapshot.readToken,
+          scope: "body",
+          entries: [
+            { kind: "keep", source: ["b1"] },
+            {
+              kind: "replace",
+              source: ["b2"],
+              blocks: [
+                {
+                  id: "t",
+                  type: "table",
+                  sourceRef,
+                  rows: [0, 1, 2].map((row) => ({
+                    sourceIndex: row,
+                    cells: [
+                      { sourceIndex: 0 },
+                      row === 1
+                        ? {
+                            sourceIndex: 1,
+                            textEdit: { expectedText: "18", text: "20" },
+                          }
+                        : { sourceIndex: 1 },
+                    ],
+                  })),
+                },
+              ],
+            },
+            { kind: "keep", source: ["b3"] },
+          ],
+          deleted: [],
+        }),
+      )!;
+      expect(validateWordDocumentPlan(plan, snapshot)).toBeNull();
+      const compiled = compileWordDocumentPlan(plan, snapshot);
+      expect(
+        Array.from(
+          new DOMParser()
+            .parseFromString(compiled, "application/xml")
+            .getElementsByTagNameNS(W, "tc"),
+        ).map((c) => c.textContent),
+      ).toEqual(["Team", "Hours", "East", "20", "West", "18"]);
+    },
+  );
+});
+
 describe("captured list continuation", () => {
   it.each([true, false])(
     "continues existing lists without creating numbering instances (ordered=%s)",

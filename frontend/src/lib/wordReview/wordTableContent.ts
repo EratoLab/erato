@@ -1164,12 +1164,14 @@ export function readWordTableContent<T>(
         const blocks = readBlocks?.(
           Array.from(cell.children).filter((e) => e !== props),
         );
-        const entry = {
+        const format = readCellFormat(props);
+        // A span of 1 and an empty format are the cell defaults, so the inventory leaves them out.
+        // rowSpan appears once a later row continues the merge.
+        const entry: WordTableContent<T>["rows"][number]["cells"][number] = {
           sourceIndex,
           text: cellText(cell),
-          colSpan: span,
-          rowSpan: 1,
-          format: readCellFormat(props),
+          ...(span !== 1 ? { colSpan: span } : {}),
+          ...(Object.keys(format).length ? { format } : {}),
           ...(blocks ? { blocks } : {}),
         };
         cells.push(entry);

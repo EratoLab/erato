@@ -24,6 +24,7 @@ import {
 import type {
   WordAuthoringSnapshot,
   WordDocumentPlan,
+  WordPlanDiagnostics,
 } from "@erato/frontend/word-review";
 
 const tableStyle =
@@ -362,5 +363,87 @@ describe("integrated rich table and formatting plans", () => {
         .parseFromString(source.ooxml, "application/xml")
         .getElementsByTagNameNS(W, "tbl"),
     ).toHaveLength(0);
+  });
+
+  it("rejects a kept merged cell whose span the plan leaves out, so a jagged grid is not re-gridded", () => {
+    // Visually 3 columns; the XML grid has 4 because one row boundary is 20 twips off, so B1 and
+    // A2 each span 2 grid columns. Without their spans every row still has 3 cells and parses.
+    const cell = (text: string, span = 1) =>
+      `<w:tc><w:tcPr>${span > 1 ? `<w:gridSpan w:val="${span}"/>` : ""}</w:tcPr>${paragraph(text)}</w:tc>`;
+    const jagged =
+      '<w:tbl><w:tblPr/><w:tblGrid><w:gridCol w:w="2000"/><w:gridCol w:w="20"/><w:gridCol w:w="1980"/><w:gridCol w:w="2000"/></w:tblGrid>' +
+      `<w:tr>${cell("A1") + cell("B1", 2) + cell("C1")}</w:tr>` +
+      `<w:tr>${cell("A2", 2) + cell("B2") + cell("C2")}</w:tr></w:tbl>`;
+    const source = readySnapshot(
+      packageXml(paragraph("Before") + jagged + paragraph("After")),
+    );
+    const table = source.blocks.find((b) => b.nativeKind === "table")!;
+    const spans = [
+      [{}, { colSpan: 2 }, {}],
+      [{ colSpan: 2 }, {}, {}],
+    ];
+    const tablePlan = (spanOf: (r: number, c: number) => object) =>
+      plan(
+        source,
+        [
+          {
+            id: "kept-table",
+            type: "table",
+            sourceRef: table.ref,
+            rows: [0, 1].map((r) => ({
+              sourceIndex: r,
+              cells: [0, 1, 2].map((c) => ({
+                sourceIndex: c,
+                ...spanOf(r, c),
+                ...(r === 1 && c === 2
+                  ? { textEdit: { expectedText: "C2", text: "C2x" } }
+                  : {}),
+              })),
+            })),
+          },
+        ],
+        [table.ref],
+      );
+    const gridColumns = (xml: string) =>
+      Array.from(
+        new DOMParser()
+          .parseFromString(xml, "application/xml")
+          .getElementsByTagNameNS(W, "gridCol"),
+      ).map((col) => col.getAttributeNS(W, "w"));
+
+    const omitted = tablePlan(() => ({}));
+    expect(omitted).not.toBeNull();
+    const issues: WordPlanDiagnostics = [];
+    expect(validateWordDocumentPlan(omitted, source, issues)).toBe("invalid");
+    expect(issues).toEqual([
+      expect.objectContaining({
+        path: expect.stringMatching(/\/rows\/0\/cells\/1$/),
+        code: "table-span-omitted",
+      }),
+    ]);
+
+    const restated = apply(
+      source,
+      tablePlan((r, c) => spans[r][c]),
+    );
+    expect(gridColumns(restated.xml)).toEqual(["2000", "20", "1980", "2000"]);
+    const keptTable = restated.after.blocks.find(
+      (b) => b.nativeKind === "table",
+    )!.content!;
+    expect(
+      keptTable.rows.map((row) => row.cells.map((c) => c.colSpan ?? 1)),
+    ).toEqual([
+      [1, 2, 1],
+      [2, 1, 1],
+    ]);
+    expect(keptTable.rows[1].cells[2].text).toBe("C2x");
+
+    // An explicit 1 is an intended split and stays allowed.
+    expect(
+      validateWordDocumentPlan(
+        tablePlan(() => ({ colSpan: 1, rowSpan: 1 })),
+        source,
+      ),
+    ).toBeNull();
   });
 });
