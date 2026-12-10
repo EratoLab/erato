@@ -3020,6 +3020,19 @@ export type GenerationErrorType =
 export type GenerationInitiator = "user" | "task_result";
 
 /**
+ * Body of the `503` a repeated submit answers when it cannot tell whether
+ * the answer to its message is still running. The message is saved; the
+ * client may send the request again.
+ */
+export type GenerationLookupError = {
+  /**
+   * Always `generation_lookup_unavailable`.
+   */
+  code: string;
+  message: string;
+};
+
+/**
  * Body of the `409` a streaming route answers when the chat's generation
  * lease is already held.
  *
@@ -3441,6 +3454,9 @@ export type MessageSubmitRequest = {
    * the saved message, then the events of the answer to it while that is
    * still being generated, and `stream_end`. An id another user's message
    * carries is answered as an unknown chat.
+   *
+   * A client sending the request again marks it with the `X-Erato-Resend`
+   * header; without it the request streams as one without an id does.
    *
    * @format uuid
    * @example 00000000-0000-0000-0000-000000000000
