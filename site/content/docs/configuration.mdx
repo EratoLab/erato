@@ -3578,7 +3578,7 @@ Lines per language tag, by slot: `opener`, `opener_short`, `still`, `long`. A sl
 {/* erato_toml_config_key: audio_conversational.wait_lines.tools.<key>.list */}
 {/* erato_toml_config_key: audio_conversational.wait_lines.tools.<key>.server */}
 
-Templates per language tag for the line of a running tool call that only reads: `search` holds `{search}` (the text it searches for, when it is at most six words), `items` and `list` hold `{table}` (what the records are called, from the server's spoken vocabulary), and `server` holds `{server}` (the server's display name, as "Checking {server}."), said when none of the others can name the call. The `server` line is said only for a call the server marks as read-only and in which nothing does more than read: no statement, script or batch, no recipients, no flag that acts, no write verb in the tool's name. A tool whose name only runs something (as `bc_actions_invoke`) rests on the server's read-only word, as its approval does. A template not set, or empty, says nothing. A call that writes gets no line of its own.
+Templates per language tag for the line of a running tool call that only reads: `search` holds `{search}` (the text it searches for, when it is at most six words), `items` and `list` hold `{table}` (what the records are called, from the server's spoken vocabulary), and `server` holds `{server}` (the server's display name, as `Checking {server}.`), said when none of the others can name the call. The `server` line is said only for a call the server marks as read-only and in which nothing does more than read: no statement, script or batch, no recipients, no flag that acts, no write verb in the tool's name. A tool whose name only runs something (as `bc_actions_invoke`) rests on the server's read-only word, as its approval does. A template not set, or empty, says nothing. A call that writes gets no line of its own.
 
 ```toml
 [audio_conversational.wait_lines]
@@ -8826,10 +8826,10 @@ that is newer than the backend does not stop it from starting.
 {/* erato_toml_config_key: turn_instructions.interrupted_reply.prompt */}
 
 The instruction text. Unset or blank, `spoken_reply` adds nothing.
-`spoken_language` then says "The user spoke {language} in this turn.";
+`spoken_language` then says "The user spoke `{language}` in this turn.";
 `{language}` is the English name of the language the user spoke, as Erato
 decided it from the transcription. `interrupted_reply` then says "Your
-previous spoken reply was cut off by the user after: “{heard}” They heard
+previous spoken reply was cut off by the user after: “`{heard}`” They heard
 only that part. Respond to what they just said. Don't repeat what they heard;
 offer the rest only if it still matters."; `{heard}` is what the voice had
 said, in its words, as the page estimated it from what was playing, ending in
