@@ -8826,10 +8826,10 @@ that is newer than the backend does not stop it from starting.
 {/* erato_toml_config_key: turn_instructions.interrupted_reply.prompt */}
 
 The instruction text. Unset or blank, `spoken_reply` adds nothing.
-`spoken_language` then says "The user spoke {language} in this turn.";
+`spoken_language` then says "The user spoke `{language}` in this turn.";
 `{language}` is the English name of the language the user spoke, as Erato
 decided it from the transcription. `interrupted_reply` then says "Your
-previous spoken reply was cut off by the user after: “{heard}” They heard
+previous spoken reply was cut off by the user after: “`{heard}`” They heard
 only that part. Respond to what they just said. Don't repeat what they heard;
 offer the rest only if it still matters."; `{heard}` is what the voice had
 said, in its words, as the page estimated it from what was playing, ending in
