@@ -9,6 +9,7 @@ import {
   setupStreamingRequestAbortHook,
 } from "./shared";
 import { TAG_CI } from "./tags";
+import { watchView } from "./viewWatch";
 
 /**
  * A send that gets no answer goes again by itself, carrying the same
@@ -150,6 +151,33 @@ const expectOneBubble = async (page: Page, text: string) =>
 
 test.describe("A send that gets no answer goes again by itself", () => {
   test(
+    "a new chat's redirect is a URL rewrite: no reload, the same view",
+    { tag: TAG_CI },
+    async ({ page }) => {
+      await openNewChat(page);
+      const submits = watchSubmits(page);
+      const text = `fast ${marker("baseline")}`;
+
+      const view = await watchView(page);
+      await textbox(page).fill(text);
+      await textbox(page).press("Enter");
+      await expect(page).toHaveURL(/\/chat\/[0-9a-fA-F-]+/, {
+        timeout: 15000,
+      });
+      await expect(page.getByTestId("message-assistant").last()).toContainText(
+        "Quick response!",
+        { timeout: 15000 },
+      );
+      await expectOneBubble(page, text);
+      await view.expectNoReload({ acrossRedirect: true });
+
+      expect(submits, "nothing lost, nothing sent again").toHaveLength(1);
+      expect(submits[0].resend).toBeUndefined();
+      await expectSavedOnce(page, chatIdFromUrl(page), text);
+    },
+  );
+
+  test(
     "a new chat's first send lost on the way is sent again and saved once",
     { tag: TAG_CI },
     async ({ page }) => {
@@ -165,6 +193,7 @@ test.describe("A send that gets no answer goes again by itself", () => {
         else await route.continue();
       });
 
+      const view = await watchView(page);
       await textbox(page).fill(text);
       await textbox(page).press("Enter");
 
@@ -176,6 +205,7 @@ test.describe("A send that gets no answer goes again by itself", () => {
         { timeout: 15000 },
       );
       await expectOneBubble(page, text);
+      await view.expectNoReload({ acrossRedirect: true });
 
       expect(submits).toHaveLength(2);
       expect(submits[0].clientMessageId).toBeTruthy();
@@ -215,6 +245,7 @@ test.describe("A send that gets no answer goes again by itself", () => {
         await route.abort("connectionreset");
       });
 
+      const view = await watchView(page);
       await textbox(page).fill(text);
       await textbox(page).press("Enter");
 
@@ -226,6 +257,7 @@ test.describe("A send that gets no answer goes again by itself", () => {
         { timeout: 15000 },
       );
       await expectOneBubble(page, text);
+      await view.expectNoReload({ acrossRedirect: true });
 
       expect(submits).toHaveLength(2);
       expect(submits[1].clientMessageId).toBe(submits[0].clientMessageId);
@@ -264,6 +296,7 @@ test.describe("A send that gets no answer goes again by itself", () => {
         await route.abort("connectionreset");
       });
 
+      const view = await watchView(page);
       await textbox(page).fill(text);
       await textbox(page).press("Enter");
 
@@ -277,6 +310,7 @@ test.describe("A send that gets no answer goes again by itself", () => {
       await chatIsReadyToChat(page, { expectAssistantResponse: true });
       await expectOneBubble(page, text);
       await expect(page.getByTestId("message-assistant")).toHaveCount(1);
+      await view.expectNoReload({ acrossRedirect: true });
 
       expect(submits).toHaveLength(2);
       expect(submits[1].clientMessageId).toBe(submits[0].clientMessageId);
@@ -297,6 +331,7 @@ test.describe("A send that gets no answer goes again by itself", () => {
 
       const submits = watchSubmits(page);
       const text = `fast ${marker("offline")}`;
+      const view = await watchView(page);
       await context.setOffline(true);
       await textbox(page).fill(text);
       await textbox(page).press("Enter");
@@ -321,6 +356,7 @@ test.describe("A send that gets no answer goes again by itself", () => {
       expect(ids.size, "every try carries the same id").toBe(1);
       expect(submits.at(-1)?.resend).toBeTruthy();
       await expectSavedOnce(page, chatId, text);
+      await view.expectNoReload();
     },
   );
 
@@ -331,6 +367,7 @@ test.describe("A send that gets no answer goes again by itself", () => {
       await openNewChat(page);
       const submits = watchSubmits(page);
       const text = `fast ${marker("stopped")}`;
+      const view = await watchView(page);
 
       await context.setOffline(true);
       await textbox(page).fill(text);
@@ -366,6 +403,7 @@ test.describe("A send that gets no answer goes again by itself", () => {
       expect(last?.clientMessageId).toBe(submits[0].clientMessageId);
       expect(last?.resend).toBe("1");
       await expectOneBubble(page, text);
+      await view.expectNoReload({ acrossRedirect: true });
       await expectSavedOnce(page, chatIdFromUrl(page), text);
     },
   );
@@ -384,6 +422,7 @@ test.describe("A send that gets no answer goes again by itself", () => {
         route.abort("connectionreset"),
       );
 
+      const view = await watchView(page);
       await textbox(page).fill(text);
       await textbox(page).press("Enter");
       // Sent: the composer clears, and the text comes back only at the end.
@@ -405,6 +444,7 @@ test.describe("A send that gets no answer goes again by itself", () => {
       ]);
       expect(new Set(submits.map((s) => s.clientMessageId)).size).toBe(1);
       expect(await chatsHolding(page, text)).toEqual([]);
+      await view.expectNoReload();
     },
   );
 
@@ -430,12 +470,14 @@ test.describe("A send that gets no answer goes again by itself", () => {
           await route.continue();
         }
       });
+      const view = await watchView(page);
       await textbox(page).fill(text);
       await textbox(page).press("Enter");
       await expect(page.getByTestId("message-assistant").last()).toContainText(
         "Quick response!",
         { timeout: 15000 },
       );
+      await view.expectNoReload({ acrossRedirect: true });
       expect(submits).toHaveLength(2);
       expect(submits[1].resend).toBe("1");
       await expectSavedOnce(page, chatIdFromUrl(page), text);
@@ -479,6 +521,7 @@ test.describe("A send that gets no answer goes again by itself", () => {
       });
       const text = `long running 8 ${marker("started")}`;
 
+      const view = await watchView(page);
       await textbox(page).fill(text);
       await textbox(page).press("Enter");
       await expect(page).toHaveURL(/\/chat\/[0-9a-fA-F-]+/, {
@@ -494,6 +537,7 @@ test.describe("A send that gets no answer goes again by itself", () => {
         "Complete!",
         { timeout: 45000 },
       );
+      await view.expectNoReload({ acrossRedirect: true });
       expect(submits, "the send went out once").toHaveLength(1);
       expect(resumes.length, "the answer was resumed").toBeGreaterThan(0);
       await expectSavedOnce(page, chatIdFromUrl(page), text);
@@ -517,6 +561,7 @@ test.describe("A send that gets no answer goes again by itself", () => {
       await chatIsReadyToChat(page);
       await selectMockModel(page);
       const text = `fast ${marker("moved-on")}`;
+      const view = await watchView(page);
       await context.setOffline(true);
       await textbox(page).fill(text);
       await textbox(page).press("Enter");
@@ -542,6 +587,7 @@ test.describe("A send that gets no answer goes again by itself", () => {
       await expect(page).toHaveURL(new RegExp(`/chat/${elsewhere}`));
       const [created] = await chatsHolding(page, text);
       await expectSavedOnce(page, created, text);
+      await view.expectNoReload();
     },
   );
 });
