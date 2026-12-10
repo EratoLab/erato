@@ -1857,9 +1857,16 @@ pub struct MessageSubmitRequest {
     /// the saved message, then the events of the answer to it while that is
     /// still being generated, and `stream_end`. An id another user's message
     /// carries is answered as an unknown chat.
+    ///
+    /// A client sending the request again marks it with the `X-Erato-Resend`
+    /// header; without it the request streams as one without an id does.
     #[serde(default)]
     #[schema(nullable = false, example = "00000000-0000-0000-0000-000000000000")]
     client_message_id: Option<Uuid>,
+    /// Whether the client marked this request as a resend of one it could not
+    /// tell arrived (`X-Erato-Resend` header). Not part of the body.
+    #[serde(skip)]
+    resend: bool,
 }
 
 impl MessageSubmitRequest {
@@ -1868,6 +1875,13 @@ impl MessageSubmitRequest {
         self.spoken_language
             .as_deref()
             .and_then(crate::services::spoken_language::language_code)
+    }
+
+    /// Whether the request is a marked resend with a `client_message_id`: it
+    /// announces a new chat only once its message is saved, and on a held
+    /// lease waits for the request it resends to save the message.
+    fn is_resend_with_id(&self) -> bool {
+        self.resend && self.client_message_id.is_some()
     }
 
     /// Whether the request asks for a new chat, which its stream announces
@@ -3155,6 +3169,20 @@ pub struct GenerationRunningError {
     pub started_at: Option<String>,
 }
 
+/// `code` of [`GenerationLookupError`].
+pub(crate) const GENERATION_LOOKUP_UNAVAILABLE: &str = "generation_lookup_unavailable";
+
+/// Body of the `503` a repeated submit answers when it cannot tell whether
+/// the answer to its message is still running. The message is saved; the
+/// client may send the request again.
+#[derive(Debug, Serialize, ToSchema)]
+#[serde(rename_all = "snake_case")]
+pub struct GenerationLookupError {
+    /// Always `generation_lookup_unavailable`.
+    pub code: String,
+    pub message: String,
+}
+
 /// What a client asks `/react` to answer.
 #[derive(Debug, Deserialize, ToSchema)]
 #[serde(rename_all = "snake_case")]
@@ -3324,6 +3352,9 @@ pub enum StreamRouteError {
     /// `continuestream` only: a decision by voice whose receipt does not let
     /// it through.
     VoiceReceiptRefused(Box<VoiceReceiptRefusedError>),
+    /// `submitstream` only: a repeated submit cannot tell whether the answer
+    /// to its message is still running.
+    GenerationLookup(Box<GenerationLookupError>),
 }
 
 impl From<(axum::http::StatusCode, String)> for StreamRouteError {
@@ -3375,6 +3406,11 @@ impl axum::response::IntoResponse for StreamRouteError {
             }
             StreamRouteError::VoiceReceiptRefused(body) => {
                 (axum::http::StatusCode::CONFLICT, Json(*body)).into_response()
+            }
+            // JSON, so a client never takes it for a gateway's error page and
+            // tries the request again as if it never arrived.
+            StreamRouteError::GenerationLookup(body) => {
+                (axum::http::StatusCode::SERVICE_UNAVAILABLE, Json(*body)).into_response()
             }
         }
     }
@@ -4653,6 +4689,7 @@ impl MessageSubmitRequest {
             spoken_language: None,
             interrupted_reply_heard: None,
             client_message_id: None,
+            resend: false,
         }
     }
 
@@ -4693,6 +4730,7 @@ impl MessageSubmitRequest {
             spoken_language: None,
             interrupted_reply_heard: None,
             client_message_id: None,
+            resend: false,
         }
     }
 
@@ -4723,6 +4761,7 @@ impl MessageSubmitRequest {
             spoken_language: None,
             interrupted_reply_heard: None,
             client_message_id: None,
+            resend: false,
         }
     }
 }
@@ -19098,10 +19137,10 @@ async fn repeated_submit_events(
         .await
         .map_err(|error| {
             tracing::warn!(%error, "Could not look up the answer to a re-sent message");
-            (
-                axum::http::StatusCode::SERVICE_UNAVAILABLE,
-                "Could not look up the running generation".to_string(),
-            )
+            StreamRouteError::GenerationLookup(Box::new(GenerationLookupError {
+                code: GENERATION_LOOKUP_UNAVAILABLE.to_string(),
+                message: "Could not look up the running generation".to_string(),
+            }))
         })?;
     let Some(generation) = generation else {
         // Follows no generation, so its guard has none to bind executors to.
@@ -19250,6 +19289,27 @@ mod repeated_submit_tests {
     }
 
     #[test]
+    fn only_an_attempt_number_of_one_or_more_marks_a_resend() {
+        let headers = |value: &str| {
+            let mut headers = HeaderMap::new();
+            headers.insert(RESEND_HEADER, value.parse().unwrap());
+            headers
+        };
+        assert!(!is_resend(&HeaderMap::new()));
+        assert!(is_resend(&headers("1")));
+        assert!(is_resend(&headers(" 3 ")));
+        assert!(!is_resend(&headers("0")));
+        assert!(!is_resend(&headers("yes")));
+        let mut marked = request(json!({"user_message": "Hi"}));
+        marked.resend = true;
+        assert!(!marked.is_resend_with_id());
+        marked.client_message_id = Some(Uuid::new_v4());
+        assert!(marked.is_resend_with_id());
+        // Never read from the body.
+        assert!(!request(json!({"user_message": "Hi", "resend": true})).resend);
+    }
+
+    #[test]
     fn the_client_message_id_is_optional() {
         let id = Uuid::new_v4();
         assert_eq!(
@@ -19313,6 +19373,29 @@ async fn replay_submit_on_task(
         }
     }
     Ok(())
+}
+
+/// Delete the empty chat a submit created when another request saved its
+/// message, under the same `client_message_id`, into another chat. A marked
+/// resend never announced it; a first attempt that lost the race did, and
+/// then announced the chat that holds the message.
+async fn discard_chat_of_lost_save(app_state: &AppState, chat_id: Uuid, client_message_id: Uuid) {
+    let saved_elsewhere =
+        crate::models::message::find_message_by_client_message_id(&app_state.db, client_message_id)
+            .await
+            .map(|saved| saved.is_some_and(|saved| saved.chat_id != chat_id));
+    let deleted = match saved_elsewhere {
+        Ok(true) => crate::models::chat::delete_chat_if_empty(&app_state.db, &chat_id).await,
+        Ok(false) => return,
+        Err(error) => Err(error),
+    };
+    match deleted {
+        Ok(true) => tracing::info!("Deleted the chat of a submit that saved nothing"),
+        Ok(false) => {}
+        Err(error) => {
+            tracing::warn!(%error, "Failed to delete the chat of a submit that saved nothing")
+        }
+    }
 }
 
 /// Validate a submit, take the chat's generation lease and spawn the
@@ -19510,9 +19593,7 @@ pub(crate) async fn start_or_repeat_message_submit(
             Ok(lease) => lease,
             // The request this one repeats may hold the lease, not yet having
             // saved the message when the check above ran.
-            Err(StreamRouteError::GenerationRunning(held))
-                if request.client_message_id.is_some() =>
-            {
+            Err(StreamRouteError::GenerationRunning(held)) if request.is_resend_with_id() => {
                 return match wait_for_repeated_submit(app_state, policy, me_user, &request).await? {
                     Some(repeat) => Ok(SubmitStart::Repeated(Box::new(repeat))),
                     None => Err(StreamRouteError::GenerationRunning(held)),
@@ -19524,7 +19605,7 @@ pub(crate) async fn start_or_repeat_message_submit(
     let client_stream_guard = task.client_stream_guard();
     // A chat this request created holds nothing once its run is over when
     // another request with the same client_message_id saved the message first.
-    let discard_chat_if_empty = chat_was_created && request.client_message_id.is_some();
+    let lost_save_to = request.client_message_id.filter(|_| chat_was_created);
 
     // Clone variables for the background task
     let app_state_bg = app_state.clone();
@@ -19572,17 +19653,8 @@ pub(crate) async fn start_or_repeat_message_submit(
                 outcome,
             )
             .await;
-            // Never announced, since such a request announces its chat only
-            // after saving the message.
-            if discard_chat_if_empty {
-                match crate::models::chat::delete_chat_if_empty(&app_state_bg.db, &chat_id).await
-                {
-                    Ok(true) => tracing::info!("Deleted the chat of a submit that saved nothing"),
-                    Ok(false) => {}
-                    Err(error) => {
-                        tracing::warn!(%error, "Failed to delete the chat of a submit that saved nothing")
-                    }
-                }
+            if let Some(client_message_id) = lost_save_to {
+                discard_chat_of_lost_save(&app_state_bg, chat_id, client_message_id).await;
             }
         }
         .in_current_span(),
@@ -19595,17 +19667,33 @@ pub(crate) async fn start_or_repeat_message_submit(
     }))
 }
 
+/// Header a client sets, to the attempt number (1 or more), when it sends a
+/// submit again because it could not tell whether an earlier attempt arrived.
+pub(crate) const RESEND_HEADER: &str = "x-erato-resend";
+
+/// Whether the request is marked as a resend.
+fn is_resend(headers: &HeaderMap) -> bool {
+    headers
+        .get(RESEND_HEADER)
+        .and_then(|value| value.to_str().ok())
+        .and_then(|value| value.trim().parse::<u32>().ok())
+        .is_some_and(|attempt| attempt >= 1)
+}
+
 #[utoipa::path(
     post,
     path = "/me/messages/submitstream",
     request_body = MessageSubmitRequest,
+    params(
+        ("X-Erato-Resend" = Option<u32>, Header, description = "Set to the attempt number (1 or more) when the client sends this submit again because it could not tell whether an earlier attempt arrived. With a client_message_id, the stream announces a new chat only once the message is saved, and a held generation lease is answered only after a short wait for the earlier attempt to save the message."),
+    ),
     responses(
         (status = OK, content_type="text/event-stream", body = MessageSubmitStreamingResponseMessage),
         (status = BAD_REQUEST, description = "When validation fails (e.g., invalid previous_message_id)"),
         (status = NOT_FOUND, description = "When the chat does not exist or is not accessible"),
         (status = CONFLICT, body = GenerationRunningError, description = "When the chat is archived, or is a delegated run that is still in progress (plain text), or the chat's generation lease is already held and delegation.tasks.enabled is on (JSON, code = generation_running)"),
         (status = FORBIDDEN, body = BudgetLimitError, description = "When the personal generation budget has been reached"),
-        (status = SERVICE_UNAVAILABLE, description = "When the personal generation budget cannot be verified"),
+        (status = SERVICE_UNAVAILABLE, body = GenerationLookupError, description = "When the personal generation budget cannot be verified (plain text), or the answer to a repeated submit's message cannot be looked up (JSON, code = generation_lookup_unavailable)"),
         (status = UNAUTHORIZED, description = "When no valid JWT token is provided"),
         (status = INTERNAL_SERVER_ERROR, description = "When an internal server error occurs")
     ),
@@ -19618,9 +19706,10 @@ pub async fn message_submit_sse(
     Extension(policy): Extension<PolicyEngine>,
     Extension(me_user): Extension<MeProfile>,
     headers: HeaderMap,
-    Json(request): Json<MessageSubmitRequest>,
+    Json(mut request): Json<MessageSubmitRequest>,
 ) -> Result<Sse<impl Stream<Item = Result<Event, Report>>>, StreamRouteError> {
     let generation_request_context = generation_request_context_from_headers(&headers);
+    request.resend = is_resend(&headers);
     let started = start_or_repeat_message_submit(
         &app_state,
         &policy,
@@ -20830,7 +20919,7 @@ pub(crate) async fn save_user_message_for_submit(
 
     // The insert is committed before navigation. Other
     // requests and replicas can authorize the new chat directly by ID.
-    if chat_was_created && request.client_message_id.is_none() {
+    if chat_was_created && !request.is_resend_with_id() {
         tracing::info!("Sending ChatCreated event for chat_id: {}", chat_id);
         task.send_event(StreamingEvent::ChatCreated { chat_id })
             .await
@@ -20964,7 +21053,7 @@ pub(crate) async fn save_user_message_for_submit(
                 }
                 Err(error) => return Err(error.wrap_err("Failed to save user message")),
             };
-            if chat_was_created {
+            if chat_was_created && request.is_resend_with_id() {
                 task.send_event(StreamingEvent::ChatCreated { chat_id })
                     .await
                     .map_err(Report::msg)?;

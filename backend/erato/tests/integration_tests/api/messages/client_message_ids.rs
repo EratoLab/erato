@@ -10,6 +10,8 @@ use sea_orm::{PaginatorTrait, TransactionTrait};
 use std::time::Duration;
 
 const SUBMIT: &str = "/api/v1beta/me/messages/submitstream";
+/// The header a client marks a resend with.
+const RESEND: &str = "x-erato-resend";
 
 async fn state_with_llm(
     pool: Pool<Postgres>,
@@ -73,6 +75,18 @@ async fn submit(server: &TestServer, body: Value) -> Vec<Value> {
     data_of(&parse_sse_events(&response))
 }
 
+/// [`submit`], marked as the client's first resend.
+async fn resend(server: &TestServer, body: Value) -> Vec<Value> {
+    let response = server
+        .post(SUBMIT)
+        .with_bearer_token(TEST_JWT_TOKEN)
+        .add_header(RESEND, "1")
+        .json(&body)
+        .await;
+    response.assert_status_ok();
+    data_of(&parse_sse_events(&response))
+}
+
 async fn chat_count(state: &AppState) -> u64 {
     chats::Entity::find().count(&state.db).await.unwrap()
 }
@@ -130,11 +144,14 @@ async fn a_repeat_after_the_answer_replays_the_opening_and_starts_nothing(pool: 
         json!(client_message_id)
     );
 
-    let repeat = submit(&server, body).await;
+    let repeat = resend(&server, body.clone()).await;
     assert_eq!(
         types(&repeat),
         ["chat_created", "user_message_saved", "stream_end"]
     );
+    // A known id is a repeat with or without the header: the user sent the
+    // same message again.
+    assert_eq!(submit(&server, body).await, repeat);
     assert_eq!(repeat[0]["chat_id"], chat_id);
     assert_eq!(repeat[1]["message_id"], saved["message_id"]);
     assert_eq!(repeat[1]["message"]["id"], saved["message"]["id"]);
@@ -179,7 +196,7 @@ async fn a_repeat_in_an_existing_chat_does_not_announce_a_chat(pool: Pool<Postgr
     });
     let original = submit(&server, body.clone()).await;
     assert!(!types(&original).contains(&"chat_created"));
-    let repeat = submit(&server, body).await;
+    let repeat = resend(&server, body).await;
     assert_eq!(types(&repeat), ["user_message_saved", "stream_end"]);
     assert_eq!(
         repeat[0]["message_id"],
@@ -228,6 +245,7 @@ async fn a_repeat_while_the_answer_runs_follows_it_to_the_end(pool: Pool<Postgre
     let repeat = client
         .post(format!("{base_url}{SUBMIT}"))
         .bearer_auth(TEST_JWT_TOKEN)
+        .header(RESEND, "1")
         .json(&body)
         .send()
         .await
@@ -301,7 +319,7 @@ async fn a_repeat_is_not_refused_by_the_budget(pool: Pool<Postgres>) {
         .await;
     fresh.assert_status(http::StatusCode::FORBIDDEN);
 
-    let repeat = submit(&refusing, body).await;
+    let repeat = resend(&refusing, body).await;
     assert_eq!(
         types(&repeat),
         ["chat_created", "user_message_saved", "stream_end"]
@@ -387,6 +405,7 @@ async fn a_request_that_loses_the_save_deletes_its_chat_and_replays_the_winner(
     let loser = reqwest::Client::new()
         .post(format!("{base_url}{SUBMIT}"))
         .bearer_auth(TEST_JWT_TOKEN)
+        .header(RESEND, "1")
         .json(&json!({"user_message": "Hello again", "client_message_id": client_message_id}))
         .send()
         .await
@@ -431,21 +450,27 @@ async fn two_submits_with_one_id_save_one_message_and_one_chat(pool: Pool<Postgr
     let client = reqwest::Client::new();
     let client_message_id = Uuid::new_v4();
     let body = json!({"user_message": "Hello", "client_message_id": client_message_id});
-    let send = || async {
-        client
+    let (client, body, base_url) = (&client, &body, &base_url);
+    let send = |attempt: Option<&'static str>| async move {
+        let request = client
             .post(format!("{base_url}{SUBMIT}"))
-            .bearer_auth(TEST_JWT_TOKEN)
-            .json(&body)
-            .send()
-            .await
-            .unwrap()
-            .error_for_status()
-            .unwrap()
-            .text()
-            .await
-            .unwrap()
+            .bearer_auth(TEST_JWT_TOKEN);
+        match attempt {
+            Some(attempt) => request.header(RESEND, attempt),
+            None => request,
+        }
+        .json(&body)
+        .send()
+        .await
+        .unwrap()
+        .error_for_status()
+        .unwrap()
+        .text()
+        .await
+        .unwrap()
     };
-    let (a, b) = tokio::join!(send(), send());
+    // The first attempt and its resend, at once.
+    let (a, b) = tokio::join!(send(None), send(Some("1")));
     let (a, b) = (data_of_text(&a), data_of_text(&b));
 
     wait_until("only one chat is left", || async {
@@ -460,16 +485,17 @@ async fn two_submits_with_one_id_save_one_message_and_one_chat(pool: Pool<Postgr
         .unwrap()
         .unwrap();
     for events in [&a, &b] {
-        assert_eq!(of_type(events, "chat_created").len(), 1, "{events:?}");
-        assert_eq!(
-            of_type(events, "chat_created")[0]["chat_id"],
-            json!(chat.id)
-        );
+        // A first attempt that loses announced its own chat before learning
+        // so; the chat it announces last is the one that holds the message.
+        let created = of_type(events, "chat_created");
+        assert!(!created.is_empty(), "{events:?}");
+        assert_eq!(created.last().unwrap()["chat_id"], json!(chat.id));
         let saved = of_type(events, "user_message_saved");
         assert_eq!(saved.len(), 1, "{events:?}");
         assert_eq!(saved[0]["message_id"], json!(message.id));
         assert_eq!(types(events).last(), Some(&"stream_end"));
     }
+    assert_eq!(of_type(&b, "chat_created").len(), 1, "{b:?}");
     // One user message, one answer.
     assert_eq!(message_count(&state).await, 2);
     web_server.abort();
@@ -492,4 +518,181 @@ async fn a_request_without_an_id_is_unchanged(pool: Pool<Postgres>) {
     assert_ne!(first[0]["chat_id"], second[0]["chat_id"]);
     assert_eq!(chat_count(&state).await, 2);
     assert_eq!(message_count(&state).await, 4);
+}
+
+/// A message saved under `client_message_id` but not committed, so that a
+/// submit with that id passes its lookup and then waits at its insert.
+async fn hold_the_save(
+    state: &AppState,
+    chat_id: Uuid,
+    client_message_id: Uuid,
+) -> sea_orm::DatabaseTransaction {
+    let txn = state.db.begin().await.unwrap();
+    erato::db::entity::messages::ActiveModel {
+        chat_id: ActiveValue::Set(chat_id),
+        raw_message: ActiveValue::Set(json!({
+            "role": "user",
+            "content": [{"content_type": "text", "text": "Blocker"}],
+        })),
+        is_message_in_active_thread: ActiveValue::Set(false),
+        client_message_id: ActiveValue::Set(Some(client_message_id)),
+        ..Default::default()
+    }
+    .insert(&txn)
+    .await
+    .unwrap();
+    txn
+}
+
+/// Sends a new-chat submit whose save is held, and returns the events it
+/// streamed while the save was held, then all of its events once the hold is
+/// rolled back and its own save goes through.
+async fn events_around_a_held_save(
+    pool: Pool<Postgres>,
+    marked_resend: bool,
+) -> (Vec<Value>, Vec<Value>, AppState) {
+    let (state, _llm) = state_with_llm(pool, None).await;
+    let first = submit(&app_server(state.clone()), json!({"user_message": "Hello"})).await;
+    let chat_id: Uuid =
+        serde_json::from_value(of_type(&first, "chat_created")[0]["chat_id"].clone()).unwrap();
+    let client_message_id = Uuid::new_v4();
+    let hold = hold_the_save(&state, chat_id, client_message_id).await;
+
+    let (base_url, web_server) = serve(&state).await;
+    let request = reqwest::Client::new()
+        .post(format!("{base_url}{SUBMIT}"))
+        .bearer_auth(TEST_JWT_TOKEN);
+    let request = if marked_resend {
+        request.header(RESEND, "1")
+    } else {
+        request
+    };
+    let mut response = request
+        .json(&json!({"user_message": "Hello again", "client_message_id": client_message_id}))
+        .send()
+        .await
+        .unwrap()
+        .error_for_status()
+        .unwrap();
+    let mut body = String::new();
+    let _ = tokio::time::timeout(Duration::from_millis(1500), async {
+        while let Some(chunk) = response.chunk().await.unwrap() {
+            body.push_str(&String::from_utf8_lossy(&chunk));
+        }
+    })
+    .await;
+    let while_held = data_of_text(&body);
+    // Nothing under the id is visible yet.
+    assert_eq!(messages_with_client_id(&state, client_message_id).await, 0);
+
+    hold.rollback().await.unwrap();
+    while let Some(chunk) = response.chunk().await.unwrap() {
+        body.push_str(&String::from_utf8_lossy(&chunk));
+    }
+    let all = data_of_text(&body);
+    let saved = of_type(&all, "user_message_saved");
+    assert_eq!(saved.len(), 1, "{all:?}");
+    assert_eq!(
+        saved[0]["message"]["client_message_id"],
+        json!(client_message_id)
+    );
+    assert!(
+        types(&all).contains(&"assistant_message_completed"),
+        "{all:?}"
+    );
+    assert_eq!(messages_with_client_id(&state, client_message_id).await, 1);
+    assert_eq!(chat_count(&state).await, 2);
+    web_server.abort();
+    (while_held, all, state)
+}
+
+#[sqlx::test(migrator = "crate::MIGRATOR")]
+async fn a_first_attempt_with_an_id_announces_its_chat_before_the_save(pool: Pool<Postgres>) {
+    let (while_held, all, _state) = events_around_a_held_save(pool, false).await;
+    assert_eq!(types(&while_held), ["chat_created"], "{while_held:?}");
+    assert_eq!(&types(&all)[..2], ["chat_created", "user_message_saved"]);
+}
+
+#[sqlx::test(migrator = "crate::MIGRATOR")]
+async fn a_resend_announces_its_chat_only_after_the_save(pool: Pool<Postgres>) {
+    let (while_held, all, _state) = events_around_a_held_save(pool, true).await;
+    assert!(while_held.is_empty(), "{while_held:?}");
+    assert_eq!(&types(&all)[..2], ["chat_created", "user_message_saved"]);
+}
+
+#[sqlx::test(migrator = "crate::MIGRATOR")]
+async fn a_held_lease_refuses_a_first_attempt_at_once_and_a_resend_after_a_wait(
+    pool: Pool<Postgres>,
+) {
+    let (mut config, _llm) = setup_mock_llm_server(Some(MockLlmConfig {
+        chunks: (0..40).map(|i| format!("part{i} ")).collect(),
+        delay_ms: 150,
+        ..Default::default()
+    }))
+    .await;
+    // The compare-and-set lease, which refuses rather than replaces.
+    config.client_tools.durable_operations_enabled = true;
+    let state = test_app_state(config, pool).await;
+    get_or_create_user(&state.db, TEST_USER_ISSUER, TEST_USER_SUBJECT, None)
+        .await
+        .unwrap();
+    let server = app_server(state.clone());
+    let first = submit(&server, json!({"user_message": "Hello"})).await;
+    let assistant_id = of_type(&first, "assistant_message_completed")[0]["message_id"].clone();
+
+    // A turn that holds the chat's lease for about six seconds.
+    let (base_url, web_server) = serve(&state).await;
+    let running = reqwest::Client::new()
+        .post(format!("{base_url}{SUBMIT}"))
+        .bearer_auth(TEST_JWT_TOKEN)
+        .json(&json!({"user_message": "Go on", "previous_message_id": assistant_id}))
+        .send()
+        .await
+        .unwrap()
+        .error_for_status()
+        .unwrap();
+    wait_until("the second answer starts", || async {
+        message_count(&state).await == 4
+    })
+    .await;
+
+    let body = |user_message: &str| {
+        json!({
+            "user_message": user_message,
+            "previous_message_id": assistant_id,
+            "client_message_id": Uuid::new_v4(),
+        })
+    };
+    let started = std::time::Instant::now();
+    let first_attempt = server
+        .post(SUBMIT)
+        .with_bearer_token(TEST_JWT_TOKEN)
+        .json(&body("A first attempt"))
+        .await;
+    let first_attempt_took = started.elapsed();
+    first_attempt.assert_status(http::StatusCode::CONFLICT);
+    assert_eq!(first_attempt.json::<Value>()["code"], "generation_running");
+    assert!(
+        first_attempt_took < Duration::from_secs(1),
+        "{first_attempt_took:?}"
+    );
+
+    let started = std::time::Instant::now();
+    let marked = server
+        .post(SUBMIT)
+        .with_bearer_token(TEST_JWT_TOKEN)
+        .add_header(RESEND, "2")
+        .json(&body("A resend"))
+        .await;
+    let marked_took = started.elapsed();
+    marked.assert_status(http::StatusCode::CONFLICT);
+    assert_eq!(marked.json::<Value>()["code"], "generation_running");
+    assert!(
+        marked_took >= Duration::from_millis(1900),
+        "{marked_took:?}"
+    );
+
+    running.text().await.unwrap();
+    assert_eq!(message_count(&state).await, 4);
+    web_server.abort();
 }

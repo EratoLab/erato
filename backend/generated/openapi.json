@@ -3970,6 +3970,22 @@
       "post": {
         "tags": [],
         "operationId": "message_submit_sse",
+        "parameters": [
+          {
+            "name": "X-Erato-Resend",
+            "in": "header",
+            "description": "Set to the attempt number (1 or more) when the client sends this submit again because it could not tell whether an earlier attempt arrived. With a client_message_id, the stream announces a new chat only once the message is saved, and a held generation lease is answered only after a short wait for the earlier attempt to save the message.",
+            "required": false,
+            "schema": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "format": "int32",
+              "minimum": 0
+            }
+          }
+        ],
         "requestBody": {
           "content": {
             "application/json": {
@@ -4024,7 +4040,14 @@
             "description": "When an internal server error occurs"
           },
           "503": {
-            "description": "When the personal generation budget cannot be verified"
+            "description": "When the personal generation budget cannot be verified (plain text), or the answer to a repeated submit's message cannot be looked up (JSON, code = generation_lookup_unavailable)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GenerationLookupError"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -11791,6 +11814,23 @@
           "task_result"
         ]
       },
+      "GenerationLookupError": {
+        "type": "object",
+        "description": "Body of the `503` a repeated submit answers when it cannot tell whether\nthe answer to its message is still running. The message is saved; the\nclient may send the request again.",
+        "required": [
+          "code",
+          "message"
+        ],
+        "properties": {
+          "code": {
+            "type": "string",
+            "description": "Always `generation_lookup_unavailable`."
+          },
+          "message": {
+            "type": "string"
+          }
+        }
+      },
       "GenerationRunningError": {
         "type": "object",
         "description": "Body of the `409` a streaming route answers when the chat's generation\nlease is already held.\n\n`code` is what the client discriminates on: the same status is also used\nfor archived chats and for live delegated runs, which stay plain text.",
@@ -12537,7 +12577,7 @@
           "client_message_id": {
             "type": "string",
             "format": "uuid",
-            "description": "An id the client gives this message, new for every message it sends,\nso that sending the same request again after a network failure cannot\nsave the message twice. Kept on the saved message as its\n`client_message_id`.\n\nA request whose id a saved message of the caller already carries starts\nnothing: no budget check, no new chat, no answer. Its stream replays the\noriginal one: `chat_created` (when the request names neither\n`existing_chat_id` nor `previous_message_id`), `user_message_saved` for\nthe saved message, then the events of the answer to it while that is\nstill being generated, and `stream_end`. An id another user's message\ncarries is answered as an unknown chat.",
+            "description": "An id the client gives this message, new for every message it sends,\nso that sending the same request again after a network failure cannot\nsave the message twice. Kept on the saved message as its\n`client_message_id`.\n\nA request whose id a saved message of the caller already carries starts\nnothing: no budget check, no new chat, no answer. Its stream replays the\noriginal one: `chat_created` (when the request names neither\n`existing_chat_id` nor `previous_message_id`), `user_message_saved` for\nthe saved message, then the events of the answer to it while that is\nstill being generated, and `stream_end`. An id another user's message\ncarries is answered as an unknown chat.\n\nA client sending the request again marks it with the `X-Erato-Resend`\nheader; without it the request streams as one without an id does.",
             "example": "00000000-0000-0000-0000-000000000000"
           },
           "conversational_audio_back": {
