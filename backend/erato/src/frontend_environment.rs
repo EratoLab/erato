@@ -1411,8 +1411,10 @@ pub mod axum {
     use ::axum::body::{Body, Bytes};
 
     use crate::frontend_static_files::{
-        CompressibleResponse, IMMUTABLE_CACHE_CONTROL, ensure_vary_accept_encoding,
-        finish_encoded_response, names_build_metadata, prepare_file_request, resolve_bundle_file,
+        IMMUTABLE_CACHE_CONTROL, names_build_metadata, prepare_file_request, resolve_bundle_file,
+    };
+    use crate::http_compression::{
+        CompressibleResponse, compression_layer, ensure_vary_accept_encoding,
     };
     use crate::http_validators::matching_entity_tag;
     use ::axum::handler::HandlerWithoutStateExt;
@@ -1424,7 +1426,7 @@ pub mod axum {
     use std::convert::Infallible;
     use std::path::PathBuf;
     use std::sync::Arc;
-    use tower_http::compression::{CompressionBody, CompressionLayer};
+    use tower_http::compression::CompressionBody;
     use tower_http::services::{ServeDir, ServeFile};
 
     fn insert_content_security_policy(
@@ -1635,10 +1637,7 @@ pub mod axum {
     + Send
     + Sync
     + 'static {
-        tower::ServiceBuilder::new()
-            .map_response(finish_encoded_response)
-            .layer(CompressionLayer::new().compress_when(CompressibleResponse))
-            .service(serve_files_with_script.into_service())
+        compression_layer(CompressibleResponse).service(serve_files_with_script.into_service())
     }
 
     /// Static file handler that injects a script tag with environment variables into HTML files.

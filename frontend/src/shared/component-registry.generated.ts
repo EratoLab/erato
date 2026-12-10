@@ -116,6 +116,7 @@ export { Checkbox } from "@/components/ui/Controls/Checkbox";
 export type { CheckboxProps } from "@/components/ui/Controls/Checkbox";
 export { COLLAPSE_DURATION_MS } from "@/components/ui/Controls/Collapse";
 export { Collapse } from "@/components/ui/Controls/Collapse";
+export { DeferUntilOpened } from "@/components/ui/Controls/Collapse";
 export type { CollapseProps } from "@/components/ui/Controls/Collapse";
 export { Disclosure } from "@/components/ui/Controls/Disclosure";
 export { DisclosureButton } from "@/components/ui/Controls/Disclosure";
