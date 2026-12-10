@@ -6,9 +6,11 @@ import { isStartOver, isStartReportExpected } from "@/lib/startPhase";
  * What a host app's start cover (`startScreen`) waits for besides the frame:
  * the first screen's essentials. Each part of the page that needs one holds
  * the report while it is missing: the composer while the app's bar has not
- * answered, the chat list panel likewise, the profile, the models and the
- * tools a send uses, the assistant of an assistant's page, a reopened chat's
- * messages. Other data on its way does not hold it.
+ * answered, the chat list panel likewise, the top bar's buttons until the
+ * app draws them, the profile, the models and the tools a send uses, the
+ * assistant of an assistant's page, a reopened chat's messages and details,
+ * and where the shell keeps pages, the organization's start choice. Other
+ * data on its way does not hold it.
  *
  * Holds count only while a covering host waits for the report; in a browser
  * or the Office add-in they are never taken.

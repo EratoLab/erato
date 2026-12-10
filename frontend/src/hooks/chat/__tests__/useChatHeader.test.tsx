@@ -1,7 +1,10 @@
 import { skipToken } from "@tanstack/react-query";
 import { render, renderHook, screen } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
+
+import { resetStartHolds, startHolds } from "@/lib/startHolds";
+import { expectStartReport, resetStartPhase } from "@/lib/startPhase";
 
 import { useChatHeader } from "../useChatHeader";
 
@@ -151,6 +154,43 @@ describe("useChatHeader", () => {
     expect(screen.getByTestId("delegated-run-header")).toBeInTheDocument();
     expect(screen.getAllByTestId("archived-chat-notice")).toHaveLength(1);
     expect(screen.queryByRole("button", { name: "Unarchive" })).toBeNull();
+  });
+
+  it("holds a covering app's start while a reopened chat's details load", () => {
+    resetStartPhase();
+    expectStartReport();
+    onTestFinished(() => {
+      resetStartHolds();
+      resetStartPhase();
+    });
+    mockUseChatDetail.mockReturnValue({ data: undefined, isLoading: true });
+
+    const { rerender } = renderHook(() => useChatHeader("chat-1"));
+    expect(startHolds()).toEqual(["chat"]);
+
+    mockUseChatDetail.mockReturnValue({
+      data: delegatedRun({
+        id: "chat-1",
+        provenance_kind: undefined,
+        archived_at: "2026-08-19T10:00:00Z",
+      }),
+      isLoading: false,
+    });
+    rerender();
+    expect(startHolds()).toEqual([]);
+  });
+
+  it("holds no start for a new chat, or details that failed to load", () => {
+    resetStartPhase();
+    expectStartReport();
+    onTestFinished(() => {
+      resetStartHolds();
+      resetStartPhase();
+    });
+    mockUseChatDetail.mockReturnValue({ data: undefined, isLoading: false });
+    renderHook(() => useChatHeader(undefined));
+    renderHook(() => useChatHeader("chat-1"));
+    expect(startHolds()).toEqual([]);
   });
 
   it("does not fetch without a chat id", () => {
