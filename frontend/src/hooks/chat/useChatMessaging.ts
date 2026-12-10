@@ -26,6 +26,7 @@ import {
   useLayoutEffect,
   useMemo,
 } from "react";
+import { useLocation } from "react-router-dom";
 
 import { getIdToken } from "@/auth/tokenStore";
 import { parkedWaitsOnly } from "@/components/ui/Message/approvalItems";
@@ -109,6 +110,7 @@ import { useStableValue } from "@/utils/chat/stableValues";
 import { useValueStore } from "@/utils/chat/valueStore";
 import { createLogger } from "@/utils/debugLogger";
 import { FrontendRequestError } from "@/utils/errorReport";
+import { isGatewayAnswer, RESEND_HEADER } from "@/utils/sse/resendMarks";
 import { createSSEConnection, type SSEEvent } from "@/utils/sse/sseClient";
 
 import { seedDecisionParts, standingAnswerTargets } from "./approvalSeeding";
@@ -218,17 +220,6 @@ const isOpeningEvent = (event: SSEEvent): boolean => {
   } catch {
     return false;
   }
-};
-
-/**
- * A proxy's answer in place of our server's: a 502 or 504, or a 503 page.
- * Like a lost connection, it leaves open whether the message arrived.
- */
-const isGatewayAnswer = (error: unknown): boolean => {
-  if (!(error instanceof FrontendRequestError)) return false;
-  const status = error.response?.status;
-  if (status === 502 || status === 504) return true;
-  return status === 503 && (error.response?.body ?? "").trim().startsWith("<");
 };
 
 /**
@@ -554,6 +545,12 @@ export function useChatMessaging(
 
   // Add explicit navigation hook
   const explicitNav = useExplicitNavigation();
+  // Where the person is now, for a send that arrives long after it was made.
+  const { pathname } = useLocation();
+  const livePathRef = useRef(pathname);
+  useLayoutEffect(() => {
+    livePathRef.current = pathname;
+  }, [pathname]);
 
   useEffect(() => {
     const currentChatId = chatId; // Capture chatId for cleanup
@@ -1380,7 +1377,11 @@ export function useChatMessaging(
   const processStreamEvent = useCallback(
     (
       event: SSEEvent,
-      streamKeyRef?: { current: string; replays?: boolean },
+      streamKeyRef?: {
+        current: string;
+        replays?: boolean;
+        stillOnSendView?: () => boolean;
+      },
     ) => {
       try {
         const activeStreamKey = streamKeyRef?.current ?? streamKey;
@@ -1507,7 +1508,11 @@ export function useChatMessaging(
                 }
 
                 // Navigate as soon as chat is created, not after stream completion.
-                if (
+                if (streamKeyRef?.stillOnSendView?.() === false) {
+                  logger.log(
+                    "[DEBUG_REDIRECT] processStreamEvent: the person left the view this resent send was made from; not navigating.",
+                  );
+                } else if (
                   explicitNav.currentAssistantId &&
                   explicitNav.shouldNavigateFromAssistant(responseData.chat_id)
                 ) {
@@ -2426,13 +2431,23 @@ export function useChatMessaging(
       // A send that gave up put its text back in this composer. Sent again
       // unchanged, it keeps its id: had the server saved it after all, the
       // repeat replays that message instead of saving a second.
-      const sendFingerprint = JSON.stringify([content, inputFileIds ?? []]);
+      const sendFingerprint = JSON.stringify([
+        content,
+        inputFileIds ?? [],
+        modelId,
+        assistantId,
+        selectedFacetIds,
+        actionFacet,
+        mentionedAssistants,
+      ]);
       const unsent = unsentSendsRef.current[composeSessionId];
       delete unsentSendsRef.current[composeSessionId];
-      const clientMessageId =
-        unsent?.fingerprint === sendFingerprint
-          ? unsent.clientMessageId
-          : newClientMessageId();
+      const reusesClientMessageId = unsent?.fingerprint === sendFingerprint;
+      const clientMessageId = reusesClientMessageId
+        ? unsent.clientMessageId
+        : newClientMessageId();
+      // The route the send was made from: a late resend leads nowhere else.
+      const sentFromPath = livePathRef.current;
 
       // Create optimistic user message immediately on submit so UI updates
       // first. The tracked mentions ride along so the highlight shows before
@@ -2676,12 +2691,16 @@ export function useChatMessaging(
           `[DEBUG_STREAMING] sendMessage: Calling createSSEConnection. Current stream-keyed cleanup is ${getSSECleanupForKey(streamKey) ? "set" : "null"}.`,
         );
 
-        const connectionStreamKeyRef = { current: streamKey };
+        const connectionStreamKeyRef: {
+          current: string;
+          stillOnSendView?: () => boolean;
+        } = { current: streamKey };
         // Anything past the opening events means the answer started on this
         // connection; from then on resuming it, not sending again, recovers.
         let answerStartedHere = false;
         let stoppedWhileResending = false;
         let resendingUnderKey: string | null = null;
+        let heardAnything = false;
         const putTextBack = (key: string) => {
           unsentSendsRef.current[composeSessionId] = {
             fingerprint: sendFingerprint,
@@ -2712,6 +2731,12 @@ export function useChatMessaging(
                 }
                 return;
               }
+              // Arriving later than the send, a new chat leads to itself only
+              // while its person is still where they sent it from.
+              connectionStreamKeyRef.stillOnSendView = () =>
+                livePathRef.current === sentFromPath;
+              // Once something arrived, a Stop takes the usual way.
+              if (heardAnything) return;
               // Stop while it waits to go again: nothing more goes out, and
               // the text goes back to its composer with its id. The server
               // still hears the stop, in case an earlier try reached it.
@@ -2748,6 +2773,11 @@ export function useChatMessaging(
                 ),
           },
           onMessage: (sseEvent) => {
+            heardAnything = true;
+            if (resendingUnderKey !== null) {
+              delete stopResendByKeyRef.current[resendingUnderKey];
+              resendingUnderKey = null;
+            }
             if (!answerStartedHere)
               answerStartedHere = !isOpeningEvent(sseEvent);
             processStreamEvent(sseEvent, connectionStreamKeyRef);
@@ -2982,6 +3012,9 @@ export function useChatMessaging(
             [X_ERATO_PLATFORM_HEADER]: platform,
             ...getClientToolHeaders(),
             ...getAuthHeaders(),
+            // The same message again, after a send that gave up or was
+            // stopped while it waited: the server treats it as a resend.
+            ...(reusesClientMessageId ? { [RESEND_HEADER]: "1" } : {}),
           },
           body: JSON.stringify(requestBody),
         });

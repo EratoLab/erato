@@ -22,6 +22,7 @@ import {
 import { sendWhenOnline } from "@/lib/connectivity/sendWhenOnline";
 import { FrontendRequestError, sanitizeHeaders } from "@/utils/errorReport";
 
+import { isGatewayAnswer, RESEND_HEADER } from "./resendMarks";
 import { createLogger } from "../debugLogger";
 
 // SSE event interface
@@ -78,28 +79,10 @@ export interface SSEOptions {
 /** Tries in all for a request with `resend`, the first send included. */
 export const RESEND_MAX_ATTEMPTS = 5;
 
-/** Counts the resends of a request (1, 2, …); the first send has none. */
-export const RESEND_HEADER = "X-Erato-Resend";
-
 const logger = createLogger("NETWORK", "SSE_CLIENT");
 
 const isAbortError = (error: unknown) =>
   error instanceof Error && error.name === "AbortError";
-
-/**
- * A gateway's error page in place of the server's answer: the request may
- * never have reached the server, so it counts as no answer. Our server's own
- * 503 (plain text or JSON) is an answer.
- */
-const isGatewayAnswer = (error: unknown) => {
-  const response = error instanceof FrontendRequestError && error.response;
-  if (!response) return false;
-  const { status, body = "", headers } = response;
-  const isPage =
-    body.trim().startsWith("<") ||
-    (headers?.["content-type"] ?? "").includes("html");
-  return status === 502 || status === 504 || (status === 503 && isPage);
-};
 
 const gotNoAnswer = (error: unknown) =>
   isNetworkFailure(error) || isGatewayAnswer(error);
@@ -601,3 +584,5 @@ export function createSSEConnection(url: string, options: SSEOptions = {}) {
     }
   };
 }
+
+export { isGatewayAnswer, RESEND_HEADER } from "./resendMarks";

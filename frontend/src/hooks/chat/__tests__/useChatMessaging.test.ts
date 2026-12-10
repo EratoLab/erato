@@ -1,6 +1,6 @@
 import { renderHook, act, waitFor } from "@testing-library/react";
 import { createElement } from "react";
-import { MemoryRouter, useLocation } from "react-router-dom";
+import { MemoryRouter, useLocation, useNavigate } from "react-router-dom";
 import { vi, describe, it, expect, beforeEach, afterEach } from "vitest";
 
 import { setIdToken } from "@/auth/tokenStore";
@@ -6467,6 +6467,129 @@ describe("useChatMessaging", () => {
       expect(result.current.messageOrder).toHaveLength(0);
       expect(result.current.isPendingResponse).toBe(false);
     });
+
+    it("takes the usual Stop once something arrived over a resend", async () => {
+      const { result, startStreaming, sendSSEEvent } = setupChatMessagingTest();
+      await startStreaming("Answered over a resend");
+      await act(async () => {
+        submitOptions().resend?.onResending?.(true);
+      });
+      await sendSSEEvent({
+        message_type: "user_message_saved",
+        message_id: "user-real",
+        message: {
+          id: "user-real",
+          role: "user",
+          created_at: "2026-02-18T12:00:00.000Z",
+          updated_at: "2026-02-18T12:00:00.000Z",
+          content: [{ content_type: "text", text: "Answered over a resend" }],
+          input_files_ids: [],
+          is_message_in_active_thread: true,
+        },
+      });
+      await sendSSEEvent({
+        message_type: "assistant_message_started",
+        message_id: "assistant-live-id",
+      });
+      await act(async () => {
+        result.current.cancelMessage();
+      });
+      const store = useComposeSessionStore.getState();
+      expect(
+        store.takeRefusedDraft(store.resolveSessionId("chat1")),
+      ).toBeUndefined();
+      expect(result.current.isStreaming).toBe(true);
+    });
+
+    it("marks a message sent again after it gave up as a resend", async () => {
+      const { startStreaming } = setupChatMessagingTest(null);
+      await startStreaming("Lost in a tunnel");
+      const firstHeaders = (
+        submitOptions() as unknown as { headers: Record<string, string> }
+      ).headers;
+      await act(async () => {
+        submitOptions().onError(lostOnTheWay());
+      });
+      await startStreaming("Lost in a tunnel");
+      const againHeaders = (
+        submitOptions() as unknown as { headers: Record<string, string> }
+      ).headers;
+      expect(firstHeaders["X-Erato-Resend"]).toBeUndefined();
+      expect(againHeaders["X-Erato-Resend"]).toBe("1");
+    });
+
+    it("gets a new id when the model changed before sending again", async () => {
+      const { result } = setupChatMessagingTest(null);
+      await act(async () => {
+        await result.current.sendMessage("Same words", [], "model-a");
+      });
+      const firstId = sentId();
+      await act(async () => {
+        submitOptions().onError(lostOnTheWay());
+      });
+      await act(async () => {
+        await result.current.sendMessage("Same words", [], "model-b");
+      });
+      expect(sentId()).not.toBe(firstId);
+    });
+
+    it.each([
+      ["stays where the person went", "/chat/elsewhere", false],
+      ["leads to its chat while the person stayed", null, true],
+    ])(
+      "a new chat announced over a resend %s",
+      async (_name, moveTo, navigates) => {
+        let currentPathname = "";
+        let navigateTo: (path: string) => void = () => {};
+        const Probe = () => {
+          currentPathname = useLocation().pathname;
+          const navigate = useNavigate();
+          navigateTo = (path) => navigate(path);
+          return null;
+        };
+        const NewChatWrapper = ({ children }: { children: ReactNode }) =>
+          createElement(
+            MemoryRouter,
+            {
+              initialEntries: ["/chat/new"],
+              future: { v7_startTransition: true, v7_relativeSplatPath: true },
+            },
+            createElement(Probe),
+            children,
+          );
+        mockCreateSSEConnection.mockImplementation((url, callbacks) => {
+          if (!url.includes("/resumestream")) sseCallbacks = callbacks;
+          return vi.fn();
+        });
+        const { result } = renderHook(() => useChatMessaging(null), {
+          wrapper: NewChatWrapper,
+        });
+        await act(async () => {
+          await result.current.sendMessage("Sent in a tunnel");
+        });
+        await act(async () => {
+          submitOptions().resend?.onResending?.(true);
+        });
+        if (moveTo) {
+          await act(async () => {
+            navigateTo(moveTo);
+          });
+        }
+        await act(async () => {
+          sseCallbacks.onMessage?.({
+            data: JSON.stringify({
+              message_type: "chat_created",
+              chat_id: "chat-late-1",
+            }),
+            type: "message",
+          });
+        });
+        expect(useMessagingStore.getState().isInNavigationTransition).toBe(
+          navigates,
+        );
+        if (moveTo) expect(currentPathname).toBe(moveTo);
+      },
+    );
 
     it("puts its text back when a proxy page answered the last try", async () => {
       const { startStreaming } = setupChatMessagingTest(null);
