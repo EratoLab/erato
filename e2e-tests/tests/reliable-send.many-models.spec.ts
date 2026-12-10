@@ -409,6 +409,131 @@ test.describe("A send that gets no answer goes again by itself", () => {
   );
 
   test(
+    "Stop after the answer started unseen; sent again, it gets its answer and is saved once",
+    { tag: TAG_CI },
+    async ({ page }) => {
+      test.setTimeout(90000);
+      await openNewChat(page);
+      await textbox(page).fill(`fast ${marker("before-stop")}`);
+      await textbox(page).press("Enter");
+      await expect(page.getByTestId("message-assistant").last()).toContainText(
+        "Quick response!",
+        { timeout: 15000 },
+      );
+      const chatId = chatIdFromUrl(page);
+      const submits = watchSubmits(page);
+      const text = `long running 12 ${marker("stopped-started")}`;
+
+      // The first try reaches the server, which saves it and starts the
+      // answer; nothing of it reaches the page, and no later try gets
+      // through.
+      let tries = 0;
+      await page.route(SUBMIT, async (route: Route) => {
+        tries += 1;
+        if (tries === 1) {
+          await route.fetch({ timeout: 2500 }).catch(() => undefined);
+        }
+        await route.abort("connectionreset");
+      });
+      await textbox(page).fill(text);
+      await textbox(page).press("Enter");
+      await expect
+        .poll(() => submits.length, { timeout: 15000 })
+        .toBeGreaterThan(1);
+
+      await page.getByTestId("chat-input-stop-generation").click();
+      await expect(textbox(page)).toHaveValue(text);
+      await page.unroute(SUBMIT);
+      // The Stop reached the server and ended the answer there.
+      await expect
+        .poll(
+          async () => {
+            const response = await page.request.get(
+              "/api/v1beta/me/generating",
+            );
+            const { chats } = (await response.json()) as {
+              chats: { chat_id: string; state: string }[];
+            };
+            return chats.some(
+              (chat) => chat.chat_id === chatId && chat.state === "running",
+            );
+          },
+          { timeout: 15000 },
+        )
+        .toBe(false);
+
+      // Sent again unchanged: the same message, now answered.
+      await textbox(page).press("Enter");
+      await expect(page.getByTestId("message-assistant").last()).toContainText(
+        "Complete!",
+        { timeout: 45000 },
+      );
+      const last = submits.at(-1);
+      expect(last?.clientMessageId).toBe(submits[0].clientMessageId);
+      expect(last?.resend).toBe("1");
+      await expectOneBubble(page, text);
+      await expectSavedOnce(page, chatId, text);
+    },
+  );
+
+  test(
+    "text typed while a send waited goes after it; the returned send is saved once",
+    { tag: TAG_CI },
+    async ({ page }) => {
+      test.setTimeout(60000);
+      await openNewChat(page);
+      await textbox(page).fill(`fast ${marker("before-typing")}`);
+      await textbox(page).press("Enter");
+      await expect(page.getByTestId("message-assistant").last()).toContainText(
+        "Quick response!",
+        { timeout: 15000 },
+      );
+      const chatId = chatIdFromUrl(page);
+      const submits = watchSubmits(page);
+      const text = `fast ${marker("returned")}`;
+      const typed = `fast ${marker("typed")}`;
+
+      // The first try is saved on the server, its answer lost; every later
+      // try is lost before the server, so the send gives up.
+      let tries = 0;
+      await page.route(SUBMIT, async (route: Route) => {
+        tries += 1;
+        if (tries === 1) {
+          await route.fetch().catch(() => undefined);
+        }
+        await route.abort("connectionreset");
+      });
+      await textbox(page).fill(text);
+      await textbox(page).press("Enter");
+      await expect(textbox(page)).toHaveValue("");
+      // Typed while it waits; the give-up puts the send back in front.
+      await textbox(page).fill(typed);
+      await expect(textbox(page)).toHaveValue(`${text}\n${typed}`, {
+        timeout: 40000,
+      });
+      await page.unroute(SUBMIT);
+
+      // Sent: the returned text goes again as itself, with its id; the typed
+      // text stays in the composer, to go next.
+      const triesBefore = submits.length;
+      await textbox(page).press("Enter");
+      await expect(textbox(page)).toHaveValue(typed);
+      await expect.poll(() => submits.length).toBe(triesBefore + 1);
+      expect(submits.at(-1)?.clientMessageId).toBe(submits[0].clientMessageId);
+      expect(submits.at(-1)?.resend).toBe("1");
+      await expectOneBubble(page, text);
+      await expectSavedOnce(page, chatId, text);
+
+      await chatIsReadyToChat(page, { expectAssistantResponse: true });
+      await textbox(page).press("Enter");
+      await expect(
+        page.getByTestId("message-user").filter({ hasText: typed }),
+      ).toHaveCount(1, { timeout: 30000 });
+      await expectSavedOnce(page, chatId, typed);
+    },
+  );
+
+  test(
     "a send that never gets through gives its text back after five tries",
     { tag: TAG_CI },
     async ({ page }) => {
