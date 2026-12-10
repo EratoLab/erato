@@ -1850,13 +1850,16 @@ pub struct MessageSubmitRequest {
     /// save the message twice. Kept on the saved message as its
     /// `client_message_id`.
     ///
-    /// A request whose id a saved message of the caller already carries starts
-    /// nothing: no budget check, no new chat, no answer. Its stream replays the
-    /// original one: `chat_created` (when the request names neither
-    /// `existing_chat_id` nor `previous_message_id`), `user_message_saved` for
-    /// the saved message, then the events of the answer to it while that is
-    /// still being generated, and `stream_end`. An id another user's message
-    /// carries is answered as an unknown chat.
+    /// A request whose id a saved message of the caller already carries saves
+    /// nothing and opens no new chat. Its stream replays the original one:
+    /// `chat_created` (when the request names neither `existing_chat_id` nor
+    /// `previous_message_id`), `user_message_saved` for the saved message,
+    /// then the events of the answer to it while that is still being
+    /// generated, and `stream_end`. Only when nothing generates on its chat
+    /// and the message has no answer, or its answer was stopped, does the
+    /// request start the answer, under the checks a new message meets
+    /// (budget, generation lease); refused, it replays as above. An id another
+    /// user's message carries is answered as an unknown chat.
     ///
     /// A client sending the request again marks it with the `X-Erato-Resend`
     /// header; without it the request streams as one without an id does.
@@ -19117,7 +19120,7 @@ async fn find_turn_generation(
 
 /// The stream of a repeated submit: its opening, then the answer to the
 /// message while that is still being generated, else just `stream_end`. It
-/// starts nothing, even when the message has no answer.
+/// starts nothing: [`start_answer_to_repeat`] does, before this is reached.
 async fn repeated_submit_events(
     app_state: &AppState,
     headers: &HeaderMap,
@@ -19242,6 +19245,48 @@ mod repeated_submit_tests {
             match_generation_turn(&[], Some(Uuid::new_v4()), row.id),
             TurnMatch::Other
         );
+    }
+
+    fn answer_to(message: &messages::Model, was_aborted: Option<bool>) -> messages::Model {
+        let mut row = user_row(message.chat_id, None);
+        row.raw_message = json!({"role": "assistant", "content": []});
+        row.previous_message_id = Some(message.id);
+        row.generation_metadata = was_aborted.map(|aborted| json!({"was_aborted": aborted}));
+        row
+    }
+
+    #[test]
+    fn a_message_at_the_end_of_its_thread_or_with_a_stopped_answer_lacks_one() {
+        let message = user_row(Uuid::new_v4(), Some(Uuid::new_v4()));
+        assert!(thread_leaves_unanswered(&message, &message));
+        assert!(thread_leaves_unanswered(
+            &answer_to(&message, Some(true)),
+            &message
+        ));
+    }
+
+    #[test]
+    fn a_finished_answer_or_a_thread_gone_further_leaves_none_missing() {
+        let message = user_row(Uuid::new_v4(), Some(Uuid::new_v4()));
+        assert!(!thread_leaves_unanswered(
+            &answer_to(&message, None),
+            &message
+        ));
+        assert!(!thread_leaves_unanswered(
+            &answer_to(&message, Some(false)),
+            &message
+        ));
+        // A stopped answer to a later message.
+        let later = user_row(message.chat_id, None);
+        assert!(!thread_leaves_unanswered(
+            &answer_to(&later, Some(true)),
+            &message
+        ));
+        // A user row below the message is not an answer.
+        let mut below = user_row(message.chat_id, None);
+        below.previous_message_id = Some(message.id);
+        below.generation_metadata = Some(json!({"was_aborted": true}));
+        assert!(!thread_leaves_unanswered(&below, &message));
     }
 
     #[test]
@@ -19398,6 +19443,171 @@ async fn discard_chat_of_lost_save(app_state: &AppState, chat_id: Uuid, client_m
     }
 }
 
+/// Whether a chat's active thread, ending at `tip`, leaves `message` without
+/// an answer: the thread ends at the message itself, or at an answer to it
+/// that was stopped.
+fn thread_leaves_unanswered(tip: &messages::Model, message: &messages::Model) -> bool {
+    if tip.id == message.id {
+        return true;
+    }
+    // A stopped answer to it.
+    tip.previous_message_id == Some(message.id)
+        && tip.raw_message.get("role").and_then(JsonValue::as_str) == Some("assistant")
+        && tip
+            .generation_metadata
+            .as_ref()
+            .and_then(|metadata| {
+                serde_json::from_value::<GenerationMetadata>(metadata.clone()).ok()
+            })
+            .and_then(|metadata| metadata.was_aborted)
+            == Some(true)
+}
+
+/// Whether `message` is left without an answer on its chat's active thread.
+async fn message_lacks_answer(
+    app_state: &AppState,
+    message: &messages::Model,
+) -> Result<bool, Report> {
+    Ok(
+        crate::models::message::get_active_thread_tip(&app_state.db, &message.chat_id)
+            .await?
+            .is_some_and(|tip| thread_leaves_unanswered(&tip, message)),
+    )
+}
+
+/// Whether a repeated submit's message was left without an answer and
+/// nothing generates on its chat: a Stop reached the server while the client
+/// could not tell its send arrived, so the person never saw an answer, and
+/// sending the message again asks for one. A failed lookup counts as no.
+async fn repeat_lacks_answer(app_state: &AppState, message: &messages::Model) -> bool {
+    let lookup = async {
+        if RunningGeneration::find(app_state, message.chat_id)
+            .await?
+            .is_some()
+        {
+            return Ok(false);
+        }
+        message_lacks_answer(app_state, message).await
+    };
+    lookup.await.unwrap_or_else(|error: Report| {
+        tracing::warn!(%error, "Could not tell whether a re-sent message has an answer");
+        false
+    })
+}
+
+/// Start the answer to a repeated submit's message that was left without
+/// one. The checks that guard a new turn apply; the stream opens as the
+/// repeated submit's did, then carries the answer.
+async fn start_answer_to_repeat(
+    app_state: &AppState,
+    policy: &PolicyEngine,
+    me_user: &MeProfile,
+    generation_request_context: GenerationRequestContext,
+    request: &MessageSubmitRequest,
+    repeat: &RepeatedSubmit,
+) -> Result<StartedGeneration, StreamRouteError> {
+    let platform = generation_request_context
+        .platform
+        .as_deref()
+        .unwrap_or(DEFAULT_ERATO_PLATFORM);
+    validate_action_facet(&app_state.config, request.action_facet.as_ref(), platform)?;
+    admit_generation(app_state, &me_user.id).await?;
+
+    let chat = chats::Entity::find_by_id(repeat.message.chat_id)
+        .one(&app_state.db)
+        .await
+        .ok()
+        .flatten()
+        .ok_or((
+            axum::http::StatusCode::NOT_FOUND,
+            "Chat not found".to_string(),
+        ))?;
+    reject_if_archived(&chat)?;
+    let chat = accept_user_write_into_delegated_run(app_state, &chat).await?;
+    let chat_is_delegated = crate::models::chat::chat_is_delegated_run(&chat);
+    crate::services::delegation::resolve_discovery(
+        &app_state.config.delegation,
+        chat_is_delegated,
+        request.allow_assistant_discovery,
+        false,
+    )?;
+    let delegation_targets = crate::services::delegation::validate_mentioned_assistants(
+        app_state,
+        policy,
+        &me_user.to_subject(),
+        request.mentioned_assistant_ids.as_deref(),
+        chat.assistant_id,
+        chat_is_delegated,
+    )
+    .await?;
+
+    let chat_id = chat.id;
+    let (broadcast_rx, task) =
+        acquire_user_generation_lease(app_state, chat_id, Uuid::new_v4()).await?;
+    let client_stream_guard = task.client_stream_guard();
+
+    let app_state_bg = app_state.clone();
+    let policy_bg = policy.clone();
+    let me_user_bg = me_user.clone();
+    let task_bg = Arc::clone(&task);
+    let request_bg = request.clone();
+    let repeat_bg = RepeatedSubmit {
+        message: repeat.message.clone(),
+        announce_chat_created: repeat.announce_chat_created,
+    };
+    tokio::spawn(
+        async move {
+            let result = with_generation_task_lifecycle(
+                &app_state_bg.background_tasks,
+                &task_bg,
+                chat_id,
+                async {
+                    for event in repeated_submit_opening(&app_state_bg, &repeat_bg).await? {
+                        task_bg.send_event(event).await.map_err(Report::msg)?;
+                    }
+                    // Another repeat may have answered it before this one
+                    // took the lease.
+                    if !message_lacks_answer(&app_state_bg, &repeat_bg.message).await? {
+                        return Ok(());
+                    }
+                    run_generation_after_user_message(
+                        &task_bg,
+                        &app_state_bg,
+                        &policy_bg,
+                        &me_user_bg,
+                        &request_bg,
+                        generation_request_context,
+                        &chat,
+                        false,
+                        delegation_targets,
+                        &repeat_bg.message,
+                        GenerationOrigin::UserTurn,
+                    )
+                    .await
+                },
+            )
+            .await;
+            let outcome = task_bg.derive_outcome(result.is_err());
+            settle_tail_deliveries(
+                &app_state_bg,
+                &policy_bg,
+                &me_user_bg,
+                chat_id,
+                &task_bg,
+                outcome,
+            )
+            .await;
+        }
+        .in_current_span(),
+    );
+
+    Ok(StartedGeneration {
+        chat_id,
+        events: broadcast_rx,
+        client_stream_guard,
+    })
+}
+
 /// Validate a submit, take the chat's generation lease and spawn the
 /// generation. Shared by the SSE route and in-process surfaces (Teams bot),
 /// which never name a `client_message_id` and so never repeat a submit.
@@ -19437,7 +19647,28 @@ pub(crate) async fn start_or_repeat_message_submit(
 ) -> Result<SubmitStart, StreamRouteError> {
     // A repeat is answered before anything else: it asks for nothing new, so
     // no check that guards a new turn (budget, lease, validation) applies.
+    // Only a message left without an answer gets one, under those checks.
     if let Some(repeat) = find_repeated_submit(app_state, policy, me_user, &request).await? {
+        if repeat_lacks_answer(app_state, &repeat.message).await {
+            match start_answer_to_repeat(
+                app_state,
+                policy,
+                me_user,
+                generation_request_context,
+                &request,
+                &repeat,
+            )
+            .await
+            {
+                Ok(started) => return Ok(SubmitStart::Started(started)),
+                // Refused (budget, a held lease, an archived chat): the
+                // repeat replays the message, as it would have anyway.
+                Err(_) => tracing::info!(
+                    message_id = %repeat.message.id,
+                    "A repeat could not start the answer its message lacks; replaying it"
+                ),
+            }
+        }
         return Ok(SubmitStart::Repeated(Box::new(repeat)));
     }
 

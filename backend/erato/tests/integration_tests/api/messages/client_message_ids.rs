@@ -4,7 +4,7 @@
 
 use super::*;
 use crate::test_utils::MockLlmConfig;
-use erato::config::BudgetModelRate;
+use erato::config::{AppConfig, BudgetModelRate};
 use erato::state::AppState;
 use sea_orm::{PaginatorTrait, TransactionTrait};
 use std::time::Duration;
@@ -293,8 +293,10 @@ async fn a_repeat_is_not_refused_by_the_budget(pool: Pool<Postgres>) {
     let body = json!({"user_message": "Hello", "client_message_id": client_message_id});
     submit(&app_server(state.clone()), body.clone()).await;
 
-    // The same database, now with the user's budget spent.
-    let mut config = state.config.clone();
+    // The same database, now with the user's budget spent. Cloned through
+    // AppConfig so it reads the same whether the state holds the config
+    // itself or a shared handle that derefs to it.
+    let mut config = AppConfig::clone(&state.config);
     config.budget.enabled = true;
     config.budget.enforce_limit = true;
     config.budget.budget_period_days = 30;
@@ -694,5 +696,159 @@ async fn a_held_lease_refuses_a_first_attempt_at_once_and_a_resend_after_a_wait(
 
     running.text().await.unwrap();
     assert_eq!(message_count(&state).await, 4);
+    web_server.abort();
+}
+
+/// The answer to the message `client_message_id` names, as the chat's active
+/// thread ends with it.
+async fn active_answer(state: &AppState, client_message_id: Uuid) -> Option<Value> {
+    let message =
+        erato::models::message::find_message_by_client_message_id(&state.db, client_message_id)
+            .await
+            .unwrap()
+            .unwrap();
+    let tip = erato::models::message::get_active_thread_tip(&state.db, &message.chat_id)
+        .await
+        .unwrap()
+        .unwrap();
+    (tip.previous_message_id == Some(message.id)).then(|| {
+        json!({
+            "id": tip.id,
+            "was_aborted": tip
+                .generation_metadata
+                .as_ref()
+                .and_then(|metadata| metadata.get("was_aborted"))
+                .cloned()
+                .unwrap_or(Value::Null),
+        })
+    })
+}
+
+/// Sends `body` on a real connection, stops its answer once it has started,
+/// and reads that stream to its end: a Stop that reached the server while the
+/// client could not tell its send arrived. Returns the chat's id.
+async fn send_and_stop(
+    state: &AppState,
+    base_url: &str,
+    body: &Value,
+    client_message_id: Uuid,
+) -> Uuid {
+    let client = reqwest::Client::new();
+    let original = client
+        .post(format!("{base_url}{SUBMIT}"))
+        .bearer_auth(TEST_JWT_TOKEN)
+        .json(body)
+        .send()
+        .await
+        .unwrap()
+        .error_for_status()
+        .unwrap();
+    wait_until("the answer starts", || async {
+        messages_with_client_id(state, client_message_id).await == 1
+            && active_answer(state, client_message_id).await.is_some()
+    })
+    .await;
+    let chat_id =
+        erato::models::message::find_message_by_client_message_id(&state.db, client_message_id)
+            .await
+            .unwrap()
+            .unwrap()
+            .chat_id;
+    client
+        .post(format!("{base_url}/api/v1beta/me/messages/abortstream"))
+        .bearer_auth(TEST_JWT_TOKEN)
+        .json(&json!({ "chat_id": chat_id }))
+        .send()
+        .await
+        .unwrap()
+        .error_for_status()
+        .unwrap();
+    original.text().await.unwrap();
+    wait_until("the stopped answer is settled", || async {
+        active_answer(state, client_message_id)
+            .await
+            .is_some_and(|answer| answer["was_aborted"] == json!(true))
+    })
+    .await;
+    chat_id
+}
+
+async fn slow_answers(pool: Pool<Postgres>) -> (AppState, MockServer) {
+    state_with_llm(
+        pool,
+        Some(MockLlmConfig {
+            chunks: (0..8).map(|i| format!("part{i} ")).collect(),
+            delay_ms: 150,
+            ..Default::default()
+        }),
+    )
+    .await
+}
+
+#[sqlx::test(migrator = "crate::MIGRATOR")]
+async fn a_repeat_of_a_message_whose_answer_was_stopped_starts_its_answer(pool: Pool<Postgres>) {
+    let (state, _llm) = slow_answers(pool).await;
+    let server = app_server(state.clone());
+    let first = submit(&server, json!({"user_message": "Hello"})).await;
+    let assistant_id = of_type(&first, "assistant_message_completed")[0]["message_id"].clone();
+    let (base_url, web_server) = serve(&state).await;
+
+    let client_message_id = Uuid::new_v4();
+    let body = json!({
+        "user_message": "And then?",
+        "previous_message_id": assistant_id,
+        "client_message_id": client_message_id,
+    });
+    send_and_stop(&state, &base_url, &body, client_message_id).await;
+    let stopped = active_answer(&state, client_message_id).await.unwrap();
+
+    // Sent again unchanged: the same message, now with an answer.
+    let repeat = resend(&server, body.clone()).await;
+    let repeat_types = types(&repeat);
+    assert_eq!(repeat_types[0], "user_message_saved", "{repeat_types:?}");
+    assert!(!repeat_types.contains(&"chat_created"));
+    assert_eq!(of_type(&repeat, "assistant_message_started").len(), 1);
+    assert_eq!(of_type(&repeat, "assistant_message_completed").len(), 1);
+    assert_eq!(repeat_types.last(), Some(&"stream_end"));
+
+    assert_eq!(messages_with_client_id(&state, client_message_id).await, 1);
+    let answer = active_answer(&state, client_message_id).await.unwrap();
+    assert_ne!(answer["id"], stopped["id"]);
+    assert_eq!(answer["was_aborted"], Value::Null);
+    assert_eq!(
+        of_type(&repeat, "assistant_message_completed")[0]["message_id"],
+        answer["id"]
+    );
+    assert_eq!(chat_count(&state).await, 1);
+
+    // Answered, a further repeat only replays it.
+    let replay = resend(&server, body).await;
+    assert_eq!(types(&replay), ["user_message_saved", "stream_end"]);
+    web_server.abort();
+}
+
+#[sqlx::test(migrator = "crate::MIGRATOR")]
+async fn a_repeat_opening_a_new_chat_whose_answer_was_stopped_answers_in_that_chat(
+    pool: Pool<Postgres>,
+) {
+    let (state, _llm) = slow_answers(pool).await;
+    let server = app_server(state.clone());
+    let (base_url, web_server) = serve(&state).await;
+    let client_message_id = Uuid::new_v4();
+    let body = json!({"user_message": "Hello", "client_message_id": client_message_id});
+    let chat_id = send_and_stop(&state, &base_url, &body, client_message_id).await;
+
+    let repeat = resend(&server, body).await;
+    assert_eq!(
+        &types(&repeat)[..2],
+        ["chat_created", "user_message_saved"],
+        "{repeat:?}"
+    );
+    assert_eq!(repeat[0]["chat_id"], json!(chat_id));
+    assert_eq!(of_type(&repeat, "assistant_message_completed").len(), 1);
+    assert_eq!(chat_count(&state).await, 1);
+    assert_eq!(messages_with_client_id(&state, client_message_id).await, 1);
+    let answer = active_answer(&state, client_message_id).await.unwrap();
+    assert_eq!(answer["was_aborted"], Value::Null);
     web_server.abort();
 }
