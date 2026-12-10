@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { setAuthRecoveryHandler } from "@/auth/authRecovery";
+import { setAuthRecoveryHandler, SignedOutError } from "@/auth/authRecovery";
 import { setIdToken } from "@/auth/tokenStore";
 import {
   connectivity,
@@ -488,7 +488,10 @@ describe("sseClient network failures", () => {
 });
 
 describe("sseClient resend", () => {
+  let signedIn = true;
+
   afterEach(() => {
+    signedIn = true;
     vi.useRealTimers();
     vi.restoreAllMocks();
     vi.unstubAllGlobals();
@@ -542,20 +545,25 @@ describe("sseClient resend", () => {
       setStatus("offline"),
     );
     vi.spyOn(connectivity, "reportNetworkSuccess").mockImplementation(() => {});
-    return { comeBack: () => setStatus("online") };
+    return {
+      comeBack: () => setStatus("online"),
+      goOffline: () => setStatus("offline"),
+    };
   };
 
   type Answer = (init: RequestInit) => Promise<unknown>;
 
   // Answers each send of the stream request in turn; the sign-in check
-  // before a resend finds the session still valid.
+  // before a resend finds the session valid unless `signedIn` is false.
   const answerSends = (...answers: Answer[]) => {
     const sends: RequestInit[] = [];
     vi.stubGlobal(
       "fetch",
       vi.fn((url: string, init: RequestInit) => {
         if (url === "/api/v1beta/me/profile") {
-          return Promise.resolve(new Response("{}", { status: 200 }));
+          return Promise.resolve(
+            new Response("{}", { status: signedIn ? 200 : 401 }),
+          );
         }
         sends.push(init);
         const answer = answers.shift();
@@ -649,6 +657,100 @@ describe("sseClient resend", () => {
     expect(sse.onError).toHaveBeenCalledTimes(1);
     expect(isNetworkFailure(sse.onError.mock.calls[0][0])).toBe(true);
     expect(sse.onClose).not.toHaveBeenCalled();
+  });
+
+  it("sends the first time at once, even while the monitor thinks the server is down", async () => {
+    vi.useFakeTimers();
+    fakeNetwork().goOffline();
+    const sends = answerSends(streamOf("data: one\n\n"));
+
+    const sse = connect();
+    expect(sends).toHaveLength(1);
+
+    await vi.advanceTimersByTimeAsync(0);
+    expect(sse.received()).toEqual(["one"]);
+    expect(sse.waiting).toEqual([]);
+    expect(sse.onError).not.toHaveBeenCalled();
+    expect(sse.onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it("gives up with the first send's own error when no resend got out", async () => {
+    vi.useFakeTimers();
+    fakeNetwork().goOffline();
+    const sends = answerSends(noAnswer, streamOf("data: one\n\n"));
+
+    const sse = connect();
+    await vi.advanceTimersByTimeAsync(NETWORK_WAIT_MS);
+
+    expect(sends).toHaveLength(1);
+    expect(sse.waiting).toEqual([true, false]);
+    expect(sse.onError).toHaveBeenCalledTimes(1);
+    const error = sse.onError.mock.calls[0][0] as FrontendRequestError;
+    expect(error).toBeInstanceOf(FrontendRequestError);
+    expect(error.message).toBe("Failed to fetch");
+    expect(error.request.body).toBe(BODY);
+    expect(isNetworkFailure(error)).toBe(true);
+  });
+
+  it("does not send again once the session has ended", async () => {
+    vi.useFakeTimers();
+    const network = fakeNetwork();
+    const sends = answerSends(noAnswer, streamOf("data: one\n\n"));
+    signedIn = false;
+
+    const sse = connect();
+    await vi.advanceTimersByTimeAsync(0);
+    network.comeBack();
+    await vi.advanceTimersByTimeAsync(NETWORK_WAIT_MS);
+
+    expect(sends).toHaveLength(1);
+    expect(sse.onError).toHaveBeenCalledTimes(1);
+    expect(sse.onError.mock.calls[0][0]).toBeInstanceOf(SignedOutError);
+  });
+
+  it.each(["onMessage", "onOpen"] as const)(
+    "hands a throw from the caller's %s to onError once, without sending again",
+    async (handler) => {
+      vi.useFakeTimers();
+      fakeNetwork();
+      const sends = answerSends(
+        streamOf("data: one\n\n"),
+        streamOf("data: one\n\n"),
+      );
+      const mayResend = vi.fn(() => true);
+
+      const sse = connect({ mayResend });
+      sse[handler].mockImplementation(() => {
+        throw new Error("handler bug");
+      });
+      await vi.advanceTimersByTimeAsync(NETWORK_WAIT_MS);
+
+      expect(sends).toHaveLength(1);
+      expect(mayResend).not.toHaveBeenCalled();
+      expect(connectivity.reportNetworkFailure).not.toHaveBeenCalled();
+      expect(sse.onError).toHaveBeenCalledTimes(1);
+      const error = sse.onError.mock.calls[0][0] as FrontendRequestError;
+      expect(error.message).toBe("handler bug");
+      expect(isNetworkFailure(error)).toBe(false);
+    },
+  );
+
+  it("without the option, reports a throw from the caller's onMessage as before", async () => {
+    vi.useFakeTimers();
+    fakeNetwork();
+    answerSends(streamOf("data: one\n\n"));
+
+    const sse = connect(false);
+    sse.onMessage.mockImplementation(() => {
+      throw new Error("handler bug");
+    });
+    await vi.advanceTimersByTimeAsync(0);
+
+    expect(sse.onError).toHaveBeenCalledTimes(1);
+    const error = sse.onError.mock.calls[0][0] as FrontendRequestError;
+    expect(error.message).toBe("handler bug");
+    expect(isNetworkFailure(error)).toBe(true);
+    expect(connectivity.reportNetworkFailure).toHaveBeenCalledTimes(1);
   });
 
   it("waits for the network after a send got no answer, then sends the same request again", async () => {

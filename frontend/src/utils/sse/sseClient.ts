@@ -8,9 +8,14 @@
  */
 
 import { mergeApiAuthHeaders } from "@/auth/apiRequestAuth";
-import { fetchWithAuthRecovery } from "@/auth/authRecovery";
+import {
+  fetchWithAuthRecovery,
+  isStillSignedIn,
+  SignedOutError,
+} from "@/auth/authRecovery";
 import {
   connectivity,
+  isNetworkFailure,
   markNetworkFailure,
   markStalledStream,
 } from "@/lib/connectivity/connectivity";
@@ -79,24 +84,17 @@ const isJson = (text: string) => {
 
 /**
  * A gateway's error page in place of the server's answer: the request may
- * never have reached the server, so it is sent again like a network failure,
- * and reported as itself if that does not help.
+ * never have reached the server, so it counts as no answer.
  */
-class GatewayAnswer extends Error {
-  constructor(readonly answer: FrontendRequestError) {
-    super(answer.message);
-    markNetworkFailure(this);
-  }
-}
-
-const asGatewayAnswer = (error: unknown) => {
+const isGatewayAnswer = (error: unknown) => {
   const response = error instanceof FrontendRequestError && error.response;
-  if (!response) return error;
+  if (!response) return false;
   const { status, body = "" } = response;
-  const fromGateway =
-    status === 502 || status === 504 || (status === 503 && !isJson(body));
-  return fromGateway ? new GatewayAnswer(error) : error;
+  return status === 502 || status === 504 || (status === 503 && !isJson(body));
 };
+
+const gotNoAnswer = (error: unknown) =>
+  isNetworkFailure(error) || isGatewayAnswer(error);
 
 const getResponseContext = (response: Response, body?: string) => ({
   status: response.status,
@@ -136,13 +134,25 @@ export function createSSEConnection(url: string, options: SSEOptions = {}) {
   let abortController: AbortController | null = null;
   let isConnected = false;
   let isClosed = false;
+  // Set when the caller's own handler threw: its bug, not a lost connection.
+  let callerThrew = false;
+  // Read through a call, like isStalled.
+  const didCallerThrow = () => callerThrew;
+  const callCaller = (handler: () => void) => {
+    try {
+      handler();
+    } catch (error) {
+      callerThrew = true;
+      throw error;
+    }
+  };
 
   const closeOnce = () => {
     if (isClosed) {
       return;
     }
     isClosed = true;
-    onClose?.();
+    callCaller(() => onClose?.());
   };
 
   // For GET requests, use the native EventSource
@@ -260,7 +270,7 @@ export function createSSEConnection(url: string, options: SSEOptions = {}) {
     try {
       logger.log("Stream connected, starting to read using async generator");
       isConnected = true;
-      onOpen?.();
+      callCaller(() => onOpen?.());
       armIdleTimer();
 
       for await (const value of streamAsyncIterator(reader)) {
@@ -319,7 +329,7 @@ export function createSSEConnection(url: string, options: SSEOptions = {}) {
 
           // Only invoke callback if we have valid data
           if (eventData.data && eventData.data.trim() !== "") {
-            onMessage?.(eventData);
+            callCaller(() => onMessage?.(eventData));
           } else {
             logger.log("Skipping event with empty data");
           }
@@ -360,6 +370,7 @@ export function createSSEConnection(url: string, options: SSEOptions = {}) {
     const current = new AbortController();
     attempt = current;
     stalled = false;
+    callerThrew = false;
     const attemptSignal = current.signal;
     const endAttempt = () => current.abort(signal.reason);
     signal.addEventListener("abort", endAttempt, { once: true });
@@ -472,7 +483,12 @@ export function createSSEConnection(url: string, options: SSEOptions = {}) {
             );
       // Our own FrontendRequestErrors carry an HTTP response; anything else
       // means the connection itself failed, before or during the stream.
-      if (!(cause instanceof FrontendRequestError)) {
+      // With `resend`, a throw from the caller's handler is not that: it
+      // must not be sent again. (Without it, it is reported as before.)
+      if (
+        !(cause instanceof FrontendRequestError) &&
+        !(resend && didCallerThrow())
+      ) {
         if (isStalled()) {
           markStalledStream(error);
         } else {
@@ -488,30 +504,63 @@ export function createSSEConnection(url: string, options: SSEOptions = {}) {
     }
   };
 
+  // The first send goes out at once, as without `resend`; only a send that
+  // got no answer waits for the server before the request goes out again.
+  // Rejects with the last send's error, or SignedOutError.
+  const sendWithResend = async ({
+    mayResend,
+    onWaitingForNetwork,
+  }: NonNullable<SSEOptions["resend"]>) => {
+    let lastError: unknown;
+    try {
+      await sendOnce();
+      return;
+    } catch (error) {
+      if (signal.aborted || !gotNoAnswer(error) || !mayResend()) throw error;
+      lastError = error;
+    }
+    let firstResend = true;
+    const resendOnce = async () => {
+      // sendWhenOnline checks the sign-in before its own resends only.
+      if (firstResend) {
+        firstResend = false;
+        if (!(await isStillSignedIn())) throw new SignedOutError();
+      }
+      try {
+        await sendOnce();
+      } catch (error) {
+        lastError = error;
+        // sendWhenOnline sends again after a network failure only.
+        throw isGatewayAnswer(error)
+          ? markNetworkFailure(new Error("Gateway answered"))
+          : error;
+      }
+    };
+    try {
+      await sendWhenOnline(resendOnce, {
+        signal,
+        onWaitingForNetwork,
+        mayResend,
+        maxAttempts: RESEND_MAX_ATTEMPTS - 1,
+      });
+    } catch (error) {
+      // An abort is the caller's; it is handled below.
+      if (error instanceof SignedOutError) throw error;
+      throw lastError;
+    }
+  };
+
   // Execute the fetch request
   void (async () => {
     try {
-      await (resend
-        ? sendWhenOnline(
-            () =>
-              sendOnce().catch((error: unknown) => {
-                throw asGatewayAnswer(error);
-              }),
-            {
-              signal,
-              onWaitingForNetwork: resend.onWaitingForNetwork,
-              mayResend: () => resend.mayResend(),
-              maxAttempts: RESEND_MAX_ATTEMPTS,
-            },
-          )
-        : sendOnce());
+      await (resend ? sendWithResend(resend) : sendOnce());
     } catch (err) {
       if (resend && signal.aborted) {
         logger.log("Request aborted");
         closeOnce();
         return;
       }
-      onError?.((err instanceof GatewayAnswer ? err.answer : err) as Error);
+      onError?.(err as Error);
     }
   })();
 
