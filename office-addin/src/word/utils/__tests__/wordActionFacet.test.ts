@@ -1,6 +1,7 @@
 import { WORD_COMMENT_THREAD_FACET_ID } from "@erato/frontend/word-review";
-import { describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { setWordWebImport } from "../../../test/mocks/word/applyPolicy";
 import {
   resolveWordActionFacet,
   resolveWordCommentThreadFacet,
@@ -451,6 +452,47 @@ describe("authoring arguments", () => {
     expect(sent?.truncation_note).toContain("too large to read completely");
     expect(sent?.truncation_note).toContain("section:{ref} pages");
     expect(sent?.document_text).toBe("");
+  });
+
+  describe("on Word for the web", () => {
+    const web = () =>
+      vi.stubGlobal("Office", {
+        context: {
+          diagnostics: { host: "Word", platform: "OfficeOnline" },
+          requirements: { isSetSupported: () => true },
+          document: { getFileAsync: () => {} },
+        },
+      });
+    beforeEach(web);
+    afterEach(() => {
+      vi.unstubAllGlobals();
+      delete window.MS_OFFICE_ADDIN_DEFAULT_SETTINGS;
+    });
+
+    it("says before any submission which changes the default policy refuses", () => {
+      const status = args({ trackingMode: "Off" })?.authoring_status;
+      expect(status).toMatch(
+        /^available for in-place edits only\. Word for the web writes changes to this document only in place: whole-document writes are off here\. It can reword existing paragraphs/,
+      );
+      expect(status).toContain("It cannot move paragraphs");
+      expect(status).toContain("do not call submit_document_plan");
+    });
+
+    it("keeps the large-document status first, so the pane still reads it as read in parts", () => {
+      const status = args({ completeReadIssue: "too-large" })?.authoring_status;
+      expect(status).toMatch(
+        /^available for scoped reads and scoped edits only\..*submit scoped_edit or table_cell changes\. Word for the web writes changes to this document only in place/,
+      );
+    });
+
+    it("stays plain where the deployment allows the import on the web", () => {
+      setWordWebImport("allowed");
+      expect(args({})?.authoring_status).toBe("available");
+    });
+
+    it("keeps reporting a hard issue", () => {
+      expect(args({ issue: "tracking" })?.authoring_status).toBe("tracking");
+    });
   });
 
   it("keeps reporting a hard issue, even on a capture too large for a complete read", () => {
