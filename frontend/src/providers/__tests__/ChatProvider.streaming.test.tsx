@@ -137,6 +137,13 @@ describe("the web ChatProvider while a reply streams", () => {
         "*/api/v1beta/me/messages/resumestream",
         () => new HttpResponse(null, { status: 404 }),
       ),
+      // The page asks for the models and the file capabilities. Left to the
+      // network, whatever answers there can land mid-test with a body the
+      // lists' lookups throw on, so the test answers them itself.
+      http.get("*/api/v1beta/me/models", () => HttpResponse.json([])),
+      http.get("*/api/v1beta/me/file-capabilities", () =>
+        HttpResponse.json([]),
+      ),
     );
     seen.rows.length = 0;
     seen.sessions.length = 0;
