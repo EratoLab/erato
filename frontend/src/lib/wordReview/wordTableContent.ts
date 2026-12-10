@@ -93,6 +93,8 @@ export interface WordTableContent<T> {
   format: WordTableFormatting;
   rows: {
     sourceIndex: number;
+    /** Read only: grid columns left empty before the row's first cell (w:gridBefore). */
+    gridBefore?: number;
     format: WordTableRowFormatting;
     cells: (WordTableCell<T> & { sourceIndex: number; text: string })[];
   }[];
@@ -717,6 +719,11 @@ function cellText(cell: Element): string {
       if (element.localName === "t") return element.textContent ?? "";
       if (element.localName === "tab") return "\t";
       if (["br", "cr"].includes(element.localName)) return "\n";
+      // A nested table reads like the outer one: cells by a tab, rows by a newline.
+      if (element.localName === "tbl")
+        return tableRows(element)
+          .map((row) => rowCells(row).map(cellText).join("\t"))
+          .join("\n");
     }
     return Array.from(element.children).map(visit).join("");
   };
@@ -726,6 +733,59 @@ function cellText(cell: Element): string {
     )
     .map(visit)
     .join("\n");
+}
+
+/** Rows or cells, read through the content controls and customXml elements that can wrap them. */
+function unwrapped(parent: Element, name: "tr" | "tc"): Element[] {
+  return Array.from(parent.children).flatMap((e) => {
+    if (e.namespaceURI !== WORDPROCESSING_NS) return [];
+    if (e.localName === name) return [e];
+    if (e.localName === "sdt")
+      return unwrapped(wordChild(e, "sdtContent") ?? e, name);
+    return e.localName === "customXml" ? unwrapped(e, name) : [];
+  });
+}
+const tableRows = (table: Element) => unwrapped(table, "tr");
+const rowCells = (row: Element) => unwrapped(row, "tc");
+const gridBeforeOf = (row: Element) =>
+  Math.min(
+    MAX_COLUMNS,
+    Math.max(
+      0,
+      Math.floor(
+        Number(wordAttribute(wordChild(wordChild(row, "trPr"), "gridBefore"))),
+      ) || 0,
+    ),
+  );
+
+/**
+ * Where each cell of a read table sits in the table grid: the grid column it starts in and, per
+ * row, the cell covering each grid column, with row spans and gridBefore applied. Header and row
+ * label lookups, ranges and grid addresses go through it; a cell's position in `cells` is its
+ * physical index, which on merged tables is not its column.
+ */
+export function wordTableCellGrid<
+  C extends { colSpan?: number; rowSpan?: number },
+>(content: {
+  rows: readonly { gridBefore?: number; cells: readonly C[] }[];
+}): { start: Map<C, number>; cover: (C | undefined)[][] } {
+  const start = new Map<C, number>();
+  const cover: (C | undefined)[][] = content.rows.map(() => []);
+  const span = (n: number | undefined, max: number) =>
+    Math.min(max, Math.max(1, Math.floor(n ?? 1) || 1));
+  content.rows.forEach((row, r) => {
+    let x = Math.min(MAX_COLUMNS, Math.max(0, row.gridBefore ?? 0));
+    for (const cell of row.cells) {
+      while (cover[r][x]) x++;
+      start.set(cell, x);
+      const width = span(cell.colSpan, MAX_COLUMNS);
+      const last = r + span(cell.rowSpan, content.rows.length - r);
+      for (let y = r; y < last; y++)
+        for (let k = x; k < x + width; k++) cover[y][k] ??= cell;
+      x += width;
+    }
+  });
+  return { start, cover };
 }
 function sourcePatchSupported(table: Element): boolean {
   return (
@@ -775,6 +835,62 @@ function tableAlignment(doc: Document, props: Element): string {
     styleId = wordAttribute(wordChild(style, "basedOn"));
   }
   return "left";
+}
+
+/**
+ * Column widths for a plan that keeps every cell of each row it keeps and changes only spans, such
+ * as explicit 1s on a jagged grid: each column takes the source width of a kept cell that now
+ * covers it alone. Without this the grid fell back to equal columns 468 pt wide in all, and the
+ * table was silently re-gridded and widened. Undefined, so the fallback stays, once a row or cell is
+ * new or deleted, or a column has no such cell.
+ */
+function keptColumnWidths<T>(
+  block: WordTableBlock<T>,
+  grid: PlacedCell<T>[][],
+  sources: Element[],
+  sourceWidths: number[],
+  width: number,
+): number[] | undefined {
+  if (!sourceWidths.length || sourceWidths.some((n) => !(n > 0)))
+    return undefined;
+  const known: (number | undefined)[] = Array.from(
+    { length: width },
+    () => undefined,
+  );
+  for (const [r, row] of block.rows.entries()) {
+    const source =
+      row.sourceIndex === undefined ? undefined : sources[row.sourceIndex];
+    if (!source) return undefined;
+    // Each source cell's width, and which cells a reader sees: vertical continuations are covered.
+    let column = 0;
+    const extents = children(source, "tc").map((tc) => {
+      const props = wordChild(tc, "tcPr");
+      const span = Number(wordAttribute(wordChild(props, "gridSpan"))) || 1;
+      const merge = wordChild(props, "vMerge");
+      const extent = sourceWidths
+        .slice(column, column + span)
+        .reduce((sum, n) => sum + n, 0);
+      column += span;
+      return {
+        extent: column <= sourceWidths.length ? extent : undefined,
+        covered: !!merge && wordAttribute(merge) !== "restart",
+      };
+    });
+    const kept = row.cells.map((cell) => cell.sourceIndex);
+    const visible = extents.flatMap((e, i) => (e.covered ? [] : [i]));
+    if (
+      kept.length !== visible.length ||
+      visible.some((i) => !kept.includes(i))
+    )
+      return undefined;
+    for (const placed of grid[r])
+      if (!placed.continuation && (placed.cell.colSpan ?? 1) === 1)
+        known[placed.column] ??=
+          extents[placed.cell.sourceIndex as number]?.extent;
+  }
+  return known.every((n) => n !== undefined && n > 0)
+    ? (known as number[])
+    : undefined;
 }
 
 export function compileWordTableBlock<T>(
@@ -835,7 +951,8 @@ export function compileWordTableBlock<T>(
     block.columns ??
     (sourceWidths.length === width && sourceWidths.every((n) => n > 0)
       ? sourceWidths
-      : Array.from({ length: width }, () => 468 / width));
+      : (keptColumnWidths(block, grid, sources, sourceWidths, width) ??
+        Array.from({ length: width }, () => 468 / width)));
   const preserveGrid =
     originalColumns && !block.columns && sourceWidths.length === width;
   const tblGrid = preserveGrid
@@ -1141,16 +1258,19 @@ export function readWordTableContent<T>(
   table: Element,
   readBlocks?: (elements: Element[]) => T[],
 ): WordTableContent<T> {
-  const rows = children(table, "tr");
+  // Rows and cells wrapped in a content control or customXml are read too; such a table is not
+  // source-patchable, so this changes what the read describes, not what can be written.
+  const rows = tableRows(table);
   const active = new Map<number, { cell: WordTableCell<T>; width: number }>();
   let supported = sourcePatchSupported(table);
   const inventory: WordTableContent<T>["rows"] = [];
   for (let rowIndex = 0; rowIndex < rows.length; rowIndex++) {
     const row = rows[rowIndex];
     const cells: WordTableContent<T>["rows"][number]["cells"] = [];
-    let column = 0;
+    const gridBefore = gridBeforeOf(row);
+    let column = gridBefore;
     const continued = new Set<number>();
-    children(row, "tc").forEach((cell, sourceIndex) => {
+    rowCells(row).forEach((cell, sourceIndex) => {
       const props = wordChild(cell, "tcPr");
       const span = Number(wordAttribute(wordChild(props, "gridSpan"))) || 1;
       const merge = wordChild(props, "vMerge");
@@ -1187,6 +1307,7 @@ export function readWordTableContent<T>(
       if (!continued.has(key)) active.delete(key);
     inventory.push({
       sourceIndex: rowIndex,
+      ...(gridBefore ? { gridBefore } : {}),
       format: readRowFormat(wordChild(row, "trPr")),
       cells,
     });

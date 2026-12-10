@@ -417,13 +417,19 @@ describe("bounded table-cell reads", () => {
     },
   );
   it("rejects merged tables and bounds escaped snippets", async () => {
-    const state = setup(
-      paragraph('"'.repeat(1000)) +
-        table().replace(
-          "<w:tcPr/>",
-          '<w:tcPr><w:gridSpan w:val="2"/></w:tcPr>',
-        ),
-    );
+    // A well-formed merge: Team spans the team and site columns of a 3-column grid.
+    const merged = table()
+      .replace(
+        '<w:gridCol w:w="2000"/>',
+        '<w:gridCol w:w="1000"/><w:gridCol w:w="1000"/>',
+      )
+      .replace("<w:tcPr/>", '<w:tcPr><w:gridSpan w:val="2"/></w:tcPr>')
+      .replace(
+        /(<w:tr><w:tc><w:tcPr\/><w:p><w:r><w:t xml:space="preserve">(?:East|West)<\/w:t><\/w:r><\/w:p><\/w:tc>)/g,
+        `$1<w:tc><w:tcPr/>${paragraph("Site")}</w:tc>`,
+      );
+    expect(merged.match(/<w:tc>/g)).toHaveLength(8);
+    const state = setup(paragraph('"'.repeat(1000)) + merged);
     const response = await state.read({ header: "Hours", rowLabel: "West" });
     expect(response).toMatchObject({
       ok: true,
