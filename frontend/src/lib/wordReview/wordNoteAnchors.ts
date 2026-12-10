@@ -2,13 +2,13 @@ import {
   effectiveWordMediaChildren,
   isWordMediaElementActive,
 } from "./wordMediaComparison";
-import { isWordTextHidden } from "./wordNativeContent";
+import { isWordTextHidden, wordTextGridPadding } from "./wordNativeContent";
 
 /**
  * Where a note's reference goes, counted in the text view the plan validator checks offsets
  * against (F7, contract O-21/X-5): the whole block as nativeVisibleText reads it, its nodes joined
- * by a newline, paragraphs and table rows separated, cells by a tab, hidden and deleted text left
- * out. The writer used to count each paragraph's raw runs instead, so an offset in a table, after a
+ * by a newline, paragraphs and table rows separated, cells by a tab (one more per extra grid column
+ * a cell spans or a row leaves empty before its first cell), hidden and deleted text left out. The writer used to count each paragraph's raw runs instead, so an offset in a table, after a
  * paragraph break or after hidden text landed somewhere else.
  */
 
@@ -56,16 +56,28 @@ function view(nodes: readonly Element[]): ViewChar[] {
         return;
       }
     }
+    const cell = isW(e, "tc");
+    const row = isW(e, "tr");
+    // Grid padding: empty fields before a gridBefore row, and after a cell spanning columns.
+    const padding = wordTextGridPadding(e);
+    if (row)
+      for (let k = 0; k < padding; k++)
+        out.push({
+          char: "\t",
+          kind: "start",
+          paragraph: paragraphsOf(e)[0] ?? e,
+        });
     const from = out.length;
     for (const child of effectiveWordMediaChildren(e)) visit(child);
-    const cell = isW(e, "tc");
-    if (cell || isW(e, "tr")) {
+    if (cell || row) {
       dropTrailing(from, cell ? "\n" : "\t");
-      out.push({
+      const end: ViewChar = {
         char: cell ? "\t" : "\n",
         kind: "end",
         paragraph: paragraphsOf(e).at(-1) ?? e,
-      });
+      };
+      out.push(end);
+      if (cell) for (let k = 0; k < padding; k++) out.push({ ...end });
     } else if (isW(e, "p")) out.push({ char: "\n", kind: "end", paragraph: e });
   };
   // The last paragraph before each node and the first from it on, found once: a block of many

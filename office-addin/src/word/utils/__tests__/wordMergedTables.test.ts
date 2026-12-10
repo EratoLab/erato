@@ -76,6 +76,21 @@ describe("merged table cells: the read against the XML truth", () => {
       expect(origins(content)).toEqual(truth.origins);
     },
   );
+
+  it.each(NAMES.filter((name) => name !== "f4-nested"))(
+    "%s: the tab-separated text has one field per grid column in every row",
+    (name) => {
+      const block = tableBlock(snapshotOf(name));
+      expect(
+        block.text.split("\n").map((line) => line.split("\t").length),
+      ).toEqual(
+        Array.from(
+          { length: tables[name].truth.rows },
+          () => tables[name].truth.gridCols,
+        ),
+      );
+    },
+  );
 });
 
 describe("merged table cells: the scoped cell read names cells by grid column", () => {

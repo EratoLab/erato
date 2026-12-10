@@ -148,6 +148,28 @@ export function isWordTextHidden(e: Element): boolean {
   );
 }
 
+/**
+ * The empty fields the tab-separated text adds for a table cell or row, so a merged table's columns
+ * line up: a cell's grid columns beyond its first (w:gridSpan), or the grid columns a row leaves
+ * empty before its first cell (w:gridBefore). 0 for anything else, and for tables without either.
+ */
+export function wordTextGridPadding(e: Element): number {
+  if (e.namespaceURI !== W || !["tc", "tr"].includes(e.localName)) return 0;
+  const cell = e.localName === "tc";
+  const value = Math.floor(
+    Number(
+      direct(
+        direct(e, cell ? "tcPr" : "trPr"),
+        cell ? "gridSpan" : "gridBefore",
+      )?.getAttributeNS(W, "val"),
+    ),
+  );
+  // A table has at most 63 grid columns.
+  return Number.isFinite(value)
+    ? Math.min(62, Math.max(0, cell ? value - 1 : value))
+    : 0;
+}
+
 export function nativeVisibleText(root: Element): string {
   const visit = (e: Element): string => {
     if (e.namespaceURI === W) {
@@ -157,10 +179,11 @@ export function nativeVisibleText(root: Element): string {
       if (["br", "cr"].includes(e.localName)) return "\n";
     }
     const value = effectiveWordMediaChildren(e).map(visit).join("");
+    const padding = "\t".repeat(wordTextGridPadding(e));
     if (e.namespaceURI === W && e.localName === "tc")
-      return value.replace(/\n$/, "") + "\t";
+      return value.replace(/\n$/, "") + "\t" + padding;
     if (e.namespaceURI === W && e.localName === "tr")
-      return value.replace(/\t$/, "") + "\n";
+      return padding + value.replace(/\t$/, "") + "\n";
     return value + (e.namespaceURI === W && e.localName === "p" ? "\n" : "");
   };
   return visit(root).replace(/\n$/, "");
