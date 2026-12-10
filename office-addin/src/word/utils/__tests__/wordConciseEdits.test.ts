@@ -337,6 +337,36 @@ describe("a table in the read", () => {
     expect(JSON.stringify(structure).split('"East"')).toHaveLength(2);
   });
 
+  it("lists cells by their addresses without a span of 1 or an empty format, as compact JSON", async () => {
+    const snapshot = readySnapshot(
+      packageXml(paragraph("Before") + table() + paragraph("After")),
+    );
+    const session = new WordDocumentReadSession();
+    session.activate(snapshot, context);
+    const read = await session.execute(
+      { snapshot: snapshot.token },
+      { ...context, toolCallId: "read-A" },
+    );
+    if (!read.ok) throw new Error(JSON.stringify(read));
+    const sent = (
+      read.result as { blocks: { ref: string; structureJson?: string }[] }
+    ).blocks
+      .filter((b) => b.ref === "b2")
+      .map((f) => f.structureJson ?? "")
+      .join("");
+    const structure = JSON.parse(sent);
+    expect(sent).toBe(JSON.stringify(structure));
+    expect(structure.content.rows[1]).toEqual({
+      sourceIndex: 1,
+      format: {},
+      cells: [
+        { sourceIndex: 0, text: "East" },
+        { sourceIndex: 1, text: "18" },
+      ],
+    });
+    expect(sent).not.toMatch(/"(?:colSpan|rowSpan)":1\b/);
+  });
+
   it.each(["b2", "b2_table_1"])(
     "still takes the table's block or object ref (%s) for a cell edit and a full plan",
     async (sourceRef) => {

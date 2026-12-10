@@ -66,6 +66,65 @@ describe("wordSourceDetails", () => {
     ]);
   });
 
+  it("leaves out a cell's span of 1 and empty format, and keeps every address", () => {
+    const xml =
+      `<w:tbl xmlns:w="${W}"><w:tblGrid><w:gridCol w:w="2000"/><w:gridCol w:w="2000"/><w:gridCol w:w="2000"/></w:tblGrid>` +
+      `<w:tr><w:tc><w:tcPr><w:gridSpan w:val="2"/></w:tcPr><w:p><w:r><w:t>Region</w:t></w:r></w:p></w:tc>` +
+      `<w:tc><w:tcPr><w:vMerge w:val="restart"/><w:shd w:fill="DCE6F2"/></w:tcPr><w:p><w:r><w:t>Total</w:t></w:r></w:p></w:tc></w:tr>` +
+      `<w:tr>${cell("North")}<w:tc><w:tcPr><w:tcW w:w="2000" w:type="dxa"/></w:tcPr><w:p><w:r><w:t>12</w:t></w:r></w:p></w:tc>` +
+      `<w:tc><w:tcPr><w:vMerge/></w:tcPr><w:p/></w:tc></w:tr></w:tbl>`;
+    const details = wordSourceDetails(xml, "b7");
+
+    expect(details.content?.rows).toEqual([
+      {
+        sourceIndex: 0,
+        format: {},
+        cells: [
+          { sourceIndex: 0, text: "Region", colSpan: 2 },
+          {
+            sourceIndex: 1,
+            text: "Total",
+            format: { shading: "DCE6F2" },
+            rowSpan: 2,
+          },
+        ],
+      },
+      {
+        sourceIndex: 1,
+        format: {},
+        cells: [
+          { sourceIndex: 0, text: "North" },
+          { sourceIndex: 1, text: "12" },
+        ],
+      },
+    ]);
+    expect(details.objects).toEqual([
+      { ref: "b7_table_1", kind: "table", selector: "table-1" },
+    ]);
+    expect(JSON.stringify(details)).not.toMatch(/"(?:colSpan|rowSpan)":1\b/);
+  });
+
+  it("leaves the defaults out of each table on its own object too", () => {
+    const xml = `<w:hdr xmlns:w="${W}">${table(["A1", "B1"])}${table(["A2", "B2"])}</w:hdr>`;
+    const details = wordSourceDetails(xml, "story_header1");
+
+    expect(
+      details.objects?.map(
+        (o) =>
+          (o.table as ReturnType<typeof readWordTableContent>).rows[0].cells,
+      ),
+    ).toEqual([
+      [
+        { sourceIndex: 0, text: "A1" },
+        { sourceIndex: 1, text: "B1" },
+      ],
+      [
+        { sourceIndex: 0, text: "A2" },
+        { sourceIndex: 1, text: "B2" },
+      ],
+    ]);
+  });
+
   it("still resolves the object ref of a block's only table", () => {
     const xml = table(["Revenue", "184.6"]);
     const snapshot = {
