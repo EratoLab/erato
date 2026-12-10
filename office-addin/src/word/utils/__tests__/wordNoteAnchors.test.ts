@@ -36,6 +36,8 @@ const BLOCKS = {
   /** A body-level bookmark around a paragraph: three nodes, two without text. */
   bodyMarks: `<w:bookmarkStart w:id="2" w:name="Around"/>${paragraph("Hello there")}<w:bookmarkEnd w:id="2"/>`,
   emoji: `<w:p>${run("Smile 😀 now")}<w:bookmarkStart w:id="3" w:name="E"/><w:bookmarkEnd w:id="3"/></w:p>`,
+  /** A cell over two grid columns and a gridBefore row: the text pads both to the grid. */
+  merged: `<w:tbl><w:tblPr/><w:tblGrid><w:gridCol w:w="2000"/><w:gridCol w:w="2000"/><w:gridCol w:w="2000"/></w:tblGrid><w:tr><w:tc><w:tcPr><w:gridSpan w:val="2"/></w:tcPr>${paragraph("2025")}</w:tc>${cell("Total")}</w:tr><w:tr><w:trPr><w:gridBefore w:val="1"/></w:trPr>${cell("8")}${cell("9")}</w:tr></w:tbl>`,
 };
 
 function snapshotOf(body: string): WordAuthoringSnapshot {
@@ -117,6 +119,8 @@ describe("note anchors count in the validator's text view (F7)", () => {
     ["deleted", "this", "Keep §this"],
     ["bodyMarks", "there", "\nHello §there\n"],
     ["emoji", "now", "Smile 😀 §now"],
+    ["merged", "Total", "2025\t\t§Total\n\t8\t9"],
+    ["merged", "9", "2025\t\tTotal\n\t8\t§9"],
   ] as const)(
     "places a note in a %s block before the character its offset names",
     (kind, word, expected) => {

@@ -6,6 +6,7 @@ import {
   wordElement,
   WORDPROCESSING_NS as W,
 } from "../wordBlockFormatting";
+import { nativeVisibleText } from "../wordNativeContent";
 import {
   compileWordTableBlock,
   parseWordTableBlock,
@@ -644,5 +645,32 @@ describe("merged cells and the table grid", () => {
       ["Ben", "Dev"],
     ]);
     expect(wrapped.sourcePatchSupported).toBe(false);
+  });
+
+  it("pads the tab-separated text at grid columns a merge covers, and leaves other tables alone", () => {
+    expect(
+      nativeVisibleText(
+        table(
+          [2000, 2000, 2000, 2000, 2000],
+          [
+            tc("Region", restart) + tc("2026", span(2)) + tc("2025", span(2)),
+            tc("", cont) + tc("H1") + tc("H2") + tc("H1") + tc("H2"),
+          ],
+        ),
+      ),
+    ).toBe("Region\t2026\t\t2025\t\n\tH1\tH2\tH1\tH2");
+    expect(
+      nativeVisibleText(
+        table(
+          [2000, 2000, 2000],
+          [tc("Region") + tc("Q1") + tc("Q2"), before(1) + tc("10") + tc("12")],
+        ),
+      ),
+    ).toBe("Region\tQ1\tQ2\n\t10\t12");
+    expect(
+      nativeVisibleText(
+        table([2000, 2000], [tc("A") + tc("B"), tc("C") + tc("D")]),
+      ),
+    ).toBe("A\tB\nC\tD");
   });
 });
