@@ -12,6 +12,7 @@ import { useDescribedPiece } from "@/lib/shell/piece/useDescribedPiece";
 import { usePageCovered } from "@/lib/shell/piece/usePageCovered";
 import { useStandingBox } from "@/lib/shell/piece/useStandingBox";
 import { useAccentColors } from "@/lib/shell/useThemeColors";
+import { useStartHold } from "@/lib/startHolds";
 import {
   createValueStore,
   useValueStore,
@@ -39,6 +40,12 @@ const shownButtons = createValueStore<
 >(new Map());
 /** The kinds the app said it draws. */
 const drawnKinds = createValueStore<ReadonlySet<TopBarButtonKind>>(new Set());
+/**
+ * The kinds the page wants the app to draw, from the moment it shows them:
+ * a button's place takes a few frames to stand, and a covering app's start
+ * waits for the app's own button meanwhile.
+ */
+const wantedKinds = createValueStore<ReadonlySet<TopBarButtonKind>>(new Set());
 
 /** Left to right, as the row stands. */
 const ORDER = Object.values(TOP_BAR_BUTTON_KIND);
@@ -72,6 +79,16 @@ export function useTopBarButton(
   const label = button?.label;
   const badge = button?.badge;
   const active = button?.active;
+
+  useEffect(() => {
+    if (!wanted) return;
+    wantedKinds.set(new Set(wantedKinds.get()).add(kind));
+    return () => {
+      const rest = new Set(wantedKinds.get());
+      rest.delete(kind);
+      wantedKinds.set(rest);
+    };
+  }, [kind, wanted]);
 
   useEffect(() => {
     if (!box || label === undefined) return;
@@ -119,7 +136,7 @@ export function useNativeTopBarButtons({ kitRow }: { kitRow: boolean }) {
     });
   }, [isOffered, colors, buttons, kitRow]);
 
-  const { drawnAs } = useDescribedPiece({
+  const { drawnAs, refused, answered } = useDescribedPiece({
     capability: TOP_BAR_BUTTONS_CAPABILITY,
     version: TOP_BAR_BUTTONS_VERSION,
     described,
@@ -130,6 +147,23 @@ export function useNativeTopBarButtons({ kitRow }: { kitRow: boolean }) {
       },
     },
   });
+
+  // A covering app's start shows the app's own buttons, never the page's
+  // first: it waits until the app draws each button the page shows, from
+  // before its place has stood, unless the app draws none of them (it
+  // cannot, or its answer failed).
+  const wanted = useValueStore(wantedKinds);
+  const awaitingApp =
+    isOffered &&
+    colors !== null &&
+    !kitRow &&
+    !refused &&
+    !(answered && drawnAs === null) &&
+    [...wanted].some(
+      (kind) => !drawnAs?.buttons.some((button) => button.kind === kind),
+    );
+  // eslint-disable-next-line lingui/no-unlocalized-strings -- a name, never shown
+  useStartHold("topBarButtons", awaitingApp);
 
   // Only what the app said it draws: a button the page added since keeps
   // showing until then.
