@@ -1514,6 +1514,12 @@ export function useChatMessaging(
                   logger.log(
                     "[DEBUG_REDIRECT] processStreamEvent: the person left the view this resent send was made from; not navigating.",
                   );
+                  // What the navigation would clear, without moving them:
+                  // a new-chat page they open later is not this chat's.
+                  useFileUploadStore.getState().setSilentChatId(null);
+                  useMessagingStore
+                    .getState()
+                    .setNewlyCreatedChatIdInStore(null);
                 } else if (
                   explicitNav.currentAssistantId &&
                   explicitNav.shouldNavigateFromAssistant(responseData.chat_id)
@@ -1606,11 +1612,16 @@ export function useChatMessaging(
               "[DEBUG_STREAMING] processStreamEvent: assistant_message_completed event. Full payload:",
               responseData,
             );
-            // Call the new external handler to update store and trigger explicit navigation
+            // Call the new external handler to update store and trigger explicit navigation.
+            // Its navigation reads the route this send was made from, so a
+            // late resend's answer leads to its new chat only while the
+            // person is still there, as at chat_created.
             externalHandleMessageComplete(
               responseData,
               activeStreamKey,
-              explicitNav,
+              streamKeyRef?.stillOnSendView?.() === false
+                ? undefined
+                : explicitNav,
             );
 
             // Use the new utility for refetch and clear

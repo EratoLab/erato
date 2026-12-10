@@ -6587,7 +6587,24 @@ describe("useChatMessaging", () => {
         expect(useMessagingStore.getState().isInNavigationTransition).toBe(
           navigates,
         );
-        if (moveTo) expect(currentPathname).toBe(moveTo);
+        if (moveTo) {
+          expect(currentPathname).toBe(moveTo);
+          // Cleared as a navigation would: a later new-chat page is not it.
+          expect(useMessagingStore.getState().newlyCreatedChatId).toBeNull();
+        }
+
+        // Its answer completing does not lead there either.
+        await act(async () => {
+          sseCallbacks.onMessage?.({
+            data: JSON.stringify({
+              message_type: "assistant_message_completed",
+              message_id: "assistant-late-1",
+              content: [{ content_type: "text", text: "Here it is." }],
+            }),
+            type: "message",
+          });
+        });
+        expect(currentPathname).toBe(moveTo ?? "/chat/chat-late-1");
       },
     );
 
