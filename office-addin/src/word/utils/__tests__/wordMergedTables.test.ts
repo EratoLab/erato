@@ -436,4 +436,29 @@ describe("merged table cells: no write lands in a wrong cell", () => {
       ).toEqual({ changed: [[row, cell, text]], sameGrid: true });
     },
   );
+
+  it("keeps a jagged table's width when a plan sets its spans to 1 explicitly", () => {
+    const snapshot = snapshotOf("f6-jagged");
+    const plan = parseWordDocumentPlan(
+      JSON.stringify(
+        planFor(snapshot, target(1, 2, "C2", "C2x"), {
+          spans: true,
+          explicitOne: true,
+        }),
+      ),
+    )!;
+    expect(validateWordDocumentPlan(plan, snapshot)).toBeNull();
+    const xml = compileWordDocumentPlan(plan, snapshot);
+    // An intended un-merge: 3 grid columns, each as wide as its cells were, 6000 twips in all as before.
+    expect(gridColumns(snapshot.ooxml)).toEqual([2000, 20, 1980, 2000]);
+    expect(gridColumns(xml)).toEqual([2000, 2000, 2000]);
+    const after = tableOf(
+      captureWordAuthoringSnapshot(xml, snapshot.identity, "Off"),
+    ).content;
+    expect(after.rows.map((r) => r.cells.map((c) => c.text))).toEqual([
+      ["A1", "B1", "C1"],
+      ["A2", "B2", "C2x"],
+      ["A3", "B3", "C3"],
+    ]);
+  });
 });
