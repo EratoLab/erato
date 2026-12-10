@@ -20,6 +20,14 @@ inventory. Both the development server and the production build serve its
 
 ## Updating the snapshot
 
+`node check-cdn.mjs` in this directory compares the snapshot with Microsoft's
+live CDN. It exits with 1 and names the reason when the add-in should refresh:
+Microsoft changed a host script the add-in serves, the loader's host/version
+table names a newer script (newer Office builds would get the older one), or
+the CDN serves a host script the snapshot lacks. A changed loader build alone,
+new locales and changed helper files are printed as notes. `--json` prints the
+same for automation. Run it before every Erato release.
+
 1. Unpack `runtime.tgz` in a temporary directory. Refresh the files under
    `package/dist/` from Microsoft's production CDN and the license from the
    OfficeDev repository. Check the new loader's host/version table, supported
