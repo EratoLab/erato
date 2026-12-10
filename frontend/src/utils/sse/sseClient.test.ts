@@ -7,9 +7,14 @@ import {
   isNetworkFailure,
   isStalledStream,
 } from "@/lib/connectivity/connectivity";
+import { NETWORK_WAIT_MS } from "@/lib/connectivity/sendWhenOnline";
 import { FrontendRequestError } from "@/utils/errorReport";
 
-import { createSSEConnection } from "./sseClient";
+import {
+  createSSEConnection,
+  RESEND_MAX_ATTEMPTS,
+  type SSEEvent,
+} from "./sseClient";
 
 const makeStream = (chunks: string[]) => {
   const encoder = new TextEncoder();
@@ -479,5 +484,380 @@ describe("sseClient network failures", () => {
     } finally {
       setAuthRecoveryHandler(null);
     }
+  });
+});
+
+describe("sseClient resend", () => {
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
+  });
+
+  const BODY = '{"message":"hello","client_id":"c-1"}';
+
+  // The shared monitor, driven by the test: a failed send finds the server
+  // unreachable, as the monitor's probe would.
+  const fakeNetwork = () => {
+    let status: "online" | "offline" = "online";
+    const listeners = new Set<() => void>();
+    const setStatus = (next: "online" | "offline") => {
+      status = next;
+      listeners.forEach((listener) => listener());
+    };
+    vi.spyOn(connectivity, "getStatus").mockImplementation(() => status);
+    vi.spyOn(connectivity, "subscribe").mockImplementation((listener) => {
+      listeners.add(listener);
+      return () => {
+        listeners.delete(listener);
+      };
+    });
+    vi.spyOn(connectivity, "waitUntilOnline").mockImplementation(
+      (signal) =>
+        new Promise<void>((resolve, reject) => {
+          const done = () => {
+            listeners.delete(check);
+            signal?.removeEventListener("abort", onAbort);
+          };
+          const check = () => {
+            if (status === "online") {
+              done();
+              resolve();
+            }
+          };
+          const onAbort = () => {
+            done();
+            reject(signal?.reason);
+          };
+          if (signal?.aborted) {
+            reject(signal.reason);
+            return;
+          }
+          listeners.add(check);
+          signal?.addEventListener("abort", onAbort, { once: true });
+          check();
+        }),
+    );
+    vi.spyOn(connectivity, "reportNetworkFailure").mockImplementation(() =>
+      setStatus("offline"),
+    );
+    vi.spyOn(connectivity, "reportNetworkSuccess").mockImplementation(() => {});
+    return { comeBack: () => setStatus("online") };
+  };
+
+  type Answer = (init: RequestInit) => Promise<unknown>;
+
+  // Answers each send of the stream request in turn; the sign-in check
+  // before a resend finds the session still valid.
+  const answerSends = (...answers: Answer[]) => {
+    const sends: RequestInit[] = [];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn((url: string, init: RequestInit) => {
+        if (url === "/api/v1beta/me/profile") {
+          return Promise.resolve(new Response("{}", { status: 200 }));
+        }
+        sends.push(init);
+        const answer = answers.shift();
+        return answer
+          ? answer(init)
+          : Promise.reject(new Error(`unexpected send to ${url}`));
+      }),
+    );
+    return sends;
+  };
+
+  const noAnswer: Answer = () =>
+    Promise.reject(new TypeError("Failed to fetch"));
+  const streamOf =
+    (...chunks: string[]): Answer =>
+    () =>
+      Promise.resolve({
+        ok: true,
+        status: 200,
+        statusText: "OK",
+        body: makeStream(chunks),
+      });
+  const status =
+    (code: number, text: string, contentType: string): Answer =>
+    () =>
+      Promise.resolve(
+        new Response(text, {
+          status: code,
+          headers: { "content-type": contentType },
+        }),
+      );
+  // Delivers its chunks, then breaks like a dropped connection.
+  const brokenStreamOf =
+    (...chunks: string[]): Answer =>
+    () => {
+      const encoder = new TextEncoder();
+      return Promise.resolve({
+        ok: true,
+        status: 200,
+        statusText: "OK",
+        body: new ReadableStream<Uint8Array>({
+          pull(controller) {
+            const chunk = chunks.shift();
+            if (chunk === undefined) {
+              controller.error(new TypeError("network error"));
+            } else {
+              controller.enqueue(encoder.encode(chunk));
+            }
+          },
+        }),
+      });
+    };
+
+  const connect = (
+    resend?: { mayResend: () => boolean } | false,
+    extra: { idleTimeoutMs?: number } = {},
+  ) => {
+    const handlers = {
+      onMessage: vi.fn(),
+      onError: vi.fn(),
+      onOpen: vi.fn(),
+      onClose: vi.fn(),
+    };
+    const waiting: boolean[] = [];
+    const cleanup = createSSEConnection("/api/test", {
+      method: "POST",
+      body: BODY,
+      ...extra,
+      ...handlers,
+      ...(resend !== false && {
+        resend: {
+          mayResend: resend?.mayResend ?? (() => true),
+          onWaitingForNetwork: (value: boolean) => waiting.push(value),
+        },
+      }),
+    });
+    const received = () =>
+      handlers.onMessage.mock.calls.map(([event]) => (event as SSEEvent).data);
+    return { ...handlers, waiting, cleanup, received };
+  };
+
+  it("without the option, hands a failed send to onError as before", async () => {
+    vi.useFakeTimers();
+    fakeNetwork();
+    const sends = answerSends(noAnswer, streamOf("data: late\n\n"));
+
+    const sse = connect(false);
+    await vi.advanceTimersByTimeAsync(NETWORK_WAIT_MS);
+
+    expect(sends).toHaveLength(1);
+    expect(sse.onError).toHaveBeenCalledTimes(1);
+    expect(isNetworkFailure(sse.onError.mock.calls[0][0])).toBe(true);
+    expect(sse.onClose).not.toHaveBeenCalled();
+  });
+
+  it("waits for the network after a send got no answer, then sends the same request again", async () => {
+    vi.useFakeTimers();
+    const network = fakeNetwork();
+    const sends = answerSends(
+      noAnswer,
+      streamOf("data: one\n\n", "data: two\n\n"),
+    );
+
+    const sse = connect();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(sends).toHaveLength(1);
+    expect(sse.waiting).toEqual([true]);
+
+    network.comeBack();
+    await vi.advanceTimersByTimeAsync(1_100);
+
+    expect(sends).toHaveLength(2);
+    expect(sends.map((init) => init.body)).toEqual([BODY, BODY]);
+    expect(sends[1]).not.toBe(sends[0]);
+    expect(sends[1].signal?.aborted).toBe(false);
+    expect(sse.waiting).toEqual([true, false]);
+    expect(sse.received()).toEqual(["one", "two"]);
+    expect(sse.onError).not.toHaveBeenCalled();
+    expect(sse.onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    [502, "<html>Bad gateway</html>", "text/html"],
+    [504, "", "text/plain"],
+    [503, "<html>Service unavailable</html>", "text/html"],
+  ])("sends again after a gateway's %i", async (code, text, contentType) => {
+    vi.useFakeTimers();
+    fakeNetwork();
+    const sends = answerSends(
+      status(code, text, contentType),
+      streamOf("data: one\n\n"),
+    );
+
+    const sse = connect();
+    await vi.advanceTimersByTimeAsync(1_100);
+
+    expect(sends).toHaveLength(2);
+    expect(sse.received()).toEqual(["one"]);
+    expect(sse.onError).not.toHaveBeenCalled();
+    // The server answered the probe all along: nothing to wait for.
+    expect(sse.waiting).toEqual([]);
+  });
+
+  it.each([
+    [503, '{"detail":"overloaded"}', "application/json"],
+    [400, "invalid request", "text/plain"],
+    [409, '{"detail":"generation_running"}', "application/json"],
+  ])(
+    "hands the server's own %i to onError without sending again",
+    async (code, text, contentType) => {
+      vi.useFakeTimers();
+      fakeNetwork();
+      const sends = answerSends(
+        status(code, text, contentType),
+        streamOf("data: one\n\n"),
+      );
+
+      const sse = connect();
+      await vi.advanceTimersByTimeAsync(NETWORK_WAIT_MS);
+
+      expect(sends).toHaveLength(1);
+      expect(sse.onError).toHaveBeenCalledTimes(1);
+      const error = sse.onError.mock.calls[0][0] as FrontendRequestError;
+      expect(error.response?.status).toBe(code);
+      expect(isNetworkFailure(error)).toBe(false);
+    },
+  );
+
+  it("sends again after the stream broke, feeding both sends to onMessage", async () => {
+    vi.useFakeTimers();
+    const network = fakeNetwork();
+    const sends = answerSends(
+      brokenStreamOf("data: one\n\n"),
+      streamOf("data: two\n\n"),
+    );
+    const mayResend = vi.fn(() => true);
+
+    const sse = connect({ mayResend });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(sse.received()).toEqual(["one"]);
+    expect(sse.waiting).toEqual([true]);
+
+    network.comeBack();
+    await vi.advanceTimersByTimeAsync(1_100);
+
+    expect(sends).toHaveLength(2);
+    expect(mayResend).toHaveBeenCalledTimes(1);
+    expect(sse.received()).toEqual(["one", "two"]);
+    expect(sse.onOpen).toHaveBeenCalledTimes(2);
+    expect(sse.onError).not.toHaveBeenCalled();
+    expect(sse.onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it("sends again after the stream went silent past idleTimeoutMs", async () => {
+    vi.useFakeTimers();
+    const network = fakeNetwork();
+    const sends = answerSends(
+      (init) =>
+        Promise.resolve({
+          ok: true,
+          status: 200,
+          statusText: "OK",
+          body: new ReadableStream<Uint8Array>({
+            start(controller) {
+              controller.enqueue(new TextEncoder().encode("data: one\n\n"));
+              init.signal?.addEventListener("abort", () =>
+                controller.error(new DOMException("Aborted", "AbortError")),
+              );
+            },
+          }),
+        }),
+      streamOf("data: two\n\n"),
+    );
+
+    const sse = connect(undefined, { idleTimeoutMs: 20_000 });
+    await vi.advanceTimersByTimeAsync(20_000);
+    expect(sends[0].signal?.aborted).toBe(true);
+    network.comeBack();
+    await vi.advanceTimersByTimeAsync(1_100);
+
+    expect(sends).toHaveLength(2);
+    expect(sse.received()).toEqual(["one", "two"]);
+    expect(sse.onError).not.toHaveBeenCalled();
+    expect(sse.onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it("hands the failure to onError as before when mayResend says no", async () => {
+    vi.useFakeTimers();
+    fakeNetwork();
+    const sends = answerSends(noAnswer, streamOf("data: one\n\n"));
+    const mayResend = vi.fn(() => false);
+
+    const sse = connect({ mayResend });
+    await vi.advanceTimersByTimeAsync(NETWORK_WAIT_MS);
+
+    expect(mayResend).toHaveBeenCalledTimes(1);
+    expect(sends).toHaveLength(1);
+    expect(sse.waiting).toEqual([]);
+    expect(sse.onError).toHaveBeenCalledTimes(1);
+    const error = sse.onError.mock.calls[0][0] as FrontendRequestError;
+    expect(error).toBeInstanceOf(FrontendRequestError);
+    expect(error.message).toBe("Failed to fetch");
+    expect(error.request.body).toBe(BODY);
+    expect(isNetworkFailure(error)).toBe(true);
+  });
+
+  it("stops waiting at once when aborted, without onError or another send", async () => {
+    vi.useFakeTimers();
+    const network = fakeNetwork();
+    const sends = answerSends(noAnswer, streamOf("data: one\n\n"));
+
+    const sse = connect();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(sse.waiting).toEqual([true]);
+
+    sse.cleanup();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(sse.waiting).toEqual([true, false]);
+    expect(sse.onClose).toHaveBeenCalledTimes(1);
+
+    network.comeBack();
+    await vi.advanceTimersByTimeAsync(NETWORK_WAIT_MS);
+    expect(sends).toHaveLength(1);
+    expect(sse.onError).not.toHaveBeenCalled();
+    expect(sse.onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it("gives up with the last error once the server stays out of reach", async () => {
+    vi.useFakeTimers();
+    fakeNetwork();
+    const sends = answerSends(noAnswer, streamOf("data: one\n\n"));
+
+    const sse = connect();
+    await vi.advanceTimersByTimeAsync(NETWORK_WAIT_MS - 1_000);
+    expect(sse.onError).not.toHaveBeenCalled();
+
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(sends).toHaveLength(1);
+    expect(sse.waiting).toEqual([true, false]);
+    expect(sse.onError).toHaveBeenCalledTimes(1);
+    const error = sse.onError.mock.calls[0][0] as FrontendRequestError;
+    expect(error.message).toBe("Failed to fetch");
+    expect(isNetworkFailure(error)).toBe(true);
+  });
+
+  it("gives up after its tries with the gateway's answer, as before", async () => {
+    vi.useFakeTimers();
+    fakeNetwork();
+    const gateway = status(502, "<html>Bad gateway</html>", "text/html");
+    const sends = answerSends(
+      ...Array.from({ length: RESEND_MAX_ATTEMPTS }, () => gateway),
+    );
+
+    const sse = connect();
+    await vi.advanceTimersByTimeAsync(60_000);
+
+    expect(sends).toHaveLength(RESEND_MAX_ATTEMPTS);
+    expect(sse.onError).toHaveBeenCalledTimes(1);
+    const error = sse.onError.mock.calls[0][0] as FrontendRequestError;
+    expect(error).toBeInstanceOf(FrontendRequestError);
+    expect(error.message).toBe("SSE request failed: 502");
+    expect(error.response?.body).toBe("<html>Bad gateway</html>");
+    expect(isNetworkFailure(error)).toBe(false);
   });
 });
