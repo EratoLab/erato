@@ -837,6 +837,62 @@ function tableAlignment(doc: Document, props: Element): string {
   return "left";
 }
 
+/**
+ * Column widths for a plan that keeps every cell of each row it keeps and changes only spans, such
+ * as explicit 1s on a jagged grid: each column takes the source width of a kept cell that now
+ * covers it alone. Without this the grid fell back to equal columns 468 pt wide in all, and the
+ * table was silently re-gridded and widened. Undefined, so the fallback stays, once a row or cell is
+ * new or deleted, or a column has no such cell.
+ */
+function keptColumnWidths<T>(
+  block: WordTableBlock<T>,
+  grid: PlacedCell<T>[][],
+  sources: Element[],
+  sourceWidths: number[],
+  width: number,
+): number[] | undefined {
+  if (!sourceWidths.length || sourceWidths.some((n) => !(n > 0)))
+    return undefined;
+  const known: (number | undefined)[] = Array.from(
+    { length: width },
+    () => undefined,
+  );
+  for (const [r, row] of block.rows.entries()) {
+    const source =
+      row.sourceIndex === undefined ? undefined : sources[row.sourceIndex];
+    if (!source) return undefined;
+    // Each source cell's width, and which cells a reader sees: vertical continuations are covered.
+    let column = 0;
+    const extents = children(source, "tc").map((tc) => {
+      const props = wordChild(tc, "tcPr");
+      const span = Number(wordAttribute(wordChild(props, "gridSpan"))) || 1;
+      const merge = wordChild(props, "vMerge");
+      const extent = sourceWidths
+        .slice(column, column + span)
+        .reduce((sum, n) => sum + n, 0);
+      column += span;
+      return {
+        extent: column <= sourceWidths.length ? extent : undefined,
+        covered: !!merge && wordAttribute(merge) !== "restart",
+      };
+    });
+    const kept = row.cells.map((cell) => cell.sourceIndex);
+    const visible = extents.flatMap((e, i) => (e.covered ? [] : [i]));
+    if (
+      kept.length !== visible.length ||
+      visible.some((i) => !kept.includes(i))
+    )
+      return undefined;
+    for (const placed of grid[r])
+      if (!placed.continuation && (placed.cell.colSpan ?? 1) === 1)
+        known[placed.column] ??=
+          extents[placed.cell.sourceIndex as number]?.extent;
+  }
+  return known.every((n) => n !== undefined && n > 0)
+    ? (known as number[])
+    : undefined;
+}
+
 export function compileWordTableBlock<T>(
   doc: Document,
   block: WordTableBlock<T>,
@@ -895,7 +951,8 @@ export function compileWordTableBlock<T>(
     block.columns ??
     (sourceWidths.length === width && sourceWidths.every((n) => n > 0)
       ? sourceWidths
-      : Array.from({ length: width }, () => 468 / width));
+      : (keptColumnWidths(block, grid, sources, sourceWidths, width) ??
+        Array.from({ length: width }, () => 468 / width)));
   const preserveGrid =
     originalColumns && !block.columns && sourceWidths.length === width;
   const tblGrid = preserveGrid

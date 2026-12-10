@@ -673,4 +673,69 @@ describe("merged cells and the table grid", () => {
       ),
     ).toBe("A\tB\nC\tD");
   });
+
+  // A jagged grid: visually 3 columns, but one row boundary is 20 twips off, so the grid has 4.
+  const jagged = () =>
+    table(
+      [2000, 20, 1980, 2000],
+      [
+        tc("A1") + tc("B1", span(2)) + tc("C1"),
+        tc("A2", span(2)) + tc("B2") + tc("C2"),
+      ],
+    );
+  const gridOf = (t: Element) =>
+    Array.from(t.getElementsByTagNameNS(W, "gridCol")).map((col) =>
+      Number(wordAttribute(col, "w")),
+    );
+
+  it("keeps a jagged table's width when a plan keeps every cell but sets its spans to 1", () => {
+    const plan = parseWordTableBlock(
+      raw(
+        [0, 1].map((r) => ({
+          sourceIndex: r,
+          cells: [0, 1, 2].map((c) => ({ sourceIndex: c, colSpan: 1 })),
+        })),
+        { sourceRef: "b2" },
+      ),
+      parseBlock,
+    )!;
+    const d = doc();
+    const compiled = compileWordTableBlock(d, plan, compile(d), jagged());
+    // 3 columns now, each the width its kept cell had, so the table stays 6000 twips wide.
+    expect(gridOf(compiled)).toEqual([2000, 2000, 2000]);
+    expect(
+      Array.from(compiled.getElementsByTagNameNS(W, "tcW")).map((w) =>
+        wordAttribute(w, "w"),
+      ),
+    ).toEqual(["2000", "2000", "2000", "2000", "2000", "2000"]);
+    expect(
+      readWordTableContent(compiled).rows.map((r) =>
+        r.cells.map((c) => c.text),
+      ),
+    ).toEqual([
+      ["A1", "B1", "C1"],
+      ["A2", "B2", "C2"],
+    ]);
+  });
+
+  it("keeps the even fallback for a column the source has no cell for", () => {
+    const plan = parseWordTableBlock(
+      raw(
+        [0, 1].map((r) => ({
+          sourceIndex: r,
+          cells: [
+            ...[0, 1, 2].map((c) => ({ sourceIndex: c, colSpan: 1 })),
+            { blocks: [p("New")] },
+            { blocks: [p("Newer")] },
+          ],
+        })),
+        { sourceRef: "b2" },
+      ),
+      parseBlock,
+    )!;
+    const d = doc();
+    expect(
+      gridOf(compileWordTableBlock(d, plan, compile(d), jagged())),
+    ).toEqual([1872, 1872, 1872, 1872, 1872]);
+  });
 });
