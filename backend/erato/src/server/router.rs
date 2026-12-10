@@ -3,6 +3,7 @@ use crate::config::{MsOfficeAddinConfig, MsOfficeAddinManifestConfig};
 use crate::distribution::frontend_bundles::OfficeAddinFrontendBundle;
 use crate::distribution::runtime::translation_filename;
 use crate::frontend_environment::DeploymentVersion;
+use crate::http_compression::{CompressibleApiResponse, compression_layer};
 #[cfg(all(feature = "profiling", target_os = "linux"))]
 use crate::profiling::{memory_profile_flamegraph, memory_profile_pprof};
 use crate::state::AppState;
@@ -998,6 +999,15 @@ async fn runtime_translation_index(State(app_state): State<AppState>) -> Respons
         .into_response()
 }
 
+fn compress_json_responses<S>(router: OpenApiRouter<S>) -> OpenApiRouter<S>
+where
+    S: Clone + Send + Sync + 'static,
+{
+    router.layer(compression_layer::<_, axum::body::Body>(
+        CompressibleApiResponse,
+    ))
+}
+
 pub fn router(app_state: AppState) -> OpenApiRouter<AppState> {
     // build our application with a route
 
@@ -1038,7 +1048,10 @@ pub fn router(app_state: AppState) -> OpenApiRouter<AppState> {
             crate::ms_teams_bot::MESSAGES_ROUTE,
             axum::routing::post(crate::ms_teams_bot::messages_route),
         )
-        .nest("/api/v1beta", crate::server::api::v1beta::router(app_state));
+        .nest(
+            "/api/v1beta",
+            compress_json_responses(crate::server::api::v1beta::router(app_state)),
+        );
 
     #[cfg(all(feature = "profiling", target_os = "linux"))]
     let router = router
@@ -1086,6 +1099,109 @@ mod tests {
     };
     use std::path::PathBuf;
     use tempfile::tempdir;
+
+    mod json_compression {
+        use super::*;
+        use axum::body::Body;
+        use axum::http::Request;
+        use axum::response::sse::{Event, Sse};
+        use http_body_util::BodyExt;
+        use std::io::Read;
+        use tower::ServiceExt;
+
+        fn long_text() -> String {
+            "chat history ".repeat(400)
+        }
+
+        fn app() -> axum::Router {
+            let api = OpenApiRouter::new()
+                .route(
+                    "/json",
+                    get(|| async { Json(serde_json::json!({ "text": long_text() })) }),
+                )
+                .route(
+                    "/small",
+                    get(|| async { Json(serde_json::json!({ "ok": true })) }),
+                )
+                .route(
+                    "/tagged",
+                    get(|| async {
+                        (
+                            [(header::ETAG, "\"digest\"")],
+                            Json(serde_json::json!({ "text": long_text() })),
+                        )
+                    }),
+                )
+                .route(
+                    "/download",
+                    get(|| async {
+                        (
+                            [(
+                                header::CONTENT_DISPOSITION,
+                                "attachment; filename=\"a.json\"",
+                            )],
+                            Json(serde_json::json!({ "text": long_text() })),
+                        )
+                    }),
+                )
+                .route(
+                    "/events",
+                    get(|| async {
+                        Sse::new(futures::stream::iter([Ok::<_, std::convert::Infallible>(
+                            Event::default().data(long_text()),
+                        )]))
+                    }),
+                );
+            let (router, _) = OpenApiRouter::new()
+                .nest("/api", compress_json_responses(api))
+                .split_for_parts();
+            router
+        }
+
+        async fn get_gzip(path: &str) -> Response {
+            app()
+                .oneshot(
+                    Request::get(path)
+                        .header(header::ACCEPT_ENCODING, "gzip")
+                        .body(Body::empty())
+                        .unwrap(),
+                )
+                .await
+                .unwrap()
+        }
+
+        #[tokio::test]
+        async fn large_json_is_sent_compressed_and_decodes_to_the_same_body() {
+            let response = get_gzip("/api/json").await;
+            assert_eq!(response.headers()[header::CONTENT_ENCODING], "gzip");
+            assert!(
+                response.headers()[header::VARY]
+                    .to_str()
+                    .unwrap()
+                    .contains("accept-encoding")
+            );
+            let compressed = response.into_body().collect().await.unwrap().to_bytes();
+            let mut decoded = String::new();
+            flate2::read::GzDecoder::new(&compressed[..])
+                .read_to_string(&mut decoded)
+                .unwrap();
+            assert_eq!(
+                serde_json::from_str::<serde_json::Value>(&decoded).unwrap(),
+                serde_json::json!({ "text": long_text() })
+            );
+        }
+
+        #[tokio::test]
+        async fn other_responses_keep_their_bytes() {
+            for path in ["/api/small", "/api/tagged", "/api/download", "/api/events"] {
+                let response = get_gzip(path).await;
+                assert!(
+                    !response.headers().contains_key(header::CONTENT_ENCODING),
+                    "{path}"
+                );
+            }
+        }
+    }
 
     fn manifest_version_prefix() -> (u16, u16, u16) {
         parse_manifest_version_prefix(env!("CARGO_PKG_VERSION"))
