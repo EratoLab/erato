@@ -28,6 +28,8 @@ export interface StreamingState {
   createdAt: string | null; // Timestamp for message ordering
   /** Host preparation still running before the request is sent. */
   pendingLabel?: string | null;
+  /** The send got no answer and waits for the network to send again. */
+  waitingForNetwork?: boolean;
 }
 
 /** An answer as the reader last saw it, standing in for the server's copy. */

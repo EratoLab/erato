@@ -6363,4 +6363,122 @@ describe("useChatMessaging", () => {
       });
     });
   });
+
+  describe("a send that gets no answer", () => {
+    const UUID =
+      /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
+    const submitOptions = () =>
+      sseCallbacks as unknown as {
+        body: string;
+        resend?: {
+          mayResend: () => boolean;
+          onWaitingForNetwork?: (waiting: boolean) => void;
+        };
+        onError: (error: unknown) => void;
+      };
+    const sentId = () =>
+      (JSON.parse(submitOptions().body) as { client_message_id?: string })
+        .client_message_id;
+    const lostOnTheWay = () =>
+      markNetworkFailure(new Error("Network error (Failed to fetch)"));
+
+    it("names every message with a new client id", async () => {
+      const { startStreaming } = setupChatMessagingTest();
+      await startStreaming("First");
+      const first = sentId();
+      await act(async () => {
+        submitOptions().onError(
+          new FrontendRequestError(
+            "SSE request failed",
+            { method: "POST", url: "/api/v1beta/me/messages/submitstream" },
+            { status: 400, statusText: "Bad Request", body: "" },
+          ),
+        );
+      });
+      await startStreaming("Second");
+      expect(first).toMatch(UUID);
+      expect(sentId()).toMatch(UUID);
+      expect(sentId()).not.toBe(first);
+    });
+
+    it("may go again until the answer starts, and no longer after", async () => {
+      const { startStreaming, sendSSEEvent } = setupChatMessagingTest();
+      await startStreaming("Anyone there?");
+      const { resend } = submitOptions();
+      expect(resend?.mayResend()).toBe(true);
+      await sendSSEEvent({
+        message_type: "assistant_message_started",
+        message_id: "assistant-live-id",
+      });
+      expect(resend?.mayResend()).toBe(false);
+    });
+
+    it("says it waits for the connection while it does", async () => {
+      const { result, startStreaming } = setupChatMessagingTest();
+      await startStreaming("Anyone there?");
+      await act(async () => {
+        submitOptions().resend?.onWaitingForNetwork?.(true);
+      });
+      expect(result.current.waitingForNetwork).toBe(true);
+      await act(async () => {
+        submitOptions().resend?.onWaitingForNetwork?.(false);
+      });
+      expect(result.current.waitingForNetwork).toBe(false);
+    });
+
+    it("puts its text back when it gives up, and sent again unchanged keeps its id", async () => {
+      const { result, startStreaming } = setupChatMessagingTest(null);
+      await startStreaming("Lost in a tunnel");
+      const firstId = sentId();
+      await act(async () => {
+        submitOptions().onError(lostOnTheWay());
+      });
+      const store = useComposeSessionStore.getState();
+      const sessionId = store.resolveSessionId("__new-chat__");
+      expect(store.takeRefusedDraft(sessionId)?.message).toBe(
+        "Lost in a tunnel",
+      );
+      expect(result.current.messageOrder).toHaveLength(0);
+
+      await startStreaming("Lost in a tunnel");
+      expect(sentId()).toBe(firstId);
+    });
+
+    it("gets a new id when the text was changed before sending again", async () => {
+      const { startStreaming } = setupChatMessagingTest(null);
+      await startStreaming("Lost in a tunnel");
+      const firstId = sentId();
+      await act(async () => {
+        submitOptions().onError(lostOnTheWay());
+      });
+      await startStreaming("Lost in a long tunnel");
+      expect(sentId()).toMatch(UUID);
+      expect(sentId()).not.toBe(firstId);
+    });
+
+    it("leaves a message the server confirmed where it is", async () => {
+      const { startStreaming, sendSSEEvent } = setupChatMessagingTest();
+      await startStreaming("Saved before the drop");
+      await sendSSEEvent({
+        message_type: "user_message_saved",
+        message_id: "user-real",
+        message: {
+          id: "user-real",
+          role: "user",
+          created_at: "2026-02-18T12:00:00.000Z",
+          updated_at: "2026-02-18T12:00:00.000Z",
+          content: [{ content_type: "text", text: "Saved before the drop" }],
+          input_files_ids: [],
+          is_message_in_active_thread: true,
+        },
+      });
+      await act(async () => {
+        submitOptions().onError(lostOnTheWay());
+      });
+      const store = useComposeSessionStore.getState();
+      expect(
+        store.takeRefusedDraft(store.resolveSessionId("chat1")),
+      ).toBeUndefined();
+    });
+  });
 });

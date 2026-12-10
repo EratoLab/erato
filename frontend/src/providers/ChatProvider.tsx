@@ -1,5 +1,6 @@
 "use client";
 
+import { t } from "@lingui/core/macro";
 import {
   createContext,
   useCallback,
@@ -417,6 +418,7 @@ export function ChatProvider({
     messages,
     isLoading: isMessagingLoading,
     isStreaming,
+    waitingForNetwork,
     isPendingResponse,
     isFinalizing,
     streamingContent,
@@ -499,6 +501,9 @@ export function ChatProvider({
                 authorId: "assistant_id",
                 loading: {
                   state: loadingState,
+                  ...(waitingForNetwork && isOptimisticPlaceholder
+                    ? { context: t`Waiting for the connection…` }
+                    : {}),
                 },
               };
             } else {
@@ -508,7 +513,7 @@ export function ChatProvider({
           },
           {} as Record<string, ChatMessage>,
         ),
-      [messages, isStreaming],
+      [messages, isStreaming, waitingForNetwork],
     ),
   );
   const orderedMessageIds = useStableValue(

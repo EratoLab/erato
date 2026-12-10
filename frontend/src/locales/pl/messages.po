@@ -14669,6 +14669,10 @@ msgstr "Używam narzędzi"
 #~ msgid "View all assistants"
 #~ msgstr ""
 
+#: src/providers/ChatProvider.tsx
+msgid "Waiting for the connection…"
+msgstr "Oczekiwanie na połączenie…"
+
 #: src/lib/desktopSidecar/localTaskLabels.ts
 #~ msgid "Waiting for the desktop app to reconnect"
 #~ msgstr "Oczekiwanie na ponowne połączenie aplikacji komputerowej"

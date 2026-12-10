@@ -190,6 +190,24 @@ const X_ERATO_PLATFORM_HEADER = "X-Erato-Platform";
 const RESUME_STREAM_URL = "/api/v1beta/me/messages/resumestream";
 
 /**
+ * A new id for a message the composer sends. The server saves a message once
+ * per id, so the same request sent again after a network failure replays the
+ * first instead of saving a second. randomUUID exists only in secure
+ * contexts; a development origin may be plain http.
+ */
+const newClientMessageId = (): string => {
+  const { crypto } = globalThis;
+  if (typeof crypto.randomUUID === "function") return crypto.randomUUID();
+  const bytes = crypto.getRandomValues(new Uint8Array(16));
+  bytes[6] = (bytes[6] & 0x0f) | 0x40;
+  bytes[8] = (bytes[8] & 0x3f) | 0x80;
+  const hex = Array.from(bytes, (byte) =>
+    byte.toString(16).padStart(2, "0"),
+  ).join("");
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
+};
+
+/**
  * A user's decision on a parked MCP tool approval. `toolCallId` / `toolName` /
  * `toolInput` come from the `tool_approval_request` part being answered: they
  * seed the parts the server is about to append, so the continuation's deltas
@@ -1301,6 +1319,11 @@ export function useChatMessaging(
     latestTranscriptRef.current = { messages, messageOrder };
   });
 
+  /** Per compose session: the last send that gave up, by its text and files. */
+  const unsentSendsRef = useRef<
+    Record<string, { fingerprint: string; clientMessageId: string }>
+  >({});
+
   const isStreamCurrentlyActive = useCallback((targetStreamKey: string) => {
     return useMessagingStore.getState().getStreaming(targetStreamKey)
       .isStreaming;
@@ -2364,6 +2387,16 @@ export function useChatMessaging(
           uploadFiles.find((file) => file.id === id) ??
           draftFiles.find((file) => file.id === id),
       );
+      // A send that gave up put its text back in this composer. Sent again
+      // unchanged, it keeps its id: had the server saved it after all, the
+      // repeat replays that message instead of saving a second.
+      const sendFingerprint = JSON.stringify([content, inputFileIds ?? []]);
+      const unsent = unsentSendsRef.current[composeSessionId];
+      delete unsentSendsRef.current[composeSessionId];
+      const clientMessageId =
+        unsent?.fingerprint === sendFingerprint
+          ? unsent.clientMessageId
+          : newClientMessageId();
 
       // Create optimistic user message immediately on submit so UI updates
       // first. The tracked mentions ride along so the highlight shows before
@@ -2573,6 +2606,7 @@ export function useChatMessaging(
           ? takeSpokenTurnLanguage()
           : undefined;
         if (spokenLanguage) requestBody.spoken_language = spokenLanguage;
+        requestBody.client_message_id = clientMessageId;
         const interruptedReplyHeard = takeInterruptedReply(previousMessageId);
         if (interruptedReplyHeard)
           requestBody.interrupted_reply_heard = interruptedReplyHeard;
@@ -2612,6 +2646,20 @@ export function useChatMessaging(
         // This allows external code (like createNewChat) to abort the connection
         const cleanup = createSSEConnection(sseUrl, {
           idleTimeoutMs: CHAT_STREAM_IDLE_TIMEOUT_MS,
+          // Until the answer starts, a send that got no answer goes again as
+          // it was: the server saves a message once per client id and replays
+          // the first stream. Once the answer streams, resuming it takes over.
+          resend: {
+            mayResend: () =>
+              !isStreamCurrentlyActive(connectionStreamKeyRef.current),
+            onWaitingForNetwork: (waiting) =>
+              useMessagingStore
+                .getState()
+                .setStreaming(
+                  { waitingForNetwork: waiting },
+                  connectionStreamKeyRef.current,
+                ),
+          },
           onMessage: (sseEvent) =>
             processStreamEvent(sseEvent, connectionStreamKeyRef),
           onError: (errorEvent) => {
@@ -2673,7 +2721,19 @@ export function useChatMessaging(
             // carry no composer draft to hand off, so attaching there would
             // swallow the error and leave the user's edit silently undone.
             const refusal = readConflictRefusal(connectionError);
-            if (isBudgetLimitRefusal(refusal)) {
+            // The resends ran out and the server never confirmed the save:
+            // the text goes back to its composer, keeping its id.
+            const neverConfirmed =
+              isNetworkFailure(connectionError) &&
+              userMessage.id in
+                useMessagingStore.getState().getUserMessages(activeStreamKey);
+            if (neverConfirmed) {
+              unsentSendsRef.current[composeSessionId] = {
+                fingerprint: sendFingerprint,
+                clientMessageId,
+              };
+            }
+            if (isBudgetLimitRefusal(refusal) || neverConfirmed) {
               restoreGenerationStatus?.();
               setSSECleanupForKey(activeStreamKey, null);
               setSSEAbortCallback(null, activeStreamKey);
@@ -3690,6 +3750,7 @@ export function useChatMessaging(
     isLoading: chatMessagesQuery.isLoading,
     isStreaming: streaming.isStreaming,
     pendingLabel: streaming.pendingLabel ?? null,
+    waitingForNetwork: streaming.waitingForNetwork ?? false,
     isPendingResponse, // True immediately when send is clicked (for input disabling)
     isFinalizing: streaming.isFinalizing,
     streamingContent: streaming.content,

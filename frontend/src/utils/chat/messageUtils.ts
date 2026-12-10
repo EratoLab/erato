@@ -156,6 +156,8 @@ export interface SubmitStreamRequestBody {
   mentioned_assistant_ids?: string[];
   allow_assistant_discovery?: boolean;
   delegation_run_mode?: DelegationRunMode;
+  /** Names this message; the server saves it once per id. */
+  client_message_id?: string;
 }
 
 /**

@@ -1438,6 +1438,14 @@ export type ChatMessage = {
    */
   chat_provider_id?: string;
   /**
+   * The id the client gave this message when it submitted it
+   * (`client_message_id` of the submit request), if it gave one. A client
+   * that re-sends a submit uses it to recognise the message it sent.
+   *
+   * @format uuid
+   */
+  client_message_id?: string;
+  /**
    * The text content of the message
    */
   content: ContentPart[];
@@ -3420,6 +3428,24 @@ export type MessageSubmitRequest = {
    * @example primary
    */
   chat_provider_id?: string;
+  /**
+   * An id the client gives this message, new for every message it sends,
+   * so that sending the same request again after a network failure cannot
+   * save the message twice. Kept on the saved message as its
+   * `client_message_id`.
+   *
+   * A request whose id a saved message of the caller already carries starts
+   * nothing: no budget check, no new chat, no answer. Its stream replays the
+   * original one: `chat_created` (when the request names neither
+   * `existing_chat_id` nor `previous_message_id`), `user_message_saved` for
+   * the saved message, then the events of the answer to it while that is
+   * still being generated, and `stream_end`. An id another user's message
+   * carries is answered as an unknown chat.
+   *
+   * @format uuid
+   * @example 00000000-0000-0000-0000-000000000000
+   */
+  client_message_id?: string;
   /**
    * Generate speech only for a conversational request with audio-back enabled.
    */
