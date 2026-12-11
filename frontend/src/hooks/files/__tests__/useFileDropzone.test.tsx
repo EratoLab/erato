@@ -22,7 +22,10 @@ import {
   UnsupportedFileTypeError,
   UploadTooLargeError,
 } from "../errors";
-import { useFileDropzone } from "../useFileDropzone";
+import {
+  CAPABILITIES_WAIT_LIMIT_MS,
+  useFileDropzone,
+} from "../useFileDropzone";
 import { useFileUploadStore } from "../useFileUploadStore";
 
 const MiB = 1024 * 1024;
@@ -400,8 +403,14 @@ describe("useFileDropzone", () => {
       await act(async () => {
         await Promise.resolve();
       });
+      // A file picked before the types are known waits for them.
+      expect(mockFetchUploadFile).not.toHaveBeenCalled();
+      expect(result.current.isUploading).toBe(true);
       current = loaded;
       rerender();
+      await vi.waitFor(() =>
+        expect(mockFetchUploadFile).toHaveBeenCalledTimes(1),
+      );
       await act(async () => {
         finishFirst({ files: [createMockUploadedFile("file1", "notes.txt")] });
         await first;
@@ -416,6 +425,118 @@ describe("useFileDropzone", () => {
     } finally {
       capabilitiesMock.mockImplementation(defaultCapabilities!);
     }
+  });
+
+  describe("before the file types are known", () => {
+    const capabilitiesMock = vi.mocked(useFileCapabilitiesContext);
+    let restore: (() => void) | undefined;
+    const typesUnknown = () => {
+      const defaultCapabilities = capabilitiesMock.getMockImplementation()!;
+      const loaded = defaultCapabilities();
+      const state = {
+        current: {
+          ...loaded,
+          capabilities: [] as typeof loaded.capabilities,
+          isLoading: false,
+          // Waiting for the network: not loading, and no answer yet.
+          isLoaded: false,
+        },
+      };
+      capabilitiesMock.mockImplementation(() => state.current);
+      restore = () => capabilitiesMock.mockImplementation(defaultCapabilities);
+      return {
+        arrive: () => {
+          state.current = { ...loaded, isLoaded: true };
+        },
+        fail: () => {
+          state.current = {
+            ...state.current,
+            error: new Error("capabilities unavailable"),
+          };
+        },
+      };
+    };
+    afterEach(() => {
+      restore?.();
+      restore = undefined;
+      vi.useRealTimers();
+    });
+
+    it("turns away a file of a type the server does not take once they come", async () => {
+      const types = typesUnknown();
+      const mockFetchUploadFile = vi.mocked(fetchUploadFile);
+      const { result, rerender } = renderHook(() =>
+        useFileDropzone({ chatId: "existing-chat-id" }),
+      );
+      const archive = new File(["zip"], "archive.zip", {
+        type: "application/zip",
+      });
+
+      let upload: Promise<unknown> = Promise.resolve();
+      act(() => {
+        upload = result.current.uploadFiles([archive]);
+      });
+      await act(async () => {
+        await Promise.resolve();
+      });
+      expect(mockFetchUploadFile).not.toHaveBeenCalled();
+
+      types.arrive();
+      rerender();
+      await act(async () => {
+        await upload;
+      });
+
+      expect(mockFetchUploadFile).not.toHaveBeenCalled();
+      expect(result.current.error).toBeInstanceOf(UnsupportedFileTypeError);
+      expect(result.current.isUploading).toBe(false);
+    });
+
+    it("lets the server check the file when the types fail to load", async () => {
+      const types = typesUnknown();
+      const mockFetchUploadFile = vi.mocked(fetchUploadFile);
+      const { result, rerender } = renderHook(() =>
+        useFileDropzone({ chatId: "existing-chat-id" }),
+      );
+      const file = new File(["text"], "notes.txt", { type: "text/plain" });
+
+      let upload: Promise<unknown> = Promise.resolve();
+      act(() => {
+        upload = result.current.uploadFiles([file]);
+      });
+      types.fail();
+      rerender();
+      await act(async () => {
+        await upload;
+      });
+
+      expect(mockFetchUploadFile).toHaveBeenCalledTimes(1);
+    });
+
+    it("goes unchecked after a while, as before, when the types never come", async () => {
+      vi.useFakeTimers();
+      typesUnknown();
+      const mockFetchUploadFile = vi.mocked(fetchUploadFile);
+      const { result } = renderHook(() =>
+        useFileDropzone({ chatId: "existing-chat-id" }),
+      );
+      const file = new File(["text"], "notes.txt", { type: "text/plain" });
+
+      let upload: Promise<unknown> = Promise.resolve();
+      act(() => {
+        upload = result.current.uploadFiles([file]);
+      });
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(CAPABILITIES_WAIT_LIMIT_MS - 1);
+      });
+      expect(mockFetchUploadFile).not.toHaveBeenCalled();
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(1);
+        await upload;
+      });
+
+      expect(mockFetchUploadFile).toHaveBeenCalledTimes(1);
+    });
   });
 
   it("routes a first-turn upload to the streaming chat instead of orphaning it", async () => {

@@ -6,6 +6,7 @@ import {
   useGetAssistant,
   useListMcpServers,
 } from "@/lib/generated/v1betaApi/v1betaApiComponents";
+import { useStartIsOver } from "@/lib/startPhase";
 import {
   useChatInputFeature,
   useUserPreferencesFeature,
@@ -26,6 +27,13 @@ export interface BrowsableMcpServers {
    * assistant's chat only the assistant's own servers are listed.
    */
   servers: McpServerStatus[];
+  /**
+   * Connectors are on but the listing has not answered yet: they may still
+   * turn out to be available. The listing is asked only once the start is
+   * over, so it neither holds a host app's start cover nor queues with the
+   * first screen's requests.
+   */
+  isListingPending: boolean;
 }
 
 /**
@@ -39,6 +47,10 @@ export interface BrowsableMcpServers {
  * either is still loading the group stays hidden rather than briefly offering
  * servers it may not use; if one cannot be loaded, the full list is shown and
  * the backend keeps enforcing the limit.
+ *
+ * The listing probes every server live, which takes seconds, and only the
+ * "+" menu shows it: it is asked once the start is over (`useStartIsOver`),
+ * and the menu fills in when it arrives.
  */
 export function useBrowsableMcpServers({
   assistantId,
@@ -50,11 +62,16 @@ export function useBrowsableMcpServers({
   const { mcpServersTabEnabled } = useUserPreferencesFeature();
   const { mcpServersEnabled = mcpServersTabEnabled } = useChatInputFeature();
 
-  const { data } = useListMcpServers(mcpServersEnabled ? {} : skipToken, {
-    retry: false,
-    refetchOnWindowFocus: false,
-    staleTime: SERVERS_STALE_TIME_MS,
-  });
+  const startIsOver = useStartIsOver();
+  const { data, isError } = useListMcpServers(
+    mcpServersEnabled && startIsOver ? {} : skipToken,
+    {
+      retry: false,
+      refetchOnWindowFocus: false,
+      staleTime: SERVERS_STALE_TIME_MS,
+    },
+  );
+  const isListingPending = mcpServersEnabled && data === undefined && !isError;
   // Same query as the per-chat connector hooks, so it is read once.
   const readsChatAssistant = mcpServersEnabled && !assistantId && !!chatId;
   const chatQuery = useChatDetail(
@@ -83,7 +100,7 @@ export function useBrowsableMcpServers({
 
   return useMemo(() => {
     if (!mcpServersEnabled || isChatPending || isAssistantPending) {
-      return { isAvailable: false, servers: [] };
+      return { isAvailable: false, servers: [], isListingPending };
     }
     const listed = data?.servers ?? [];
     const scoped =
@@ -94,12 +111,14 @@ export function useBrowsableMcpServers({
     return {
       isAvailable: servers.length > 0,
       servers,
+      isListingPending,
     };
   }, [
     assistantServerIds,
     data,
     isAssistantPending,
     isChatPending,
+    isListingPending,
     mcpServersEnabled,
   ]);
 }

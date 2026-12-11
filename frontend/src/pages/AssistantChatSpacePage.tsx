@@ -16,6 +16,7 @@ import {
   useGetChatAssistant,
   useRecentChats,
 } from "@/lib/generated/v1betaApi/v1betaApiComponents";
+import { useStartHold } from "@/lib/startHolds";
 import { useChatSession } from "@/providers/ChatProvider";
 import {
   useAssistantsFeature,
@@ -205,13 +206,20 @@ export default function AssistantChatSpacePage() {
   // and the assistant space's delegated-runs segment both land here.
   const { header: chatHeader, composerLocked } = useChatHeader(effectiveChatId);
 
-  // Loading state
-  if (
+  // A start link asks again on every visit (an assistant archived since must
+  // not open). A cached assistant shows meanwhile, and goes if the answer
+  // says it is gone; a cached failure waits for the new answer.
+  const loadingAssistant =
     isLoadingAssistant ||
     (!chatId &&
       startAssistant.isFetching &&
-      !startAssistant.isFetchedAfterMount)
-  ) {
+      !startAssistant.isFetchedAfterMount &&
+      (startAssistant.isError || startAssistant.data === undefined));
+  // A covering app's start shows the assistant, not this spinner.
+  useStartHold("assistant", loadingAssistant);
+
+  // Loading state
+  if (loadingAssistant) {
     return (
       <div className="flex size-full flex-col">
         <div className="flex flex-1 items-center justify-center">
@@ -229,8 +237,10 @@ export default function AssistantChatSpacePage() {
     );
   }
 
-  // Error state
-  if (assistantError || !assistant) {
+  // Error state. An assistant already shown stays when asking again fails
+  // for a reason other than its being gone (a dropped connection, a server
+  // error): the person may be typing or in a first turn in it.
+  if (!assistant || assistantError?.status === 404) {
     return (
       <div className="flex size-full flex-col">
         <div className="flex flex-1 items-center justify-center p-6">

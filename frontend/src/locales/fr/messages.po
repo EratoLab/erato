@@ -2485,6 +2485,16 @@ msgid "chat.facets.loadError"
 msgstr "Impossible de charger les outils pour cet espace de travail."
 
 #. js-lingui-explicit-id
+#: src/components/ui/Chat/ChatInput.tsx
+msgid "chat.facets.loadErrorSendHeld"
+msgstr "Impossible de charger les outils pour cet espace de travail. Votre message partira une fois qu'ils seront chargés."
+
+#. js-lingui-explicit-id
+#: src/components/ui/Chat/ChatInput.tsx
+msgid "chat.facets.loadErrorSendWaits"
+msgstr "Impossible de charger les outils pour cet espace de travail. L'envoi sera possible une fois qu'ils seront chargés."
+
+#. js-lingui-explicit-id
 #: src/components/ui/Chat/ComposerToolChips.tsx
 #: src/components/ui/Chat/FacetSelector.tsx
 msgid "chat.facetSelector.deselectFacet.title"
@@ -3544,6 +3554,16 @@ msgid "chat.messageEditor.submit"
 msgstr "Envoyer"
 
 #. js-lingui-explicit-id
+#: src/components/ui/Chat/ChatInput.tsx
+msgid "chat.models.loadErrorSendHeld"
+msgstr "Impossible de charger les modèles. Votre message partira une fois qu'ils seront chargés."
+
+#. js-lingui-explicit-id
+#: src/components/ui/Chat/ChatInput.tsx
+msgid "chat.models.loadErrorSendWaits"
+msgstr "Impossible de charger les modèles. L'envoi sera possible une fois qu'ils seront chargés."
+
+#. js-lingui-explicit-id
 #: src/components/ui/Assistant/AssistantWelcomeScreen.tsx
 #: src/components/ui/Chat/DelegatedRunsSection.tsx
 #: src/pages/ScheduledItemFormPage.tsx
@@ -3555,6 +3575,16 @@ msgstr "Nouveau Chat"
 #: src/utils/chatSendErrorMessage.ts
 msgid "chat.send.error.actionFacetArgTooLarge"
 msgstr "Ce brouillon est trop long pour être traité par l'IA ({actualKb} Ko / {maxKb} Ko max). Raccourcissez-le ou sélectionnez uniquement la partie nouvelle de votre réponse et utilisez l'action de réécriture."
+
+#. js-lingui-explicit-id
+#: src/components/ui/Chat/ChatInput.tsx
+msgid "chat.sendEssentials.held"
+msgstr "Votre message partira dès que les modèles et les outils seront chargés."
+
+#. js-lingui-explicit-id
+#: src/components/ui/Chat/ChatInput.tsx
+msgid "chat.sendEssentials.retry"
+msgstr "Réessayer"
 
 #. js-lingui-explicit-id
 #: src/components/ui/Chat/Chat.tsx

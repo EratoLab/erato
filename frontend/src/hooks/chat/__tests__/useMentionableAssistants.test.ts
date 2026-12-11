@@ -1,6 +1,8 @@
 import { skipToken } from "@tanstack/react-query";
 import { renderHook } from "@testing-library/react";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+import { expectStartReport, resetStartPhase } from "@/lib/startPhase";
 
 import { useMentionableAssistants } from "../useMentionableAssistants";
 
@@ -127,5 +129,35 @@ describe("useMentionableAssistants", () => {
       expect(query).toHaveBeenCalledWith(skipToken);
     }
     expect(result.current.isAvailable).toBe(false);
+  });
+
+  describe("while the page starts", () => {
+    beforeEach(() => {
+      expectStartReport();
+    });
+    afterEach(() => {
+      resetStartPhase();
+    });
+
+    it("leaves the Hub for later when the user's own assistants are offered", () => {
+      mocks.hubConfig.mockReturnValue({ data: undefined });
+      const { result } = renderHook(() => useMentionableAssistants());
+      expect(mocks.hubConfig).toHaveBeenLastCalledWith(skipToken);
+      expect(result.current.isAvailable).toBe(true);
+    });
+
+    // Whether mentions are offered at all shows on the first screen.
+    it("asks the Hub at once when nothing else would be offered", () => {
+      mocks.list.mockReturnValue({ data: [] });
+      const { result } = renderHook(() => useMentionableAssistants());
+      expect(mocks.hubConfig).toHaveBeenLastCalledWith({});
+      expect(result.current.isAvailable).toBe(true);
+    });
+
+    it("waits for the user's own assistants before deciding", () => {
+      mocks.list.mockReturnValue({ data: undefined });
+      renderHook(() => useMentionableAssistants());
+      expect(mocks.hubConfig).toHaveBeenLastCalledWith(skipToken);
+    });
   });
 });

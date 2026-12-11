@@ -30,6 +30,7 @@ import { installHostShell, removeHostShell } from "@/test/hostShellStub";
 import { Chat } from "./Chat";
 import AssistantsPageStructure from "../Assistant/AssistantsPageStructure";
 import { DefaultMessageControls } from "../Message/DefaultMessageControls";
+import { useMessageEdit } from "../MessageList/MessageEditContext";
 import SearchPageStructure from "../Search/SearchPageStructure";
 
 import type { ChatHistorySidebarProps } from "./ChatHistorySidebar";
@@ -88,7 +89,12 @@ const testState = vi.hoisted(
     showUsageAdvisory: boolean;
     // Chat reads `isOpen` as its collapsed flag, so `true` means collapsed.
     sidebar: { isOpen: boolean; collapsedMode: "slim" | "hidden" };
+    /** What `useFacets` answers; undefined while the tools load. */
+    facetsData: { facets: unknown[] } | undefined;
+    /** The intrinsic actions Chat hands to `useStandardMessageActions`. */
+    messageActions?: { handleRegenerate: (messageId: string) => void };
   } => ({
+    facetsData: { facets: [] },
     chatContext: {},
     chatDetail: undefined,
     chatSharingEnabled: true,
@@ -123,6 +129,7 @@ vi.mock("../MessageList/MessageList", () => ({
     controlsContext: MessageControlsContext;
   }) => (
     <div data-testid="message-list-stub" className={className}>
+      <MessageEditProbe />
       {[true, false].map((isUser) => (
         <DefaultMessageControls
           key={String(isUser)}
@@ -135,6 +142,18 @@ vi.mock("../MessageList/MessageList", () => ({
     </div>
   ),
 }));
+// What an open editor's Submit reads and calls, from the row's context.
+const MessageEditProbe = () => {
+  const messageEdit = useMessageEdit();
+  return (
+    <button
+      type="button"
+      data-testid="edit-submit-stub"
+      data-send-waiting={String(messageEdit?.isSendWaiting === true)}
+      onClick={() => messageEdit?.submitEdit("user-1", "Edited", [])}
+    />
+  );
+};
 vi.mock("./ChatMessage", () => ({ ChatMessage: () => null }));
 vi.mock("./ChatShareDialog", () => ({
   ChatShareDialog: ({
@@ -200,7 +219,12 @@ vi.mock("@/hooks/chat", () => ({
     handleMessageAction: vi.fn(),
   }),
   useModelSwitches: () => ({}),
-  useStandardMessageActions: () => vi.fn(),
+  useStandardMessageActions: (actions: {
+    handleRegenerate: (messageId: string) => void;
+  }) => {
+    testState.messageActions = actions;
+    return vi.fn();
+  },
 }));
 
 vi.mock("@/hooks/chat/useMessageFeedback", () => ({
@@ -287,6 +311,7 @@ vi.mock("@/lib/generated/v1betaApi/v1betaApiComponents", () => ({
   chatMessagesQuery: vi.fn(() => ({ queryKey: ["chatMessages"] })),
   useRecentChats: vi.fn(() => ({ data: undefined, isLoading: false })),
   useChatDetail: vi.fn(() => ({ data: testState.chatDetail })),
+  useFacets: vi.fn(() => ({ data: testState.facetsData })),
   useUpdateChat: vi.fn(() => ({ mutateAsync: vi.fn() })),
   chatDetailQuery: vi.fn(() => ({ queryKey: ["chatDetail"] })),
 }));
@@ -397,6 +422,8 @@ describe("Chat surface composition", () => {
     testState.emptyStateLayout = "bottom";
     testState.showUsageAdvisory = true;
     testState.sidebar = { isOpen: false, collapsedMode: "hidden" };
+    testState.facetsData = { facets: [] };
+    testState.messageActions = undefined;
     useGenerationStatusStore.getState().reset();
     (useRecentChats as Mock).mockReturnValue({
       data: undefined,
@@ -686,6 +713,53 @@ describe("Chat surface composition", () => {
 
     expect(screen.getByLabelText("Edit message")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Share" })).toBeInTheDocument();
+  });
+
+  // Edit and regenerate are sends: without the tools they would go out with
+  // none, and say nothing of it.
+  it("holds edit's submit and regenerate until the tools are in", () => {
+    chatLists.chats = [backgroundRun("origin-1")];
+    testState.chatDetail = chatDetail({
+      last_selected_facets: ["selected-facet"],
+    });
+    testState.facetsData = undefined;
+    const editMessage = vi.fn();
+    const regenerateMessage = vi.fn();
+    testState.chatContext = { editMessage, regenerateMessage };
+
+    const { rerenderChat } = renderChat({ messageOrder: ["user-1"] });
+
+    expect(screen.getByLabelText("Regenerate response")).toBeDisabled();
+    expect(screen.getByTestId("edit-submit-stub")).toHaveAttribute(
+      "data-send-waiting",
+      "true",
+    );
+    fireEvent.click(screen.getByTestId("edit-submit-stub"));
+    act(() => testState.messageActions?.handleRegenerate("assistant-1"));
+    expect(editMessage).not.toHaveBeenCalled();
+    expect(regenerateMessage).not.toHaveBeenCalled();
+
+    testState.facetsData = { facets: [{ id: "selected-facet" }] };
+    rerenderChat({ messageOrder: ["user-1"] });
+
+    expect(screen.getByLabelText("Regenerate response")).toBeEnabled();
+    expect(screen.getByTestId("edit-submit-stub")).toHaveAttribute(
+      "data-send-waiting",
+      "false",
+    );
+    fireEvent.click(screen.getByTestId("edit-submit-stub"));
+    act(() => testState.messageActions?.handleRegenerate("assistant-1"));
+    expect(editMessage).toHaveBeenCalledWith(
+      "user-1",
+      "Edited",
+      [],
+      ["selected-facet"],
+      undefined,
+      expect.any(Function),
+    );
+    expect(regenerateMessage).toHaveBeenCalledWith("assistant-1", [
+      "selected-facet",
+    ]);
   });
 
   it("mounts the delegated-runs bar directly above the composer", () => {

@@ -52,6 +52,12 @@ import { readTeamsTranscriptIndex } from "@/hooks/teams/useTeamsTranscriptIndex"
 import { useVirtualKeyboardViewport } from "@/hooks/ui/useVirtualKeyboardViewport";
 import { ADD_MENU_FIXTURES } from "@/lib/shell/menus/__fixtures__/addMenu.fixtures";
 import { describeAddMenu } from "@/lib/shell/menus/describeAddMenu";
+import { resetStartHolds, startHolds } from "@/lib/startHolds";
+import {
+  expectStartReport,
+  markStartOver,
+  resetStartPhase,
+} from "@/lib/startPhase";
 import { messages as enMessages } from "@/locales/en/messages.json";
 import {
   emitHostShellEvent,
@@ -95,6 +101,7 @@ import type { ChatContextValue } from "@/providers/ChatProvider";
 import type { I18n, Messages } from "@lingui/core";
 import type {
   ButtonHTMLAttributes,
+  ComponentProps,
   FormEvent,
   ReactElement,
   HTMLAttributes,
@@ -405,15 +412,18 @@ vi.mock("../Feedback/Alert", () => ({
     dismissible,
     onDismiss,
     geometryVariant: _geometryVariant,
+    action,
     ...props
   }: {
     children: ReactNode;
     dismissible?: boolean;
     onDismiss?: () => void;
     geometryVariant?: string;
+    action?: ReactNode;
   } & HTMLAttributes<HTMLDivElement>) => (
-    <div {...props}>
+    <div data-ui="alert" {...props}>
       {children}
+      {action}
       {dismissible && onDismiss && (
         <button type="button" aria-label="Dismiss" onClick={onDismiss}>
           dismiss
@@ -654,6 +664,496 @@ describe("ChatInput", () => {
       expect(target).toHaveFocus();
     },
   );
+
+  it("holds a covering app's start until the models and the tools are in", async () => {
+    // Another test may have ended the start of this page load.
+    resetStartPhase();
+    expectStartReport();
+    onTestFinished(() => {
+      resetStartHolds();
+      resetStartPhase();
+    });
+    const selection = {
+      availableModels: [],
+      selectedModel: null,
+      setSelectedModel: vi.fn(),
+      isSelectionReady: false,
+    };
+    mockUseActiveModelSelection.mockReturnValue({
+      ...selection,
+      isModelsLoading: true,
+    });
+    mockUseFacets.mockReturnValue({ data: undefined, isLoading: true });
+    const queryClient = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    });
+    const { i18n } = await import("@lingui/core");
+    const ui = () => (
+      <QueryClientProvider client={queryClient}>
+        <I18nProvider i18n={i18n}>
+          <ChatInput onSendMessage={vi.fn()} />
+        </I18nProvider>
+      </QueryClientProvider>
+    );
+    const view = render(ui());
+    expect(startHolds().sort()).toEqual(["facets", "models"]);
+
+    mockUseActiveModelSelection.mockReturnValue({
+      ...selection,
+      isModelsLoading: false,
+    });
+    view.rerender(ui());
+    expect(startHolds()).toEqual(["facets"]);
+
+    // A failed load holds nothing: its error shows.
+    mockUseFacets.mockReturnValue({
+      data: undefined,
+      error: new Error("down"),
+      isLoading: false,
+    });
+    view.rerender(ui());
+    expect(startHolds()).toEqual([]);
+  });
+
+  describe("a send waits for the models and the tools", () => {
+    const heldNotice = () =>
+      screen.queryByText(
+        "Your message goes as soon as the models and tools are in.",
+      );
+    const model = { chat_provider_id: "model-a", model_display_name: "A" };
+    const loadedModels = {
+      availableModels: [model],
+      selectedModel: model,
+      setSelectedModel: vi.fn(),
+      isSelectionReady: true,
+      isModelsLoading: false,
+      isModelsLoaded: true,
+      modelsError: null,
+      refetchModels: vi.fn(),
+    };
+    const loadingModels = {
+      ...loadedModels,
+      availableModels: [],
+      selectedModel: null,
+      isSelectionReady: false,
+      isModelsLoading: true,
+      isModelsLoaded: false,
+    };
+    const loadedFacets = {
+      data: { facets: [], global_facet_settings: undefined },
+      error: null,
+      isLoading: false,
+      refetch: vi.fn(),
+    };
+    const loadingFacets = {
+      ...loadedFacets,
+      data: undefined,
+      isLoading: true,
+    };
+
+    const renderComposer = async (
+      initialProps: Partial<ComponentProps<typeof ChatInput>> = {},
+    ) => {
+      let props = initialProps;
+      // A submit that goes unless the composer says it is busy or disabled.
+      mockUseChatInputHandlers.mockReturnValue({
+        attachedFiles: [],
+        fileError: null,
+        setFileError: vi.fn(),
+        handleFilesUploaded: vi.fn(),
+        handleRemoveFile: vi.fn(),
+        handleRemoveAllFiles: vi.fn(),
+        setAttachedFiles: vi.fn(),
+        createSubmitHandler:
+          (
+            message: string,
+            _files: unknown,
+            send: (text: string) => void,
+            busy: boolean,
+            disabled: boolean,
+            clear: () => void,
+          ) =>
+          (event: FormEvent) => {
+            event.preventDefault();
+            if (busy || disabled) return;
+            send(message.trim());
+            clear();
+          },
+      });
+      const onSendMessage = vi.fn();
+      const queryClient = new QueryClient({
+        defaultOptions: { queries: { retry: false } },
+      });
+      const { i18n } = await import("@lingui/core");
+      const ui = () => (
+        <QueryClientProvider client={queryClient}>
+          <I18nProvider i18n={i18n}>
+            <ChatInput onSendMessage={onSendMessage} {...props} />
+          </I18nProvider>
+        </QueryClientProvider>
+      );
+      const view = render(ui());
+      const field = screen.getByPlaceholderText("Type a message...");
+      fireEvent.change(field, { target: { value: "Hello" } });
+      return {
+        ...view,
+        field,
+        onSendMessage,
+        rerender: (
+          nextProps: Partial<ComponentProps<typeof ChatInput>> = props,
+        ) => {
+          props = nextProps;
+          view.rerender(ui());
+        },
+        send: () => fireEvent.submit(field.closest("form")!),
+        sendButton: () => screen.getByTestId("chat-input-send-message"),
+      };
+    };
+
+    it("holds a send made while they load and sends it with them once in", async () => {
+      mockUseActiveModelSelection.mockReturnValue(loadingModels);
+      mockUseFacets.mockReturnValue(loadingFacets);
+      const composer = await renderComposer();
+
+      // Send is offered at once; pressed early, it is held, not dropped.
+      expect(composer.sendButton()).toBeEnabled();
+      composer.send();
+      expect(composer.onSendMessage).not.toHaveBeenCalled();
+      expect(composer.field).toHaveValue("Hello");
+      expect(heldNotice()).toBeInTheDocument();
+
+      // The models alone are not enough: the tools would go as none.
+      mockUseActiveModelSelection.mockReturnValue(loadedModels);
+      composer.rerender();
+      expect(composer.onSendMessage).not.toHaveBeenCalled();
+
+      mockUseFacets.mockReturnValue(loadedFacets);
+      composer.rerender();
+      await waitFor(() =>
+        expect(composer.onSendMessage).toHaveBeenCalledWith(
+          "Hello",
+          undefined,
+          "model-a",
+          [],
+          [],
+        ),
+      );
+      expect(composer.onSendMessage).toHaveBeenCalledTimes(1);
+      expect(heldNotice()).not.toBeInTheDocument();
+    });
+
+    it("sends a held draft as it reads when they come in", async () => {
+      mockUseActiveModelSelection.mockReturnValue(loadingModels);
+      mockUseFacets.mockReturnValue(loadingFacets);
+      const composer = await renderComposer();
+      composer.send();
+      fireEvent.change(composer.field, { target: { value: "Hello there" } });
+
+      mockUseActiveModelSelection.mockReturnValue(loadedModels);
+      mockUseFacets.mockReturnValue(loadedFacets);
+      composer.rerender();
+      await waitFor(() =>
+        expect(composer.onSendMessage).toHaveBeenCalledWith(
+          "Hello there",
+          undefined,
+          "model-a",
+          [],
+          [],
+        ),
+      );
+    });
+
+    it("ends a held send when the composer is emptied", async () => {
+      mockUseActiveModelSelection.mockReturnValue(loadingModels);
+      mockUseFacets.mockReturnValue(loadingFacets);
+      const composer = await renderComposer();
+      composer.send();
+      expect(heldNotice()).toBeInTheDocument();
+
+      fireEvent.change(composer.field, { target: { value: "" } });
+      expect(heldNotice()).not.toBeInTheDocument();
+      fireEvent.change(composer.field, { target: { value: "Later" } });
+
+      mockUseActiveModelSelection.mockReturnValue(loadedModels);
+      mockUseFacets.mockReturnValue(loadedFacets);
+      composer.rerender();
+      await act(async () => {});
+      expect(composer.onSendMessage).not.toHaveBeenCalled();
+      expect(composer.field).toHaveValue("Later");
+    });
+
+    it("ends a held send with a switch to another chat, sending nothing on return", async () => {
+      mockUseActiveModelSelection.mockReturnValue(loadingModels);
+      mockUseFacets.mockReturnValue(loadingFacets);
+      const composer = await renderComposer({ chatId: "held-chat-a" });
+      composer.send();
+      expect(heldNotice()).toBeInTheDocument();
+
+      composer.rerender({ chatId: "held-chat-b" });
+      await waitFor(() => expect(composer.field).toHaveValue(""));
+      expect(heldNotice()).not.toBeInTheDocument();
+      fireEvent.change(composer.field, { target: { value: "B's draft" } });
+
+      mockUseActiveModelSelection.mockReturnValue(loadedModels);
+      mockUseFacets.mockReturnValue(loadedFacets);
+      composer.rerender();
+      await act(async () => {});
+
+      composer.rerender({ chatId: "held-chat-a" });
+      await waitFor(() => expect(composer.field).toHaveValue("Hello"));
+      await act(async () => {});
+      expect(composer.onSendMessage).not.toHaveBeenCalled();
+      expect(composer.field).toHaveValue("Hello");
+      expect(heldNotice()).not.toBeInTheDocument();
+
+      composer.rerender({ chatId: "held-chat-b" });
+      await waitFor(() => expect(composer.field).toHaveValue("B's draft"));
+      expect(composer.onSendMessage).not.toHaveBeenCalled();
+    });
+
+    it("keeps a held send while the composer is disabled, and sends it once free", async () => {
+      mockUseActiveModelSelection.mockReturnValue(loadingModels);
+      mockUseFacets.mockReturnValue(loadingFacets);
+      const composer = await renderComposer();
+      composer.send();
+
+      // The add-in raises `disabled` while it stages an email.
+      composer.rerender({ disabled: true });
+      mockUseActiveModelSelection.mockReturnValue(loadedModels);
+      mockUseFacets.mockReturnValue(loadedFacets);
+      composer.rerender();
+      await act(async () => {});
+      expect(composer.onSendMessage).not.toHaveBeenCalled();
+      expect(composer.field).toHaveValue("Hello");
+      expect(heldNotice()).toBeInTheDocument();
+
+      composer.rerender({ disabled: false });
+      await waitFor(() =>
+        expect(composer.onSendMessage).toHaveBeenCalledWith(
+          "Hello",
+          undefined,
+          "model-a",
+          [],
+          [],
+        ),
+      );
+      expect(composer.onSendMessage).toHaveBeenCalledTimes(1);
+      expect(heldNotice()).not.toBeInTheDocument();
+    });
+
+    it("keeps a held send while a file uploads, and sends it once done", async () => {
+      mockUseActiveModelSelection.mockReturnValue(loadingModels);
+      mockUseFacets.mockReturnValue(loadingFacets);
+      const composer = await renderComposer();
+      composer.send();
+
+      mockUseChatContext.mockReturnValue({
+        isPendingResponse: false,
+        isMessagingLoading: false,
+        isUploading: true,
+        cancelMessage: vi.fn(),
+      });
+      mockUseActiveModelSelection.mockReturnValue(loadedModels);
+      mockUseFacets.mockReturnValue(loadedFacets);
+      composer.rerender();
+      await act(async () => {});
+      expect(composer.onSendMessage).not.toHaveBeenCalled();
+      expect(heldNotice()).toBeInTheDocument();
+
+      mockUseChatContext.mockReturnValue({
+        isPendingResponse: false,
+        isMessagingLoading: false,
+        isUploading: false,
+        cancelMessage: vi.fn(),
+      });
+      composer.rerender();
+      await waitFor(() =>
+        expect(composer.onSendMessage).toHaveBeenCalledTimes(1),
+      );
+    });
+
+    it("queues a held send behind a reply that began meanwhile", async () => {
+      useMessageQueueStore.setState({ queuedBySessionId: {} });
+      onTestFinished(() =>
+        useMessageQueueStore.setState({ queuedBySessionId: {} }),
+      );
+      mockUseActiveModelSelection.mockReturnValue(loadingModels);
+      mockUseFacets.mockReturnValue(loadingFacets);
+      const composer = await renderComposer({ chatId: "held-chat-reply" });
+      composer.send();
+
+      // A reopened chat's running answer reattached.
+      mockUseChatContext.mockReturnValue({
+        isPendingResponse: true,
+        isMessagingLoading: false,
+        isUploading: false,
+        cancelMessage: vi.fn(),
+      });
+      mockUseActiveModelSelection.mockReturnValue(loadedModels);
+      mockUseFacets.mockReturnValue(loadedFacets);
+      composer.rerender();
+      await waitFor(() =>
+        expect(
+          Object.values(useMessageQueueStore.getState().queuedBySessionId),
+        ).toEqual([expect.objectContaining({ message: "Hello" })]),
+      );
+      expect(composer.onSendMessage).not.toHaveBeenCalled();
+      expect(composer.field).toHaveValue("");
+      expect(heldNotice()).not.toBeInTheDocument();
+    });
+
+    it("sends a held send with a default tool that came in last", async () => {
+      mockUseActiveModelSelection.mockReturnValue(loadedModels);
+      mockUseFacets.mockReturnValue(loadingFacets);
+      const composer = await renderComposer();
+      composer.send();
+      expect(composer.onSendMessage).not.toHaveBeenCalled();
+
+      mockUseFacets.mockReturnValue({
+        ...loadedFacets,
+        data: {
+          facets: [
+            { id: "search", display_name: "Search", default_enabled: true },
+            { id: "files", display_name: "Files", default_enabled: false },
+          ],
+          global_facet_settings: undefined,
+        },
+      });
+      composer.rerender();
+      await waitFor(() =>
+        expect(composer.onSendMessage).toHaveBeenCalledTimes(1),
+      );
+      expect(composer.onSendMessage).toHaveBeenCalledWith(
+        "Hello",
+        undefined,
+        "model-a",
+        ["search"],
+        [],
+      );
+    });
+
+    it("holds for a model to be chosen, not only for the list", async () => {
+      const choosing = {
+        ...loadedModels,
+        selectedModel: null,
+        isSelectionReady: false,
+      };
+      mockUseActiveModelSelection.mockReturnValue(choosing);
+      mockUseFacets.mockReturnValue(loadedFacets);
+      const composer = await renderComposer();
+
+      composer.send();
+      expect(composer.onSendMessage).not.toHaveBeenCalled();
+      expect(heldNotice()).toBeInTheDocument();
+
+      mockUseActiveModelSelection.mockReturnValue(loadedModels);
+      composer.rerender();
+      await waitFor(() =>
+        expect(composer.onSendMessage).toHaveBeenCalledWith(
+          "Hello",
+          undefined,
+          "model-a",
+          [],
+          [],
+        ),
+      );
+    });
+
+    it("sends when the models came as an empty list, as before", async () => {
+      mockUseActiveModelSelection.mockReturnValue({
+        ...loadedModels,
+        availableModels: [],
+        selectedModel: null,
+        isSelectionReady: false,
+      });
+      mockUseFacets.mockReturnValue(loadedFacets);
+      const composer = await renderComposer();
+
+      expect(composer.sendButton()).toBeEnabled();
+    });
+
+    it("shows the models' error with a retry, and a held send goes once they load", async () => {
+      const refetchModels = vi.fn();
+      mockUseActiveModelSelection.mockReturnValue({
+        ...loadingModels,
+        isModelsLoading: false,
+        modelsError: new Error("down"),
+        refetchModels,
+      });
+      mockUseFacets.mockReturnValue(loadedFacets);
+      const composer = await renderComposer();
+
+      expect(
+        screen.getByText(
+          "Failed to load the models. You can send once they load.",
+        ),
+      ).toBeInTheDocument();
+      composer.send();
+      expect(composer.onSendMessage).not.toHaveBeenCalled();
+      // Held: the error says the message goes, and offers the retry.
+      expect(heldNotice()).not.toBeInTheDocument();
+      const alert = screen
+        .getByText(
+          "Failed to load the models. Your message goes once they load.",
+        )
+        .closest<HTMLElement>('[data-ui="alert"]')!;
+      fireEvent.click(within(alert).getByRole("button", { name: "Retry" }));
+      expect(refetchModels).toHaveBeenCalledTimes(1);
+
+      mockUseActiveModelSelection.mockReturnValue(loadedModels);
+      composer.rerender();
+      await waitFor(() =>
+        expect(composer.onSendMessage).toHaveBeenCalledTimes(1),
+      );
+    });
+
+    it("shows the tools' error with a retry, and a held send goes once they load", async () => {
+      const refetch = vi.fn().mockResolvedValue({});
+      mockUseActiveModelSelection.mockReturnValue(loadedModels);
+      mockUseFacets.mockReturnValue({
+        ...loadingFacets,
+        isLoading: false,
+        error: new Error("down"),
+        refetch,
+      });
+      const composer = await renderComposer();
+
+      expect(
+        screen.getByText(
+          "Failed to load tools for this workspace. You can send once they load.",
+        ),
+      ).toBeInTheDocument();
+      composer.send();
+      expect(composer.onSendMessage).not.toHaveBeenCalled();
+      const alert = screen
+        .getByText(
+          "Failed to load tools for this workspace. Your message goes once they load.",
+        )
+        .closest<HTMLElement>('[data-ui="alert"]')!;
+      fireEvent.click(within(alert).getByRole("button", { name: "Retry" }));
+      expect(refetch).toHaveBeenCalledTimes(1);
+
+      mockUseFacets.mockReturnValue(loadedFacets);
+      composer.rerender();
+      await waitFor(() =>
+        expect(composer.onSendMessage).toHaveBeenCalledTimes(1),
+      );
+    });
+
+    it("still sends with tools that came once when a later refresh failed", async () => {
+      mockUseActiveModelSelection.mockReturnValue(loadedModels);
+      mockUseFacets.mockReturnValue({
+        ...loadedFacets,
+        error: new Error("down"),
+      });
+      const composer = await renderComposer();
+
+      expect(
+        screen.getByText("Failed to load tools for this workspace."),
+      ).toBeInTheDocument();
+      expect(composer.sendButton()).toBeEnabled();
+    });
+  });
 
   it("clears the shared upload error when the file error alert is dismissed", async () => {
     const queryClient = new QueryClient({
@@ -1464,16 +1964,8 @@ describe("ChatInput", () => {
       availableModels = models,
       audioMode,
       centered,
-    }: {
-      touch: boolean;
-      enforceTools?: boolean;
-      availableModels?: typeof models;
-      audioMode?: boolean;
-      centered?: boolean;
-    }) => {
-      mockUseIsMobile.mockReturnValue(true);
-      mockUseIsNarrowTouchScreen.mockReturnValue(touch);
-      mockUseFacets.mockReturnValue({
+      selectionReady = true,
+      facets = {
         data: {
           facets: [
             { id: "search", display_name: "Search", default_enabled: true },
@@ -1482,7 +1974,20 @@ describe("ChatInput", () => {
           global_facet_settings: undefined,
         },
         error: null,
-      });
+      },
+    }: {
+      touch: boolean;
+      enforceTools?: boolean;
+      availableModels?: typeof models;
+      audioMode?: boolean;
+      centered?: boolean;
+      selectionReady?: boolean;
+      /** What `useFacets` answers. */
+      facets?: object;
+    }) => {
+      mockUseIsMobile.mockReturnValue(true);
+      mockUseIsNarrowTouchScreen.mockReturnValue(touch);
+      mockUseFacets.mockReturnValue(facets);
       const onModelChange = vi.fn();
       const queryClient = new QueryClient({
         defaultOptions: { queries: { retry: false } },
@@ -1496,7 +2001,7 @@ describe("ChatInput", () => {
               controlledAvailableModels={availableModels}
               controlledSelectedModel={availableModels[0]}
               onControlledSelectedModelChange={onModelChange as never}
-              controlledIsModelSelectionReady
+              controlledIsModelSelectionReady={selectionReady}
               enforceSelectedFacetIds={enforceTools}
               controlledIsAudioMode={inAudioMode}
               onControlledIsAudioModeChange={
@@ -1518,6 +2023,184 @@ describe("ChatInput", () => {
         actions: ChatInputAddMenuActions;
         selectedToolCount?: number;
       };
+
+    it("holds a covering app's start until the app answered its bar", async () => {
+      // Another test may have ended the start of this page load.
+      resetStartPhase();
+      expectStartReport();
+      onTestFinished(() => {
+        resetStartHolds();
+        resetStartPhase();
+      });
+      let answer: () => void = () => {};
+      const request = installHostShell(
+        { composerBar: 1, systemMenus: 1 },
+        shellAnswers({
+          "composerBar.set": () =>
+            new Promise((resolve) => {
+              answer = () => resolve({ set: true });
+            }),
+          "composerBar.setText": { set: true },
+          "composerBar.hide": null,
+        }),
+      );
+      onTestFinished(removeHostShell);
+      const { container } = await renderPhoneComposer({ touch: true });
+      expect(startHolds()).toEqual(["composerBar"]);
+      const { composerBar } = mockChatInputAddControls.mock.calls.at(
+        -1,
+      )?.[0] as { composerBar?: { onAddMenu: (add: unknown) => void } };
+      act(() =>
+        composerBar?.onAddMenu({
+          menu: ADD_MENU_FIXTURES.tools,
+          entries: describeAddMenu(ADD_MENU_FIXTURES.tools),
+          busy: false,
+          disabled: false,
+          choose: vi.fn(),
+          toggle: vi.fn(),
+        }),
+      );
+      // Sent, not yet answered: the page's composer may still show.
+      await waitFor(() =>
+        expect(request).toHaveBeenCalledWith(
+          "composerBar.set",
+          expect.anything(),
+        ),
+      );
+      await act(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 50));
+      });
+      expect(startHolds()).toEqual(["composerBar"]);
+
+      act(() => answer());
+      await waitFor(() =>
+        expect(container.querySelector("form")).toHaveAttribute(
+          "aria-hidden",
+          "true",
+        ),
+      );
+      expect(startHolds()).toEqual([]);
+    });
+
+    // Connectors alone make the "+" here, and their listing comes after the
+    // start: the bar still holds the cover, so it shows first, not the page's
+    // composer it would replace.
+    it("holds a covering app's start for its bar when only connectors make the +", async () => {
+      resetStartPhase();
+      expectStartReport();
+      onTestFinished(() => {
+        resetStartHolds();
+        resetStartPhase();
+      });
+      mockUseUserPreferencesFeature.mockReturnValue({
+        mcpServersTabEnabled: true,
+      });
+      mockUseListMcpServers.mockReturnValue({ data: undefined });
+      installHostShell(
+        { composerBar: 1, systemMenus: 1 },
+        shellAnswers({
+          "composerBar.set": () => new Promise(() => {}),
+          "composerBar.setText": { set: true },
+          "composerBar.hide": null,
+        }),
+      );
+      onTestFinished(removeHostShell);
+      await renderPhoneComposer({
+        touch: true,
+        facets: {
+          data: { facets: [], global_facet_settings: undefined },
+          error: null,
+        },
+      });
+
+      expect(mockUseListMcpServers).toHaveBeenLastCalledWith(
+        skipToken,
+        expect.any(Object),
+      );
+      expect(startHolds()).toEqual(["composerBar"]);
+    });
+
+    it("offers the app's bar's send while the models failed to load, with a retry", async () => {
+      const refetchModels = vi.fn();
+      mockUseActiveModelSelection.mockReturnValue({
+        availableModels: [],
+        selectedModel: null,
+        setSelectedModel: vi.fn(),
+        isSelectionReady: false,
+        isModelsLoading: false,
+        isModelsLoaded: false,
+        modelsError: new Error("down"),
+        refetchModels,
+      });
+      const request = installHostShell(
+        { composerBar: 1, systemMenus: 1 },
+        shellAnswers({
+          "composerBar.set": { set: true },
+          "composerBar.setText": { set: true },
+          "composerBar.hide": null,
+        }),
+      );
+      onTestFinished(removeHostShell);
+      await renderPhoneComposer({ touch: true, selectionReady: false });
+      const { composerBar } = mockChatInputAddControls.mock.calls.at(
+        -1,
+      )?.[0] as { composerBar?: { onAddMenu: (add: unknown) => void } };
+      act(() =>
+        composerBar?.onAddMenu({
+          menu: ADD_MENU_FIXTURES.tools,
+          entries: describeAddMenu(ADD_MENU_FIXTURES.tools),
+          busy: false,
+          disabled: false,
+          choose: vi.fn(),
+          toggle: vi.fn(),
+        }),
+      );
+      act(() =>
+        emitHostShellEvent("composerBar.text", {
+          text: "Hello",
+          selection: { start: 5, end: 5 },
+        }),
+      );
+      type Bar = {
+        buttons: { kind: string; disabled?: boolean }[];
+        notices?: { id: string; text?: string; actions?: { id: string }[] }[];
+      };
+      const lastBar = () =>
+        request.mock.calls
+          .filter(([method]) => method === "composerBar.set")
+          .at(-1)?.[1] as Bar | undefined;
+      await waitFor(() =>
+        expect(lastBar()?.notices).toContainEqual(
+          expect.objectContaining({
+            id: "modelsError",
+            actions: [expect.objectContaining({ id: "retry" })],
+          }),
+        ),
+      );
+      // Send stays offered: pressed, it is held until the models load.
+      expect(
+        lastBar()?.buttons.find((button) => button.kind === "send")?.disabled,
+      ).toBeFalsy();
+
+      act(() =>
+        emitHostShellEvent("composerBar.noticeAction", {
+          noticeId: "modelsError",
+          actionId: "retry",
+        }),
+      );
+      expect(refetchModels).toHaveBeenCalledTimes(1);
+
+      // A send from the bar is held, and its notice says the message goes.
+      act(() => emitHostShellEvent("composerBar.send", { text: "Hello" }));
+      await waitFor(() =>
+        expect(lastBar()?.notices).toContainEqual(
+          expect.objectContaining({
+            id: "modelsError",
+            text: "Failed to load the models. Your message goes once they load.",
+          }),
+        ),
+      );
+    });
 
     it("hands the composer to an app's bar that offers one, keeping the page's in its place", async () => {
       const request = installHostShell(
@@ -6582,6 +7265,114 @@ describe("ChatInput", () => {
       );
     });
 
+    // A reopened chat whose answer still streams takes a queued draft before
+    // this page sent anything; it must not go out without the tools.
+    it("keeps a queued draft while the tools failed to load, and sends it once they are in", async () => {
+      const { i18n } = await import("@lingui/core");
+      const onSendMessage = vi.fn();
+      const failedFacets = {
+        data: undefined,
+        error: new Error("down"),
+        isLoading: false,
+        refetch: vi.fn(),
+      };
+      mockUseFacets.mockReturnValue(failedFacets);
+      const rerender = renderQueue(
+        { isPendingResponse: true },
+        onSendMessage,
+        i18n,
+      );
+
+      const textarea = screen.getByPlaceholderText("Type a message...");
+      fireEvent.change(textarea, { target: { value: "next message" } });
+      fireEvent.keyDown(textarea, { key: "Enter", shiftKey: false });
+      expect(
+        screen.getByTestId("chat-input-queued-message-edit"),
+      ).toHaveTextContent("next message");
+
+      rerender({ isPendingResponse: false });
+      await flushTimers();
+      expect(onSendMessage).not.toHaveBeenCalled();
+      expect(
+        screen.getByTestId("chat-input-queued-message-edit"),
+      ).toHaveTextContent("next message");
+      expect(
+        screen.getByText(
+          "Failed to load tools for this workspace. You can send once they load.",
+        ),
+      ).toBeInTheDocument();
+
+      mockUseFacets.mockReturnValue({
+        data: {
+          facets: [
+            { id: "search", display_name: "Search", default_enabled: true },
+          ],
+          global_facet_settings: undefined,
+        },
+        error: null,
+        isLoading: false,
+      });
+      rerender({ isPendingResponse: false });
+      await flushTimers();
+      expect(onSendMessage).toHaveBeenCalledTimes(1);
+      expect(onSendMessage).toHaveBeenCalledWith(
+        "next message",
+        undefined,
+        undefined,
+        ["search"],
+        [],
+      );
+    });
+
+    it("keeps a queued draft while the models are still loading", async () => {
+      const { i18n } = await import("@lingui/core");
+      const onSendMessage = vi.fn();
+      const selection = {
+        availableModels: [],
+        selectedModel: null,
+        setSelectedModel: vi.fn(),
+        isSelectionReady: false,
+        isModelsLoading: true,
+        isModelsLoaded: false,
+        modelsError: null,
+        refetchModels: vi.fn(),
+      };
+      mockUseActiveModelSelection.mockReturnValue(selection);
+      const rerender = renderQueue(
+        { isPendingResponse: true },
+        onSendMessage,
+        i18n,
+      );
+
+      const textarea = screen.getByPlaceholderText("Type a message...");
+      fireEvent.change(textarea, { target: { value: "next message" } });
+      fireEvent.keyDown(textarea, { key: "Enter", shiftKey: false });
+
+      rerender({ isPendingResponse: false });
+      await flushTimers();
+      expect(onSendMessage).not.toHaveBeenCalled();
+
+      const model = { chat_provider_id: "model-a", model_display_name: "A" };
+      mockUseActiveModelSelection.mockReturnValue({
+        ...selection,
+        availableModels: [model],
+        selectedModel: model,
+        isSelectionReady: true,
+        isModelsLoading: false,
+        isModelsLoaded: true,
+      });
+      rerender({ isPendingResponse: false });
+      await flushTimers();
+      expect(onSendMessage).toHaveBeenCalledTimes(1);
+      expect(onSendMessage).toHaveBeenCalledWith(
+        "next message",
+        undefined,
+        "model-a",
+        [],
+        [],
+      );
+    });
+
     it("holds the auto-send while the composer is disabled (add-in busy), then sends when it clears", async () => {
       const { i18n } = await import("@lingui/core");
       const onSendMessage = vi.fn();
@@ -8412,6 +9203,54 @@ describe("ChatInput", () => {
       );
     });
 
+    it("forgets a choice made for a held send that ended unsent", async () => {
+      enableDelegation();
+      mockUseActiveModelSelection.mockReturnValue({
+        availableModels: [],
+        selectedModel: null,
+        setSelectedModel: vi.fn(),
+        isSelectionReady: false,
+        isModelsLoading: true,
+        isModelsLoaded: false,
+      });
+      mockUseFacets.mockReturnValue({
+        data: undefined,
+        error: null,
+        isLoading: true,
+      });
+      const onSendMessage = vi.fn();
+      const { textarea, rerenderWithPending } =
+        await renderComposer(onSendMessage);
+
+      draftWithMention(textarea, "@Researcher please dig in");
+      fireEvent.keyDown(textarea, { key: "Enter", shiftKey: false });
+      fireEvent.click(
+        screen.getByTestId("chat-input-delegation-run-mode-background"),
+      );
+      // Held while the models and the tools load; emptied, it ends unsent.
+      expect(onSendMessage).not.toHaveBeenCalled();
+      fireEvent.change(textarea, { target: { value: "" } });
+
+      mockUseActiveModelSelection.mockReturnValue({
+        availableModels: [],
+        selectedModel: null,
+        setSelectedModel: vi.fn(),
+        isSelectionReady: true,
+      });
+      mockUseFacets.mockReturnValue({
+        data: { facets: [], global_facet_settings: undefined },
+        error: null,
+      });
+      rerenderWithPending(false);
+      await act(async () => {});
+
+      // A later mentioned send is asked about again, not sent in background.
+      draftWithMention(textarea, "@Researcher another question");
+      fireEvent.keyDown(textarea, { key: "Enter", shiftKey: false });
+      expect(popover()).toBeInTheDocument();
+      expect(onSendMessage).not.toHaveBeenCalled();
+    });
+
     it("resolves Enter to wait: the safe option holds focus and a stray Enter never backgrounds", async () => {
       enableDelegation();
       const onSendMessage = vi.fn();
@@ -9435,6 +10274,9 @@ describe("ChatInput", () => {
     it.each([true, false])(
       "uses explicit chat visibility %s independently of preferences",
       async (enabled) => {
+        // The listing is asked once the start is over; this test does not
+        // depend on an earlier one having ended it.
+        markStartOver();
         enableConnectors([CONNECTED, UNCONNECTED]);
         mockUseUserPreferencesFeature.mockReturnValue({
           mcpServersTabEnabled: !enabled,
@@ -9598,6 +10440,94 @@ describe("ChatInput", () => {
       await renderComposer("chat-1");
 
       expect(browser()).toHaveAttribute("data-server-ids", "linear");
+    });
+
+    // The listing probes every server and comes after the start; the chat's
+    // own row already says changes are off.
+    it("shows the Read only mode before the server listing has answered", async () => {
+      enableConnectors();
+      mockUseListMcpServers.mockReturnValue({ data: undefined });
+      mockUseChatDetail.mockReturnValue({
+        data: { id: "chat-1", mcp_write_tools_enabled: false },
+      });
+      await renderComposer("chat-1");
+
+      expect(
+        screen.getByRole("group", { name: "Read only" }),
+      ).toBeInTheDocument();
+    });
+
+    it("drops the Read only mode once the listing finds no servers", async () => {
+      enableConnectors([]);
+      mockUseChatDetail.mockReturnValue({
+        data: { id: "chat-1", mcp_write_tools_enabled: false },
+      });
+      await renderComposer("chat-1");
+
+      expect(
+        screen.queryByRole("group", { name: "Read only" }),
+      ).not.toBeInTheDocument();
+    });
+
+    it("shows the Read only mode while the listing is out and drops it when the listing finds none", async () => {
+      enableConnectors();
+      mockUseListMcpServers.mockReturnValue({ data: undefined });
+      mockUseChatDetail.mockReturnValue({
+        data: { id: "chat-1", mcp_write_tools_enabled: false },
+      });
+      const queryClient = new QueryClient({
+        defaultOptions: { queries: { retry: false } },
+      });
+      const { i18n } = await import("@lingui/core");
+      const ui = () => (
+        <QueryClientProvider client={queryClient}>
+          <I18nProvider i18n={i18n}>
+            <ChatInput onSendMessage={vi.fn()} chatId="chat-1" />
+          </I18nProvider>
+        </QueryClientProvider>
+      );
+      const view = render(ui());
+      expect(
+        screen.getByRole("group", { name: "Read only" }),
+      ).toBeInTheDocument();
+
+      mockUseListMcpServers.mockReturnValue({ data: { servers: [] } });
+      view.rerender(ui());
+      expect(
+        screen.queryByRole("group", { name: "Read only" }),
+      ).not.toBeInTheDocument();
+    });
+
+    // On a phone the listing decides, with nothing else in it, whether the
+    // composer has a "+" (and so whether an app draws its own bar). It comes
+    // after the start, so the first screen counts on it.
+    it("keeps the phone's + menu while the listing is out, and drops it only when it finds none", async () => {
+      mockUseIsMobile.mockReturnValue(true);
+      enableConnectors();
+      mockUseListMcpServers.mockReturnValue({ data: undefined });
+      const queryClient = new QueryClient({
+        defaultOptions: { queries: { retry: false } },
+      });
+      const { i18n } = await import("@lingui/core");
+      const ui = () => (
+        <QueryClientProvider client={queryClient}>
+          <I18nProvider i18n={i18n}>
+            <ChatInput onSendMessage={vi.fn()} chatId="chat-1" showControls />
+          </I18nProvider>
+        </QueryClientProvider>
+      );
+      const view = render(ui());
+      expect(screen.getByTestId("chat-input-add-controls")).toBeInTheDocument();
+
+      mockUseListMcpServers.mockReturnValue({ data: { servers: [CONNECTED] } });
+      view.rerender(ui());
+      expect(screen.getByTestId("chat-input-add-controls")).toBeInTheDocument();
+
+      mockUseListMcpServers.mockReturnValue({ data: { servers: [] } });
+      view.rerender(ui());
+      expect(
+        screen.queryByTestId("chat-input-add-controls"),
+      ).not.toBeInTheDocument();
     });
 
     it("draws the Read only mode after the host's own modes", async () => {

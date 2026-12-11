@@ -57,6 +57,7 @@ import {
   NativeTopBarButtons,
   useTopBarButton,
 } from "@/lib/shell/topBar/useTopBarButtons";
+import { useStartIsOver } from "@/lib/startPhase";
 import {
   useAssistantsFeature,
   useScheduledFeature,
@@ -696,14 +697,27 @@ export const ChatHistorySidebar = memo<ChatHistorySidebarProps>(
       showRecentItems: assistantsShowRecent,
       showRecentItemsCollapsible: assistantsShowRecentCollapsible,
     } = useAssistantsFeature();
-    const { data: assistantHubConfig, isLoading: isLoadingAssistantHubConfig } =
-      useAssistantHubConfig({});
+    // With assistants on, the hub's configuration only decides where the
+    // entry leads, so it is asked once the start is over, or when the entry
+    // is picked before then. With them off it decides whether the entry
+    // shows at all, and is asked at once.
+    const startIsOver = useStartIsOver();
+    const [assistantsPickedEarly, setAssistantsPickedEarly] = useState(false);
+    const {
+      data: assistantHubConfig,
+      isLoading: isLoadingAssistantHubConfig,
+      isError: assistantHubConfigFailed,
+    } = useAssistantHubConfig(
+      assistantsEnabled && !startIsOver && !assistantsPickedEarly
+        ? skipToken
+        : {},
+    );
     const assistantsLandingRoute = assistantHubConfig?.enabled
       ? assistantHubRoute
       : assistantsRoute;
     const showAssistantsNavigation =
-      !isLoadingAssistantHubConfig &&
-      (assistantsEnabled || assistantHubConfig?.enabled === true);
+      assistantsEnabled ||
+      (!isLoadingAssistantHubConfig && assistantHubConfig?.enabled === true);
     const [isRecentChatsExpanded, setIsRecentChatsExpanded] = usePersistedState(
       RECENT_CHATS_SECTION_EXPANDED_STORAGE_KEY,
       true,
@@ -903,11 +917,30 @@ export const ChatHistorySidebar = memo<ChatHistorySidebarProps>(
       closeDrawerAfterPick();
     }, [navigate, closeDrawerAfterPick]);
 
+    const assistantsLandingKnown =
+      assistantHubConfig !== undefined || assistantHubConfigFailed;
     const handleAssistantsClick = useCallback(() => {
       logger.log("[ASSISTANTS_FLOW] Navigating to assistants page");
-      navigate(assistantsLandingRoute);
+      if (assistantsLandingKnown) navigate(assistantsLandingRoute);
+      else setAssistantsPickedEarly(true);
       closeDrawerAfterPick();
-    }, [assistantsLandingRoute, navigate, closeDrawerAfterPick]);
+    }, [
+      assistantsLandingKnown,
+      assistantsLandingRoute,
+      navigate,
+      closeDrawerAfterPick,
+    ]);
+    // Picked before the hub's configuration was known: go once it is.
+    useEffect(() => {
+      if (!assistantsPickedEarly || !assistantsLandingKnown) return;
+      setAssistantsPickedEarly(false);
+      navigate(assistantsLandingRoute);
+    }, [
+      assistantsPickedEarly,
+      assistantsLandingKnown,
+      assistantsLandingRoute,
+      navigate,
+    ]);
 
     const handleScheduledClick = useCallback(() => {
       navigate(scheduledRoute);

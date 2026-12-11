@@ -175,6 +175,30 @@ export function withLocalSizes(
   });
 }
 
+/**
+ * Longest an upload waits for the file types before it goes unchecked, as it
+ * did before they were waited for; the server checks them again.
+ */
+export const CAPABILITIES_WAIT_LIMIT_MS = 10_000;
+
+/** Settles when the file types are known, the wait runs out, or `signal` ends. */
+function waitForCapabilities(
+  waiters: Set<() => void>,
+  signal: AbortSignal | undefined,
+): Promise<void> {
+  return new Promise((resolve) => {
+    const settle = () => {
+      clearTimeout(timer);
+      waiters.delete(settle);
+      signal?.removeEventListener("abort", settle);
+      resolve();
+    };
+    const timer = setTimeout(settle, CAPABILITIES_WAIT_LIMIT_MS);
+    waiters.add(settle);
+    signal?.addEventListener("abort", settle);
+  });
+}
+
 export function useFileDropzone({
   acceptedFileTypes = [],
   multiple = false,
@@ -194,8 +218,29 @@ export function useFileDropzone({
   } = useUploadFeature();
 
   // Get file capabilities for pre-upload validation
-  const { capabilities, isLoading: isLoadingCapabilities } =
-    useFileCapabilitiesContext();
+  const {
+    capabilities,
+    isLoading: isLoadingCapabilities,
+    isLoaded: capabilitiesLoaded,
+    error: capabilitiesError,
+  } = useFileCapabilitiesContext();
+  // Until the types are known nothing tells a file the server takes from one
+  // it turns away, so an upload picked before then waits for them.
+  const capabilitiesPending =
+    isLoadingCapabilities ||
+    (capabilitiesLoaded === false && capabilitiesError == null);
+  const capabilitiesRef = useRef({
+    capabilities,
+    pending: capabilitiesPending,
+  });
+  const capabilityWaitersRef = useRef(new Set<() => void>());
+  useEffect(() => {
+    capabilitiesRef.current = { capabilities, pending: capabilitiesPending };
+    if (capabilitiesPending) return;
+    const waiters = [...capabilityWaitersRef.current];
+    capabilityWaitersRef.current.clear();
+    for (const settle of waiters) settle();
+  }, [capabilities, capabilitiesPending]);
 
   // Use the Zustand store for state management
   const {
@@ -256,10 +301,18 @@ export function useFileDropzone({
         setUploading(true);
         setError(null);
 
+        if (capabilitiesRef.current.pending) {
+          await waitForCapabilities(capabilityWaitersRef.current, signal);
+          if (signal?.aborted) return uploadedItems;
+        }
+        const knownCapabilities = capabilitiesRef.current.pending
+          ? []
+          : capabilitiesRef.current.capabilities;
+
         let unsupported: UnsupportedFileTypeError | null = null;
         // Pre-validate files against capabilities (if loaded)
-        if (!isLoadingCapabilities && capabilities.length > 0) {
-          const { valid, invalid } = validateFiles(files, capabilities);
+        if (knownCapabilities.length > 0) {
+          const { valid, invalid } = validateFiles(files, knownCapabilities);
 
           // Name the unsupported files and carry on with the rest of the batch.
           if (invalid.length > 0) {
@@ -407,8 +460,6 @@ export function useFileDropzone({
     },
     // eslint-disable-next-line react-hooks/exhaustive-deps -- createChatMutation changes identity every render
     [
-      capabilities,
-      isLoadingCapabilities,
       disabled,
       multiple,
       maxFiles,

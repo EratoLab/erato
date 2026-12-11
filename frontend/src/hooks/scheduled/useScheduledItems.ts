@@ -19,6 +19,7 @@ import {
   useListScheduledTemplates,
   useSnoozeScheduledItem,
 } from "@/lib/generated/v1betaApi/v1betaApiComponents";
+import { useStartIsOver } from "@/lib/startPhase";
 
 import type { ScheduledPageNotice } from "@/components/ui/Scheduled/scheduledApi";
 import type {
@@ -193,14 +194,16 @@ export function useScheduledItems(): ScheduledItemsState {
  * the sidebar entry. It reads the page's own two lists from the shared cache
  * and the same condition, so the dot and the alert always agree; a list that
  * failed to load shows the page's load error instead, so no dot either.
- * Asks nothing while not `enabled`.
+ * Asks nothing while not `enabled`, and nothing before the start is over:
+ * the dot may come a moment after the first screen.
  */
 export function useScheduledFailureAlertShown(enabled = true): boolean {
+  const asks = useStartIsOver() && enabled;
   const upcoming = useListScheduledItems(
-    enabled ? { queryParams: { tab: "upcoming" } } : skipToken,
+    asks ? { queryParams: { tab: "upcoming" } } : skipToken,
   );
   const past = useListScheduledItems(
-    enabled ? { queryParams: { tab: "past" } } : skipToken,
+    asks ? { queryParams: { tab: "past" } } : skipToken,
   );
   const failed = upcoming.error != null || past.error != null;
   return useMemo(

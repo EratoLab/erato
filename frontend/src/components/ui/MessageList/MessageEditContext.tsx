@@ -15,6 +15,11 @@ export interface MessageEditContextValue {
   ) => void;
   /** Blocks Submit: `editMessage` drops edits while a turn is in flight. */
   isStreaming?: boolean;
+  /**
+   * Blocks Submit: the models or the tools an edit sends with are not in
+   * yet (or failed to load), so it would go out without them.
+   */
+  isSendWaiting?: boolean;
   /** Passed to the row's token-usage check so Submit can be gated. */
   chatId?: string | null;
   assistantId?: string;

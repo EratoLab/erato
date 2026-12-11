@@ -1,7 +1,15 @@
 import { renderHook, act, waitFor } from "@testing-library/react";
 import { createElement } from "react";
 import { MemoryRouter, useLocation } from "react-router-dom";
-import { vi, describe, it, expect, beforeEach, afterEach } from "vitest";
+import {
+  vi,
+  describe,
+  it,
+  expect,
+  beforeEach,
+  afterEach,
+  onTestFinished,
+} from "vitest";
 
 import { setIdToken } from "@/auth/tokenStore";
 import { SCHEDULED_ITEMS_QUERY_KEY } from "@/components/ui/Scheduled/scheduledApi";
@@ -30,6 +38,8 @@ import {
   useArchiveChatEndpoint,
   useUpdateChat,
 } from "@/lib/generated/v1betaApi/v1betaApiComponents";
+import { resetStartHolds, startHolds } from "@/lib/startHolds";
+import { expectStartReport, resetStartPhase } from "@/lib/startPhase";
 import { setPageVisibility } from "@/test/pageVisibility";
 import { contentSize } from "@/utils/chat/messageUtils";
 import { FrontendRequestError } from "@/utils/errorReport";
@@ -1218,6 +1228,36 @@ describe("useChatMessaging", () => {
       }),
     );
     expect(Object.keys(result.current.messages)).toHaveLength(0);
+  });
+
+  it("holds a covering app's start until a reopened chat's messages are in", () => {
+    // Another test may have ended the start of this page load.
+    resetStartPhase();
+    expectStartReport();
+    onTestFinished(() => {
+      resetStartHolds();
+      resetStartPhase();
+    });
+    mockUseChatMessages.mockReturnValue({
+      data: undefined,
+      isLoading: true,
+      error: null,
+      refetch: vi.fn(),
+    });
+    const { result, rerender } = renderHook(() => useChatMessaging("chat1"), {
+      wrapper: TestWrapper,
+    });
+    expect(startHolds()).toEqual(["messages"]);
+
+    mockUseChatMessages.mockReturnValue({
+      data: { messages: mockMessages },
+      isLoading: false,
+      error: null,
+      refetch: vi.fn(),
+    });
+    rerender();
+    expect(result.current.messageOrder).toHaveLength(2);
+    expect(startHolds()).toEqual([]);
   });
 
   it("should convert API messages to internal message format", () => {

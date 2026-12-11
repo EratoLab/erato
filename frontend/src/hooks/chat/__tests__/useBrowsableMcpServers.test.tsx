@@ -1,5 +1,12 @@
-import { renderHook } from "@testing-library/react";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { skipToken } from "@tanstack/react-query";
+import { act, renderHook } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+import {
+  expectStartReport,
+  markStartOver,
+  resetStartPhase,
+} from "@/lib/startPhase";
 
 import { useBrowsableMcpServers } from "../useBrowsableMcpServers";
 
@@ -115,7 +122,11 @@ describe("useBrowsableMcpServers", () => {
       isError: false,
     });
     const chat = renderHook(() => useBrowsableMcpServers({ chatId: "chat-1" }));
-    expect(chat.result.current).toEqual({ isAvailable: false, servers: [] });
+    expect(chat.result.current).toEqual({
+      isAvailable: false,
+      servers: [],
+      isListingPending: false,
+    });
 
     mockUseChatDetail.mockReturnValue(settled(undefined));
     mockUseGetAssistant.mockReturnValue({
@@ -129,6 +140,7 @@ describe("useBrowsableMcpServers", () => {
     expect(assistant.result.current).toEqual({
       isAvailable: false,
       servers: [],
+      isListingPending: false,
     });
   });
 
@@ -146,5 +158,45 @@ describe("useBrowsableMcpServers", () => {
     );
 
     expect(result.current.servers).toHaveLength(3);
+  });
+
+  describe("while the page starts", () => {
+    afterEach(() => {
+      resetStartPhase();
+    });
+
+    // The listing probes every server live; asked during the start, it held
+    // a covering app's start screen for seconds.
+    it("asks for the listing only once the start is over", () => {
+      expectStartReport();
+      mockUseListMcpServers.mockReturnValue({ data: undefined });
+
+      const { result } = renderHook(() => useBrowsableMcpServers());
+
+      expect(mockUseListMcpServers).toHaveBeenLastCalledWith(
+        skipToken,
+        expect.anything(),
+      );
+      expect(result.current).toEqual({
+        isAvailable: false,
+        servers: [],
+        isListingPending: true,
+      });
+
+      act(() => markStartOver());
+
+      expect(mockUseListMcpServers).toHaveBeenLastCalledWith(
+        {},
+        expect.anything(),
+      );
+    });
+
+    it("stops counting as pending once the listing failed", () => {
+      mockUseListMcpServers.mockReturnValue({ data: undefined, isError: true });
+
+      const { result } = renderHook(() => useBrowsableMcpServers());
+
+      expect(result.current.isListingPending).toBe(false);
+    });
   });
 });

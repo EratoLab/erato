@@ -2485,6 +2485,16 @@ msgid "chat.facets.loadError"
 msgstr "No se pudieron cargar las herramientas para este espacio de trabajo."
 
 #. js-lingui-explicit-id
+#: src/components/ui/Chat/ChatInput.tsx
+msgid "chat.facets.loadErrorSendHeld"
+msgstr "No se pudieron cargar las herramientas para este espacio de trabajo. Tu mensaje se enviará en cuanto se carguen."
+
+#. js-lingui-explicit-id
+#: src/components/ui/Chat/ChatInput.tsx
+msgid "chat.facets.loadErrorSendWaits"
+msgstr "No se pudieron cargar las herramientas para este espacio de trabajo. Podrás enviar en cuanto se carguen."
+
+#. js-lingui-explicit-id
 #: src/components/ui/Chat/ComposerToolChips.tsx
 #: src/components/ui/Chat/FacetSelector.tsx
 msgid "chat.facetSelector.deselectFacet.title"
@@ -3544,6 +3554,16 @@ msgid "chat.messageEditor.submit"
 msgstr "Enviar"
 
 #. js-lingui-explicit-id
+#: src/components/ui/Chat/ChatInput.tsx
+msgid "chat.models.loadErrorSendHeld"
+msgstr "No se pudieron cargar los modelos. Tu mensaje se enviará en cuanto se carguen."
+
+#. js-lingui-explicit-id
+#: src/components/ui/Chat/ChatInput.tsx
+msgid "chat.models.loadErrorSendWaits"
+msgstr "No se pudieron cargar los modelos. Podrás enviar en cuanto se carguen."
+
+#. js-lingui-explicit-id
 #: src/components/ui/Assistant/AssistantWelcomeScreen.tsx
 #: src/components/ui/Chat/DelegatedRunsSection.tsx
 #: src/pages/ScheduledItemFormPage.tsx
@@ -3555,6 +3575,16 @@ msgstr "Nuevo Chat"
 #: src/utils/chatSendErrorMessage.ts
 msgid "chat.send.error.actionFacetArgTooLarge"
 msgstr "Este borrador es demasiado largo para que la IA lo procese ({actualKb} KB / {maxKb} KB máx). Acórtalo o selecciona solo la parte nueva de tu respuesta y usa la acción de reescritura."
+
+#. js-lingui-explicit-id
+#: src/components/ui/Chat/ChatInput.tsx
+msgid "chat.sendEssentials.held"
+msgstr "Tu mensaje se enviará en cuanto se carguen los modelos y las herramientas."
+
+#. js-lingui-explicit-id
+#: src/components/ui/Chat/ChatInput.tsx
+msgid "chat.sendEssentials.retry"
+msgstr "Reintentar"
 
 #. js-lingui-explicit-id
 #: src/components/ui/Chat/Chat.tsx

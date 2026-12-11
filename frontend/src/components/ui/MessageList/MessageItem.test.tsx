@@ -117,6 +117,20 @@ describe("MessageItem while its message is edited", () => {
     ]);
   });
 
+  it("keeps Submit off while the models or the tools are not in", () => {
+    const submitEdit = vi.fn();
+    const view = renderRow({ ...editValue, submitEdit, isSendWaiting: true });
+
+    const submit = screen.getByRole("button", { name: "Submit" });
+    expect(submit).toBeDisabled();
+    fireEvent.keyDown(screen.getByRole("textbox"), { key: "Enter" });
+    expect(submitEdit).not.toHaveBeenCalled();
+
+    view.unmount();
+    renderRow({ ...editValue, submitEdit, isSendWaiting: false });
+    expect(screen.getByRole("button", { name: "Submit" })).toBeEnabled();
+  });
+
   it("adds no estimate for a facet the server no longer offers", () => {
     registerSentWithDescriptors({
       word_document_review: (args) => [

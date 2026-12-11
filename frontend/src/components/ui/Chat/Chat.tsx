@@ -37,6 +37,7 @@ import { useIsNarrowTouchScreen } from "@/hooks/useResponsive";
 import {
   chatMessagesQuery,
   useChatDetail,
+  useFacets,
 } from "@/lib/generated/v1betaApi/v1betaApiComponents";
 import { useSystemGlass } from "@/lib/shellSystemGlass";
 import { useChatSession, useChatTranscript } from "@/providers/ChatProvider";
@@ -349,10 +350,23 @@ export const Chat = ({
     isLastMessageBlockedByPromptInjection: sessionLastMessageBlocked,
   } = useChatSession();
 
-  const { availableModels, selectedModel, setSelectedModel, isSelectionReady } =
-    useActiveModelSelection({
-      initialModel: initialModelOverride ?? currentChatLastModel,
-    });
+  const {
+    availableModels,
+    selectedModel,
+    setSelectedModel,
+    isSelectionReady,
+    isModelsLoaded,
+  } = useActiveModelSelection({
+    initialModel: initialModelOverride ?? currentChatLastModel,
+  });
+  // Edit and regenerate are sends: like the composer's, they wait for the
+  // models and the tools, or they would go out with the server's first model
+  // and no tools and say nothing of it. The composer shows a failed list's
+  // error and retry. Same query as the composer's, read once.
+  const { data: facetsData } = useFacets({});
+  const sendEssentialsReady =
+    (isSelectionReady || (isModelsLoaded && availableModels.length === 0)) &&
+    facetsData !== undefined;
   // A kit's top-left accessory draws the model picker in place of the
   // composer's, so it gets the levels here. The tools are the composer's own
   // state, so its "Default" names the model's level, not a tool's.
@@ -508,7 +522,7 @@ export const Chat = ({
     (messageId: string, newContent: string, replaceInputFileIds: string[]) => {
       // `editMessage` drops the submission while a turn is in flight, so bail
       // before the destructive steps rather than closing the editor on a no-op.
-      if (isPendingResponse) {
+      if (isPendingResponse || !sendEssentialsReady) {
         return;
       }
       // The queued follow-up was written against the branch this edit
@@ -526,7 +540,12 @@ export const Chat = ({
         () => setEditingMessageId(null),
       );
     },
-    [activeSelectedFacetIds, editMessage, isPendingResponse],
+    [
+      activeSelectedFacetIds,
+      editMessage,
+      isPendingResponse,
+      sendEssentialsReady,
+    ],
   );
 
   const messageEditValue = useMemo(
@@ -536,6 +555,7 @@ export const Chat = ({
       cancelEdit,
       submitEdit: handleEditSubmit,
       isStreaming: isPendingResponse,
+      isSendWaiting: !sendEssentialsReady,
       chatId: currentChatId,
       assistantId,
       chatProviderId: selectedModel?.chat_provider_id,
@@ -548,14 +568,16 @@ export const Chat = ({
       handleEditSubmit,
       isPendingResponse,
       selectedModel?.chat_provider_id,
+      sendEssentialsReady,
     ],
   );
 
   const handleRegenerate = useCallback(
     (assistantMessageId: string) => {
+      if (!sendEssentialsReady) return;
       void regenerateMessage(assistantMessageId, activeSelectedFacetIds);
     },
-    [activeSelectedFacetIds, regenerateMessage],
+    [activeSelectedFacetIds, regenerateMessage, sendEssentialsReady],
   );
 
   // Handler for when the error boundary resets
@@ -938,6 +960,7 @@ export const Chat = ({
             controlsContext={{
               ...controlsContext,
               canEdit: canEditForCurrentChat && !isCompacting,
+              canSend: sendEssentialsReady,
             }}
             className={layout}
             virtualizationThreshold={30}
