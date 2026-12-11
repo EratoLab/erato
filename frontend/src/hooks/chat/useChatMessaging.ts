@@ -138,6 +138,7 @@ import {
 } from "./store/messageQueueStore";
 import {
   getStreamKey,
+  isClosingDeliberately,
   NEW_CHAT_STREAM_KEY,
   useMessagingStore,
 } from "./store/messagingStore";
@@ -2786,6 +2787,13 @@ export function useChatMessaging(
               clearPendingChat(activeStreamKey);
               void handleRefetchAndClear({ logContext: "SSE closed normally" });
             } else if (currentlyStreaming) {
+              // Closed on purpose (leaving for a new chat closes every stream):
+              // the answer was left, not lost, so it is not followed again.
+              if (isClosingDeliberately()) {
+                setSSECleanupForKey(activeStreamKey, null);
+                setSSEAbortCallback(null, activeStreamKey);
+                return;
+              }
               setSSECleanupForKey(activeStreamKey, null);
               setSSEAbortCallback(null, activeStreamKey);
               const resumed = attemptResumeStream({
@@ -3018,6 +3026,13 @@ export function useChatMessaging(
                 logContext: "Edit SSE closed normally",
               });
             } else {
+              // Closed on purpose (leaving for a new chat closes every stream):
+              // the answer was left, not lost, so it is not followed again.
+              if (isClosingDeliberately()) {
+                setSSECleanupForKey(activeStreamKey, null);
+                setSSEAbortCallback(null, activeStreamKey);
+                return;
+              }
               setSSECleanupForKey(activeStreamKey, null);
               setSSEAbortCallback(null, activeStreamKey);
               const resumed = attemptResumeStream({
@@ -3183,6 +3198,13 @@ export function useChatMessaging(
                 logContext: "Regenerate SSE closed normally",
               });
             } else {
+              // Closed on purpose (leaving for a new chat closes every stream):
+              // the answer was left, not lost, so it is not followed again.
+              if (isClosingDeliberately()) {
+                setSSECleanupForKey(activeStreamKey, null);
+                setSSEAbortCallback(null, activeStreamKey);
+                return;
+              }
               setSSECleanupForKey(activeStreamKey, null);
               setSSEAbortCallback(null, activeStreamKey);
               const resumed = attemptResumeStream({
@@ -3547,6 +3569,13 @@ export function useChatMessaging(
                 void handleRefetchAndClear({
                   logContext: "Continue SSE closed normally",
                 });
+                return;
+              }
+              // Closed on purpose (leaving for a new chat closes every stream):
+              // the answer was left, not lost, so it is not followed again.
+              if (isClosingDeliberately()) {
+                setSSECleanupForKey(activeStreamKey, null);
+                setSSEAbortCallback(null, activeStreamKey);
                 return;
               }
               setSSECleanupForKey(activeStreamKey, null);

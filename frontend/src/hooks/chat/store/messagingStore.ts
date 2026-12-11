@@ -10,6 +10,21 @@ import type { ContentPart } from "@/lib/generated/v1betaApi/v1betaApiSchemas";
 import type { Message } from "@/types/chat";
 
 const logger = createLogger("STATE", "messagingStore");
+
+// True while an abort action closes a connection: the stream asked to close,
+// so its close handler must not reattach to the answer it was following.
+let closingDeliberately = false;
+function closeDeliberately(close: () => void) {
+  closingDeliberately = true;
+  try {
+    close();
+  } finally {
+    closingDeliberately = false;
+  }
+}
+/** Whether the connection closing right now was closed by abortAllSSE or
+ * abortActiveSSE, not lost. Valid only inside a close handler. */
+export const isClosingDeliberately = () => closingDeliberately;
 export const NEW_CHAT_STREAM_KEY = "__new_chat__";
 const EMPTY_MESSAGES: Record<string, Message> = {};
 const NO_KEPT_ANSWERS: Record<string, KeptAnswer> = {};
@@ -987,28 +1002,43 @@ export const useMessagingStore = create<MessagingStore>()(
                 streamKey: resolvedKey,
               });
             }
-            callback();
-            get().setSSEAbortCallback(null, resolvedKey);
+            closeDeliberately(callback);
+            // Unless closing it registered another connection under the key.
+            if (get().sseAbortCallbacksByKey[resolvedKey] === callback) {
+              get().setSSEAbortCallback(null, resolvedKey);
+            }
           }
         },
         abortAllSSE: () => {
-          const state = get();
-          Object.entries(state.sseAbortCallbacksByKey).forEach(
-            ([streamKey, callback]) => {
-              if (process.env.NODE_ENV === "development") {
-                logger.log("abortAllSSE: Aborting SSE connection", {
-                  streamKey,
-                });
-              }
-              callback();
-            },
-          );
+          const closed = Object.entries(get().sseAbortCallbacksByKey);
+          closed.forEach(([streamKey, callback]) => {
+            if (process.env.NODE_ENV === "development") {
+              logger.log("abortAllSSE: Aborting SSE connection", {
+                streamKey,
+              });
+            }
+            closeDeliberately(callback);
+          });
+          // Forgets only the connections it closed: one a closing stream
+          // registered meanwhile is still open and must stay findable.
           set(
-            (prev) => ({
-              ...prev,
-              sseAbortCallbacksByKey: {},
-              sseAbortCallback: null,
-            }),
+            (prev) => {
+              const sseAbortCallbacksByKey = { ...prev.sseAbortCallbacksByKey };
+              closed.forEach(([streamKey, callback]) => {
+                if (sseAbortCallbacksByKey[streamKey] === callback) {
+                  delete sseAbortCallbacksByKey[streamKey];
+                }
+              });
+              const activeKey = resolveStreamKeyFromState(
+                prev,
+                prev.activeStreamKey,
+              );
+              return {
+                ...prev,
+                sseAbortCallbacksByKey,
+                sseAbortCallback: sseAbortCallbacksByKey[activeKey] ?? null,
+              };
+            },
             false,
             "messaging/abortAllSSE",
           );

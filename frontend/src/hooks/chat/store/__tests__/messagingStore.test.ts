@@ -248,3 +248,44 @@ describe("messagingStore kept answers", () => {
     ).toEqual(["u1", "a-v2"]);
   });
 });
+
+describe("messagingStore abortAllSSE", () => {
+  beforeEach(() => {
+    useMessagingStore.setState({
+      sseAbortCallbacksByKey: {},
+      sseAbortCallback: null,
+    });
+  });
+
+  it("closes every connection it holds and forgets them", () => {
+    const first = vi.fn();
+    const second = vi.fn();
+    useMessagingStore.getState().setSSEAbortCallback(first, "chat-a");
+    useMessagingStore.getState().setSSEAbortCallback(second, "chat-b");
+
+    useMessagingStore.getState().abortAllSSE();
+
+    expect(first).toHaveBeenCalledOnce();
+    expect(second).toHaveBeenCalledOnce();
+    expect(useMessagingStore.getState().sseAbortCallbacksByKey).toEqual({});
+  });
+
+  it("keeps a connection that a closing one opens while they close", () => {
+    // A stream that closes while its answer runs rejoins that answer at once;
+    // forgetting the rejoin would leave it open where nothing can find it.
+    const rejoin = vi.fn();
+    const closing = vi.fn(() => {
+      useMessagingStore.getState().setSSEAbortCallback(null, "chat-a");
+      useMessagingStore.getState().setSSEAbortCallback(rejoin, "chat-a");
+    });
+    useMessagingStore.getState().setSSEAbortCallback(closing, "chat-a");
+
+    useMessagingStore.getState().abortAllSSE();
+
+    expect(closing).toHaveBeenCalledOnce();
+    expect(rejoin).not.toHaveBeenCalled();
+    expect(useMessagingStore.getState().sseAbortCallbacksByKey["chat-a"]).toBe(
+      rejoin,
+    );
+  });
+});
