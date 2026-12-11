@@ -42,6 +42,11 @@ export type Env = {
   themeTranslationLocales: string[] | null;
   /** Languages with a runtime translation override; null when the server does not say. */
   translationOverrideLocales: string[] | null;
+  /**
+   * The theme.json the server read for this page (web app only), so the
+   * theme need not be fetched; null when the page must fetch it.
+   */
+  themeStartConfig?: ThemeStartConfig | null;
   faviconPath: string;
   themePath: string | null;
   themeConfigPath: string | null;
@@ -195,6 +200,7 @@ declare global {
     THEME_TRANSLATION_LOCALES?: unknown;
     TRANSLATION_OVERRIDE_LOCALES?: unknown;
     THEME_START_COLORS?: unknown;
+    THEME_START_CONFIG?: unknown;
     FAVICON_PATH?: string;
     THEME_PATH?: string;
     THEME_CONFIG_PATH?: string;
@@ -320,6 +326,30 @@ function asLocaleList(value: unknown): string[] | null {
   return Array.isArray(value) &&
     value.every((entry): entry is string => typeof entry === "string")
     ? value
+    : null;
+}
+
+/**
+ * What the theme.json walk would find on this server: `absent` are the URLs,
+ * in order, it answers with 404; then `path` is the first one it has, with
+ * `json` its text as the server answers it, or null when it has none.
+ */
+export type ThemeStartConfig =
+  | { absent: string[]; path: string; json: string }
+  | { absent: string[]; path: null };
+
+function asThemeStartConfig(value: unknown): ThemeStartConfig | null {
+  if (typeof value !== "object" || value === null) return null;
+  const { absent, path, json } = value as Record<string, unknown>;
+  if (
+    !Array.isArray(absent) ||
+    !absent.every((entry): entry is string => typeof entry === "string")
+  ) {
+    return null;
+  }
+  if (path === null) return { absent, path };
+  return typeof path === "string" && typeof json === "string"
+    ? { absent, path, json }
     : null;
 }
 
@@ -735,6 +765,7 @@ export const env = (): Env => {
     translationOverrideLocales: asLocaleList(
       window.TRANSLATION_OVERRIDE_LOCALES,
     ),
+    themeStartConfig: asThemeStartConfig(window.THEME_START_CONFIG),
     themePath,
     themeConfigPath,
     themeLogoPath,

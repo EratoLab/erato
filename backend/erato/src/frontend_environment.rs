@@ -243,7 +243,59 @@ impl FrontendRegistry {
             })
             .collect()
     }
+
+    /// What the web app's walk over its `theme.json` locations would find,
+    /// exactly as this server answers those URLs, so the page need not ask
+    /// (`THEME_START_CONFIG`). `absent` are the locations, in the page's
+    /// order, this server answers with 404. Then either `{ path, json }`, the
+    /// first location it has (`json` is the file's text, which the page
+    /// parses as it would parse the answer), or `path: null` when it has none
+    /// of them and the page goes straight to its built-in theme.
+    ///
+    /// `None` leaves the page asking as before: a location this server does
+    /// not answer (`THEME_PATH` or `THEME_CONFIG_PATH` naming another
+    /// service) comes before any it has, or the file found is one the page
+    /// would not take as it is (too large, not JSON).
+    fn start_theme(&self, now: tokio::time::Instant) -> Option<Value> {
+        let mut absent = Vec::new();
+        for path in self.branding.web_theme_json_candidates()? {
+            let candidates = self.branding.served_candidates(&path)?;
+            match self
+                .assets
+                .load(&path, None, now, || Ok((candidates?, true)))
+            {
+                Ok(Some(asset)) => {
+                    if asset.bytes.len() > START_THEME_MAX_BYTES {
+                        return None;
+                    }
+                    let text = std::str::from_utf8(&asset.bytes).ok()?;
+                    // `Response.json()` skips a byte order mark; `JSON.parse` does not.
+                    let text = text.strip_prefix('\u{feff}').unwrap_or(text);
+                    serde_json::from_str::<serde::de::IgnoredAny>(text).ok()?;
+                    return Some(serde_json::json!({
+                        "absent": absent,
+                        "path": path,
+                        "json": text,
+                    }));
+                }
+                // The same 404 the file route answers for this URL.
+                Err(error)
+                    if error
+                        .downcast_ref::<io::Error>()
+                        .is_some_and(|err| err.kind() == io::ErrorKind::NotFound) =>
+                {
+                    absent.push(path);
+                }
+                _ => return None,
+            }
+        }
+        Some(serde_json::json!({ "absent": absent, "path": null }))
+    }
 }
+
+/// A larger `theme.json` (embedded images) stays a request of its own rather
+/// than weigh on every page; themes are about 8 KB.
+const START_THEME_MAX_BYTES: usize = 64 * 1024;
 
 /// `voice_command_words` are the lists built at startup, whose checked
 /// confirmation phrases the web app shows.
@@ -1901,6 +1953,19 @@ pub mod axum {
                 ),
             );
             drop(reloadable);
+            // The web app only: the add-in panes look in their own platform
+            // folder first, and the desktop app's windows load a package.
+            if frontend.mount_path == MAIN_FRONTEND_MOUNT_PATH {
+                let registry = frontend_registry.clone();
+                let now = tokio::time::Instant::now();
+                if let Ok(Some(theme)) =
+                    tokio::task::spawn_blocking(move || registry.start_theme(now)).await
+                {
+                    frontend_environment
+                        .additional_environment
+                        .insert("THEME_START_CONFIG".into(), theme);
+                }
+            }
             if let Some(base) = frontend_environment
                 .additional_environment
                 .get(FRONTEND_ENV_KEY_FAVICON_PATH)
@@ -3730,11 +3795,15 @@ mod tests {
                     std::fs::write(path, content).unwrap();
                 }
             }
+            // The acme theme unless the settings name one (or `null`).
+            let names_theme = settings.get("theme").is_some();
             let mut config = AppConfig {
                 frontend: serde_json::from_value(settings).unwrap(),
                 ..AppConfig::default()
             };
-            config.frontend.theme = Some("acme".into());
+            if !names_theme {
+                config.frontend.theme = Some("acme".into());
+            }
             config.frontend.web_frontend_bundle_path = web.display().to_string();
             config.integrations.ms_office.addin.enabled = true;
             config.integrations.ms_office.addin.frontend_bundle_path = office.display().to_string();
@@ -4206,6 +4275,170 @@ mod tests {
             header(&response, "cache-control"),
             Some("no-cache, no-store, must-revalidate, private")
         );
+    }
+
+    /// The `THEME_START_CONFIG` value a served page carries, if any.
+    fn start_theme_of(page: &[u8]) -> Option<Value> {
+        let page = String::from_utf8(page.to_vec()).unwrap();
+        let line = page
+            .lines()
+            .find_map(|line| line.strip_prefix("window.THEME_START_CONFIG = "))?;
+        Some(serde_json::from_str(line.strip_suffix(';').unwrap()).unwrap())
+    }
+
+    #[tokio::test]
+    async fn the_web_page_carries_the_theme_it_would_ask_for_and_the_panes_do_not() {
+        const THEME_URL: &str = "/public/common/custom-theme/acme/theme.json";
+        let fixture = FileServingFixture::new();
+        // `<` must not end the script; the page reads the same text.
+        let text =
+            "\u{feff}{\"name\":\"Acme</script>\",\"icons\":{\"status\":{\"ok\":\"./ok.svg\"}}}";
+        std::fs::write(fixture.web.join("custom-theme/acme/theme.json"), text).unwrap();
+
+        let (_, page) = fixture.get("/", &[]).await;
+        let theme = start_theme_of(&page).expect("web page carries the theme");
+        assert_eq!(theme["path"], THEME_URL);
+        assert_eq!(theme["absent"], serde_json::json!([]));
+        let (response, served) = fixture.get(THEME_URL, &[]).await;
+        assert_eq!(response.status(), 200);
+        assert_eq!(
+            theme["json"].as_str().unwrap().as_bytes(),
+            &served[3..],
+            "the text the page would have fetched, without the byte order mark"
+        );
+        assert!(!String::from_utf8(page).unwrap().contains("Acme</script>"));
+
+        for pane in ["/public/platform-office-addin/", "/office-addin/"] {
+            let (response, page) = fixture.get(pane, &[]).await;
+            if response.status() == 200 {
+                assert_eq!(start_theme_of(&page), None, "{pane}");
+            }
+        }
+    }
+
+    #[tokio::test]
+    async fn the_web_page_carries_the_theme_its_walk_would_find_past_missing_ones() {
+        const ACME_URL: &str = "/public/common/custom-theme/acme/theme.json";
+        const GENERIC_URL: &str = "/public/common/custom-theme/theme.json";
+        let fixture = FileServingFixture::new();
+        std::fs::remove_file(fixture.web.join("custom-theme/acme/theme.json")).unwrap();
+        std::fs::write(
+            fixture.web.join("custom-theme/theme.json"),
+            r#"{"name":"Generic"}"#,
+        )
+        .unwrap();
+
+        let (_, page) = fixture.get("/", &[]).await;
+        assert_eq!(
+            start_theme_of(&page),
+            Some(serde_json::json!({
+                "absent": [ACME_URL],
+                "path": GENERIC_URL,
+                "json": r#"{"name":"Generic"}"#,
+            }))
+        );
+        // What the page's own walk would have been answered.
+        assert_eq!(fixture.get(ACME_URL, &[]).await.0.status(), 404);
+        let (response, served) = fixture.get(GENERIC_URL, &[]).await;
+        assert_eq!(response.status(), 200);
+        assert_eq!(&served[..], br#"{"name":"Generic"}"#);
+    }
+
+    #[tokio::test]
+    async fn the_web_page_says_when_this_server_has_no_theme_for_it() {
+        const ACME_URL: &str = "/public/common/custom-theme/acme/theme.json";
+        const GENERIC_URL: &str = "/public/common/custom-theme/theme.json";
+
+        // A generic deployment: no theme selected and none shipped.
+        let fixture = FileServingFixture::with_settings(serde_json::json!({ "theme": null }));
+        let (_, page) = fixture.get("/", &[]).await;
+        assert_eq!(
+            start_theme_of(&page),
+            Some(serde_json::json!({ "absent": [GENERIC_URL], "path": null }))
+        );
+        assert_eq!(fixture.get(GENERIC_URL, &[]).await.0.status(), 404);
+
+        // The selected theme is missing, and so is the generic one.
+        let fixture = FileServingFixture::new();
+        std::fs::remove_file(fixture.web.join("custom-theme/acme/theme.json")).unwrap();
+        let (_, page) = fixture.get("/", &[]).await;
+        assert_eq!(
+            start_theme_of(&page),
+            Some(serde_json::json!({ "absent": [ACME_URL, GENERIC_URL], "path": null }))
+        );
+        assert_eq!(fixture.get(ACME_URL, &[]).await.0.status(), 404);
+    }
+
+    #[tokio::test]
+    async fn without_a_selected_theme_the_web_page_carries_the_generic_one() {
+        const GENERIC_URL: &str = "/public/common/custom-theme/theme.json";
+        let fixture = FileServingFixture::with_settings(serde_json::json!({ "theme": null }));
+        std::fs::write(
+            fixture.web.join("custom-theme/theme.json"),
+            r#"{"name":"Generic"}"#,
+        )
+        .unwrap();
+
+        let (_, page) = fixture.get("/", &[]).await;
+        assert_eq!(
+            start_theme_of(&page),
+            Some(serde_json::json!({
+                "absent": [],
+                "path": GENERIC_URL,
+                "json": r#"{"name":"Generic"}"#,
+            }))
+        );
+        let (response, served) = fixture.get(GENERIC_URL, &[]).await;
+        assert_eq!(response.status(), 200);
+        assert_eq!(&served[..], br#"{"name":"Generic"}"#);
+    }
+
+    #[tokio::test]
+    async fn a_theme_path_outside_the_shared_theme_folder_is_left_to_the_page() {
+        // No theme selected: THEME_PATH is the first location, and this
+        // server does not answer it, even with the generic theme behind it.
+        let fixture = FileServingFixture::with_settings(serde_json::json!({
+            "theme": null,
+            "additional_environment": { "THEME_PATH": "/brand" }
+        }));
+        std::fs::write(
+            fixture.web.join("custom-theme/theme.json"),
+            r#"{"name":"Generic"}"#,
+        )
+        .unwrap();
+        let (_, page) = fixture.get("/", &[]).await;
+        assert_eq!(start_theme_of(&page), None);
+    }
+
+    #[tokio::test]
+    async fn a_theme_the_server_cannot_vouch_for_is_left_to_the_page() {
+        // The selected theme is missing, and the next location is one another
+        // service may serve: only the page can ask it.
+        let fixture = FileServingFixture::with_settings(serde_json::json!({
+            "additional_environment": { "THEME_PATH": "/brand" }
+        }));
+        std::fs::remove_file(fixture.web.join("custom-theme/acme/theme.json")).unwrap();
+        std::fs::write(
+            fixture.web.join("custom-theme/theme.json"),
+            r#"{"name":"Generic"}"#,
+        )
+        .unwrap();
+        let (_, page) = fixture.get("/", &[]).await;
+        assert_eq!(start_theme_of(&page), None);
+
+        for text in ["{\"name\":", &format!("\"{}\"", "a".repeat(70 * 1024))] {
+            let fixture = FileServingFixture::new();
+            std::fs::write(fixture.web.join("custom-theme/acme/theme.json"), text).unwrap();
+            let (_, page) = fixture.get("/", &[]).await;
+            assert_eq!(start_theme_of(&page), None, "{}", &text[..8]);
+        }
+
+        // THEME_CONFIG_PATH may name a file served from anywhere.
+        let fixture = FileServingFixture::with_settings(serde_json::json!({
+            "additional_environment": { "THEME_CONFIG_PATH": "/brand/theme.json" }
+        }));
+        let (_, page) = fixture.get("/", &[]).await;
+        assert_eq!(start_theme_of(&page), None);
     }
 
     #[tokio::test]
