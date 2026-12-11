@@ -3075,7 +3075,31 @@ export function useChatMessaging(
                 "[DEBUG_STREAMING] SSE onClose: Not streaming, calling handleRefetchAndClear.",
               );
               clearPendingChat(activeStreamKey);
-              void handleRefetchAndClear({ logContext: "SSE closed normally" });
+              // Ended before an answer started, as a repeat of a message the
+              // server already answered does: the stand-in no answer will
+              // replace goes once the chat, with that answer, is read again.
+              const standIn = useMessagingStore
+                .getState()
+                .getStreaming(activeStreamKey).currentMessageId;
+              const dropStandIn = () => {
+                const now = useMessagingStore
+                  .getState()
+                  .getStreaming(activeStreamKey);
+                if (
+                  standIn?.startsWith("temp-assistant-") &&
+                  now.currentMessageId === standIn &&
+                  !now.isStreaming
+                ) {
+                  resetStreaming(activeStreamKey);
+                }
+              };
+              handleRefetchAndClear({ logContext: "SSE closed normally" }).then(
+                dropStandIn,
+                (error: unknown) => {
+                  logger.warn("Refetch after a normal close failed", error);
+                  dropStandIn();
+                },
+              );
             } else if (currentlyStreaming) {
               setSSECleanupForKey(activeStreamKey, null);
               setSSEAbortCallback(null, activeStreamKey);

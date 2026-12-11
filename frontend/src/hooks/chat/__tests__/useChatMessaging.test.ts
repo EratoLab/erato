@@ -1392,6 +1392,40 @@ describe("useChatMessaging", () => {
     expect(String(result.current.error)).toContain("backend stream failed");
   });
 
+  it("drops the stand-in answer when the stream ends before an answer starts", async () => {
+    // A repeat of a message whose answer the server already holds replays
+    // only the saved message: the answer is read with the chat, not streamed.
+    const { result, startStreaming, sendSSEEvent, simulateConnectionClose } =
+      setupChatMessagingTest();
+    await startStreaming("Answered before");
+    await sendSSEEvent({
+      message_type: "user_message_saved",
+      message_id: "user-answered",
+      message: {
+        id: "user-answered",
+        role: "user",
+        created_at: "2026-02-18T12:00:00.000Z",
+        updated_at: "2026-02-18T12:00:00.000Z",
+        content: [{ content_type: "text", text: "Answered before" }],
+        input_files_ids: [],
+        is_message_in_active_thread: true,
+      },
+    });
+    const standIn = () =>
+      useMessagingStore.getState().getStreaming("chat1").currentMessageId;
+    expect(standIn()).toMatch(/^temp-assistant-/);
+    const readsBefore = mockFetchChatMessages.mock.calls.length;
+
+    await sendSSEEvent({ message_type: "stream_end" });
+    await simulateConnectionClose();
+
+    await waitFor(() => expect(standIn()).toBeNull());
+    expect(mockFetchChatMessages.mock.calls.length).toBeGreaterThan(
+      readsBefore,
+    );
+    expect(result.current.error).toBeNull();
+  });
+
   it("should attempt resumestream on unexpected close while actively streaming", async () => {
     const { result, startStreaming, sendSSEEvent, simulateConnectionClose } =
       setupChatMessagingTest();
