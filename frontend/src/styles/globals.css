@@ -2330,6 +2330,80 @@ body:has(.app-viewport) {
   }
 }
 
+/* The app's corner spot for the sidebar's toggle (useSidebarCorner, which
+   sets the attribute: in an app that draws the top buttons, on a wide screen
+   held in the hand, the unfolded iPhone Duo). For the left app of Split View
+   the app stands the button 38 pt, 29 pt from the top and the left, as
+   Messages' button stands there; here the page's toggle stands on the same
+   spot, open, collapsed or a slim rail, so it stays still from the left half
+   to full screen. Beside an inset (a phone turned, its sensor housing at the side) it
+   keeps 0.5rem from the inset instead. The open sidebar's rail and the top
+   bar's row line up with it. */
+:root[data-sidebar-corner] {
+  --app-corner-control: 38px;
+  /* From the safe area's corner, where the page and the sidebar start. */
+  --app-corner-left: max(0.5rem, 29px - var(--safe-area-left));
+  --app-corner-top: max(0.5rem, 29px - var(--safe-area-top));
+  --chat-top-bar-toggle-column: calc(
+    var(--app-corner-left) + var(--app-corner-control) + 0.5rem
+  );
+  /* The rail is half the slim width: centred under the toggle, and a slim
+     rail as wide, with the page's margin beside it. */
+  --theme-layout-sidebar-slim-width: calc(
+    2 * var(--app-corner-left) + var(--app-corner-control)
+  );
+}
+
+/* The one toggle, kept in both states; the app draws its glass button on
+   this box. */
+:root[data-sidebar-corner] [data-ui="sidebar-toggle"][data-surface="floating"] {
+  left: var(--app-corner-left, 0.5rem);
+  top: var(--app-corner-top, 0.5rem);
+  width: var(--app-corner-control, 38px);
+  height: var(--app-corner-control, 38px);
+}
+
+/* The sidebar, open or a slim rail: its rail centred under the toggle, as on
+   the root, also over a theme's rule on the sidebar; its header keeps the
+   toggle's place, where its own toggle stays unseen. */
+:root[data-sidebar-corner] [data-ui="sidebar"][data-sidebar-mode] {
+  --theme-layout-sidebar-slim-width: calc(
+    2 * var(--app-corner-left, 0.5rem) + var(--app-corner-control, 38px)
+  );
+}
+
+:root[data-sidebar-corner]
+  [data-ui="sidebar"][data-sidebar-mode]
+  > [data-ui="sidebar-header"] {
+  align-items: flex-start;
+  padding-top: var(--app-corner-top, 0.5rem);
+}
+
+:root[data-sidebar-corner]
+  [data-ui="sidebar"][data-sidebar-mode]
+  > [data-ui="sidebar-header"]
+  [data-ui="sidebar-toggle"] {
+  width: var(--app-corner-control, 38px);
+  height: var(--app-corner-control, 38px);
+  margin-left: calc(
+    var(--app-corner-left, 0.5rem) -
+      var(--theme-spacing-shell-compact-padding-x)
+  );
+}
+
+/* The top bar's content box is the toggle's row: its items, Share among
+   them, centre on the toggle's line. */
+:root[data-sidebar-corner] [data-ui="chat-top-bar"] {
+  min-height: calc(var(--app-corner-top) + var(--app-corner-control));
+  padding-top: var(--app-corner-top);
+}
+
+:root[data-sidebar-corner]
+  [data-ui="chat-top-bar"]
+  > :has(> [data-ui="chat-share-button"]) {
+  padding-block: 0;
+}
+
 /* Sidebar chat rows. Same reasoning as .anchored-popover-skin: held inline,
    the radius made `[data-ui="chat-history-item"]` unoverridable. The row's <a>
    wrapper reads --theme-radius-shell too, so a theme that moves the token keeps

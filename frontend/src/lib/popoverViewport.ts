@@ -58,9 +58,64 @@ export function resolvePopoverViewport(
   };
 }
 
+/** Listeners to a change of the safe area, and what watches it for them. */
+const safeAreaListeners = new Set<() => void>();
+let safeAreaWatch: { observer: ResizeObserver; probes: HTMLElement[] } | null =
+  null;
+
 /**
- * Calls `onChange` on what moves a popover's usable area: a resize, a scroll
- * and the on-screen keyboard coming or going.
+ * The safe area can change without the window changing size: an app moving
+ * from one side of a split screen to the other trades an inset on one side
+ * for the same inset on the other, and the page moves with nothing around it
+ * changing size. Two hidden boxes sized by the insets (left and top, right
+ * and bottom) change size when one does.
+ */
+function observeSafeArea(onChange: () => void): () => void {
+  if (typeof ResizeObserver === "undefined") {
+    return () => {};
+  }
+  // Its own entry, so one callback given twice is not taken away twice.
+  const listener = () => onChange();
+  safeAreaListeners.add(listener);
+  if (!safeAreaWatch) {
+    const probes = [
+      ["left", "top"],
+      ["right", "bottom"],
+    ].map(([across, down]) => {
+      const probe = document.createElement("div");
+      probe.setAttribute("aria-hidden", "true");
+      probe.dataset.safeAreaProbe = across;
+      Object.assign(probe.style, {
+        position: "fixed",
+        left: "0",
+        top: "0",
+        visibility: "hidden",
+        pointerEvents: "none",
+        width: `calc(1px + var(--safe-area-${across}, 0px))`,
+        height: `calc(1px + var(--safe-area-${down}, 0px))`,
+      });
+      document.body.appendChild(probe);
+      return probe;
+    });
+    const observer = new ResizeObserver(() => {
+      safeAreaListeners.forEach((listener) => listener());
+    });
+    probes.forEach((probe) => observer.observe(probe));
+    safeAreaWatch = { observer, probes };
+  }
+  return () => {
+    safeAreaListeners.delete(listener);
+    if (safeAreaListeners.size === 0 && safeAreaWatch) {
+      safeAreaWatch.observer.disconnect();
+      safeAreaWatch.probes.forEach((probe) => probe.remove());
+      safeAreaWatch = null;
+    }
+  };
+}
+
+/**
+ * Calls `onChange` on what moves a popover's usable area: a resize, a scroll,
+ * the on-screen keyboard coming or going, and the safe area changing.
  */
 export function observePopoverViewport(onChange: () => void): () => void {
   const visualViewport = window.visualViewport;
@@ -68,10 +123,12 @@ export function observePopoverViewport(onChange: () => void): () => void {
   window.addEventListener("scroll", onChange, true);
   visualViewport?.addEventListener("resize", onChange);
   visualViewport?.addEventListener("scroll", onChange);
+  const stopSafeArea = observeSafeArea(onChange);
   return () => {
     window.removeEventListener("resize", onChange);
     window.removeEventListener("scroll", onChange, true);
     visualViewport?.removeEventListener("resize", onChange);
     visualViewport?.removeEventListener("scroll", onChange);
+    stopSafeArea();
   };
 }
