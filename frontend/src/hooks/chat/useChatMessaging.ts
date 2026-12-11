@@ -157,7 +157,10 @@ import { useReactToTaskResult } from "./useReactToTaskResult";
 import { useResumeSettledWaitingStop } from "./useResumeSettledWaitingStop";
 
 import type { SeedableApprovalItem, SettledApproval } from "./approvalSeeding";
-import type { SendMessagePreparation } from "./sendMessagePreparation";
+import type {
+  SendHostMadeParts,
+  SendMessagePreparation,
+} from "./sendMessagePreparation";
 import type {
   ActionFacetRequest,
   ContentPart,
@@ -229,7 +232,7 @@ const textBesideReturned = (
 
 /** A send that gave up and put its text back, kept to send it again as itself. */
 interface UnsentSend {
-  /** Everything the send was made with; the same again keeps its id. */
+  /** What the person chose for the send; the same again keeps its id. */
   fingerprint: string;
   text: string;
   fileIds: string[];
@@ -2450,6 +2453,7 @@ export function useChatMessaging(
       disabledMcpServerIds?: string[],
       disabledMcpTools?: string[],
       prepare?: SendMessagePreparation,
+      hostMade?: SendHostMadeParts,
     ): Promise<string | undefined> => {
       stopReadAloud();
       if (chatId && useCompactionStore.getState().pending[chatId]) {
@@ -2514,11 +2518,16 @@ export function useChatMessaging(
         mentionedAssistants = unsent.mentions;
       }
       const submittedFiles = (inputFileIds ?? []).map(fileById);
+      // Only what the person chose: what a host made itself (an email thread
+      // uploaded again, a fresh time stamp) differs on every send.
       const sendFingerprint = JSON.stringify([
         content,
-        inputFileIds ?? [],
+        (inputFileIds ?? []).filter((id) => !hostMade?.fileIds?.includes(id)),
         mentionedAssistants,
-        sendSettings,
+        modelId,
+        assistantId,
+        selectedFacetIds,
+        hostMade?.actionFacet ? null : actionFacet,
       ]);
       const reusesClientMessageId = unsent?.fingerprint === sendFingerprint;
       const clientMessageId = reusesClientMessageId

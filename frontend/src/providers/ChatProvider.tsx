@@ -37,7 +37,10 @@ import { waitingForConnectionText } from "@/utils/chat/waitingForConnection";
 import { useChatInputFeature } from "./FeatureConfigProvider";
 import { useFileCapabilitiesContext } from "./FileCapabilitiesProvider";
 
-import type { SendMessagePreparation } from "@/hooks/chat/sendMessagePreparation";
+import type {
+  SendHostMadeParts,
+  SendMessagePreparation,
+} from "@/hooks/chat/sendMessagePreparation";
 import type { ContinueToolApprovalInput } from "@/hooks/chat/useChatMessaging";
 import type {
   ChatsError,
@@ -112,6 +115,7 @@ export interface ChatContextValue {
     disabledMcpServerIds?: string[],
     disabledMcpTools?: string[],
     prepare?: SendMessagePreparation,
+    hostMade?: SendHostMadeParts,
   ) => Promise<string | undefined>;
   editMessage: (
     messageId: string,

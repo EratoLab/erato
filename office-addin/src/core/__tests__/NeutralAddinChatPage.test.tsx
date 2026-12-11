@@ -1016,6 +1016,34 @@ describe("AddinChatCore prepared sends", () => {
     expect(spies.sendMessage.mock.calls.at(-1)).toHaveLength(11);
   });
 
+  it("hands a host's own send parts on to the send", () => {
+    const controller = renderCore();
+    const hostMade = { fileIds: ["thread-upload"], actionFacet: true };
+
+    act(() =>
+      controller.handleSendMessage(
+        "plain",
+        ["file-1", "thread-upload"],
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        hostMade,
+      ),
+    );
+
+    const call = spies.sendMessage.mock.calls.at(-1) as unknown[];
+    expect(call).toHaveLength(13);
+    expect(call[11]).toBeUndefined();
+    expect(call[12]).toBe(hostMade);
+  });
+
   it("runs beforeSend with the prepared identity only once the capture finished", async () => {
     const controller = renderCore();
     sendPrepared(controller, {

@@ -19,6 +19,7 @@ import {
   type DelegationRunMode,
   type FileType,
   type FileUploadItem,
+  type SendHostMadeParts,
 } from "@erato/frontend/library";
 import { plural, t } from "@lingui/core/macro";
 import {
@@ -143,6 +144,10 @@ interface AddinChatInputProps {
     mcpWriteToolsEnabled?: boolean,
     disabledMcpServerIds?: string[],
     disabledMcpTools?: string[],
+    /** Never set here: Outlook reads its context before it sends. */
+    prepare?: undefined,
+    /** The mail Outlook uploaded and the action facet it built, both again on every send. */
+    hostMade?: SendHostMadeParts,
   ) => void;
   handleFileAttachments?: (files: FileUploadItem[]) => void;
   isLoading?: boolean;
@@ -1267,6 +1272,14 @@ export const AddinChatInput = forwardRef<
           attachmentIdsSent: sent.attachmentIdsSent,
         });
 
+      // Outlook builds the action facet and uploads the mail again for each
+      // send, under a fresh time stamp and new file ids; only the rest tells
+      // a returned message sent again from a new one.
+      const hostMade = (fileIds: string[] = []): SendHostMadeParts => ({
+        fileIds,
+        actionFacet: true,
+      });
+
       if (!plan.uploads) {
         chatInputProps.onSendMessage(
           message,
@@ -1280,6 +1293,8 @@ export const AddinChatInput = forwardRef<
           mcpWriteToolsEnabled,
           disabledMcpServerIds,
           disabledMcpTools,
+          undefined,
+          hostMade(),
         );
         recordSent({ threadSent: false, attachmentIdsSent: [] });
         return;
@@ -1320,6 +1335,8 @@ export const AddinChatInput = forwardRef<
             mcpWriteToolsEnabled,
             disabledMcpServerIds,
             disabledMcpTools,
+            undefined,
+            hostMade(),
           );
           // No upload was attempted (e.g. only dismissed drops remain) and
           // nothing failed, so the staged drops are safe to clear.
@@ -1415,6 +1432,8 @@ export const AddinChatInput = forwardRef<
         mcpWriteToolsEnabled,
         disabledMcpServerIds,
         disabledMcpTools,
+        undefined,
+        hostMade(resolvedFileIds),
       );
 
       clearSentDrops();

@@ -809,7 +809,10 @@ export type {
   MessageReadAloudFacts,
 } from "@/types/message-controls";
 export type { ChatInputControlsHandle } from "@/components/ui/Chat/ChatInputControlsContext";
-export type { SendMessagePreparation } from "@/hooks/chat/sendMessagePreparation";
+export type {
+  SendHostMadeParts,
+  SendMessagePreparation,
+} from "@/hooks/chat/sendMessagePreparation";
 export type { AssistantMention } from "@/utils/chat/assistantMentions";
 export { waitingForConnectionText } from "@/utils/chat/waitingForConnection";
 export type { DelegationRunMode } from "@/lib/generated/v1betaApi/v1betaApiSchemas";

@@ -793,6 +793,34 @@ describe("AddinChatInput", () => {
       expect(uploadErrorText()).toBe("");
     });
 
+    it("names the mail it uploaded and its action facet as its own, not the person's files", async () => {
+      const { onSendMessage } = renderInput();
+
+      send();
+
+      await waitFor(() => expect(onSendMessage).toHaveBeenCalledTimes(1));
+      // The composer's own file stays the person's; the upload is Outlook's.
+      expect(onSendMessage.mock.calls[0]?.[1]).toEqual(["f1", "u1"]);
+      expect(onSendMessage.mock.calls[0]?.[11]).toBeUndefined();
+      expect(onSendMessage.mock.calls[0]?.[12]).toEqual({
+        fileIds: ["u1"],
+        actionFacet: true,
+      });
+    });
+
+    it("names its action facet as its own on a send that uploads nothing", async () => {
+      unstageDrops();
+      const { onSendMessage } = renderInput();
+
+      send();
+
+      await waitFor(() => expect(onSendMessage).toHaveBeenCalledTimes(1));
+      expect(onSendMessage.mock.calls[0]?.[12]).toEqual({
+        fileIds: [],
+        actionFacet: true,
+      });
+    });
+
     it("uploads different email sources separately and places provenance before bytes", async () => {
       readItem();
       stageThread();

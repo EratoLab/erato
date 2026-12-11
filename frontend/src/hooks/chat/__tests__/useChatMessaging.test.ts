@@ -6833,6 +6833,89 @@ describe("useChatMessaging", () => {
       });
     });
 
+    describe("sent again from a host that adds parts of its own", () => {
+      // As Outlook sends: the open thread uploaded again under a new id and
+      // a schedule facet stamped with the time of each send.
+      const sendFromHost = async (
+        result: { current: ReturnType<typeof useChatMessaging> },
+        text: string,
+        ownFileIds: string[],
+        attempt: number,
+        hostMade: boolean,
+      ) => {
+        const threadUpload = `thread-upload-${attempt}`;
+        await act(async () => {
+          await result.current.sendMessage(
+            text,
+            [...ownFileIds, threadUpload],
+            "model-1",
+            undefined,
+            ["web-search"],
+            {
+              id: "outlook_schedule",
+              args: { now_iso: `2026-12-11T10:0${attempt}:00+01:00` },
+            },
+            undefined,
+            undefined,
+            undefined,
+            undefined,
+            undefined,
+            undefined,
+            hostMade
+              ? { fileIds: [threadUpload], actionFacet: true }
+              : undefined,
+          );
+        });
+      };
+      const sendTwice = async (
+        second: { text?: string; ownFileIds?: string[] },
+        hostMade = true,
+      ) => {
+        const { result } = setupChatMessagingTest(null);
+        await sendFromHost(result, "Find us a slot", ["own-file"], 1, hostMade);
+        const firstId = sentId();
+        await act(async () => {
+          submitOptions().onError(lostOnTheWay());
+        });
+        await sendFromHost(
+          result,
+          second.text ?? "Find us a slot",
+          second.ownFileIds ?? ["own-file"],
+          2,
+          hostMade,
+        );
+        return { firstId, secondId: sentId() };
+      };
+
+      it("keeps its id when only the host's own file and time changed", async () => {
+        const { firstId, secondId } = await sendTwice({});
+        expect(firstId).toMatch(UUID);
+        expect(secondId).toBe(firstId);
+      });
+
+      it("gets a new id when its text changed", async () => {
+        const { firstId, secondId } = await sendTwice({
+          text: "Find us a later slot",
+        });
+        expect(secondId).toMatch(UUID);
+        expect(secondId).not.toBe(firstId);
+      });
+
+      it("gets a new id when the person's own files changed", async () => {
+        const { firstId, secondId } = await sendTwice({
+          ownFileIds: ["other-file"],
+        });
+        expect(secondId).toMatch(UUID);
+        expect(secondId).not.toBe(firstId);
+      });
+
+      it("counts every file and the facet when the caller names no host parts", async () => {
+        const { firstId, secondId } = await sendTwice({}, false);
+        expect(secondId).toMatch(UUID);
+        expect(secondId).not.toBe(firstId);
+      });
+    });
+
     it("gets a new id when the text was changed before sending again", async () => {
       const { startStreaming } = setupChatMessagingTest(null);
       await startStreaming("Lost in a tunnel");
