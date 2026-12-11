@@ -100,6 +100,7 @@ test(
     await selectMockModel(page);
     const chatA = await sendFirstMessage(page, "fast held-switch one");
     await chatIsReadyToChat(page, { expectAssistantResponse: true });
+    await ensureOpenSidebar(page);
     await page
       .getByRole("complementary")
       .getByRole("link", { name: "New Chat", exact: true })
@@ -147,6 +148,7 @@ test(
     await facetsAnswered;
 
     // Back: the held text is a draft again, and nothing goes.
+    await ensureOpenSidebar(page);
     await sidebarRowLink(page, chatA).click();
     await expect(page).toHaveURL(new RegExp(`/chat/${chatA}$`));
     await expect(textbox(page)).toHaveValue(held);
@@ -156,6 +158,7 @@ test(
     await expect(textbox(page)).toHaveValue(held);
     await expect(page.getByTestId("message-user")).toHaveCount(1);
 
+    await ensureOpenSidebar(page);
     await sidebarRowLink(page, chatB).click();
     await expect(textbox(page)).toHaveValue("the other chat's draft");
     expect(submits, "nothing sent").toHaveLength(0);
