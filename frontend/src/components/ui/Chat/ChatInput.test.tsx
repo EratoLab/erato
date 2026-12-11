@@ -11274,6 +11274,8 @@ describe("ChatInput", () => {
             endOfTurnSilenceMs: 1000,
             minSpeechMs: 64,
             keepHesitations: true,
+            // The voice's own echo is never the card's answer.
+            burstsOverVoice: false,
           }),
         );
         expect(toggleDictation).toHaveBeenCalledTimes(1);
@@ -11335,6 +11337,7 @@ describe("ChatInput", () => {
           endOfTurnSilenceMs: 1000,
           minSpeechMs: 64,
           keepHesitations: true,
+          burstsOverVoice: false,
         });
 
         withVoice(toggleDictation, true);
@@ -11511,6 +11514,7 @@ describe("ChatInput", () => {
           error?: string | null;
           spokeOn?: boolean;
           speechMs?: number;
+          burst?: boolean;
         } = {},
         talkOverVoice = true,
       ) => {
@@ -11523,6 +11527,10 @@ describe("ChatInput", () => {
           talkOverVoiceMinSpeechMs: 500,
           // The interface language of these tests.
           listeningWordsByLanguage: { en: ["ja", "genau", "mhm", "好的"] },
+          // As the voice commands give them: folded, fillers left out.
+          stopWordsByLanguage: {
+            en: { stop: ["stopp", "stop", "hoer auf"], fillers: ["bitte"] },
+          },
           maxRecordingDurationSeconds: 1200,
         });
         mockUseAudioDictationRecorder.mockReturnValue({
@@ -11537,6 +11545,7 @@ describe("ChatInput", () => {
           toggleDictation,
           spokeOnAfterVoice: () => recorder.spokeOn ?? true,
           speechOverVoiceMs: () => recorder.speechMs ?? 2000,
+          burstOverVoice: () => recorder.burst ?? false,
         });
       };
       const recorderOptions = () =>
@@ -11896,7 +11905,11 @@ describe("ChatInput", () => {
         toggleDictation: () => void,
         rerender: (ui: ReactElement) => void,
         ui: (isAudioMode: boolean) => ReactElement,
-        recorder: { spokeOn?: boolean; speechMs?: number } = {},
+        recorder: {
+          spokeOn?: boolean;
+          speechMs?: number;
+          burst?: boolean;
+        } = {},
       ) => {
         await act(async () => {
           recorderOptions().onTranscriptChunk({ chunkIndex: 0, transcript });
@@ -12048,6 +12061,64 @@ describe("ChatInput", () => {
           vi.unstubAllGlobals();
         }
       });
+
+      it("a word too short to confirm that only says stop stops the reply, as said over it", async () => {
+        sendingHandlers();
+        const onSendMessage = vi.fn();
+        const toggleDictation = vi.fn();
+        const cancel = vi.fn();
+        const { ui, rerender } = await talkedOverReply(
+          toggleDictation,
+          onSendMessage,
+        );
+        try {
+          pendingWithStop(true, cancel);
+          await endTurn("Stopp!", toggleDictation, rerender, ui, {
+            spokeOn: false,
+            speechMs: 190,
+            burst: true,
+          });
+          expect(useSpeechPlayback.getState()).toMatchObject({
+            playing: false,
+          });
+          await waitFor(() => expect(cancel).toHaveBeenCalledTimes(1));
+        } finally {
+          vi.unstubAllGlobals();
+        }
+      });
+
+      it.each(["Fertigungsstraße", "Berlin"])(
+        "a word too short to confirm that says anything else (%j) is no turn: the voice goes on",
+        async (said) => {
+          sendingHandlers();
+          const onSendMessage = vi.fn();
+          const toggleDictation = vi.fn();
+          const cancel = vi.fn();
+          const { ui, rerender } = await talkedOverReply(
+            toggleDictation,
+            onSendMessage,
+          );
+          try {
+            pendingWithStop(true, cancel);
+            await endTurn(said, toggleDictation, rerender, ui, {
+              spokeOn: false,
+              speechMs: 190,
+              burst: true,
+            });
+            expect(useSpeechPlayback.getState()).toMatchObject({
+              playing: true,
+              paused: false,
+            });
+            await act(async () => {
+              await new Promise((resolve) => setTimeout(resolve, 20));
+            });
+            expect(cancel).not.toHaveBeenCalled();
+            expect(onSendMessage).not.toHaveBeenCalled();
+          } finally {
+            vi.unstubAllGlobals();
+          }
+        },
+      );
 
       it("the voice falls silent at once for speech not confirmed yet, still speaking, and goes on when it was only a sound", async () => {
         const toggleDictation = vi.fn();
