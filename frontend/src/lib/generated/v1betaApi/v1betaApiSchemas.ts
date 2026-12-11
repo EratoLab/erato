@@ -2668,6 +2668,31 @@ export type EditMessageStreamingResponseMessage =
 
 export type EffortChoice = null | ModelReasoningEffort;
 
+/**
+ * The person's answer to a request.
+ */
+export type ElicitationAnswer = "accept" | "decline" | "cancel";
+
+/**
+ * What became of a URL elicitation by the time its call ended.
+ */
+export type ElicitationOutcome =
+  | "accepted"
+  | "declined"
+  | "cancelled"
+  | "timed_out";
+
+/**
+ * Where a request stands, as the web app shows it.
+ */
+export type ElicitationStatus =
+  | "pending"
+  | "accepted"
+  | "declined"
+  | "cancelled"
+  | "timed_out"
+  | "completed";
+
 export type ExecutionRealm = "frontend" | "office-addin" | "desktop-sidecar";
 
 /**
@@ -3190,6 +3215,29 @@ export type McpAppViewResponse = {
   uri: string;
 };
 
+export type McpElicitationAnswerRequest = {
+  answer: ElicitationAnswer;
+  /**
+   * The chat the request was shown in.
+   *
+   * @format uuid
+   */
+  chat_id: string;
+};
+
+export type McpElicitationAnswerResponse = {
+  status?: ElicitationStatus;
+  /**
+   * Whether the answer was taken: false when the request was answered or
+   * ended already, and `status` says how.
+   */
+  taken: boolean;
+};
+
+export type McpElicitationStatusResponse = {
+  status: ElicitationStatus;
+};
+
 export type McpServerStatus = {
   authentication_mode: string;
   connection_status: McpServerStatusValue;
@@ -3556,6 +3604,58 @@ export type MessageSubmitStreamingResponseError = GenerationErrorType & {
   message_id?: null | undefined;
 };
 
+/**
+ * Sent when an MCP server asks the person to open a page while one of its
+ * tools runs (URL elicitation, MCP 2025-11-25). The web app shows it on a
+ * card it draws itself, outside any frame; nothing opens until the person
+ * clicks. The answer goes to `POST /me/mcp-elicitations/{elicitation_id}/answer`
+ * and the request's state is read from `GET /me/mcp-elicitations/{elicitation_id}`.
+ * The model never sees it.
+ */
+export type MessageSubmitStreamingResponseMcpElicitation = {
+  /**
+   * How long the request waits for an answer, in milliseconds from when it
+   * was sent.
+   *
+   * @format int64
+   * @minimum 0
+   */
+  answer_timeout_ms: number;
+  /**
+   * Erato's id for the request.
+   *
+   * @format uuid
+   */
+  elicitation_id: string;
+  /**
+   * Whether the page's origin is one of the server's `inline_origins`, so
+   * that it may open inside the chat. Otherwise only in a new tab.
+   */
+  inline_allowed: boolean;
+  /**
+   * The server's words, display-cleaned. Show them as the server's.
+   */
+  message: string;
+  /**
+   * @format uuid
+   */
+  message_id: string;
+  server_id: string;
+  /**
+   * The server's name as the chat shows it.
+   */
+  server_name: string;
+  /**
+   * The call that is waiting for the answer.
+   */
+  tool_call_id: string;
+  /**
+   * The page to open, an `http` or `https` URL. Show all of it before the
+   * person opens it.
+   */
+  url: string;
+};
+
 export type MessageSubmitStreamingResponseMessage =
   | {
       audio: string;
@@ -3623,6 +3723,9 @@ export type MessageSubmitStreamingResponseMessage =
     })
   | (MessageSubmitStreamingResponseClientToolCall & {
       message_type: "client_tool_call";
+    })
+  | (MessageSubmitStreamingResponseMcpElicitation & {
+      message_type: "mcp_elicitation";
     })
   | (MessageSubmitStreamingResponseError & {
       message_type: "error";
@@ -3709,6 +3812,21 @@ export type MessageSubmitStreamingResponseUserMessageSaved = {
    * @format uuid
    */
   message_id: string;
+};
+
+export type MobileDescription = {
+  intune?: null | MobileIntuneDescription;
+};
+
+export type MobileIntuneDescription = {
+  /**
+   * Entra authority, `https://login.microsoftonline.com/<tenant id>`.
+   */
+  authority: string;
+  /**
+   * Application (client) ID of the Entra app registration.
+   */
+  client_id: string;
 };
 
 export type ModelReasoningEffort =
@@ -6299,10 +6417,40 @@ export type ToolDisplayMetadata = {
 };
 
 /**
+ * One URL elicitation a call showed, as kept with the call.
+ */
+export type ToolElicitationRecord = {
+  /**
+   * Erato's id for the request, the one its live card used.
+   *
+   * @format uuid
+   */
+  elicitation_id: string;
+  /**
+   * The server's words, display-cleaned.
+   */
+  message: string;
+  /**
+   * The origin of the page the server asked to open, such as
+   * `https://login.example.net`.
+   */
+  origin: string;
+  outcome: ElicitationOutcome;
+  server_id: string;
+};
+
+/**
  * What a tool row keeps of an MCP result besides `output`: at most ten of its
  * links. Its structured content and embedded resources are not kept.
  */
 export type ToolResultDetails = {
+  /**
+   * The pages the server asked the person to open while the call ran (URL
+   * elicitation, MCP 2025-11-25), as the chat shows them again: the
+   * server's message, the page's origin and what became of the request.
+   * Never the URL, which may carry a one-time token.
+   */
+  elicitations?: ToolElicitationRecord[];
   failure?: ToolCallFailure;
   links?: ToolResultLink[];
   view?: ToolResultView;

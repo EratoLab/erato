@@ -5547,6 +5547,42 @@ enabled = true
 sandbox_origin = "https://mcp-apps.example.net"
 ```
 
+#### `mcp_servers.<server-id>.elicitation`
+
+{/* erato_toml_config_key: mcp_servers.<server-id>.elicitation */}
+{/* erato_toml_config_key: mcp_servers.<server-id>.elicitation.url */}
+{/* erato_toml_config_key: mcp_servers.<server-id>.elicitation.inline_origins */}
+{/* erato_toml_config_key: mcp_servers.<server-id>.elicitation.inline_origins.[] */}
+{/* erato_toml_config_key: mcp_servers.<server-id>.elicitation.answer_timeout_seconds */}
+
+URL-mode elicitation ([MCP 2025-11-25](https://modelcontextprotocol.io/specification/2025-11-25/client/elicitation), SEP-1036): while one of its tools runs, the server may ask the person to open a page on its own side, such as a sign-in page, so that what they type there never passes through Erato or the model. Alpha.
+
+With `url = true`, Erato declares `capabilities.elicitation.url` in this server's `initialize`. When the server then sends `elicitation/create` with `mode: "url"`, the web app shows a card Erato draws itself: which server asks, the server's message (marked as its words), the page's domain with its registrable part in bold and never shortened, and the whole URL. Nothing opens until the person clicks **Open in a new tab**, **Open here** (only for a page on one of `inline_origins`) or **Decline**; Erato answers the server `accept` on the first two, `decline` on the third, and `cancel` when nobody answers within `answer_timeout_seconds`, when the person stops the response or when the call ends first. A page opened here shows in a panel at the bottom of the chat window, below a header with its domain and a close button, in a frame sandboxed to `allow-scripts allow-same-origin allow-forms` (no popups, no top navigation) that loads the URL once and is never reloaded. When the server sends `notifications/elicitation/complete`, Erato closes the panel and the card says the page is done.
+
+The request and its URL never reach the model: they go to the web app as an `mcp_elicitation` event of the chat stream and through `POST /api/v1beta/me/mcp-elicitations/<id>/answer`, never into a tool result or the chat history the model is sent. The call keeps, for a reopened chat, the server's message, the page's origin and the outcome in `result_details.elicitations` (which replay drops); never the URL, which may carry a one-time token. While the response runs, the event is also in the generation's temporary event log (`temp_chat_generation_events`), so a reconnecting tab can show the card again. Form-mode requests, and requests without a `mode`, are refused with `-32602` (Invalid params), since Erato declares URL mode only.
+
+- `url`: whether URL-mode elicitation is declared to this server. URL elicitation needs the session protocol (2025-11-25 and earlier), where `initialize` declares capabilities: with `url` set, Erato talks to a Streamable HTTP server over sessions even when `protocol_mode` is `auto`, and refuses `protocol_mode = "stateless"`.
+- `inline_origins`: origins whose pages may open inside the chat, such as `["https://login-view.example.net"]`: `http` or `https` origins written as a browser writes them. A page on another origin opens only in a new tab. The page must list Erato's web app origin in its `Content-Security-Policy: frame-ancestors`. The web app never frames its own origin, whatever this list says.
+- `answer_timeout_seconds`: how long a request waits for the person's answer before Erato answers `cancel`, from 10 to 3600. Defaults to 300.
+
+A request lives in memory on the replica that runs its tool call. With several replicas, the person's answer reaches that replica through the generation's shared commands; the card learns that the page is done only when its status request lands on that replica, and otherwise keeps its own close button and times out on its own.
+
+**Type:** `{ url: boolean, inline_origins: string[], answer_timeout_seconds: integer }`
+
+**Default value:** `url = false`, no `inline_origins`, `answer_timeout_seconds = 300`
+
+**Example:**
+
+```toml
+[mcp_servers.browser]
+transport_type = "streamable_http"
+url = "http://127.0.0.1:8765/mcp"
+
+[mcp_servers.browser.elicitation]
+url = true
+inline_origins = ["http://127.0.0.1:8765"]
+```
+
 #### `mcp_servers.<server-id>.glossary`
 
 {/* erato_toml_config_key: mcp_servers.<server-id>.glossary */}

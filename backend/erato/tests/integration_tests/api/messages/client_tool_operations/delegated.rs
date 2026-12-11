@@ -582,6 +582,7 @@ fn gate_mock_mcp_tools_on_approval(row: &HostRow, config: &mut erato::config::Ap
             glossary: Default::default(),
             surface_hints: false,
             mcp_apps: Default::default(),
+            elicitation: Default::default(),
             display_name: None,
             approval_argument: None,
             protocol_mode: Default::default(),

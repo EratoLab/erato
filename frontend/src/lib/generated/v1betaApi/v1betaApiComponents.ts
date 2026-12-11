@@ -6116,6 +6116,201 @@ export const useGeneratingChats = <TData = Schemas.GeneratingChatsResponse,>(
   });
 };
 
+export type GetMcpElicitationPathParams = {
+  /**
+   * Erato's id for the request, from the `mcp_elicitation` event
+   *
+   * @format uuid
+   */
+  elicitationId: string;
+};
+
+export type GetMcpElicitationQueryParams = {
+  /**
+   * Wait up to 25 seconds while the request is still in this state.
+   */
+  wait_while?:
+    | null
+    | (
+        | "pending"
+        | "accepted"
+        | "declined"
+        | "cancelled"
+        | "timed_out"
+        | "completed"
+      );
+};
+
+export type GetMcpElicitationError = Fetcher.ErrorWrapper<undefined>;
+
+export type GetMcpElicitationVariables = {
+  pathParams: GetMcpElicitationPathParams;
+  queryParams?: GetMcpElicitationQueryParams;
+} & V1betaApiContext["fetcherOptions"];
+
+export const fetchGetMcpElicitation = (
+  variables: GetMcpElicitationVariables,
+  signal?: AbortSignal,
+) =>
+  v1betaApiFetch<
+    Schemas.McpElicitationStatusResponse,
+    GetMcpElicitationError,
+    undefined,
+    {},
+    GetMcpElicitationQueryParams,
+    GetMcpElicitationPathParams
+  >({
+    url: "/api/v1beta/me/mcp-elicitations/{elicitationId}",
+    method: "get",
+    ...variables,
+    signal,
+  });
+
+export function getMcpElicitationQuery(variables: GetMcpElicitationVariables): {
+  queryKey: reactQuery.QueryKey;
+  queryFn: (
+    options: QueryFnOptions,
+  ) => Promise<Schemas.McpElicitationStatusResponse>;
+};
+
+export function getMcpElicitationQuery(
+  variables: GetMcpElicitationVariables | reactQuery.SkipToken,
+): {
+  queryKey: reactQuery.QueryKey;
+  queryFn:
+    | ((
+        options: QueryFnOptions,
+      ) => Promise<Schemas.McpElicitationStatusResponse>)
+    | reactQuery.SkipToken;
+};
+
+export function getMcpElicitationQuery(
+  variables: GetMcpElicitationVariables | reactQuery.SkipToken,
+) {
+  return {
+    queryKey: queryKeyFn({
+      path: "/api/v1beta/me/mcp-elicitations/{elicitationId}",
+      operationId: "getMcpElicitation",
+      variables,
+    }),
+    queryFn:
+      variables === reactQuery.skipToken
+        ? reactQuery.skipToken
+        : ({ signal }: QueryFnOptions) =>
+            fetchGetMcpElicitation(variables, signal),
+  };
+}
+
+export const useSuspenseGetMcpElicitation = <
+  TData = Schemas.McpElicitationStatusResponse,
+>(
+  variables: GetMcpElicitationVariables,
+  options?: Omit<
+    reactQuery.UseQueryOptions<
+      Schemas.McpElicitationStatusResponse,
+      GetMcpElicitationError,
+      TData
+    >,
+    "queryKey" | "queryFn" | "initialData"
+  >,
+) => {
+  const { queryOptions, fetcherOptions } = useV1betaApiContext(options);
+  return reactQuery.useSuspenseQuery<
+    Schemas.McpElicitationStatusResponse,
+    GetMcpElicitationError,
+    TData
+  >({
+    ...getMcpElicitationQuery(deepMerge(fetcherOptions, variables)),
+    ...options,
+    ...queryOptions,
+  });
+};
+
+export const useGetMcpElicitation = <
+  TData = Schemas.McpElicitationStatusResponse,
+>(
+  variables: GetMcpElicitationVariables | reactQuery.SkipToken,
+  options?: Omit<
+    reactQuery.UseQueryOptions<
+      Schemas.McpElicitationStatusResponse,
+      GetMcpElicitationError,
+      TData
+    >,
+    "queryKey" | "queryFn" | "initialData"
+  >,
+) => {
+  const { queryOptions, fetcherOptions } = useV1betaApiContext(options);
+  return reactQuery.useQuery<
+    Schemas.McpElicitationStatusResponse,
+    GetMcpElicitationError,
+    TData
+  >({
+    ...getMcpElicitationQuery(
+      variables === reactQuery.skipToken
+        ? variables
+        : deepMerge(fetcherOptions, variables),
+    ),
+    ...options,
+    ...queryOptions,
+  });
+};
+
+export type AnswerMcpElicitationPathParams = {
+  /**
+   * Erato's id for the request, from the `mcp_elicitation` event
+   *
+   * @format uuid
+   */
+  elicitationId: string;
+};
+
+export type AnswerMcpElicitationError = Fetcher.ErrorWrapper<undefined>;
+
+export type AnswerMcpElicitationVariables = {
+  body: Schemas.McpElicitationAnswerRequest;
+  pathParams: AnswerMcpElicitationPathParams;
+} & V1betaApiContext["fetcherOptions"];
+
+export const fetchAnswerMcpElicitation = (
+  variables: AnswerMcpElicitationVariables,
+  signal?: AbortSignal,
+) =>
+  v1betaApiFetch<
+    Schemas.McpElicitationAnswerResponse,
+    AnswerMcpElicitationError,
+    Schemas.McpElicitationAnswerRequest,
+    {},
+    {},
+    AnswerMcpElicitationPathParams
+  >({
+    url: "/api/v1beta/me/mcp-elicitations/{elicitationId}/answer",
+    method: "post",
+    ...variables,
+    signal,
+  });
+
+export const useAnswerMcpElicitation = (
+  options?: Omit<
+    reactQuery.UseMutationOptions<
+      Schemas.McpElicitationAnswerResponse,
+      AnswerMcpElicitationError,
+      AnswerMcpElicitationVariables
+    >,
+    "mutationFn"
+  >,
+) => {
+  const { fetcherOptions } = useV1betaApiContext();
+  return reactQuery.useMutation<
+    Schemas.McpElicitationAnswerResponse,
+    AnswerMcpElicitationError,
+    AnswerMcpElicitationVariables
+  >({
+    mutationFn: (variables: AnswerMcpElicitationVariables) =>
+      fetchAnswerMcpElicitation(deepMerge(fetcherOptions, variables)),
+    ...options,
+  });
+};
+
 export type ListUserToolApprovalSettingsError = Fetcher.ErrorWrapper<undefined>;
 
 export type ListUserToolApprovalSettingsVariables =
@@ -9860,6 +10055,108 @@ export const useDeleteMessageFeedback = (
   });
 };
 
+export type DescriptionError = Fetcher.ErrorWrapper<undefined>;
+
+export type DescriptionVariables = V1betaApiContext["fetcherOptions"];
+
+export const fetchDescription = (
+  variables: DescriptionVariables,
+  signal?: AbortSignal,
+) =>
+  v1betaApiFetch<
+    Schemas.MobileDescription,
+    DescriptionError,
+    undefined,
+    {},
+    {},
+    {}
+  >({
+    url: "/api/v1beta/mobile/description",
+    method: "get",
+    ...variables,
+    signal,
+  });
+
+export function descriptionQuery(variables: DescriptionVariables): {
+  queryKey: reactQuery.QueryKey;
+  queryFn: (options: QueryFnOptions) => Promise<Schemas.MobileDescription>;
+};
+
+export function descriptionQuery(
+  variables: DescriptionVariables | reactQuery.SkipToken,
+): {
+  queryKey: reactQuery.QueryKey;
+  queryFn:
+    | ((options: QueryFnOptions) => Promise<Schemas.MobileDescription>)
+    | reactQuery.SkipToken;
+};
+
+export function descriptionQuery(
+  variables: DescriptionVariables | reactQuery.SkipToken,
+) {
+  return {
+    queryKey: queryKeyFn({
+      path: "/api/v1beta/mobile/description",
+      operationId: "description",
+      variables,
+    }),
+    queryFn:
+      variables === reactQuery.skipToken
+        ? reactQuery.skipToken
+        : ({ signal }: QueryFnOptions) => fetchDescription(variables, signal),
+  };
+}
+
+export const useSuspenseDescription = <TData = Schemas.MobileDescription,>(
+  variables: DescriptionVariables,
+  options?: Omit<
+    reactQuery.UseQueryOptions<
+      Schemas.MobileDescription,
+      DescriptionError,
+      TData
+    >,
+    "queryKey" | "queryFn" | "initialData"
+  >,
+) => {
+  const { queryOptions, fetcherOptions } = useV1betaApiContext(options);
+  return reactQuery.useSuspenseQuery<
+    Schemas.MobileDescription,
+    DescriptionError,
+    TData
+  >({
+    ...descriptionQuery(deepMerge(fetcherOptions, variables)),
+    ...options,
+    ...queryOptions,
+  });
+};
+
+export const useDescription = <TData = Schemas.MobileDescription,>(
+  variables: DescriptionVariables | reactQuery.SkipToken,
+  options?: Omit<
+    reactQuery.UseQueryOptions<
+      Schemas.MobileDescription,
+      DescriptionError,
+      TData
+    >,
+    "queryKey" | "queryFn" | "initialData"
+  >,
+) => {
+  const { queryOptions, fetcherOptions } = useV1betaApiContext(options);
+  return reactQuery.useQuery<
+    Schemas.MobileDescription,
+    DescriptionError,
+    TData
+  >({
+    ...descriptionQuery(
+      variables === reactQuery.skipToken
+        ? variables
+        : deepMerge(fetcherOptions, variables),
+    ),
+    ...options,
+    ...queryOptions,
+  });
+};
+
 export type PromptOptimizerError = Fetcher.ErrorWrapper<undefined>;
 
 export type PromptOptimizerVariables = {
@@ -11360,6 +11657,11 @@ export type QueryOperation =
       variables: GeneratingChatsVariables | reactQuery.SkipToken;
     }
   | {
+      path: "/api/v1beta/me/mcp-elicitations/{elicitationId}";
+      operationId: "getMcpElicitation";
+      variables: GetMcpElicitationVariables | reactQuery.SkipToken;
+    }
+  | {
       path: "/api/v1beta/me/mcp-tool-approval-settings";
       operationId: "listUserToolApprovalSettings";
       variables: ListUserToolApprovalSettingsVariables | reactQuery.SkipToken;
@@ -11453,6 +11755,11 @@ export type QueryOperation =
       path: "/api/v1beta/messages";
       operationId: "messages";
       variables: MessagesVariables | reactQuery.SkipToken;
+    }
+  | {
+      path: "/api/v1beta/mobile/description";
+      operationId: "description";
+      variables: DescriptionVariables | reactQuery.SkipToken;
     }
   | {
       path: "/api/v1beta/share-grants";

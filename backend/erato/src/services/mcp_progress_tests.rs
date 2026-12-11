@@ -184,7 +184,7 @@ async fn exercise(manager: &McpSessionManager, chat: Uuid, server: &str) {
     let marker = Uuid::new_v4().to_string();
     params.arguments = json!({"marker": marker}).as_object().cloned();
     let auth = McpRequestAuthContext::default();
-    let call = manager.call_tool_with_progress(chat, server, params, &auth, None, Some(tx));
+    let call = manager.call_tool_with_progress(chat, server, params, &auth, None, Some(tx), None);
     tokio::pin!(call);
     for step in 1..=3 {
         let update = tokio::select! {
@@ -258,6 +258,7 @@ async fn progress_arrives_before_results_over_both_transports() {
                 &McpRequestAuthContext::default(),
                 None,
                 Some(tx),
+                None,
             ),
         )
         .await
@@ -296,8 +297,15 @@ async fn existing_progress_mock_delivers_three_updates_before_result() {
     params.name = "read_file".into();
     params.arguments = json!({"path":"docs/readme.txt"}).as_object().cloned();
     let auth = McpRequestAuthContext::default();
-    let call =
-        manager.call_tool_with_progress(Uuid::new_v4(), "progress", params, &auth, None, Some(tx));
+    let call = manager.call_tool_with_progress(
+        Uuid::new_v4(),
+        "progress",
+        params,
+        &auth,
+        None,
+        Some(tx),
+        None,
+    );
     tokio::pin!(call);
     tokio::time::timeout(Duration::from_secs(30), async {
         for step in 1..=3 {
@@ -354,6 +362,7 @@ async fn call(
             &McpRequestAuthContext::default(),
             None,
             None,
+            None,
         )
         .await
 }
@@ -399,6 +408,7 @@ async fn an_opted_in_legacy_server_finds_the_surface_in_each_calls_meta() {
                 params,
                 &McpRequestAuthContext::default(),
                 platform,
+                None,
                 None,
             ),
         )

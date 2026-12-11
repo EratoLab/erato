@@ -1431,6 +1431,13 @@ mod tests {
             })),
             view_unavailable: false,
             withheld: None,
+            elicitations: vec![crate::models::message::ToolElicitationRecord {
+                elicitation_id: uuid::Uuid::nil(),
+                server_id: "browser".to_string(),
+                message: "SYNTHETIC-ELICITATION-MESSAGE".to_string(),
+                origin: "https://synthetic-login.example.test".to_string(),
+                outcome: crate::models::message::ElicitationOutcome::Accepted,
+            }],
         });
 
         let replayed = replay_assistant_content(
@@ -1451,6 +1458,12 @@ mod tests {
         assert!(!snapshot.contains("SYNTHETIC-VIEW"), "{snapshot}");
         assert!(!snapshot.contains("SYNTHETIC-STRUCTURED"), "{snapshot}");
         assert!(!snapshot.contains("SYNTHETIC-RESULT-META"), "{snapshot}");
+        // A URL elicitation the call showed never reaches the model.
+        assert!(
+            !snapshot.contains("SYNTHETIC-ELICITATION-MESSAGE"),
+            "{snapshot}"
+        );
+        assert!(!snapshot.contains("synthetic-login"), "{snapshot}");
     }
 
     #[test]

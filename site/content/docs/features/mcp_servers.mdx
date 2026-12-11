@@ -418,6 +418,61 @@ Views are render-only, but for saving a file:
 - Views on the same sandbox origin can read one another, so give each server its own (see above).
 - Every other request a view makes is refused with an error: tool calls, chat messages, opening links, changing its display mode, `ping`, updating the model's context and anything else. It cannot open windows or navigate the app.
 
+### Pages a server asks the person to open (URL elicitation)
+
+Some steps belong to the person alone: a sign-in with a password or a second factor, an API key, a consent page. With [URL-mode elicitation](https://modelcontextprotocol.io/specification/2025-11-25/client/elicitation) (MCP 2025-11-25), a server asks the chat client, while one of its tools runs, to show the person a page of its own; what they type there goes to the server's page and never through Erato or the model. Enable it per server (alpha):
+
+```toml
+[mcp_servers.browser.elicitation]
+url = true                                   # declare URL elicitation to this server
+inline_origins = ["http://127.0.0.1:8765"]   # pages on these origins may open inside the chat
+```
+
+What the person sees:
+
+1. A card Erato draws itself, outside any frame, below the tool call: which server asks, its message marked as the server's words ("Message from Browser:"), the page's host with its registrable domain in bold (`login.microsoftonline.com.`**`evil.example`**), and the whole URL. A host in punycode (`xn--`) and plain `http` to another machine get a warning. The message is plain text; nothing in it is a link.
+2. Nothing opens until they click. **Open in a new tab** opens the URL with `noopener,noreferrer`, so the page has no way back to the chat. **Open here**, offered only for a page on one of `inline_origins` and never for Erato's own origin, shows it in a panel at the bottom of the chat window. **Decline** opens nothing. Once they choose, the other buttons go: the page's URL may be good for one load only.
+3. The panel has a header Erato draws, with the page's domain, a button to hide it and one to close it, above a frame with `sandbox="allow-scripts allow-same-origin allow-forms"` (the page keeps its own origin; no popups, no top navigation) and `referrerpolicy="no-referrer"`, and no `allow` permissions. The frame is created once, at the app's root, so neither the message re-rendering nor moving to another page of the app reloads it. Closing it ends it for good.
+4. When the server sends `notifications/elicitation/complete`, the panel closes and the card says the page is done ("Finished on example.com."). If the server never sends it, the panel stays until the person closes it.
+
+What Erato answers the server: `accept` when the person opens the page (here or in a tab; it means consent, not that they finished), `decline` when they decline, and `cancel` when nobody answers within `answer_timeout_seconds` (300 by default), when they stop the response, or when the tool call ends before an answer. A request that arrives outside a running tool call, or on a surface that shows no card (the Teams bot, a delegated task), is answered `cancel` at once or when it times out. Form-mode requests are refused with `-32602`, as the specification asks for a mode the client did not declare.
+
+#### What Erato sees, and what it does not
+
+- Erato's backend sees the request: the server's message and the URL. It sends them to the person's browser on the chat stream (`mcp_elicitation`) and keeps them in memory, and in the generation's temporary event log while the response runs, so a reconnecting tab can show the card again. They never enter a tool result, the chat history the model is sent, or a prompt.
+- With the call, for a reopened chat, Erato keeps the server's message, the page's origin and what became of the request (`result_details.elicitations`, which replay drops). It does not keep the URL, which may carry a one-time token.
+- Erato never fetches the URL or anything about it (no preview, no favicon). The person's browser loads it, after their click.
+- Erato does not see the page or what the person types in it: the page runs on its own origin, in a tab or a cross-origin frame the app cannot read. The specification requires that the client open the URL "in a secure manner that does not enable the client or LLM to inspect the content or user inputs". A cross-origin frame satisfies that against the app's scripts, but the person sees no browser address bar there, only the header Erato draws; this is why a new tab is the default button and inline opening is a per-server opt-in through `inline_origins`, for pages the operator trusts to show who they are (as binary-runner-mcp's sign-in view does, with an address bar of its own).
+- The server learns the person's answer and, from its own page, whatever they do there.
+
+#### Trying it locally with binary-runner-mcp
+
+binary-runner-mcp's browser sign-in (`[browser] login_view = "elicitation"`) uses URL elicitation: its view streams a headless browser at the site's sign-in page from the server's own origin. Run the server on `127.0.0.1` (not `localhost`), allow Erato's web app origin to frame the view, and point Erato at it:
+
+```toml
+# binary-runner-mcp, [browser]
+login_view = "elicitation"
+login_view_frame_ancestors = ["http://localhost:4180"]   # Erato's web app
+```
+
+```toml
+# Erato
+[mcp_servers.browser]
+transport_type = "streamable_http"
+url = "http://127.0.0.1:8765/mcp"
+[mcp_servers.browser.authentication]
+mode = "fixed"
+[mcp_servers.browser.authentication.fixed]
+api_key = "<the server's bearer token>"
+header_name = "Authorization"
+prefix = "Bearer "
+[mcp_servers.browser.elicitation]
+url = true
+inline_origins = ["http://127.0.0.1:8765"]
+```
+
+Start the server with `--http 127.0.0.1:8765`, ask the assistant for something behind a sign-in, and choose **Open here** on the card. Sign in in the panel, press the view's **Done**, and the panel closes; then tell the assistant you are done.
+
 ## Access to MCP servers
 
 Authentication controls how Erato connects to an MCP server. Access control decides which users are allowed to see and use that server in the first place.

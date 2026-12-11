@@ -17,6 +17,7 @@ pub mod desktop_sidecar;
 mod disclaimers;
 pub mod entra_id;
 pub(crate) mod file_resolution;
+pub mod mcp_elicitations;
 pub mod mcp_servers;
 pub mod me_profile_middleware;
 pub mod message_streaming;
@@ -307,6 +308,14 @@ pub fn router(app_state: AppState) -> OpenApiRouter<AppState> {
         )
         .route("/models", get(available_models))
         .route("/mcp_servers", get(list_mcp_servers))
+        .route(
+            "/mcp-elicitations/{elicitation_id}",
+            get(mcp_elicitations::get_mcp_elicitation),
+        )
+        .route(
+            "/mcp-elicitations/{elicitation_id}/answer",
+            post(mcp_elicitations::answer_mcp_elicitation),
+        )
         .route("/mcp_servers/{server_id}/tools", get(list_mcp_server_tools))
         .route(
             "/mcp_servers/{server_id}/app_view",
@@ -623,6 +632,8 @@ pub fn router(app_state: AppState) -> OpenApiRouter<AppState> {
         mcp_servers::list_mcp_servers,
         mcp_servers::list_mcp_server_tools,
         mcp_servers::get_mcp_server_app_view,
+        mcp_elicitations::answer_mcp_elicitation,
+        mcp_elicitations::get_mcp_elicitation,
         mcp_servers::start_mcp_server_oauth,
         mcp_servers::complete_mcp_server_oauth,
         mcp_servers::disconnect_mcp_server_oauth,
@@ -783,6 +794,14 @@ pub fn router(app_state: AppState) -> OpenApiRouter<AppState> {
         McpServerTool,
         ListMcpServerToolsResponse,
         McpAppViewResponse,
+        mcp_elicitations::McpElicitationAnswerRequest,
+        mcp_elicitations::McpElicitationAnswerResponse,
+        mcp_elicitations::McpElicitationStatusResponse,
+        crate::services::mcp_elicitation::ElicitationAnswer,
+        crate::services::mcp_elicitation::ElicitationStatus,
+        crate::services::mcp_elicitation::MessageSubmitStreamingResponseMcpElicitation,
+        crate::models::message::ToolElicitationRecord,
+        crate::models::message::ElicitationOutcome,
         StartMcpServerOauthResponse,
         CompleteMcpServerOauthResponse,
         DisconnectMcpServerOauthResponse,

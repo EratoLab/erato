@@ -51,6 +51,10 @@ use crate::services::genai_langfuse::{
 use crate::services::langfuse::TracingLangfuseClient;
 use crate::services::mcp_apps::view_uri;
 use crate::services::mcp_call_error::failed_call_row;
+use crate::services::mcp_elicitation::{
+    CallElicitations, ElicitationAudience, ElicitationPrompt, ElicitationRoute,
+    MessageSubmitStreamingResponseMcpElicitation, registry as elicitation_registry,
+};
 use crate::services::mcp_manager::{
     McpFileAccess, McpRequestAuthContext, convert_mcp_tools_to_genai_tools,
 };
@@ -1499,16 +1503,125 @@ trait SendAsSseEvent {
     }
 }
 
+/// Where one MCP call's URL elicitations are shown, and what it showed.
+pub(crate) struct McpCallElicitation {
+    pub prompts: tokio::sync::mpsc::UnboundedReceiver<ElicitationPrompt>,
+    pub audience: ElicitationAudience,
+    pub server_name: String,
+    /// Answered `cancel` where still waiting once the call ends.
+    pub shown: CallElicitations,
+}
+
+impl McpCallElicitation {
+    /// The route to hand the call, and where its requests are shown, for a
+    /// call of `server_id` in chat `chat_id` of user `owner`. None when the
+    /// server does not use URL elicitation.
+    pub(crate) fn for_call(
+        mcp: &crate::distribution::runtime::McpAppState,
+        server_id: &str,
+        owner: &str,
+        chat_id: Uuid,
+    ) -> Option<(ElicitationRoute, Self)> {
+        let server = mcp.config.mcp_servers.get(server_id)?;
+        if !server.elicitation.url {
+            return None;
+        }
+        let (route, prompts) = tokio::sync::mpsc::unbounded_channel();
+        Some((
+            route,
+            Self {
+                prompts,
+                audience: ElicitationAudience {
+                    owner: owner.to_owned(),
+                    chat_id,
+                    server_id: server_id.to_owned(),
+                    inline_origins: server.elicitation.inline_origins.clone(),
+                    answer_timeout: server.elicitation.answer_timeout(),
+                },
+                server_name: mcp.config.mcp_server_display_name(server_id),
+                shown: CallElicitations::default(),
+            },
+        ))
+    }
+}
+
+/// Keeps what a call's URL elicitations leave with the call: the server's
+/// message, the page's origin and the outcome, on the call's row, where the
+/// web app shows them again. Placed on the row as it is now, from where later
+/// writes of the row carry it (see `upsert_tool_use`). Never the URL.
+fn keep_call_elicitations(
+    content: &mut Vec<ContentPart>,
+    content_index: usize,
+    tool_use: ToolUse,
+    elicitation: Option<&McpCallElicitation>,
+) {
+    let Some(elicitation) = elicitation.filter(|elicitation| !elicitation.shown.is_empty()) else {
+        return;
+    };
+    let records = elicitation.shown.records();
+    let index = tool_call_content_index(content, &tool_use.tool_call_id);
+    if let Some(ContentPart::ToolUse(existing)) = content.get_mut(index) {
+        existing
+            .result_details
+            .get_or_insert_with(Default::default)
+            .elicitations = records;
+        return;
+    }
+    let mut tool_use = tool_use;
+    tool_use
+        .result_details
+        .get_or_insert_with(Default::default)
+        .elicitations = records;
+    content.insert(
+        content_index.min(content.len()),
+        ContentPart::ToolUse(tool_use),
+    );
+}
+
 /// Drain accepted progress before exposing the final result to the caller.
-async fn await_mcp_tool_with_progress<
-    MSG: SendAsSseEvent + From<MessageSubmitStreamingResponseToolCallUpdate>,
->(
+/// URL elicitations the server sends meanwhile are shown to the person; any
+/// still unanswered when the call ends are answered `cancel`.
+async fn await_mcp_tool_with_progress<MSG>(
     call: impl std::future::Future<Output = Result<rmcp::model::CallToolResult, Report>>,
     mut receiver: tokio::sync::mpsc::UnboundedReceiver<rmcp::model::ProgressNotificationParam>,
     mut update: MessageSubmitStreamingResponseToolCallUpdate,
     task: Option<&Arc<StreamingTask>>,
     tx: Sender<Result<Event, Report>>,
-) -> Result<rmcp::model::CallToolResult, Report> {
+    mut elicitation: Option<&mut McpCallElicitation>,
+) -> Result<rmcp::model::CallToolResult, Report>
+where
+    MSG: SendAsSseEvent
+        + From<MessageSubmitStreamingResponseToolCallUpdate>
+        + From<MessageSubmitStreamingResponseMcpElicitation>,
+{
+    let result = Box::pin(drain_mcp_tool_with_progress::<MSG>(
+        call,
+        &mut receiver,
+        &mut update,
+        task,
+        tx,
+        elicitation.as_deref_mut(),
+    ))
+    .await;
+    if let Some(elicitation) = elicitation {
+        elicitation.shown.cancel_pending();
+    }
+    result
+}
+
+async fn drain_mcp_tool_with_progress<MSG>(
+    call: impl std::future::Future<Output = Result<rmcp::model::CallToolResult, Report>>,
+    receiver: &mut tokio::sync::mpsc::UnboundedReceiver<rmcp::model::ProgressNotificationParam>,
+    update: &mut MessageSubmitStreamingResponseToolCallUpdate,
+    task: Option<&Arc<StreamingTask>>,
+    tx: Sender<Result<Event, Report>>,
+    mut elicitation: Option<&mut McpCallElicitation>,
+) -> Result<rmcp::model::CallToolResult, Report>
+where
+    MSG: SendAsSseEvent
+        + From<MessageSubmitStreamingResponseToolCallUpdate>
+        + From<MessageSubmitStreamingResponseMcpElicitation>,
+{
     tokio::pin!(call);
     let mut completed = None;
     loop {
@@ -1529,6 +1642,17 @@ async fn await_mcp_tool_with_progress<
                         None => std::future::pending::<()>().await,
                     }
                 } => return Err(eyre!("MCP tool call cancelled")),
+                Some(prompt) = async {
+                    match elicitation.as_deref_mut() {
+                        Some(elicitation) => elicitation.prompts.recv().await,
+                        None => std::future::pending().await,
+                    }
+                } => {
+                    if let Some(elicitation) = elicitation.as_deref_mut() {
+                        show_mcp_elicitation::<MSG>(elicitation, prompt, update, task, &tx).await?;
+                    }
+                    continue;
+                }
                 Some(progress) = receiver.recv() => progress,
                 result = &mut call => {
                     completed = Some(result);
@@ -1570,6 +1694,47 @@ async fn await_mcp_tool_with_progress<
         // ticks only move the progress: the first one carries the display.
         update.display = None;
     }
+}
+
+/// Shows a URL elicitation to the person: registers it, so their answer can
+/// reach the server, and sends the card's event on the generation's stream
+/// and its shared history (for a tab that reconnects). The event goes to the
+/// web app only: it is never part of the content the model is sent.
+async fn show_mcp_elicitation<MSG>(
+    elicitation: &mut McpCallElicitation,
+    prompt: ElicitationPrompt,
+    update: &MessageSubmitStreamingResponseToolCallUpdate,
+    task: Option<&Arc<StreamingTask>>,
+    tx: &Sender<Result<Event, Report>>,
+) -> Result<(), Report>
+where
+    MSG: SendAsSseEvent + From<MessageSubmitStreamingResponseMcpElicitation>,
+{
+    let ticket = elicitation_registry().open(&elicitation.audience, prompt);
+    let event = MessageSubmitStreamingResponseMcpElicitation::new(
+        &ticket,
+        &elicitation.audience,
+        &elicitation.server_name,
+        update.message_id,
+        &update.tool_call_id,
+    );
+    tracing::info!(
+        server_id = %elicitation.audience.server_id,
+        elicitation_id = %ticket.id,
+        origin = %ticket.request.origin(),
+        "MCP server asked the person to open a page"
+    );
+    elicitation.shown.push(ticket);
+    if let Some(task) = task {
+        send_background_event(
+            task,
+            StreamingEvent::McpElicitation(event.clone()),
+            "broadcast MCP elicitation",
+        )
+        .await;
+    }
+    let message: MSG = event.into();
+    send_generation_event(&message, tx.clone()).await
 }
 
 async fn send_generation_event(
@@ -1910,6 +2075,11 @@ pub enum MessageSubmitStreamingResponseMessage {
     /// Sent when the model calls a facet client tool: the turn is suspended
     /// until the client executes it and POSTs the result back.
     ClientToolCall(MessageSubmitStreamingResponseClientToolCall),
+    #[serde(rename = "mcp_elicitation")]
+    /// Sent when an MCP server asks the person to open a page while one of
+    /// its tools runs (URL elicitation). The web app shows a card it draws
+    /// itself; the model never sees it.
+    McpElicitation(MessageSubmitStreamingResponseMcpElicitation),
     #[serde(rename = "error")]
     /// Sent when an error occurs during message generation.
     Error(MessageSubmitStreamingResponseError),
@@ -1931,6 +2101,7 @@ impl SendAsSseEvent for MessageSubmitStreamingResponseMessage {
             Self::ToolCallProposed(_) => "tool_call_proposed",
             Self::ToolCallUpdate(_) => "tool_call_update",
             Self::ClientToolCall(_) => "client_tool_call",
+            Self::McpElicitation(_) => "mcp_elicitation",
             Self::Error(_) => "error",
         }
     }
@@ -1995,6 +2166,12 @@ impl From<MessageSubmitStreamingResponseToolCallProposed>
 impl From<MessageSubmitStreamingResponseClientToolCall> for MessageSubmitStreamingResponseMessage {
     fn from(value: MessageSubmitStreamingResponseClientToolCall) -> Self {
         MessageSubmitStreamingResponseMessage::ClientToolCall(value)
+    }
+}
+
+impl From<MessageSubmitStreamingResponseMcpElicitation> for MessageSubmitStreamingResponseMessage {
+    fn from(value: MessageSubmitStreamingResponseMcpElicitation) -> Self {
+        MessageSubmitStreamingResponseMessage::McpElicitation(value)
     }
 }
 
@@ -2528,6 +2705,10 @@ fn streaming_event_to_sse(event: &StreamingEvent) -> Result<Event, Report> {
             }))?;
             ("client_tool_call", data)
         }
+        StreamingEvent::McpElicitation(event) => (
+            "mcp_elicitation",
+            MessageSubmitStreamingResponseMessage::McpElicitation(event.clone()).data_json()?,
+        ),
         StreamingEvent::AssistantMessageCompleted {
             message_id,
             content,
@@ -11498,6 +11679,9 @@ async fn stream_generate_chat_completion<'a>(
             let tool_call_parent_observation_id =
                 tool_call_parent_observation_ids.remove(&unfinished_tool_call.call_id);
             let (progress_tx, progress_rx) = tokio::sync::mpsc::unbounded_channel();
+            let (elicitation_route, mut call_elicitation) =
+                McpCallElicitation::for_call(&mcp, &managed_tool_call.server_id, &user_id, chat_id)
+                    .unzip();
             let call = mcp.servers.call_tool_with_progress(
                 chat_id,
                 managed_tool_call,
@@ -11505,6 +11689,7 @@ async fn stream_generate_chat_completion<'a>(
                 McpFileAccess { policy, subject },
                 platform,
                 Some(progress_tx),
+                elicitation_route,
             );
             let tool_call_result = await_mcp_tool_with_progress::<GenerationStreamingMessage>(
                 call,
@@ -11526,8 +11711,31 @@ async fn stream_generate_chat_completion<'a>(
                 },
                 streaming_task,
                 tx.clone(),
+                call_elicitation.as_mut(),
             )
             .await;
+            // The row of each outcome below carries them on.
+            keep_call_elicitations(
+                &mut current_message_content,
+                tool_index,
+                ToolUse {
+                    tool_call_id: unfinished_tool_call.call_id.clone(),
+                    status: MessageToolCallStatus::InProgress,
+                    tool_name: unfinished_tool_call.fn_name.clone(),
+                    display: Some(row_display.clone()),
+                    input: Some(unfinished_tool_call.fn_arguments.clone()),
+                    progress_message: None,
+                    progress: None,
+                    total: None,
+                    output: None,
+                    result_details: None,
+                    allowed_by,
+                    budget_usage: None,
+                    started_at: None,
+                    ended_at: None,
+                },
+                call_elicitation.as_ref(),
+            );
             let tool_call_end_time = if langfuse_enabled {
                 Some(SystemTime::now())
             } else {
@@ -26157,6 +26365,7 @@ pub(crate) async fn run_continuation(
         }
 
         let mut file_content_parts = Vec::new();
+        let mut approved_call_elicitation: Option<McpCallElicitation> = None;
         let tool_use = if !is_approved {
             ToolUse {
                 tool_call_id: item.tool_call_id.clone(),
@@ -26194,6 +26403,10 @@ pub(crate) async fn run_continuation(
             let started_at = now_timestamp();
             let (progress_tx, progress_rx) = tokio::sync::mpsc::unbounded_channel();
             let subject = me_user.to_subject();
+            let (elicitation_route, call_elicitation) =
+                McpCallElicitation::for_call(&mcp, &managed_tool.server_id, &me_user.id, chat.id)
+                    .unzip();
+            approved_call_elicitation = call_elicitation;
             let dispatched_call = mcp.servers.call_tool_with_progress(
                 chat.id,
                 crate::services::mcp_manager::ManagedToolCall {
@@ -26219,6 +26432,7 @@ pub(crate) async fn run_continuation(
                     .as_ref()
                     .and_then(|context| context.platform.as_deref()),
                 Some(progress_tx),
+                elicitation_route,
             );
             let dispatched = await_mcp_tool_with_progress::<MessageSubmitStreamingResponseMessage>(
                 dispatched_call,
@@ -26240,6 +26454,7 @@ pub(crate) async fn run_continuation(
                 },
                 Some(task),
                 tx.clone(),
+                approved_call_elicitation.as_mut(),
             )
             .await;
             // A call that failed, or that the user stopped, settles as an error like any
@@ -26381,6 +26596,17 @@ pub(crate) async fn run_continuation(
         // client that seeded the call as running (or a resume replaying this
         // history) sees its status and output while the answer streams. Mirrors
         // the terminal update the main loop emits after every tool it runs.
+        // What the call's URL elicitations leave with it; never the URL.
+        let mut tool_use = tool_use;
+        if let Some(elicitation) = approved_call_elicitation
+            .as_ref()
+            .filter(|elicitation| !elicitation.shown.is_empty())
+        {
+            tool_use
+                .result_details
+                .get_or_insert_with(Default::default)
+                .elicitations = elicitation.shown.records();
+        }
         let succeeded = matches!(tool_use.status, MessageToolCallStatus::Success);
         let budget_usage = tool_use.budget_usage.is_some();
         let tool_call_id = tool_use.tool_call_id.clone();
@@ -28458,6 +28684,7 @@ mod mcp_progress_event_tests {
             },
             Some(&task),
             tx,
+            None,
         );
         tokio::pin!(future);
         tokio::select! {
@@ -28527,6 +28754,7 @@ mod mcp_progress_event_tests {
             },
             Some(&task),
             sse_tx,
+            None,
         );
         tokio::pin!(future);
         for step in 1..=4 {
@@ -28561,5 +28789,245 @@ mod mcp_progress_event_tests {
         }
         assert!(future.await.is_ok());
         assert_eq!(task.get_event_history().await.len(), 4);
+    }
+
+    fn elicitation_update(message_id: Uuid) -> MessageSubmitStreamingResponseToolCallUpdate {
+        MessageSubmitStreamingResponseToolCallUpdate {
+            message_id,
+            content_index: 0,
+            tool_call_id: "call-sign-in".into(),
+            tool_name: "browser_request_login".into(),
+            display: None,
+            input: None,
+            status: ToolCallStatus::InProgress,
+            progress_message: None,
+            progress: None,
+            total: None,
+            output: None,
+            result_details: None,
+            allowed_by: None,
+        }
+    }
+
+    fn call_elicitation(
+        chat_id: Uuid,
+    ) -> (
+        crate::services::mcp_elicitation::ElicitationRoute,
+        McpCallElicitation,
+    ) {
+        let (route, prompts) = tokio::sync::mpsc::unbounded_channel();
+        (
+            route,
+            McpCallElicitation {
+                prompts,
+                audience: ElicitationAudience {
+                    owner: "user-a".into(),
+                    chat_id,
+                    server_id: "browser".into(),
+                    inline_origins: vec!["http://127.0.0.1:8765".into()],
+                    answer_timeout: std::time::Duration::from_secs(60),
+                },
+                server_name: "Browser".into(),
+                shown: CallElicitations::default(),
+            },
+        )
+    }
+
+    fn sign_in_prompt() -> (
+        ElicitationPrompt,
+        tokio::sync::oneshot::Receiver<rmcp::model::ElicitationAction>,
+    ) {
+        let (answer, answered) = tokio::sync::oneshot::channel();
+        let (_completed, completed) = tokio::sync::watch::channel(false);
+        (
+            ElicitationPrompt {
+                request: crate::services::mcp_elicitation::UrlElicitationRequest::parse(
+                    "srv-1",
+                    "Sign in to example.com for the assistant.",
+                    "http://127.0.0.1:8765/view/SECRET-ONE-TIME-TOKEN",
+                )
+                .unwrap(),
+                answer,
+                completed,
+            },
+            answered,
+        )
+    }
+
+    #[tokio::test]
+    async fn url_elicitation_reaches_the_person_and_never_the_model() {
+        let manager = crate::services::background_tasks::BackgroundTaskManager::new(
+            None,
+            Default::default(),
+            None,
+        );
+        let message_id = Uuid::new_v4();
+        let chat_id = Uuid::new_v4();
+        let (mut events, task) = manager.start_task(chat_id, message_id).await;
+        let (_progress_tx, progress_rx) = tokio::sync::mpsc::unbounded_channel();
+        let (sse_tx, mut sse_rx) = tokio::sync::mpsc::channel(8);
+        let (route, mut elicitation) = call_elicitation(chat_id);
+        let (prompt, answered) = sign_in_prompt();
+        let call = async move {
+            route.send(prompt).unwrap();
+            let action = answered.await.unwrap();
+            Ok(rmcp::model::CallToolResult::success(vec![
+                rmcp::model::ContentBlock::text(format!("The person answered {action:?}.")),
+            ]))
+        };
+        let result = {
+            let future = await_mcp_tool_with_progress::<MessageSubmitStreamingResponseMessage>(
+                call,
+                progress_rx,
+                elicitation_update(message_id),
+                Some(&task),
+                sse_tx,
+                Some(&mut elicitation),
+            );
+            tokio::pin!(future);
+            // The card goes to the person, live and in the replayable history.
+            let event = tokio::select! {
+                event = events.recv() => event.unwrap(),
+                result = &mut future => panic!("the call ended before the card: {result:?}"),
+            };
+            let StreamingEvent::McpElicitation(card) = &event else {
+                panic!("not a card: {event:?}");
+            };
+            assert_eq!(card.url, "http://127.0.0.1:8765/view/SECRET-ONE-TIME-TOKEN");
+            assert_eq!(card.message, "Sign in to example.com for the assistant.");
+            assert_eq!(card.server_name, "Browser");
+            assert_eq!(card.tool_call_id, "call-sign-in");
+            assert_eq!(card.message_id, message_id);
+            assert!(card.inline_allowed);
+            assert!(sse_rx.try_recv().unwrap().is_ok());
+            assert!(streaming_event_to_sse(&event).is_ok());
+            let card_id = card.elicitation_id;
+            // Only its owner can answer it.
+            assert!(
+                elicitation_registry()
+                    .answer(
+                        card_id,
+                        "user-b",
+                        Some(chat_id),
+                        crate::services::mcp_elicitation::ElicitationAnswer::Accept,
+                    )
+                    .is_err()
+            );
+            elicitation_registry()
+                .answer(
+                    card_id,
+                    "user-a",
+                    Some(chat_id),
+                    crate::services::mcp_elicitation::ElicitationAnswer::Accept,
+                )
+                .unwrap();
+            future.await.unwrap()
+        };
+        // The tool's result, which the model reads, is the server's alone.
+        let result_text = serde_json::to_string(&result).unwrap();
+        assert!(result_text.contains("The person answered Accept."));
+        assert!(!result_text.contains("SECRET-ONE-TIME-TOKEN"));
+        // The call keeps the origin and the outcome, never the URL.
+        let mut content = Vec::new();
+        keep_call_elicitations(
+            &mut content,
+            0,
+            ToolUse {
+                tool_call_id: "call-sign-in".into(),
+                status: MessageToolCallStatus::InProgress,
+                tool_name: "browser_request_login".into(),
+                display: None,
+                input: None,
+                progress_message: None,
+                progress: None,
+                total: None,
+                output: None,
+                result_details: None,
+                allowed_by: None,
+                budget_usage: None,
+                started_at: None,
+                ended_at: None,
+            },
+            Some(&elicitation),
+        );
+        upsert_tool_use(
+            &mut content,
+            ToolUse {
+                tool_call_id: "call-sign-in".into(),
+                status: MessageToolCallStatus::Success,
+                tool_name: "browser_request_login".into(),
+                display: None,
+                input: None,
+                progress_message: None,
+                progress: None,
+                total: None,
+                output: Some(json!("The person answered Accept.")),
+                result_details: None,
+                allowed_by: None,
+                budget_usage: None,
+                started_at: None,
+                ended_at: None,
+            },
+        );
+        let stored = serde_json::to_value(&content).unwrap();
+        assert_eq!(
+            stored[0]["result_details"]["elicitations"][0]["origin"],
+            "http://127.0.0.1:8765"
+        );
+        assert_eq!(
+            stored[0]["result_details"]["elicitations"][0]["outcome"],
+            "accepted"
+        );
+        assert!(!stored.to_string().contains("SECRET-ONE-TIME-TOKEN"));
+        // Replayed for the model, the call carries no trace of the request.
+        let replayed = crate::services::prompt_composition::transforms::replay_assistant_content(
+            &crate::models::message::MessageRole::Assistant,
+            content,
+        );
+        let replayed = serde_json::to_string(&replayed).unwrap();
+        assert!(!replayed.contains("Sign in to example.com"), "{replayed}");
+        assert!(!replayed.contains("127.0.0.1:8765"), "{replayed}");
+    }
+
+    #[tokio::test]
+    async fn stopping_the_response_answers_a_waiting_request_with_cancel() {
+        let manager = crate::services::background_tasks::BackgroundTaskManager::new(
+            None,
+            Default::default(),
+            None,
+        );
+        let message_id = Uuid::new_v4();
+        let chat_id = Uuid::new_v4();
+        let (mut events, task) = manager.start_task(chat_id, message_id).await;
+        let (_progress_tx, progress_rx) = tokio::sync::mpsc::unbounded_channel();
+        let (sse_tx, _sse_rx) = tokio::sync::mpsc::channel(8);
+        let (route, mut elicitation) = call_elicitation(chat_id);
+        let (prompt, answered) = sign_in_prompt();
+        route.send(prompt).unwrap();
+        {
+            let future = await_mcp_tool_with_progress::<MessageSubmitStreamingResponseMessage>(
+                std::future::pending(),
+                progress_rx,
+                elicitation_update(message_id),
+                Some(&task),
+                sse_tx,
+                Some(&mut elicitation),
+            );
+            tokio::pin!(future);
+            tokio::select! {
+                event = events.recv() => { event.unwrap(); },
+                _ = &mut future => panic!("call must still be running"),
+            }
+            task.request_abort();
+            assert!(future.await.is_err());
+        }
+        assert_eq!(
+            answered.await.unwrap(),
+            rmcp::model::ElicitationAction::Cancel
+        );
+        assert_eq!(
+            elicitation.shown.records()[0].outcome,
+            crate::models::message::ElicitationOutcome::Cancelled
+        );
     }
 }

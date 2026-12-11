@@ -432,6 +432,7 @@ async fn setup_search_and_paced_task(
             glossary: Default::default(),
             surface_hints: false,
             mcp_apps: Default::default(),
+            elicitation: Default::default(),
         },
     );
     config.mcp_server_permissions.rules.insert(
