@@ -2109,6 +2109,10 @@ pub enum StreamingEvent {
         #[serde(default, skip_serializing_if = "is_false")]
         requires_transport: bool,
     },
+    /// An MCP server asked the person to open a page while one of its tools
+    /// runs (URL elicitation). For the person only; never the model's.
+    #[serde(rename = "mcp_elicitation")]
+    McpElicitation(crate::services::mcp_elicitation::MessageSubmitStreamingResponseMcpElicitation),
     /// Assistant message was completed
     #[serde(rename = "assistant_message_completed")]
     AssistantMessageCompleted {

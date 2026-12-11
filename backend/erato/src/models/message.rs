@@ -667,6 +667,44 @@ pub struct ToolResultDetails {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schema(nullable = false)]
     pub withheld: Option<ToolResultWithheld>,
+    /// The pages the server asked the person to open while the call ran (URL
+    /// elicitation, MCP 2025-11-25), as the chat shows them again: the
+    /// server's message, the page's origin and what became of the request.
+    /// Never the URL, which may carry a one-time token.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub elicitations: Vec<ToolElicitationRecord>,
+}
+
+/// One URL elicitation a call showed, as kept with the call.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, ToSchema, erato_memory::HeapSize)]
+pub struct ToolElicitationRecord {
+    /// Erato's id for the request, the one its live card used.
+    pub elicitation_id: Uuid,
+    pub server_id: String,
+    /// The server's words, display-cleaned.
+    pub message: String,
+    /// The origin of the page the server asked to open, such as
+    /// `https://login.example.net`.
+    pub origin: String,
+    /// What became of the request by the time the call ended.
+    pub outcome: ElicitationOutcome,
+}
+
+/// What became of a URL elicitation by the time its call ended.
+#[derive(
+    Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, ToSchema, erato_memory::HeapSize,
+)]
+#[serde(rename_all = "snake_case")]
+pub enum ElicitationOutcome {
+    /// The person opened the page.
+    Accepted,
+    /// The person declined.
+    Declined,
+    /// The request ended unanswered: the response was stopped, the call
+    /// ended or the server moved on.
+    Cancelled,
+    /// Nobody answered in time.
+    TimedOut,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, ToSchema, erato_memory::HeapSize)]

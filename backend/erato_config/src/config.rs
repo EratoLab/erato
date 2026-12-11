@@ -121,6 +121,7 @@ pub fn validate_mcp_server_ids(
         }
         server.glossary.validate(id)?;
         server.mcp_apps.validate(id)?;
+        server.elicitation.validate(id, server.protocol_mode)?;
     }
 
     Ok(())
@@ -5347,6 +5348,17 @@ pub struct McpServerConfig {
     #[serde(default)]
     #[facet(erato_config::introduced_in(version = "0.9.0"))]
     pub mcp_apps: McpAppsConfig,
+    /// URL-mode elicitation (MCP 2025-11-25): whether this server may ask the
+    /// person, during a tool call, to open a page on the server's side, such
+    /// as a sign-in page, and which of those pages may open inside the chat.
+    /// Off by default: the server is then told nothing and its requests are
+    /// refused.
+    #[serde(default)]
+    #[facet(erato_config::introduced_in(version = "unreleased"))]
+    #[facet(erato_config::stability(level = "alpha"))]
+    #[facet(erato_config::security_relevance(level = "high"))]
+    #[facet(erato_config::default_value_security(level = "more_secure"))]
+    pub elicitation: McpElicitationConfig,
     // Wildcard patterns selecting tools that may ask the model to wait before
     // continuing the current generation. An empty list disables waiting for
     // this server unless the global setting is enabled.
@@ -5402,6 +5414,84 @@ impl McpAppsConfig {
             return Err(eyre!(
                 "MCP server '{server_id}': mcp_apps.sandbox_origin '{}' must be an http or https origin written as the browser does, such as https://mcp-apps.example.net",
                 origin.escape_debug()
+            ));
+        }
+        Ok(())
+    }
+}
+
+/// How long a URL elicitation waits for the person's answer when
+/// `answer_timeout_seconds` is not set.
+pub const DEFAULT_ELICITATION_ANSWER_TIMEOUT_SECONDS: u64 = 300;
+const ELICITATION_ANSWER_TIMEOUT_RANGE: std::ops::RangeInclusive<u64> = 10..=3600;
+
+/// URL-mode elicitation for one server. When `url` is set, Erato declares
+/// `capabilities.elicitation.url` in this server's `initialize`, and the
+/// server may then send `elicitation/create` with `mode: "url"` while one of
+/// its tools runs. The chat shows a card Erato draws, naming the server, its
+/// message and the page's domain; nothing opens until the person clicks, and
+/// Erato answers the server `accept`, `decline` or `cancel`. The request and
+/// its URL never reach the model.
+#[derive(Debug, Default, Deserialize, PartialEq, Eq, Clone, Facet, HeapSize)]
+#[serde(deny_unknown_fields)]
+pub struct McpElicitationConfig {
+    /// Whether URL-mode elicitation is declared to this server. Needs the
+    /// session protocol (2025-11-25 and earlier): with it set, Erato talks to
+    /// a Streamable HTTP server over sessions even when `protocol_mode` is
+    /// `auto`, and `protocol_mode = "stateless"` is refused.
+    #[serde(default)]
+    pub url: bool,
+    /// Origins whose pages the person may open inside the chat ("Open here"),
+    /// in a sandboxed frame below a header Erato draws, such as
+    /// `["https://login-view.example.net"]`: `http` or `https`, a host and an
+    /// optional port, written as the browser does. A page on any other origin
+    /// can only open in a new tab. Empty by default. Each origin's pages must
+    /// allow the web app's origin in their `frame-ancestors`, and none may be
+    /// Erato's own origin (the web app never frames it).
+    #[serde(default)]
+    pub inline_origins: Vec<String>,
+    /// How long a request waits for the person's answer before Erato answers
+    /// the server `cancel`, in seconds, from 10 to 3600. Defaults to 300.
+    #[serde(default)]
+    pub answer_timeout_seconds: Option<u64>,
+}
+
+impl McpElicitationConfig {
+    /// How long a request waits for the person's answer.
+    pub fn answer_timeout(&self) -> std::time::Duration {
+        std::time::Duration::from_secs(
+            self.answer_timeout_seconds
+                .unwrap_or(DEFAULT_ELICITATION_ANSWER_TIMEOUT_SECONDS),
+        )
+    }
+
+    /// Called from both config load paths, like `validate_mcp_server_ids`.
+    fn validate(&self, server_id: &str, protocol_mode: McpProtocolMode) -> Result<(), Report> {
+        if !self.url && !self.inline_origins.is_empty() {
+            return Err(eyre!(
+                "MCP server '{server_id}': elicitation.inline_origins needs elicitation.url = true"
+            ));
+        }
+        if self.url && protocol_mode == McpProtocolMode::Stateless {
+            return Err(eyre!(
+                "MCP server '{server_id}': elicitation.url needs the session protocol, so protocol_mode must be \"auto\" or \"legacy\", not \"stateless\""
+            ));
+        }
+        for origin in &self.inline_origins {
+            if !is_web_origin(origin) {
+                return Err(eyre!(
+                    "MCP server '{server_id}': elicitation.inline_origins entry '{}' must be an http or https origin written as the browser does, such as https://login-view.example.net",
+                    origin.escape_debug()
+                ));
+            }
+        }
+        if let Some(seconds) = self.answer_timeout_seconds
+            && !ELICITATION_ANSWER_TIMEOUT_RANGE.contains(&seconds)
+        {
+            return Err(eyre!(
+                "MCP server '{server_id}': elicitation.answer_timeout_seconds must be between {} and {}",
+                ELICITATION_ANSWER_TIMEOUT_RANGE.start(),
+                ELICITATION_ANSWER_TIMEOUT_RANGE.end()
             ));
         }
         Ok(())

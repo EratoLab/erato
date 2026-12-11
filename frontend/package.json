@@ -148,6 +148,7 @@
     "simple-icons": "^16.13.0",
     "sse.js": "^2.5.0",
     "string-width": "^5.1.2",
+    "tldts": "6.1.77",
     "use-debounce": "^10.0.4",
     "zod": "4.4.3",
     "zustand": "^5.0.3"

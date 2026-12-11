@@ -306,6 +306,7 @@ impl McpServers {
             file_access,
             None,
             None,
+            None,
         )
         .await
     }
@@ -313,6 +314,9 @@ impl McpServers {
     /// Call a tool for a request from `platform`, its `X-Erato-Platform`
     /// value. A server with `surface_hints` is told that surface and what it
     /// accepts in the call's MCP metadata; the arguments stay as they are.
+    /// A server with `elicitation.url` may ask the person to open a page
+    /// while the call runs; such requests go to `elicitation`.
+    #[allow(clippy::too_many_arguments)]
     pub async fn call_tool_with_progress(
         &self,
         chat_id: Uuid,
@@ -323,6 +327,7 @@ impl McpServers {
         progress: Option<
             tokio::sync::mpsc::UnboundedSender<rmcp::model::ProgressNotificationParam>,
         >,
+        elicitation: Option<crate::services::mcp_elicitation::ElicitationRoute>,
     ) -> Result<rmcp::model::CallToolResult, Report> {
         let mut params = CallToolRequestParams::default();
         // The server's own name: the model may have called a qualified one.
@@ -350,6 +355,7 @@ impl McpServers {
                 auth_context,
                 platform,
                 progress,
+                elicitation,
             )
             .await
     }

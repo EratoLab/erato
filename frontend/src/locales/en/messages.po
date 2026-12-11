@@ -3047,6 +3047,166 @@ msgid "chat.input.sendLimit.sizeButton"
 msgstr "Cannot send: File size limit exceeded"
 
 #. js-lingui-explicit-id
+#: src/components/ui/Message/McpElicitationCard.tsx
+msgid "chat.mcpElicitation.decline"
+msgstr "Decline"
+
+#. js-lingui-explicit-id
+#: src/components/ui/Message/McpElicitationCard.tsx
+msgid "chat.mcpElicitation.domain"
+msgstr "The page is on"
+
+#. js-lingui-explicit-id
+#: src/components/ui/Message/McpElicitationCard.tsx
+#~ msgid "chat.mcpElicitation.fullAddress"
+#~ msgstr "Full address:"
+
+#. js-lingui-explicit-id
+#: src/components/ui/Message/McpElicitationCard.tsx
+msgid "chat.mcpElicitation.hiddenRest"
+msgstr "The rest of the address is a one-time link and is not shown."
+
+#. js-lingui-explicit-id
+#: src/components/ui/Message/McpElicitationCard.tsx
+#~ msgid "chat.mcpElicitation.invalidUrl"
+#~ msgstr "This request names an address Erato does not open. Nothing was opened."
+
+#. js-lingui-explicit-id
+#: src/components/ui/Message/McpElicitationCard.tsx
+msgid "chat.mcpElicitation.messageFrom"
+msgstr "Message from {server}:"
+
+#. js-lingui-explicit-id
+#: src/components/ui/Message/McpElicitationCard.tsx
+msgid "chat.mcpElicitation.openBlockedTab"
+msgstr "The browser blocked the tab. Open the page"
+
+#. js-lingui-explicit-id
+#: src/components/ui/Message/McpElicitationCard.tsx
+msgid "chat.mcpElicitation.openHere"
+msgstr "Open here"
+
+#. js-lingui-explicit-id
+#: src/components/ui/Message/McpElicitationCard.tsx
+msgid "chat.mcpElicitation.openInNewTab"
+msgstr "Open in a new tab"
+
+#. js-lingui-explicit-id
+#: src/components/ui/Message/McpElicitationDock.tsx
+msgid "chat.mcpElicitation.panel.close"
+msgstr "Close page"
+
+#. js-lingui-explicit-id
+#: src/components/ui/Message/McpElicitationDock.tsx
+msgid "chat.mcpElicitation.panel.hide"
+msgstr "Hide"
+
+#. js-lingui-explicit-id
+#: src/components/ui/Message/McpElicitationDock.tsx
+msgid "chat.mcpElicitation.panel.label"
+msgstr "Page from {domain}"
+
+#. js-lingui-explicit-id
+#: src/components/ui/Message/McpElicitationDock.tsx
+msgid "chat.mcpElicitation.panel.note"
+msgstr "Shown by Erato inside the chat. The assistant cannot see this page or what you type in it."
+
+#. js-lingui-explicit-id
+#: src/components/ui/Message/McpElicitationDock.tsx
+msgid "chat.mcpElicitation.panel.show"
+msgstr "Show"
+
+#. js-lingui-explicit-id
+#: src/components/ui/Message/McpElicitationCard.tsx
+msgid "chat.mcpElicitation.privacy"
+msgstr "The assistant does not see this page or what you enter there."
+
+#. js-lingui-explicit-id
+#: src/components/ui/Message/McpElicitationCard.tsx
+msgid "chat.mcpElicitation.record.accepted"
+msgstr "Opened"
+
+#. js-lingui-explicit-id
+#: src/components/ui/Message/McpElicitationCard.tsx
+msgid "chat.mcpElicitation.record.cancelled"
+msgstr "Ended without an answer"
+
+#. js-lingui-explicit-id
+#: src/components/ui/Message/McpElicitationCard.tsx
+msgid "chat.mcpElicitation.record.declined"
+msgstr "Declined"
+
+#. js-lingui-explicit-id
+#: src/components/ui/Message/McpElicitationCard.tsx
+msgid "chat.mcpElicitation.record.page"
+msgstr "Page on"
+
+#. js-lingui-explicit-id
+#: src/components/ui/Message/McpElicitationCard.tsx
+msgid "chat.mcpElicitation.record.timedOut"
+msgstr "Timed out"
+
+#. js-lingui-explicit-id
+#: src/components/ui/Message/McpElicitationCard.tsx
+msgid "chat.mcpElicitation.retry"
+msgstr "Erato could not reach this request just now. Try again."
+
+#. js-lingui-explicit-id
+#: src/components/ui/Message/McpElicitationCard.tsx
+msgid "chat.mcpElicitation.status.cancelled"
+msgstr "This request ended before you answered."
+
+#. js-lingui-explicit-id
+#: src/components/ui/Message/McpElicitationCard.tsx
+msgid "chat.mcpElicitation.status.closedHere"
+msgstr "You closed the page. It cannot be opened again; ask the assistant to start over if needed."
+
+#. js-lingui-explicit-id
+#: src/components/ui/Message/McpElicitationCard.tsx
+msgid "chat.mcpElicitation.status.completed"
+msgstr "Finished on {domain}."
+
+#. js-lingui-explicit-id
+#: src/components/ui/Message/McpElicitationCard.tsx
+msgid "chat.mcpElicitation.status.declined"
+msgstr "You declined. Nothing was opened."
+
+#. js-lingui-explicit-id
+#: src/components/ui/Message/McpElicitationCard.tsx
+msgid "chat.mcpElicitation.status.openedHere"
+msgstr "Opened in the panel at the bottom of the chat. {server} will say when the page is done."
+
+#. js-lingui-explicit-id
+#: src/components/ui/Message/McpElicitationCard.tsx
+msgid "chat.mcpElicitation.status.openedInTab"
+msgstr "Opened in a new tab. {server} will say when the page is done."
+
+#. js-lingui-explicit-id
+#: src/components/ui/Message/McpElicitationCard.tsx
+msgid "chat.mcpElicitation.status.timedOut"
+msgstr "This request timed out. Nothing was opened."
+
+#. js-lingui-explicit-id
+#: src/components/ui/Message/McpElicitationCard.tsx
+msgid "chat.mcpElicitation.status.unavailable"
+msgstr "This request is no longer open."
+
+#. js-lingui-explicit-id
+#: src/components/ui/Message/McpElicitationCard.tsx
+msgid "chat.mcpElicitation.title"
+msgstr "{server} asks you to open a page"
+
+#. js-lingui-explicit-id
+#: src/components/ui/Message/McpElicitationCard.tsx
+msgid "chat.mcpElicitation.warning.punycode"
+msgstr "This address uses international characters (xn--) and may imitate another site. Check it before you open it."
+
+#. js-lingui-explicit-id
+#: src/components/ui/Message/McpElicitationCard.tsx
+msgid "chat.mcpElicitation.warning.unencrypted"
+msgstr "This page is not encrypted (http). Do not enter a password there unless you trust the network."
+
+#. js-lingui-explicit-id
 #: src/components/ui/WordReview/WordCommentContextView.tsx
 msgid "chat.message.action_facet.comments.count"
 msgstr "{count, plural, one {# comment} other {# comments}}"
@@ -12423,6 +12583,11 @@ msgstr "Save"
 #: src/components/ui/ToolCall/McpAppView.tsx
 msgid "trace.tool.appView.download.title"
 msgstr "Save {fileName}?"
+
+#. js-lingui-explicit-id
+#: src/components/ui/ToolCall/McpAppView.tsx
+msgid "trace.tool.appView.label"
+msgstr "App from {serverName}"
 
 #. js-lingui-explicit-id
 #: src/components/ui/ToolCall/McpAppView.tsx

@@ -3163,6 +3163,132 @@
         ]
       }
     },
+    "/api/v1beta/me/mcp-elicitations/{elicitation_id}": {
+      "get": {
+        "tags": [
+          "mcp_elicitations"
+        ],
+        "summary": "The state of a URL elicitation the user was shown. With `wait_while`, the\nanswer waits up to 25 seconds for the state to change, so the web app can\nclose the page it opened when the server reports it done.",
+        "operationId": "get_mcp_elicitation",
+        "parameters": [
+          {
+            "name": "elicitation_id",
+            "in": "path",
+            "description": "Erato's id for the request, from the `mcp_elicitation` event",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "wait_while",
+            "in": "query",
+            "description": "Wait up to 25 seconds while the request is still in this state.",
+            "required": false,
+            "schema": {
+              "oneOf": [
+                {
+                  "type": "null"
+                },
+                {
+                  "type": "string",
+                  "description": "Where a request stands, as the web app shows it.",
+                  "enum": [
+                    "pending",
+                    "accepted",
+                    "declined",
+                    "cancelled",
+                    "timed_out",
+                    "completed"
+                  ]
+                }
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/McpElicitationStatusResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "When no valid JWT token is provided"
+          },
+          "404": {
+            "description": "No such request for this user on this replica, or it is too old"
+          }
+        },
+        "security": [
+          {
+            "bearer_auth": []
+          }
+        ]
+      }
+    },
+    "/api/v1beta/me/mcp-elicitations/{elicitation_id}/answer": {
+      "post": {
+        "tags": [
+          "mcp_elicitations"
+        ],
+        "summary": "Answers a URL elicitation: `accept` when the person opens the page,\n`decline` or `cancel`. The server gets the answer; the model never sees\nthe request. An accepted answer returns the page's URL, to its owner only.",
+        "operationId": "answer_mcp_elicitation",
+        "parameters": [
+          {
+            "name": "elicitation_id",
+            "in": "path",
+            "description": "Erato's id for the request, from the `mcp_elicitation` event",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/McpElicitationAnswerRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/McpElicitationAnswerResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "When no valid JWT token is provided"
+          },
+          "403": {
+            "description": "When the user has no access to the chat"
+          },
+          "404": {
+            "description": "No such request waits for this user in this chat on this replica; try again"
+          }
+        },
+        "security": [
+          {
+            "bearer_auth": []
+          }
+        ]
+      }
+    },
     "/api/v1beta/me/mcp-tool-approval-settings": {
       "get": {
         "tags": [],
@@ -11108,6 +11234,71 @@
           }
         ]
       },
+      "ElicitationAnswer": {
+        "type": "string",
+        "description": "The person's answer to a request.",
+        "enum": [
+          "accept",
+          "decline",
+          "cancel"
+        ]
+      },
+      "ElicitationOutcome": {
+        "type": "string",
+        "description": "What became of a URL elicitation by the time its call ended.",
+        "enum": [
+          "accepted",
+          "declined",
+          "cancelled",
+          "timed_out"
+        ]
+      },
+      "ElicitationPage": {
+        "type": "object",
+        "description": "What the card may show of the page before the person opens it: never the\nURL itself, whose path or query may hold a one-time token that lets\nwhoever opens it first take over the page (a sign-in). The URL is handed\nto its owner only when they open it, by the answer endpoint.",
+        "required": [
+          "scheme",
+          "host",
+          "origin",
+          "more"
+        ],
+        "properties": {
+          "host": {
+            "type": "string",
+            "description": "The host as the URL parser reads it: lowercase, punycode (`xn--`) for\na non-ASCII name, IPv6 addresses in brackets."
+          },
+          "more": {
+            "type": "boolean",
+            "description": "Whether the URL goes on past its origin (a path or a query), which the\ncard shows only as an ellipsis."
+          },
+          "origin": {
+            "type": "string",
+            "description": "The page's origin, as the browser writes it."
+          },
+          "port": {
+            "type": "integer",
+            "format": "int32",
+            "description": "The port, when not the scheme's default.",
+            "minimum": 0
+          },
+          "scheme": {
+            "type": "string",
+            "description": "`http` or `https`."
+          }
+        }
+      },
+      "ElicitationStatus": {
+        "type": "string",
+        "description": "Where a request stands, as the web app shows it.",
+        "enum": [
+          "pending",
+          "accepted",
+          "declined",
+          "cancelled",
+          "timed_out",
+          "completed"
+        ]
+      },
       "ExecutionRealm": {
         "type": "string",
         "enum": [
@@ -12096,6 +12287,55 @@
           }
         }
       },
+      "McpElicitationAnswerRequest": {
+        "type": "object",
+        "required": [
+          "chat_id",
+          "answer"
+        ],
+        "properties": {
+          "answer": {
+            "$ref": "#/components/schemas/ElicitationAnswer"
+          },
+          "chat_id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "The chat the request was shown in."
+          }
+        }
+      },
+      "McpElicitationAnswerResponse": {
+        "type": "object",
+        "required": [
+          "taken",
+          "status"
+        ],
+        "properties": {
+          "status": {
+            "$ref": "#/components/schemas/ElicitationStatus",
+            "description": "The request's state after the answer."
+          },
+          "taken": {
+            "type": "boolean",
+            "description": "Whether the answer was taken: false when the request was answered or\nended already, and `status` says how."
+          },
+          "url": {
+            "type": "string",
+            "description": "The page to open, for a taken `accept` only. Open it at once and keep\nit nowhere: it may hold a one-time token."
+          }
+        }
+      },
+      "McpElicitationStatusResponse": {
+        "type": "object",
+        "required": [
+          "status"
+        ],
+        "properties": {
+          "status": {
+            "$ref": "#/components/schemas/ElicitationStatus"
+          }
+        }
+      },
       "McpServerStatus": {
         "type": "object",
         "required": [
@@ -12711,6 +12951,61 @@
           }
         ]
       },
+      "MessageSubmitStreamingResponseMcpElicitation": {
+        "type": "object",
+        "description": "Sent when an MCP server asks the person to open a page while one of its\ntools runs (URL elicitation, MCP 2025-11-25). The web app shows it on a\ncard it draws itself, outside any frame; nothing opens until the person\nclicks. The event never carries the URL: the answer\n`POST /me/mcp-elicitations/{elicitation_id}/answer` with `accept` returns\nit to the request's owner. The request's state is read from\n`GET /me/mcp-elicitations/{elicitation_id}`. The model never sees it.",
+        "required": [
+          "message_id",
+          "tool_call_id",
+          "elicitation_id",
+          "server_id",
+          "server_name",
+          "message",
+          "page",
+          "inline_allowed",
+          "answer_timeout_ms"
+        ],
+        "properties": {
+          "answer_timeout_ms": {
+            "type": "integer",
+            "format": "int64",
+            "description": "How long the request waits for an answer, in milliseconds from when it\nwas sent.",
+            "minimum": 0
+          },
+          "elicitation_id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Erato's id for the request."
+          },
+          "inline_allowed": {
+            "type": "boolean",
+            "description": "Whether the page's origin is one of the server's `inline_origins`, so\nthat it may open inside the chat. Otherwise only in a new tab."
+          },
+          "message": {
+            "type": "string",
+            "description": "The server's words, display-cleaned. Show them as the server's."
+          },
+          "message_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "page": {
+            "$ref": "#/components/schemas/ElicitationPage",
+            "description": "Where the page is, without its path or query."
+          },
+          "server_id": {
+            "type": "string"
+          },
+          "server_name": {
+            "type": "string",
+            "description": "The server's name as the chat shows it."
+          },
+          "tool_call_id": {
+            "type": "string",
+            "description": "The call that is waiting for the answer."
+          }
+        }
+      },
       "MessageSubmitStreamingResponseMessage": {
         "oneOf": [
           {
@@ -13020,6 +13315,29 @@
               }
             ],
             "description": "Sent when the model calls a facet client tool: the turn is suspended\nuntil the client executes it and POSTs the result back."
+          },
+          {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/MessageSubmitStreamingResponseMcpElicitation",
+                "description": "Sent when an MCP server asks the person to open a page while one of\nits tools runs (URL elicitation). The web app shows a card it draws\nitself; the model never sees it."
+              },
+              {
+                "type": "object",
+                "required": [
+                  "message_type"
+                ],
+                "properties": {
+                  "message_type": {
+                    "type": "string",
+                    "enum": [
+                      "mcp_elicitation"
+                    ]
+                  }
+                }
+              }
+            ],
+            "description": "Sent when an MCP server asks the person to open a page while one of\nits tools runs (URL elicitation). The web app shows a card it draws\nitself; the model never sees it."
           },
           {
             "allOf": [
@@ -17344,10 +17662,50 @@
           }
         }
       },
+      "ToolElicitationRecord": {
+        "type": "object",
+        "description": "One URL elicitation a call showed, as kept with the call.",
+        "required": [
+          "elicitation_id",
+          "server_id",
+          "message",
+          "origin",
+          "outcome"
+        ],
+        "properties": {
+          "elicitation_id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Erato's id for the request, the one its live card used."
+          },
+          "message": {
+            "type": "string",
+            "description": "The server's words, display-cleaned."
+          },
+          "origin": {
+            "type": "string",
+            "description": "The origin of the page the server asked to open, such as\n`https://login.example.net`."
+          },
+          "outcome": {
+            "$ref": "#/components/schemas/ElicitationOutcome",
+            "description": "What became of the request by the time the call ended."
+          },
+          "server_id": {
+            "type": "string"
+          }
+        }
+      },
       "ToolResultDetails": {
         "type": "object",
         "description": "What a tool row keeps of an MCP result besides `output`: at most ten of its\nlinks. Its structured content and embedded resources are not kept.",
         "properties": {
+          "elicitations": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ToolElicitationRecord"
+            },
+            "description": "The pages the server asked the person to open while the call ran (URL\nelicitation, MCP 2025-11-25), as the chat shows them again: the\nserver's message, the page's origin and what became of the request.\nNever the URL, which may carry a one-time token."
+          },
           "failure": {
             "$ref": "#/components/schemas/ToolCallFailure",
             "description": "Set by Erato when a call failed without an answer from the tool that\nErato could read: the row's error text is then Erato's, never the\ntool's."

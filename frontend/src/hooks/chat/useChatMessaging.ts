@@ -132,6 +132,7 @@ import { createStopDelivery } from "./stopDelivery";
 import { useCompactionStore } from "./store/compactionStore";
 import { useComposeSessionStore } from "./store/composeSessionStore";
 import { useGenerationStatusStore } from "./store/generationStatusStore";
+import { addMcpElicitation } from "./store/mcpElicitationStore";
 import {
   useMessageQueueStore,
   type QueuedMessageState,
@@ -1676,6 +1677,20 @@ export function useChatMessaging(
               getAuthHeaders,
               extraHeaders: { [X_ERATO_PLATFORM_HEADER]: platform },
             });
+            break;
+
+          case "mcp_elicitation":
+            // An MCP server asks the person to open a page. Only the card
+            // shows it, and nothing opens before the person clicks; a
+            // replayed event leaves the card as it is.
+            addMcpElicitation(
+              responseData,
+              activeStreamKey !== NEW_CHAT_STREAM_KEY
+                ? activeStreamKey
+                : (chatId ??
+                    useMessagingStore.getState().newlyCreatedChatId ??
+                    null),
+            );
             break;
 
           case "error": {

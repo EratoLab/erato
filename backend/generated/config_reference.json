@@ -5250,6 +5250,24 @@
     "security_relevance": "unreviewed",
     "stability": "unreviewed"
   },
+  "mcp_servers.<server-id>.elicitation.answer_timeout_seconds": {
+    "default_value_security": "more_secure",
+    "introduced_in": "unreleased",
+    "security_relevance": "high",
+    "stability": "alpha"
+  },
+  "mcp_servers.<server-id>.elicitation.inline_origins.[]": {
+    "default_value_security": "more_secure",
+    "introduced_in": "unreleased",
+    "security_relevance": "high",
+    "stability": "alpha"
+  },
+  "mcp_servers.<server-id>.elicitation.url": {
+    "default_value_security": "more_secure",
+    "introduced_in": "unreleased",
+    "security_relevance": "high",
+    "stability": "alpha"
+  },
   "mcp_servers.<server-id>.exclude_tools.[]": {
     "default_value_security": "unreviewed",
     "introduced_in": "0.7.0",

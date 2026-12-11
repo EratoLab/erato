@@ -422,58 +422,78 @@ const McpAppFrame = ({
 
   const toolName = shownToolName(part);
   const fileName = download?.file.name ?? "";
+  // The operator's name for the server, never text from the server itself.
+  const serverName =
+    part.display?.server_name ?? part.result_details?.view?.server_id ?? "";
   return (
     <>
       {notice}
-      <div
-        ref={boxRef}
-        data-testid="mcp-app-view-box"
-        aria-busy={loading || undefined}
-        className={clsx("relative", boxHeight > 0 && "my-2")}
-        style={shown ? undefined : { height: keptHeight }}
+      {/* Drawn by Erato outside the frame, so that a view cannot pass for the
+          app's own interface, such as a consent card or the sign-in panel. */}
+      <figure
+        className="my-2 border-l-2 border-dashed border-theme-border pl-3"
+        data-testid="mcp-app-view-frame"
+        data-ui="mcp-app-view-frame"
       >
-        {loading && slow && (
-          <div
-            aria-hidden
-            data-testid="mcp-app-view-placeholder"
-            className="absolute inset-0 animate-pulse rounded bg-theme-bg-accent motion-reduce:animate-none"
-          />
-        )}
-        {data && pageUrl && (
-          <div ref={slotRef} className="contents">
-            <iframe
-              ref={frameRef}
-              data-testid="mcp-app-view"
-              title={t({
-                id: "trace.tool.appView.title",
-                message: `Interactive view of ${toolName}`,
-              })}
-              // The spec's sandbox for the frame on the sandbox origin; the
-              // page there gives the view's own frame no more than these.
-              sandbox="allow-scripts allow-same-origin"
-              // The sandbox page takes messages from, and sends them to, this
-              // origin.
-              referrerPolicy="origin"
-              aria-hidden={!shown}
-              // On the message's own background like its text: no frame,
-              // padding or card around the view. Until it shows, laid over
-              // its place, or what is above it, and transparent. The theme's
-              // color scheme, which the sandbox page takes from the host
-              // context too: where they differ, the browser paints an opaque
-              // backdrop behind the page.
-              className={clsx(
-                "block w-full",
-                !shown &&
-                  "pointer-events-none absolute inset-x-0 bottom-0 opacity-0",
-              )}
-              style={{
-                height: shown ? viewHeight : startHeight,
-                colorScheme: theme,
-              }}
+        <figcaption
+          className="mb-1 text-xs text-theme-fg-muted"
+          data-testid="mcp-app-view-label"
+        >
+          {t({
+            id: "trace.tool.appView.label",
+            message: `App from ${serverName}`,
+          })}
+        </figcaption>
+        <div
+          ref={boxRef}
+          data-testid="mcp-app-view-box"
+          aria-busy={loading || undefined}
+          className={clsx("relative", boxHeight > 0 && "my-2")}
+          style={shown ? undefined : { height: keptHeight }}
+        >
+          {loading && slow && (
+            <div
+              aria-hidden
+              data-testid="mcp-app-view-placeholder"
+              className="absolute inset-0 animate-pulse rounded bg-theme-bg-accent motion-reduce:animate-none"
             />
-          </div>
-        )}
-      </div>
+          )}
+          {data && pageUrl && (
+            <div ref={slotRef} className="contents">
+              <iframe
+                ref={frameRef}
+                data-testid="mcp-app-view"
+                title={t({
+                  id: "trace.tool.appView.title",
+                  message: `Interactive view of ${toolName}`,
+                })}
+                // The spec's sandbox for the frame on the sandbox origin; the
+                // page there gives the view's own frame no more than these.
+                sandbox="allow-scripts allow-same-origin"
+                // The sandbox page takes messages from, and sends them to, this
+                // origin.
+                referrerPolicy="origin"
+                aria-hidden={!shown}
+                // On the message's own background like its text: no frame,
+                // padding or card around the view. Until it shows, laid over
+                // its place, or what is above it, and transparent. The theme's
+                // color scheme, which the sandbox page takes from the host
+                // context too: where they differ, the browser paints an opaque
+                // backdrop behind the page.
+                className={clsx(
+                  "block w-full",
+                  !shown &&
+                    "pointer-events-none absolute inset-x-0 bottom-0 opacity-0",
+                )}
+                style={{
+                  height: shown ? viewHeight : startHeight,
+                  colorScheme: theme,
+                }}
+              />
+            </div>
+          )}
+        </div>
+      </figure>
       <ConfirmationDialog
         isOpen={download !== undefined}
         onClose={() => {
