@@ -34,8 +34,9 @@ use utoipa::ToSchema;
 /// is done.
 pub const COMPLETE_NOTIFICATION: &str = "notifications/elicitation/complete";
 /// The server's message is shown as its words, cleaned like other server
-/// text and cut to this length.
-pub const MAX_MESSAGE_CHARS: usize = 1_000;
+/// text and cut to this length, short enough that it cannot pass for the
+/// card's own lines.
+pub const MAX_MESSAGE_CHARS: usize = 500;
 /// A longer URL is refused: no sign-in page needs one, and the person must be
 /// able to read all of it before opening it.
 pub const MAX_URL_BYTES: usize = 4 * 1024;
@@ -51,8 +52,12 @@ const TICKET_TTL: Duration = Duration::from_secs(60 * 60);
 /// The connection gives up waiting this long after the registry's own
 /// timeout, should the chat side be gone without saying so.
 const ANSWER_GRACE: Duration = Duration::from_secs(30);
-/// Entries the registry holds at most, over all users.
+/// Entries the registry holds at most, over all users. Past it, new requests
+/// are declined; no request is ever evicted for another.
 const MAX_TICKETS: usize = 10_000;
+/// Requests one user may have waiting for an answer at once, over all chats
+/// and servers. Past it, new requests are declined.
+pub const MAX_PENDING_PER_USER: usize = 4;
 
 /// What a server asked for, as Erato will show it.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -416,12 +421,48 @@ impl ElicitationTicket {
     }
 }
 
+/// What the card may show of the page before the person opens it: never the
+/// URL itself, whose path or query may hold a one-time token that lets
+/// whoever opens it first take over the page (a sign-in). The URL is handed
+/// to its owner only when they open it, by the answer endpoint.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "snake_case")]
+pub struct ElicitationPage {
+    /// `http` or `https`.
+    pub scheme: String,
+    /// The host as the URL parser reads it: lowercase, punycode (`xn--`) for
+    /// a non-ASCII name, IPv6 addresses in brackets.
+    pub host: String,
+    /// The port, when not the scheme's default.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schema(nullable = false)]
+    pub port: Option<u16>,
+    /// The page's origin, as the browser writes it.
+    pub origin: String,
+    /// Whether the URL goes on past its origin (a path or a query), which the
+    /// card shows only as an ellipsis.
+    pub more: bool,
+}
+
+impl ElicitationPage {
+    pub fn of(url: &url::Url) -> Self {
+        Self {
+            scheme: url.scheme().to_owned(),
+            host: url.host_str().unwrap_or_default().to_owned(),
+            port: url.port(),
+            origin: url.origin().ascii_serialization(),
+            more: url.path() != "/" || url.query().is_some() || url.fragment().is_some(),
+        }
+    }
+}
+
 /// Sent when an MCP server asks the person to open a page while one of its
 /// tools runs (URL elicitation, MCP 2025-11-25). The web app shows it on a
 /// card it draws itself, outside any frame; nothing opens until the person
-/// clicks. The answer goes to `POST /me/mcp-elicitations/{elicitation_id}/answer`
-/// and the request's state is read from `GET /me/mcp-elicitations/{elicitation_id}`.
-/// The model never sees it.
+/// clicks. The event never carries the URL: the answer
+/// `POST /me/mcp-elicitations/{elicitation_id}/answer` with `accept` returns
+/// it to the request's owner. The request's state is read from
+/// `GET /me/mcp-elicitations/{elicitation_id}`. The model never sees it.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "snake_case")]
 pub struct MessageSubmitStreamingResponseMcpElicitation {
@@ -435,9 +476,8 @@ pub struct MessageSubmitStreamingResponseMcpElicitation {
     pub server_name: String,
     /// The server's words, display-cleaned. Show them as the server's.
     pub message: String,
-    /// The page to open, an `http` or `https` URL. Show all of it before the
-    /// person opens it.
-    pub url: String,
+    /// Where the page is, without its path or query.
+    pub page: ElicitationPage,
     /// Whether the page's origin is one of the server's `inline_origins`, so
     /// that it may open inside the chat. Otherwise only in a new tab.
     pub inline_allowed: bool,
@@ -455,7 +495,7 @@ impl MessageSubmitStreamingResponseMcpElicitation {
         message_id: Uuid,
         tool_call_id: &str,
     ) -> Self {
-        let origin = ticket.request.origin();
+        let page = ElicitationPage::of(&ticket.request.url);
         Self {
             message_id,
             tool_call_id: tool_call_id.to_owned(),
@@ -463,8 +503,8 @@ impl MessageSubmitStreamingResponseMcpElicitation {
             server_id: ticket.server_id.clone(),
             server_name: server_name.to_owned(),
             message: ticket.request.message.clone(),
-            url: ticket.request.url.to_string(),
-            inline_allowed: audience.inline_origins.contains(&origin),
+            inline_allowed: audience.inline_origins.contains(&page.origin),
+            page,
             answer_timeout_ms: u64::try_from(audience.answer_timeout.as_millis())
                 .unwrap_or(u64::MAX),
         }
@@ -474,10 +514,20 @@ impl MessageSubmitStreamingResponseMcpElicitation {
 /// Why an answer was not taken.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum AnswerRefused {
-    /// No such request here, or not the caller's.
+    /// No such request here (it may live on another replica, or be gone), or
+    /// not the caller's.
     Unknown,
     /// It was answered or ended already.
     Settled(ElicitationStatus),
+}
+
+/// A taken answer.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Answered {
+    pub status: ElicitationStatus,
+    /// The page to open, for an `accept` only: handed to the request's owner
+    /// here and nowhere else.
+    pub url: Option<String>,
 }
 
 /// Every request shown on this replica. Requests live in memory only: they
@@ -496,41 +546,43 @@ pub fn registry() -> &'static ElicitationRegistry {
 
 impl ElicitationRegistry {
     /// Registers a request shown to `audience.owner` and starts its timeout
-    /// and its completion watch.
+    /// and its completion watch. A request past the owner's or the replica's
+    /// limit is given back, for the caller to decline: no request is ever
+    /// evicted for another.
     pub fn open(
         &self,
         audience: &ElicitationAudience,
         prompt: ElicitationPrompt,
-    ) -> Arc<ElicitationTicket> {
-        let ElicitationPrompt {
-            request,
-            answer,
-            mut completed,
-        } = prompt;
-        let ticket = Arc::new(ElicitationTicket {
-            id: Uuid::new_v4(),
-            owner: audience.owner.clone(),
-            chat_id: audience.chat_id,
-            server_id: audience.server_id.clone(),
-            request,
-            status: watch::channel(ElicitationStatus::Pending).0,
-            answer: Mutex::new(Some(answer)),
-            created: Instant::now(),
-        });
-        {
+    ) -> Result<Arc<ElicitationTicket>, Box<ElicitationPrompt>> {
+        let ticket = {
             let mut tickets = self.tickets.lock().unwrap();
             tickets.retain(|_, ticket| ticket.created.elapsed() < TICKET_TTL);
-            if tickets.len() >= MAX_TICKETS
-                && let Some(oldest) = tickets
-                    .values()
-                    .min_by_key(|ticket| ticket.created)
-                    .map(|ticket| ticket.id)
-                && let Some(evicted) = tickets.remove(&oldest)
-            {
-                evicted.resolve(ElicitationAction::Cancel, ElicitationStatus::Cancelled);
+            let pending_for_owner = tickets
+                .values()
+                .filter(|ticket| ticket.owner == audience.owner && ticket.status().is_pending())
+                .count();
+            if tickets.len() >= MAX_TICKETS || pending_for_owner >= MAX_PENDING_PER_USER {
+                return Err(Box::new(prompt));
             }
+            let ElicitationPrompt {
+                request,
+                answer,
+                completed,
+            } = prompt;
+            let ticket = Arc::new(ElicitationTicket {
+                id: Uuid::new_v4(),
+                owner: audience.owner.clone(),
+                chat_id: audience.chat_id,
+                server_id: audience.server_id.clone(),
+                request,
+                status: watch::channel(ElicitationStatus::Pending).0,
+                answer: Mutex::new(Some(answer)),
+                created: Instant::now(),
+            });
             tickets.insert(ticket.id, ticket.clone());
-        }
+            (ticket, completed)
+        };
+        let (ticket, mut completed) = ticket;
         let watched = Arc::downgrade(&ticket);
         let timeout = audience.answer_timeout;
         tokio::spawn(async move {
@@ -567,7 +619,7 @@ impl ElicitationRegistry {
                 }
             }
         });
-        ticket
+        Ok(ticket)
     }
 
     /// The caller's request `id`.
@@ -580,20 +632,25 @@ impl ElicitationRegistry {
             .cloned()
     }
 
-    /// Takes the person's answer to request `id` of chat `chat_id`.
+    /// Takes the person's answer to request `id` of chat `chat_id`. For an
+    /// `accept`, the answer carries the page's URL: only its owner gets it,
+    /// and only by opening it.
     pub fn answer(
         &self,
         id: Uuid,
         owner: &str,
-        chat_id: Option<Uuid>,
+        chat_id: Uuid,
         answer: ElicitationAnswer,
-    ) -> Result<ElicitationStatus, AnswerRefused> {
+    ) -> Result<Answered, AnswerRefused> {
         let ticket = self
             .get(id, owner)
-            .filter(|ticket| chat_id.is_none_or(|chat_id| ticket.chat_id == chat_id))
+            .filter(|ticket| ticket.chat_id == chat_id)
             .ok_or(AnswerRefused::Unknown)?;
         if ticket.resolve(answer.action(), answer.status()) {
-            Ok(ticket.status())
+            Ok(Answered {
+                status: ticket.status(),
+                url: (answer == ElicitationAnswer::Accept).then(|| ticket.request.url.to_string()),
+            })
         } else {
             Err(AnswerRefused::Settled(ticket.status()))
         }
@@ -609,12 +666,44 @@ pub struct CallElicitations {
 }
 
 impl CallElicitations {
-    pub fn push(&mut self, ticket: Arc<ElicitationTicket>) {
-        self.tickets.push(ticket);
+    /// Shows a request of this call, if it may be shown: one call has at most
+    /// one request waiting for the person, and the user and the replica have
+    /// their limits ([`ElicitationRegistry::open`]). Any other request is
+    /// declined at once.
+    pub fn admit(
+        &mut self,
+        registry: &ElicitationRegistry,
+        audience: &ElicitationAudience,
+        prompt: ElicitationPrompt,
+    ) -> Option<Arc<ElicitationTicket>> {
+        let refused = if self.has_pending() {
+            prompt
+        } else {
+            match registry.open(audience, prompt) {
+                Ok(ticket) => {
+                    self.tickets.push(ticket.clone());
+                    return Some(ticket);
+                }
+                Err(prompt) => *prompt,
+            }
+        };
+        tracing::info!(
+            server_id = %audience.server_id,
+            "Declined a URL elicitation past the per-call or per-user limit"
+        );
+        let _ = refused.answer.send(ElicitationAction::Decline);
+        None
     }
 
     pub fn is_empty(&self) -> bool {
         self.tickets.is_empty()
+    }
+
+    /// Whether a request of this call still waits for the person.
+    pub fn has_pending(&self) -> bool {
+        self.tickets
+            .iter()
+            .any(|ticket| ticket.status().is_pending())
     }
 
     /// What the call keeps of its requests.
@@ -715,16 +804,14 @@ mod tests {
     async fn the_answer_reaches_the_server_once_and_only_from_the_owner() {
         let (prompt, answered, _completed) = make_prompt("https://login.example.net/v/1");
         let registry = ElicitationRegistry::default();
-        let ticket = registry.open(&audience(Duration::from_secs(60)), prompt);
-        assert_eq!(
-            registry.answer(ticket.id, "user-b", None, ElicitationAnswer::Accept),
-            Err(AnswerRefused::Unknown)
-        );
+        let ticket = registry
+            .open(&audience(Duration::from_secs(60)), prompt)
+            .unwrap();
         assert_eq!(
             registry.answer(
                 ticket.id,
-                "user-a",
-                Some(Uuid::new_v4()),
+                "user-b",
+                ticket.chat_id,
                 ElicitationAnswer::Accept
             ),
             Err(AnswerRefused::Unknown)
@@ -733,25 +820,126 @@ mod tests {
             registry.answer(
                 ticket.id,
                 "user-a",
-                Some(ticket.chat_id),
+                Uuid::new_v4(),
+                ElicitationAnswer::Accept
+            ),
+            Err(AnswerRefused::Unknown)
+        );
+        // Declining hands out no URL.
+        assert_eq!(
+            registry.answer(
+                ticket.id,
+                "user-a",
+                ticket.chat_id,
                 ElicitationAnswer::Decline
             ),
-            Ok(ElicitationStatus::Declined)
+            Ok(Answered {
+                status: ElicitationStatus::Declined,
+                url: None
+            })
         );
         assert_eq!(answered.await.unwrap(), ElicitationAction::Decline);
         assert_eq!(
-            registry.answer(ticket.id, "user-a", None, ElicitationAnswer::Accept),
+            registry.answer(
+                ticket.id,
+                "user-a",
+                ticket.chat_id,
+                ElicitationAnswer::Accept
+            ),
             Err(AnswerRefused::Settled(ElicitationStatus::Declined))
         );
         assert_eq!(ticket.record().outcome, ElicitationOutcome::Declined);
         assert_eq!(ticket.record().origin, "https://login.example.net");
     }
 
+    #[tokio::test]
+    async fn only_the_owner_s_accept_hands_out_the_url() {
+        let (prompt, answered, _completed) =
+            make_prompt("https://login.example.net/view/ONE-TIME-TOKEN?next=1");
+        let registry = ElicitationRegistry::default();
+        let audience = audience(Duration::from_secs(60));
+        let ticket = registry.open(&audience, prompt).unwrap();
+        // The card's event carries where the page is, never the URL.
+        let event = MessageSubmitStreamingResponseMcpElicitation::new(
+            &ticket,
+            &audience,
+            "Browser",
+            Uuid::new_v4(),
+            "call-1",
+        );
+        let shown = serde_json::to_string(&event).unwrap();
+        assert!(!shown.contains("ONE-TIME-TOKEN"), "{shown}");
+        assert!(!shown.contains("next=1"), "{shown}");
+        assert_eq!(
+            event.page,
+            ElicitationPage {
+                scheme: "https".into(),
+                host: "login.example.net".into(),
+                port: None,
+                origin: "https://login.example.net".into(),
+                more: true,
+            }
+        );
+        assert_eq!(
+            registry.answer(
+                ticket.id,
+                "user-a",
+                ticket.chat_id,
+                ElicitationAnswer::Accept
+            ),
+            Ok(Answered {
+                status: ElicitationStatus::Accepted,
+                url: Some("https://login.example.net/view/ONE-TIME-TOKEN?next=1".into()),
+            })
+        );
+        assert_eq!(answered.await.unwrap(), ElicitationAction::Accept);
+        // Once only: a second accept gets nothing.
+        assert_eq!(
+            registry.answer(
+                ticket.id,
+                "user-a",
+                ticket.chat_id,
+                ElicitationAnswer::Accept
+            ),
+            Err(AnswerRefused::Settled(ElicitationStatus::Accepted))
+        );
+        let record = serde_json::to_string(&ticket.record()).unwrap();
+        assert!(!record.contains("ONE-TIME-TOKEN"), "{record}");
+    }
+
+    #[tokio::test]
+    async fn only_listed_origins_may_open_inline() {
+        let registry = ElicitationRegistry::default();
+        let mut audience = audience(Duration::from_secs(60));
+        audience.inline_origins = vec!["http://127.0.0.1:8765".into()];
+        for (url, inline) in [
+            ("http://127.0.0.1:8765/view/a", true),
+            ("http://127.0.0.1:8766/view/a", false),
+            ("https://127.0.0.1:8765/view/a", false),
+            ("http://localhost:8765/view/a", false),
+            ("https://login.example.net/", false),
+        ] {
+            let (prompt, _answered, _completed) = make_prompt(url);
+            let ticket = registry.open(&audience, prompt).unwrap();
+            let event = MessageSubmitStreamingResponseMcpElicitation::new(
+                &ticket,
+                &audience,
+                "Browser",
+                Uuid::new_v4(),
+                "call-1",
+            );
+            assert_eq!(event.inline_allowed, inline, "{url}");
+            ticket.resolve(ElicitationAction::Cancel, ElicitationStatus::Cancelled);
+        }
+    }
+
     #[tokio::test(start_paused = true)]
     async fn an_unanswered_request_times_out_as_cancel() {
         let (prompt, answered, _completed) = make_prompt("https://login.example.net/v/1");
         let registry = ElicitationRegistry::default();
-        let ticket = registry.open(&audience(Duration::from_secs(30)), prompt);
+        let ticket = registry
+            .open(&audience(Duration::from_secs(30)), prompt)
+            .unwrap();
         tokio::time::sleep(Duration::from_secs(31)).await;
         assert_eq!(answered.await.unwrap(), ElicitationAction::Cancel);
         assert_eq!(ticket.status(), ElicitationStatus::TimedOut);
@@ -762,10 +950,17 @@ mod tests {
     async fn completion_moves_an_accepted_request_to_completed() {
         let (prompt, answered, completed) = make_prompt("https://login.example.net/v/1");
         let registry = ElicitationRegistry::default();
-        let ticket = registry.open(&audience(Duration::from_secs(60)), prompt);
+        let ticket = registry
+            .open(&audience(Duration::from_secs(60)), prompt)
+            .unwrap();
         let mut status = ticket.watch();
         registry
-            .answer(ticket.id, "user-a", None, ElicitationAnswer::Accept)
+            .answer(
+                ticket.id,
+                "user-a",
+                ticket.chat_id,
+                ElicitationAnswer::Accept,
+            )
             .unwrap();
         assert_eq!(answered.await.unwrap(), ElicitationAction::Accept);
         completed.send(true).unwrap();
@@ -778,7 +973,9 @@ mod tests {
         .unwrap();
         // A completion before any answer means the server moved on.
         let (prompt, answered, completed) = make_prompt("https://login.example.net/v/2");
-        let ticket = registry.open(&audience(Duration::from_secs(60)), prompt);
+        let ticket = registry
+            .open(&audience(Duration::from_secs(60)), prompt)
+            .unwrap();
         completed.send(true).unwrap();
         assert_eq!(answered.await.unwrap(), ElicitationAction::Cancel);
         assert_eq!(ticket.status(), ElicitationStatus::Cancelled);
@@ -787,24 +984,63 @@ mod tests {
     #[tokio::test]
     async fn a_finished_call_cancels_what_still_waits() {
         let registry = ElicitationRegistry::default();
+        let audience = audience(Duration::from_secs(60));
         let (first, first_answered, _a) = make_prompt("https://login.example.net/v/1");
         let (second, second_answered, _b) = make_prompt("https://login.example.net/v/2");
         let mut call = CallElicitations::default();
-        let answered_ticket = registry.open(&audience(Duration::from_secs(60)), first);
-        call.push(answered_ticket.clone());
-        call.push(registry.open(&audience(Duration::from_secs(60)), second));
+        let answered_ticket = call.admit(&registry, &audience, first).unwrap();
         registry
             .answer(
                 answered_ticket.id,
                 "user-a",
-                None,
+                audience.chat_id,
                 ElicitationAnswer::Accept,
             )
             .unwrap();
+        let waiting = call.admit(&registry, &audience, second).unwrap();
         drop(call);
         assert_eq!(first_answered.await.unwrap(), ElicitationAction::Accept);
         assert_eq!(second_answered.await.unwrap(), ElicitationAction::Cancel);
         assert_eq!(answered_ticket.status(), ElicitationStatus::Accepted);
+        assert_eq!(waiting.status(), ElicitationStatus::Cancelled);
+    }
+
+    #[tokio::test]
+    async fn one_waiting_request_per_call_and_a_few_per_user() {
+        let registry = ElicitationRegistry::default();
+        let audience = audience(Duration::from_secs(60));
+        let mut call = CallElicitations::default();
+        let (first, _first_answered, _a) = make_prompt("https://login.example.net/v/1");
+        let first = call.admit(&registry, &audience, first).unwrap();
+        // A second request while the first waits: declined, never shown.
+        let (second, second_answered, _b) = make_prompt("https://login.example.net/v/2");
+        assert!(call.admit(&registry, &audience, second).is_none());
+        assert_eq!(second_answered.await.unwrap(), ElicitationAction::Decline);
+        assert_eq!(first.status(), ElicitationStatus::Pending);
+
+        // Other calls of the same user: up to the per-user limit.
+        let mut calls = Vec::new();
+        for index in 1..MAX_PENDING_PER_USER {
+            let mut other = CallElicitations::default();
+            let (prompt, _answered, _c) = make_prompt(&format!("https://a.example/{index}"));
+            assert!(other.admit(&registry, &audience, prompt).is_some());
+            calls.push(other);
+        }
+        let mut over = CallElicitations::default();
+        let (prompt, over_answered, _d) = make_prompt("https://a.example/over");
+        assert!(over.admit(&registry, &audience, prompt).is_none());
+        assert_eq!(over_answered.await.unwrap(), ElicitationAction::Decline);
+        // Another user is not affected, and nobody's request was evicted.
+        let mut someone_else = audience.clone();
+        someone_else.owner = "user-b".into();
+        let (prompt, _answered, _e) = make_prompt("https://a.example/b");
+        assert!(
+            CallElicitations::default()
+                .admit(&registry, &someone_else, prompt)
+                .is_some()
+        );
+        assert_eq!(first.status(), ElicitationStatus::Pending);
+        assert!(calls.iter().all(CallElicitations::has_pending));
     }
 
     #[tokio::test]
@@ -837,25 +1073,34 @@ mod tests {
             ElicitationAction::Accept
         );
         // Associated with a request that is no call: nobody to ask.
-        let result = connection
-            .handle_url(
+        let result = tokio::time::timeout(
+            Duration::from_secs(2),
+            connection.handle_url(
                 UrlElicitationRequest::parse("e-2", "m", "https://a.example").unwrap(),
                 Some(&InboundStreamOrigin::OutboundRequest(RequestId::Number(9))),
                 CancellationToken::new(),
-            )
-            .await
-            .unwrap();
+            ),
+        )
+        .await
+        .expect("a request of no call must not wait for anyone")
+        .unwrap();
         assert_eq!(result.action, ElicitationAction::Cancel);
-        // Unassociated with two calls running: ambiguous, so cancel.
-        let result = connection
-            .handle_url(
+        // Unassociated with two calls running: ambiguous, so cancel at once,
+        // shown in neither.
+        let result = tokio::time::timeout(
+            Duration::from_secs(2),
+            connection.handle_url(
                 UrlElicitationRequest::parse("e-3", "m", "https://a.example").unwrap(),
                 Some(&InboundStreamOrigin::Unassociated),
                 CancellationToken::new(),
-            )
-            .await
-            .unwrap();
+            ),
+        )
+        .await
+        .expect("an ambiguous request must not wait for anyone")
+        .unwrap();
         assert_eq!(result.action, ElicitationAction::Cancel);
+        assert!(one.try_recv().is_err());
+        assert!(two.try_recv().is_err());
         // With one call left, the standalone stream's request is its.
         drop(two_registration);
         let handled = {

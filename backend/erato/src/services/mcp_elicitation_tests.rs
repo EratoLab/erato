@@ -364,7 +364,7 @@ async fn an_unanswered_request_times_out_as_cancel() {
             inline_origins: vec![],
             answer_timeout: Duration::from_millis(200),
         };
-        let _ = ticket_tx.send(elicitation_registry().open(&audience, prompt));
+        let _ = ticket_tx.send(elicitation_registry().open(&audience, prompt).unwrap());
     })
     .await;
     assert_eq!(text, "action cancel");
@@ -399,9 +399,9 @@ async fn completion_is_relayed_during_and_after_the_call() {
         "complete_during",
         true,
         move |prompt| {
-            let ticket = elicitation_registry().open(&shown, prompt);
+            let ticket = elicitation_registry().open(&shown, prompt).unwrap();
             elicitation_registry()
-                .answer(ticket.id, "user-a", Some(chat), ElicitationAnswer::Accept)
+                .answer(ticket.id, "user-a", chat, ElicitationAnswer::Accept)
                 .unwrap();
             let _ = ticket_tx.send(ticket);
         },
@@ -424,9 +424,9 @@ async fn completion_is_relayed_during_and_after_the_call() {
     let (ticket_tx, ticket_rx) = tokio::sync::oneshot::channel();
     let shown = audience.clone();
     let text = call(&manager, chat, "on", "later", true, move |prompt| {
-        let ticket = elicitation_registry().open(&shown, prompt);
+        let ticket = elicitation_registry().open(&shown, prompt).unwrap();
         elicitation_registry()
-            .answer(ticket.id, "user-a", Some(chat), ElicitationAnswer::Accept)
+            .answer(ticket.id, "user-a", chat, ElicitationAnswer::Accept)
             .unwrap();
         let _ = ticket_tx.send(ticket);
     })
@@ -449,6 +449,107 @@ async fn completion_is_relayed_during_and_after_the_call() {
     .unwrap()
     .unwrap();
     server.abort();
+}
+
+#[tokio::test]
+async fn two_calls_at_once_each_show_their_own_request() {
+    let fixture = Fixture::default();
+    let (address, server) = serve(fixture).await;
+    let manager = manager(address);
+    let chat = Uuid::new_v4();
+    let person = |marker: &'static str| {
+        move |prompt: ElicitationPrompt| {
+            // A request shown in the wrong call goes unanswered: cancel.
+            if prompt.request.elicitation_id == marker {
+                let _ = prompt.answer.send(ElicitationAction::Accept);
+            }
+        }
+    };
+    let (first, second) = tokio::time::timeout(Duration::from_secs(10), async {
+        tokio::join!(
+            call(&manager, chat, "on", "first", true, person("first")),
+            call(&manager, chat, "on", "second", true, person("second")),
+        )
+    })
+    .await
+    .expect("a request went to the wrong call");
+    assert_eq!(first, "action accept");
+    assert_eq!(second, "action accept");
+    server.abort();
+}
+
+#[derive(Clone, Default)]
+struct CapturedLog(Arc<std::sync::Mutex<Vec<u8>>>);
+
+impl std::io::Write for CapturedLog {
+    fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+        self.0.lock().unwrap().extend_from_slice(bytes);
+        Ok(bytes.len())
+    }
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
+impl CapturedLog {
+    fn text(&self) -> String {
+        String::from_utf8(self.0.lock().unwrap().clone()).unwrap()
+    }
+
+    fn subscriber(&self, filter: &str) -> impl tracing::Subscriber + Send + Sync + use<> {
+        let writer = self.clone();
+        tracing_subscriber::fmt()
+            .with_env_filter(tracing_subscriber::EnvFilter::new(filter))
+            .with_ansi(false)
+            .with_writer(move || writer.clone())
+            .finish()
+    }
+}
+
+#[test]
+fn the_sdk_s_request_log_is_filtered_out_by_default() {
+    // What rmcp logs at debug for every request it receives (`rmcp::service`,
+    // "received request" with the request's parameters).
+    let emit = || {
+        tracing::debug!(target: "rmcp::service", "received request url=http://x/view/ONE-TIME-TOKEN");
+        tracing::debug!(target: "erato::services::mcp_elicitation", "erato line");
+    };
+    let unfiltered = CapturedLog::default();
+    tracing::subscriber::with_default(unfiltered.subscriber("debug"), emit);
+    assert!(unfiltered.text().contains("ONE-TIME-TOKEN"), "control");
+    for level in ["info", "debug"] {
+        let filter = crate::telemetry::quiet_mcp_request_logs(level.into());
+        let captured = CapturedLog::default();
+        tracing::subscriber::with_default(captured.subscriber(&filter), emit);
+        let text = captured.text();
+        assert!(!text.contains("ONE-TIME-TOKEN"), "{filter}: {text}");
+        assert_eq!(
+            text.contains("erato line"),
+            level == "debug",
+            "{filter}: {text}"
+        );
+    }
+}
+
+#[tokio::test]
+async fn erato_s_own_code_never_logs_the_url() {
+    // Erato's code at every level, the SDK at Erato's default, through a
+    // whole request: shown, answered, the call returned.
+    let captured = CapturedLog::default();
+    let filter = crate::telemetry::quiet_mcp_request_logs("info,erato=trace".into());
+    let _guard = tracing::subscriber::set_default(captured.subscriber(&filter));
+    let fixture = Fixture::default();
+    let (address, server) = serve(fixture).await;
+    let manager = manager(address);
+    let text = call(&manager, Uuid::new_v4(), "on", "logged", true, |prompt| {
+        let _ = prompt.answer.send(ElicitationAction::Decline);
+    })
+    .await;
+    assert_eq!(text, "action decline");
+    server.abort();
+    drop(manager);
+    let logs = captured.text();
+    assert!(!logs.contains("ONE-TIME-TOKEN"), "{logs}");
 }
 
 /// The real sign-in view of binary-runner-mcp (`login_view = "elicitation"`),
@@ -516,9 +617,9 @@ async fn binary_runner_sign_in_view_round_trip() {
         "{}",
         prompt.request.message
     );
-    let ticket = elicitation_registry().open(&audience, prompt);
+    let ticket = elicitation_registry().open(&audience, prompt).unwrap();
     elicitation_registry()
-        .answer(ticket.id, "user-a", Some(chat), ElicitationAnswer::Accept)
+        .answer(ticket.id, "user-a", chat, ElicitationAnswer::Accept)
         .unwrap();
     let result = tokio::time::timeout(Duration::from_secs(60), call)
         .await

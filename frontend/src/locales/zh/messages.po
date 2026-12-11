@@ -2913,17 +2913,27 @@ msgstr ""
 
 #. js-lingui-explicit-id
 #: src/components/ui/Message/McpElicitationCard.tsx
-msgid "chat.mcpElicitation.fullAddress"
+#~ msgid "chat.mcpElicitation.fullAddress"
+#~ msgstr ""
+
+#. js-lingui-explicit-id
+#: src/components/ui/Message/McpElicitationCard.tsx
+msgid "chat.mcpElicitation.hiddenRest"
 msgstr ""
 
 #. js-lingui-explicit-id
 #: src/components/ui/Message/McpElicitationCard.tsx
-msgid "chat.mcpElicitation.invalidUrl"
-msgstr ""
+#~ msgid "chat.mcpElicitation.invalidUrl"
+#~ msgstr ""
 
 #. js-lingui-explicit-id
 #: src/components/ui/Message/McpElicitationCard.tsx
 msgid "chat.mcpElicitation.messageFrom"
+msgstr ""
+
+#. js-lingui-explicit-id
+#: src/components/ui/Message/McpElicitationCard.tsx
+msgid "chat.mcpElicitation.openBlockedTab"
 msgstr ""
 
 #. js-lingui-explicit-id
@@ -2989,6 +2999,11 @@ msgstr ""
 #. js-lingui-explicit-id
 #: src/components/ui/Message/McpElicitationCard.tsx
 msgid "chat.mcpElicitation.record.timedOut"
+msgstr ""
+
+#. js-lingui-explicit-id
+#: src/components/ui/Message/McpElicitationCard.tsx
+msgid "chat.mcpElicitation.retry"
 msgstr ""
 
 #. js-lingui-explicit-id
@@ -11728,6 +11743,11 @@ msgstr "保存"
 #: src/components/ui/ToolCall/McpAppView.tsx
 msgid "trace.tool.appView.download.title"
 msgstr "保存 {fileName}？"
+
+#. js-lingui-explicit-id
+#: src/components/ui/ToolCall/McpAppView.tsx
+msgid "trace.tool.appView.label"
+msgstr ""
 
 #. js-lingui-explicit-id
 #: src/components/ui/ToolCall/McpAppView.tsx

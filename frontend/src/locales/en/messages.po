@@ -3058,18 +3058,28 @@ msgstr "The page is on"
 
 #. js-lingui-explicit-id
 #: src/components/ui/Message/McpElicitationCard.tsx
-msgid "chat.mcpElicitation.fullAddress"
-msgstr "Full address:"
+#~ msgid "chat.mcpElicitation.fullAddress"
+#~ msgstr "Full address:"
 
 #. js-lingui-explicit-id
 #: src/components/ui/Message/McpElicitationCard.tsx
-msgid "chat.mcpElicitation.invalidUrl"
-msgstr "This request names an address Erato does not open. Nothing was opened."
+msgid "chat.mcpElicitation.hiddenRest"
+msgstr "The rest of the address is a one-time link and is not shown."
+
+#. js-lingui-explicit-id
+#: src/components/ui/Message/McpElicitationCard.tsx
+#~ msgid "chat.mcpElicitation.invalidUrl"
+#~ msgstr "This request names an address Erato does not open. Nothing was opened."
 
 #. js-lingui-explicit-id
 #: src/components/ui/Message/McpElicitationCard.tsx
 msgid "chat.mcpElicitation.messageFrom"
 msgstr "Message from {server}:"
+
+#. js-lingui-explicit-id
+#: src/components/ui/Message/McpElicitationCard.tsx
+msgid "chat.mcpElicitation.openBlockedTab"
+msgstr "The browser blocked the tab. Open the page"
 
 #. js-lingui-explicit-id
 #: src/components/ui/Message/McpElicitationCard.tsx
@@ -3135,6 +3145,11 @@ msgstr "Page on"
 #: src/components/ui/Message/McpElicitationCard.tsx
 msgid "chat.mcpElicitation.record.timedOut"
 msgstr "Timed out"
+
+#. js-lingui-explicit-id
+#: src/components/ui/Message/McpElicitationCard.tsx
+msgid "chat.mcpElicitation.retry"
+msgstr "Erato could not reach this request just now. Try again."
 
 #. js-lingui-explicit-id
 #: src/components/ui/Message/McpElicitationCard.tsx
@@ -12568,6 +12583,11 @@ msgstr "Save"
 #: src/components/ui/ToolCall/McpAppView.tsx
 msgid "trace.tool.appView.download.title"
 msgstr "Save {fileName}?"
+
+#. js-lingui-explicit-id
+#: src/components/ui/ToolCall/McpAppView.tsx
+msgid "trace.tool.appView.label"
+msgstr "App from {serverName}"
 
 #. js-lingui-explicit-id
 #: src/components/ui/ToolCall/McpAppView.tsx

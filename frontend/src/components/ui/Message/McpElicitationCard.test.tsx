@@ -15,7 +15,9 @@ import { McpElicitationCards } from "./McpElicitationCard";
 import { INLINE_PAGE_SANDBOX, McpElicitationDock } from "./McpElicitationDock";
 
 import type {
+  ElicitationPage,
   ElicitationStatus,
+  McpElicitationAnswerResponse,
   MessageSubmitStreamingResponseMcpElicitation,
   ToolElicitationRecord,
 } from "@/lib/generated/v1betaApi/v1betaApiSchemas";
@@ -34,6 +36,15 @@ const statusMock = vi.mocked(fetchGetMcpElicitation);
 
 const TOOL_CALL_ID = "call-sign-in";
 const CHAT_ID = "11111111-1111-4111-8111-111111111111";
+const LOCAL_PAGE: ElicitationPage = {
+  scheme: "http",
+  host: "127.0.0.1",
+  port: 8765,
+  origin: "http://127.0.0.1:8765",
+  more: true,
+};
+/** What the answer hands over; never in the event. */
+const PAGE_URL = "http://127.0.0.1:8765/view/ONE-TIME-TOKEN";
 
 function request(
   overrides: Partial<MessageSubmitStreamingResponseMcpElicitation> = {},
@@ -46,12 +57,22 @@ function request(
     server_name: "Browser",
     message:
       "Sign in to linkedin.com for the assistant. Your password goes only to linkedin.com.",
-    url: "http://127.0.0.1:8765/view/ONE-TIME-TOKEN",
+    page: LOCAL_PAGE,
     inline_allowed: true,
     answer_timeout_ms: 300_000,
     ...overrides,
   };
 }
+
+const page = (host: string, scheme = "https", port?: number) => ({
+  page: {
+    scheme,
+    host,
+    port,
+    origin: `${scheme}://${host.replace(/\.$/, "")}${port ? `:${port}` : ""}`,
+    more: true,
+  },
+});
 
 /**
  * Status reads wait until the test settles them, as the server's long poll
@@ -62,6 +83,18 @@ type StatusRead = {
   settle: (status: ElicitationStatus) => void;
 };
 let statusReads: StatusRead[] = [];
+
+/** Answers the test releases one at a time, to check what clicks do meanwhile. */
+let heldAnswers: ((response: McpElicitationAnswerResponse) => void)[] = [];
+let holdAnswers = false;
+
+const answered = (
+  answer: string,
+  url = PAGE_URL,
+): McpElicitationAnswerResponse =>
+  answer === "accept"
+    ? { taken: true, status: "accepted", url }
+    : { taken: true, status: answer === "decline" ? "declined" : "cancelled" };
 
 function show(
   overrides: Partial<MessageSubmitStreamingResponseMcpElicitation> = {},
@@ -76,24 +109,32 @@ function show(
   );
 }
 
+const click = async (testId: string) => {
+  await act(async () => {
+    fireEvent.click(screen.getByTestId(testId));
+    await Promise.resolve();
+  });
+};
+
 describe("McpElicitationCard", () => {
   let openSpy: ReturnType<typeof vi.spyOn>;
+  let tab: {
+    opener: unknown;
+    location: { replace: ReturnType<typeof vi.fn> };
+    close: ReturnType<typeof vi.fn>;
+  };
 
   beforeEach(() => {
     useMcpElicitationStore.setState({ entries: {} });
     statusReads = [];
+    heldAnswers = [];
+    holdAnswers = false;
     answerMock.mockReset();
     statusMock.mockReset();
     answerMock.mockImplementation(({ body }) =>
-      Promise.resolve({
-        taken: true,
-        status:
-          body.answer === "accept"
-            ? "accepted"
-            : body.answer === "decline"
-              ? "declined"
-              : "cancelled",
-      }),
+      holdAnswers
+        ? new Promise((resolve) => heldAnswers.push(resolve))
+        : Promise.resolve(answered(body.answer)),
     );
     statusMock.mockImplementation(
       (variables, signal) =>
@@ -107,44 +148,80 @@ describe("McpElicitationCard", () => {
           );
         }),
     );
-    openSpy = vi.spyOn(window, "open").mockReturnValue(null);
+    tab = { opener: window, location: { replace: vi.fn() }, close: vi.fn() };
+    openSpy = vi
+      .spyOn(window, "open")
+      .mockReturnValue(tab as unknown as Window);
   });
 
   afterEach(() => {
     openSpy.mockRestore();
   });
 
-  it("shows who asks, their words, the domain set apart and the whole URL", () => {
+  it("shows Erato's lines first: who asks, the domain set apart, and the server's words after them", () => {
     show({
-      url: "https://login.microsoftonline.com.evil.example/common/oauth2?client=1",
+      ...page("login.microsoftonline.m5.ai"),
       inline_allowed: false,
     });
     expect(
       screen.getByText("Browser asks you to open a page"),
     ).toBeInTheDocument();
-    expect(screen.getByText("Message from Browser:")).toBeInTheDocument();
-    expect(screen.getByTestId("mcp-elicitation-message")).toHaveTextContent(
-      "Sign in to linkedin.com for the assistant.",
-    );
     // The look-alike reads as the domain that controls it, in bold.
     const domain = screen.getByTestId("mcp-elicitation-domain");
-    expect(domain).toHaveTextContent(/^evil\.example$/);
+    expect(domain).toHaveTextContent(/^m5\.ai$/);
     expect(domain.tagName).toBe("STRONG");
-    // Nothing of the host is cut off.
     expect(screen.getByTestId("mcp-elicitation-host")).toHaveTextContent(
-      "login.microsoftonline.com.evil.example",
+      "login.microsoftonline.m5.ai",
     );
-    expect(screen.getByTestId("mcp-elicitation-url")).toHaveTextContent(
-      "https://login.microsoftonline.com.evil.example/common/oauth2?client=1",
+    expect(screen.getByTestId("mcp-elicitation-address")).toHaveTextContent(
+      "https://login.microsoftonline.m5.ai/…",
+    );
+    // The server's message comes after Erato's address block.
+    const address = screen.getByTestId("mcp-elicitation-address");
+    const message = screen.getByTestId("mcp-elicitation-message");
+    expect(
+      address.compareDocumentPosition(message) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+    expect(screen.getByText("Message from Browser:")).toBeInTheDocument();
+  });
+
+  it.each([
+    ["accounts.google.com.ab.io", "ab.io"],
+    ["login.microsoftonline.com.x7q.de", "x7q.de"],
+    ["login.microsoftonline.com.evil.example", "evil.example"],
+    ["user.github.io", "user.github.io"],
+  ])("sets apart the registrable domain of %s", (host, domain) => {
+    show(page(host));
+    expect(screen.getByTestId("mcp-elicitation-domain")).toHaveTextContent(
+      new RegExp(`^${domain.replace(/\./g, "\\.")}$`),
+    );
+    expect(screen.getByTestId("mcp-elicitation-host")).toHaveTextContent(host);
+  });
+
+  it("keeps a fully qualified host's subdomain and final dot", () => {
+    show(page("login.microsoftonline.com."));
+    expect(screen.getByTestId("mcp-elicitation-host")).toHaveTextContent(
+      /^login\.microsoftonline\.com\.$/,
+    );
+    expect(screen.getByTestId("mcp-elicitation-domain")).toHaveTextContent(
+      /^microsoftonline\.com$/,
     );
   });
 
-  it("opens nothing until the person clicks", () => {
-    show();
+  it("warns about both punycode and plain http at once", () => {
+    show(page("xn--pple-43d.com", "http"));
+    const warning = screen.getByTestId("mcp-elicitation-warning");
+    expect(warning).toHaveTextContent("xn--");
+    expect(warning).toHaveTextContent("not encrypted (http)");
+  });
+
+  it("opens nothing until the person clicks, and never holds the URL before", () => {
+    const { container } = show();
     expect(screen.queryByTestId("mcp-elicitation-frame")).toBeNull();
-    expect(screen.queryByTestId("mcp-elicitation-panel")).toBeNull();
     expect(openSpy).not.toHaveBeenCalled();
     expect(answerMock).not.toHaveBeenCalled();
+    expect(container.innerHTML).not.toContain("ONE-TIME-TOKEN");
     // A replayed event (a reconnecting stream) opens nothing either.
     addMcpElicitation(request(), CHAT_ID);
     expect(screen.queryByTestId("mcp-elicitation-frame")).toBeNull();
@@ -159,22 +236,29 @@ describe("McpElicitationCard", () => {
     expect(screen.getByTestId("mcp-elicitation-decline")).toBeInTheDocument();
     unmount();
     useMcpElicitationStore.setState({ entries: {} });
-    show({ url: `${window.location.origin}/view/x`, inline_allowed: true });
+    const own = new URL(window.location.origin);
+    show({
+      page: {
+        scheme: own.protocol.slice(0, -1),
+        host: own.hostname,
+        port: own.port ? Number(own.port) : undefined,
+        origin: own.origin,
+        more: true,
+      },
+      inline_allowed: true,
+    });
     expect(screen.queryByTestId("mcp-elicitation-open-here")).toBeNull();
   });
 
-  it("opens the page inside the chat in a locked-down frame, then closes it when the server reports it done", async () => {
+  it("opens the page inside the chat with the URL the answer hands over, then closes it when the server reports it done", async () => {
     show();
-    await act(async () => {
-      fireEvent.click(screen.getByTestId("mcp-elicitation-open-here"));
-      await Promise.resolve();
-    });
+    await click("mcp-elicitation-open-here");
     expect(answerMock).toHaveBeenCalledWith({
       pathParams: { elicitationId: request().elicitation_id },
       body: { chat_id: CHAT_ID, answer: "accept" },
     });
     const frame = screen.getByTestId("mcp-elicitation-frame");
-    expect(frame).toHaveAttribute("src", request().url);
+    expect(frame).toHaveAttribute("src", PAGE_URL);
     expect(frame).toHaveAttribute("sandbox", INLINE_PAGE_SANDBOX);
     expect(INLINE_PAGE_SANDBOX).toBe(
       "allow-scripts allow-same-origin allow-forms",
@@ -183,18 +267,17 @@ describe("McpElicitationCard", () => {
     expect(frame).toHaveAttribute("referrerpolicy", "no-referrer");
     expect(frame).not.toHaveAttribute("allow");
     expect(openSpy).not.toHaveBeenCalled();
-    // Erato's header above the frame names the domain.
     const panel = screen.getByTestId("mcp-elicitation-panel");
     expect(panel).toHaveTextContent("127.0.0.1:8765");
-    expect(
-      screen.getByTestId("mcp-elicitation-panel-close"),
-    ).toBeInTheDocument();
+    // Plain http: no padlock.
+    expect(screen.queryByTestId("mcp-elicitation-panel-lock")).toBeNull();
 
-    // The card follows the request; the server reports the page done.
-    const following = statusReads.at(-1);
-    expect(following?.waitWhile).toBe("accepted");
+    const following = statusReads.filter(
+      (read) => read.waitWhile === "accepted",
+    );
+    expect(following.length).toBeGreaterThan(0);
     await act(async () => {
-      following?.settle("completed");
+      for (const read of following) read.settle("completed");
       await Promise.resolve();
     });
     expect(screen.queryByTestId("mcp-elicitation-panel")).toBeNull();
@@ -203,17 +286,75 @@ describe("McpElicitationCard", () => {
     );
   });
 
-  it("loads the page once: re-renders, other requests, folding and a re-shown card keep the same frame", async () => {
-    const { rerender } = show();
+  it("shows the padlock for an https page only", async () => {
+    answerMock.mockResolvedValue(
+      answered("accept", "https://login.example.net/view/T"),
+    );
+    show(page("login.example.net"));
+    await click("mcp-elicitation-open-here");
+    expect(
+      screen.getByTestId("mcp-elicitation-panel-lock"),
+    ).toBeInTheDocument();
+  });
+
+  it("refuses a handed-over URL on another origin than the card showed", async () => {
+    answerMock.mockResolvedValue(
+      answered("accept", "http://127.0.0.1:9999/view/ONE-TIME-TOKEN"),
+    );
+    show();
+    await click("mcp-elicitation-open-here");
+    expect(screen.queryByTestId("mcp-elicitation-frame")).toBeNull();
+    expect(screen.getByTestId("mcp-elicitation-status")).toHaveTextContent(
+      "This request is no longer open.",
+    );
+  });
+
+  it("answers once however fast the person clicks", async () => {
+    holdAnswers = true;
+    show();
+    fireEvent.click(screen.getByTestId("mcp-elicitation-open-here"));
+    fireEvent.click(screen.getByTestId("mcp-elicitation-open-here"));
+    fireEvent.click(screen.getByTestId("mcp-elicitation-open-tab"));
+    fireEvent.click(screen.getByTestId("mcp-elicitation-decline"));
+    expect(answerMock).toHaveBeenCalledTimes(1);
+    expect(openSpy).not.toHaveBeenCalled();
+    // While the answer is on its way, every button is off.
+    for (const id of [
+      "mcp-elicitation-open-here",
+      "mcp-elicitation-open-tab",
+      "mcp-elicitation-decline",
+    ]) {
+      expect(screen.getByTestId(id)).toBeDisabled();
+    }
     await act(async () => {
-      fireEvent.click(screen.getByTestId("mcp-elicitation-open-here"));
+      heldAnswers[0](answered("accept"));
       await Promise.resolve();
     });
+    expect(screen.getAllByTestId("mcp-elicitation-frame")).toHaveLength(1);
+    expect(openSpy).not.toHaveBeenCalled();
+  });
+
+  it("opens one tab for a double click on Open in a new tab", async () => {
+    holdAnswers = true;
+    show({ inline_allowed: false });
+    fireEvent.click(screen.getByTestId("mcp-elicitation-open-tab"));
+    fireEvent.click(screen.getByTestId("mcp-elicitation-open-tab"));
+    expect(answerMock).toHaveBeenCalledTimes(1);
+    expect(openSpy).toHaveBeenCalledTimes(1);
+    await act(async () => {
+      heldAnswers[0](answered("accept"));
+      await Promise.resolve();
+    });
+    expect(tab.location.replace).toHaveBeenCalledTimes(1);
+  });
+
+  it("loads the page once: re-renders, other requests, folding and a re-shown card keep the same frame", async () => {
+    const { rerender } = show();
+    await click("mcp-elicitation-open-here");
     const frame = screen.getByTestId("mcp-elicitation-frame");
     // The choice is made: the other way to open is gone.
     expect(screen.queryByTestId("mcp-elicitation-open-tab")).toBeNull();
     expect(screen.queryByTestId("mcp-elicitation-open-here")).toBeNull();
-    // Another request arrives and the message re-renders, without the card.
     await act(async () => {
       addMcpElicitation(
         request({
@@ -231,13 +372,10 @@ describe("McpElicitationCard", () => {
       </StrictMode>,
     );
     expect(screen.getByTestId("mcp-elicitation-frame")).toBe(frame);
-    // Folding hides the frame; it is not removed.
     fireEvent.click(screen.getByTestId("mcp-elicitation-panel-fold"));
     expect(screen.getByTestId("mcp-elicitation-frame")).toBe(frame);
     expect(frame).toHaveClass("hidden");
     fireEvent.click(screen.getByTestId("mcp-elicitation-panel-fold"));
-    expect(screen.getByTestId("mcp-elicitation-frame")).toBe(frame);
-    // The message comes back (the stored message replaces the streamed one).
     rerender(
       <StrictMode>
         <McpElicitationCards toolCallId={TOOL_CALL_ID} />
@@ -246,15 +384,12 @@ describe("McpElicitationCard", () => {
     );
     expect(screen.getByTestId("mcp-elicitation-frame")).toBe(frame);
     expect(screen.getAllByTestId("mcp-elicitation-frame")).toHaveLength(1);
+    expect(frame).toHaveAttribute("src", PAGE_URL);
   });
 
   it("closes the panel on completion while the person is elsewhere in the app", async () => {
     const { rerender } = show();
-    await act(async () => {
-      fireEvent.click(screen.getByTestId("mcp-elicitation-open-here"));
-      await Promise.resolve();
-    });
-    // Another chat is open: the card is gone, the dock stays.
+    await click("mcp-elicitation-open-here");
     rerender(
       <StrictMode>
         {null}
@@ -276,18 +411,14 @@ describe("McpElicitationCard", () => {
     ).toBe("completed");
   });
 
-  it("closes the inline page with its close button", async () => {
+  it("closes the inline page for good with its close button", async () => {
     show();
-    await act(async () => {
-      fireEvent.click(screen.getByTestId("mcp-elicitation-open-here"));
-      await Promise.resolve();
-    });
+    await click("mcp-elicitation-open-here");
     expect(screen.getByTestId("mcp-elicitation-status")).toHaveTextContent(
       "Opened in the panel at the bottom of the chat.",
     );
     fireEvent.click(screen.getByTestId("mcp-elicitation-panel-close"));
     expect(screen.queryByTestId("mcp-elicitation-frame")).toBeNull();
-    // The URL was good for one load: nothing offers to open it again.
     expect(screen.getByTestId("mcp-elicitation-status")).toHaveTextContent(
       "You closed the page. It cannot be opened again",
     );
@@ -295,34 +426,57 @@ describe("McpElicitationCard", () => {
     expect(screen.queryByTestId("mcp-elicitation-open-here")).toBeNull();
   });
 
-  it("opens a new tab without a way back to the app", async () => {
+  it("opens a blank tab with the click and sends it to the page once the answer hands the URL over", async () => {
+    holdAnswers = true;
     show({ inline_allowed: false });
+    fireEvent.click(screen.getByTestId("mcp-elicitation-open-tab"));
+    // Within the click, so no popup blocker stops it; no URL yet.
+    expect(openSpy).toHaveBeenCalledWith("", "_blank");
+    expect(tab.location.replace).not.toHaveBeenCalled();
     await act(async () => {
-      fireEvent.click(screen.getByTestId("mcp-elicitation-open-tab"));
+      heldAnswers[0](answered("accept"));
       await Promise.resolve();
     });
-    expect(openSpy).toHaveBeenCalledWith(
-      request().url,
-      "_blank",
-      "noopener,noreferrer",
-    );
-    expect(answerMock).toHaveBeenCalledWith(
-      expect.objectContaining({
-        body: { chat_id: CHAT_ID, answer: "accept" },
-      }),
-    );
+    expect(tab.opener).toBeNull();
+    expect(tab.location.replace).toHaveBeenCalledWith(PAGE_URL);
     expect(screen.queryByTestId("mcp-elicitation-frame")).toBeNull();
     expect(screen.getByTestId("mcp-elicitation-status")).toHaveTextContent(
       "Opened in a new tab.",
     );
   });
 
+  it("offers one button when the browser blocked the tab", async () => {
+    openSpy.mockReturnValue(null);
+    show({ inline_allowed: false });
+    await click("mcp-elicitation-open-tab");
+    const button = screen.getByTestId("mcp-elicitation-open-blocked-tab");
+    fireEvent.click(button);
+    expect(openSpy).toHaveBeenLastCalledWith(
+      PAGE_URL,
+      "_blank",
+      "noopener,noreferrer",
+    );
+    expect(screen.queryByTestId("mcp-elicitation-open-blocked-tab")).toBeNull();
+  });
+
+  it("asks to try again when the request is not on this replica, and closes the blank tab", async () => {
+    answerMock.mockRejectedValueOnce({ status: 404, payload: "" });
+    show({ inline_allowed: false });
+    await click("mcp-elicitation-open-tab");
+    expect(tab.close).toHaveBeenCalled();
+    expect(tab.location.replace).not.toHaveBeenCalled();
+    expect(screen.getByTestId("mcp-elicitation-retry")).toBeInTheDocument();
+    // Still answerable.
+    await click("mcp-elicitation-decline");
+    expect(answerMock).toHaveBeenCalledTimes(2);
+    expect(screen.getByTestId("mcp-elicitation-status")).toHaveTextContent(
+      "You declined.",
+    );
+  });
+
   it("declines without opening anything", async () => {
     show();
-    await act(async () => {
-      fireEvent.click(screen.getByTestId("mcp-elicitation-decline"));
-      await Promise.resolve();
-    });
+    await click("mcp-elicitation-decline");
     expect(answerMock).toHaveBeenCalledWith(
       expect.objectContaining({
         body: { chat_id: CHAT_ID, answer: "decline" },
@@ -347,22 +501,6 @@ describe("McpElicitationCard", () => {
     expect(screen.getByTestId("mcp-elicitation-status")).toHaveTextContent(
       "This request timed out.",
     );
-  });
-
-  it("warns about punycode hosts", () => {
-    show({ url: "https://xn--pple-43d.com/login", inline_allowed: false });
-    expect(screen.getByTestId("mcp-elicitation-warning")).toHaveTextContent(
-      "xn--",
-    );
-    expect(screen.getByTestId("mcp-elicitation-domain")).toHaveTextContent(
-      "xn--pple-43d.com",
-    );
-  });
-
-  it("refuses an address it must not open", () => {
-    show({ url: "javascript:alert(1)" });
-    expect(screen.queryByTestId("mcp-elicitation-open-tab")).toBeNull();
-    expect(screen.queryByTestId("mcp-elicitation-open-here")).toBeNull();
   });
 
   it("shows what a reopened chat kept, without a URL to open", () => {

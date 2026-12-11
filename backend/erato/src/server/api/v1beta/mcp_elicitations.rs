@@ -1,6 +1,11 @@
 //! The person's side of URL elicitation (MCP 2025-11-25): answering a request
 //! an MCP server sent while one of its tools ran, and following it until the
 //! server reports the page done. See `services::mcp_elicitation`.
+//!
+//! A request lives in memory on the replica that runs its tool call, and both
+//! endpoints answer only there: on another replica the answer is refused
+//! (404) and the web app asks the person to try again. The page's URL leaves
+//! that memory only in the answer to its owner's `accept`.
 
 use crate::models::chat::{ChatCreatedVia, get_or_create_chat};
 use crate::policy::engine::PolicyEngine;
@@ -10,7 +15,8 @@ use crate::services::mcp_elicitation::{
 };
 use crate::state::AppState;
 use axum::extract::{Path, Query, State};
-use axum::http::StatusCode;
+use axum::http::{HeaderValue, StatusCode, header};
+use axum::response::{IntoResponse, Response};
 use axum::{Extension, Json};
 use sea_orm::prelude::Uuid;
 use serde::{Deserialize, Serialize};
@@ -32,11 +38,13 @@ pub struct McpElicitationAnswerResponse {
     /// Whether the answer was taken: false when the request was answered or
     /// ended already, and `status` says how.
     pub taken: bool,
-    /// The request's state after the answer. Absent when the answer was
-    /// passed on to the replica that runs the call.
+    /// The request's state after the answer.
+    pub status: ElicitationStatus,
+    /// The page to open, for a taken `accept` only. Open it at once and keep
+    /// it nowhere: it may hold a one-time token.
     #[schema(nullable = false)]
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub status: Option<ElicitationStatus>,
+    pub url: Option<String>,
 }
 
 #[derive(Debug, Serialize, ToSchema)]
@@ -51,9 +59,9 @@ pub struct McpElicitationStatusQuery {
     pub wait_while: Option<ElicitationStatus>,
 }
 
-/// Answers a URL elicitation: `accept` once the person opened the page,
+/// Answers a URL elicitation: `accept` when the person opens the page,
 /// `decline` or `cancel`. The server gets the answer; the model never sees
-/// the request.
+/// the request. An accepted answer returns the page's URL, to its owner only.
 #[utoipa::path(
     post,
     path = "/me/mcp-elicitations/{elicitation_id}/answer",
@@ -63,7 +71,7 @@ pub struct McpElicitationStatusQuery {
     request_body = McpElicitationAnswerRequest,
     responses(
         (status = OK, body = McpElicitationAnswerResponse),
-        (status = NOT_FOUND, description = "No such request is waiting for this user in this chat"),
+        (status = NOT_FOUND, description = "No such request waits for this user in this chat on this replica; try again"),
         (status = UNAUTHORIZED, description = "When no valid JWT token is provided"),
         (status = FORBIDDEN, description = "When the user has no access to the chat")
     ),
@@ -77,7 +85,7 @@ pub async fn answer_mcp_elicitation(
     Extension(me_user): Extension<MeProfile>,
     Path(elicitation_id): Path<Uuid>,
     Json(request): Json<McpElicitationAnswerRequest>,
-) -> Result<Json<McpElicitationAnswerResponse>, (StatusCode, String)> {
+) -> Result<Response, (StatusCode, String)> {
     // Middleware alone does not check access to one chat.
     get_or_create_chat(
         &app_state.db,
@@ -100,60 +108,31 @@ pub async fn answer_mcp_elicitation(
         )
     })?;
 
-    match registry().answer(
-        elicitation_id,
-        &me_user.id,
-        Some(request.chat_id),
-        request.answer,
-    ) {
-        Ok(status) => Ok(Json(McpElicitationAnswerResponse {
-            taken: true,
-            status: Some(status),
-        })),
-        Err(AnswerRefused::Settled(status)) => Ok(Json(McpElicitationAnswerResponse {
-            taken: false,
-            status: Some(status),
-        })),
-        Err(AnswerRefused::Unknown) => {
-            // A request lives on the replica that runs its call. When that is
-            // another one, pass the answer on through the generation's
-            // shared commands; it checks the user and chat again there.
-            if app_state
-                .background_tasks
-                .get_task(&request.chat_id)
-                .await
-                .is_none()
-                && let Some((generation_id, _)) = app_state
-                    .background_tasks
-                    .get_shared_generation(&request.chat_id)
-                    .await
-            {
-                app_state
-                    .background_tasks
-                    .enqueue_mcp_elicitation_answer(
-                        generation_id,
-                        elicitation_id,
-                        &me_user.id,
-                        request.answer,
-                    )
-                    .await
-                    .map_err(|error| {
-                        (
-                            StatusCode::INTERNAL_SERVER_ERROR,
-                            format!("Failed to pass the answer on: {error}"),
-                        )
-                    })?;
-                return Ok(Json(McpElicitationAnswerResponse {
-                    taken: true,
-                    status: None,
-                }));
+    let response =
+        match registry().answer(elicitation_id, &me_user.id, request.chat_id, request.answer) {
+            Ok(answered) => McpElicitationAnswerResponse {
+                taken: true,
+                status: answered.status,
+                url: answered.url,
+            },
+            Err(AnswerRefused::Settled(status)) => McpElicitationAnswerResponse {
+                taken: false,
+                status,
+                url: None,
+            },
+            Err(AnswerRefused::Unknown) => {
+                return Err((
+                    StatusCode::NOT_FOUND,
+                    "No such request is waiting here; try again".to_string(),
+                ));
             }
-            Err((
-                StatusCode::NOT_FOUND,
-                "No such request is waiting".to_string(),
-            ))
-        }
-    }
+        };
+    let mut response = Json(response).into_response();
+    // The URL is the owner's alone: never kept by a cache on the way.
+    response
+        .headers_mut()
+        .insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
+    Ok(response)
 }
 
 /// The state of a URL elicitation the user was shown. With `wait_while`, the

@@ -1,98 +1,43 @@
 /**
  * The page an MCP server asks the person to open (URL elicitation, MCP
- * 2025-11-25), as the consent card shows it: the whole URL, and its host
- * with the registrable domain set apart so that a look-alike such as
- * `login.microsoftonline.com.evil.example` reads as `evil.example`.
+ * 2025-11-25), as the consent card shows it: its host, with the registrable
+ * domain set apart by the Public Suffix List (ICANN and private sections, as
+ * pinned in `tldts`), so that a look-alike such as
+ * `login.microsoftonline.com.evil.example` reads as `evil.example`. The host
+ * is never truncated.
  *
- * The frontend ships no public-suffix list, so the registrable domain is
- * found carefully instead: the last two labels of the host, or three where
- * the last two look like a public suffix that names are registered under: a
- * two-letter country domain under a short or common second level (`co.uk`,
- * `com.au`, `abc.de`), or a hosting suffix listed below. The rule errs
- * towards highlighting more of the host, which still contains the label an
- * attacker would have to register; only a public suffix of three labels or
- * more (rare) can make it highlight less. The whole host is always shown
- * next to it, never truncated.
+ * The card never sees the URL itself before the person opens the page: its
+ * path or query may hold a one-time token. It gets the page's scheme, host
+ * and port, and the URL only in the answer to the person's `accept`.
  */
+import { getDomain } from "tldts";
 
-/** Second-level labels under which a two-letter country domain registers names, such as `co.uk`. */
-const COUNTRY_SECOND_LEVELS = new Set([
-  "ac",
-  "co",
-  "com",
-  "edu",
-  "go",
-  "gob",
-  "gov",
-  "govt",
-  "gv",
-  "int",
-  "ltd",
-  "me",
-  "mil",
-  "ne",
-  "net",
-  "nhs",
-  "nic",
-  "nom",
-  "or",
-  "org",
-  "plc",
-  "police",
-  "sch",
-]);
+import type { ElicitationPage } from "@/lib/generated/v1betaApi/v1betaApiSchemas";
 
-/** Suffixes under which anyone can get a name, so the name is the registrable part. */
-/* eslint-disable lingui/no-unlocalized-strings -- host names, not text */
-const SHARED_HOSTING_SUFFIXES = new Set([
-  "amplifyapp.com",
-  "appspot.com",
-  "azurestaticapps.net",
-  "azurewebsites.net",
-  "blogspot.com",
-  "cloudapp.net",
-  "cloudfront.net",
-  "firebaseapp.com",
-  "fly.dev",
-  "github.io",
-  "gitlab.io",
-  "glitch.me",
-  "herokuapp.com",
-  "netlify.app",
-  "ngrok-free.app",
-  "ngrok.app",
-  "ngrok.io",
-  "onrender.com",
-  "pages.dev",
-  "railway.app",
-  "replit.dev",
-  "surge.sh",
-  "trycloudflare.com",
-  "vercel.app",
-  "web.app",
-  "workers.dev",
-]);
-/* eslint-enable lingui/no-unlocalized-strings */
-
-export interface ElicitationUrl {
-  /** The whole URL, as the browser writes it. Shown in full before consent. */
-  href: string;
+export interface ElicitationPageView {
   /** `https://host[:port]`, what the page runs on. */
   origin: string;
+  scheme: string;
   /** The host as the browser reads it: lowercase, punycode (`xn--`) for non-ASCII names. */
   host: string;
   /** The port, when not the scheme's default. */
-  port: string;
+  port?: number;
   /** The part of `host` the card sets apart: who controls the page. */
   registrableDomain: string;
   /** What comes before `registrableDomain` in `host`, with its trailing dot. */
   subdomain: string;
+  /** A final dot of a fully qualified host (`example.com.`), shown as written. */
+  trailingDot: boolean;
+  /** The URL goes on past its origin; the card shows an ellipsis. */
+  more: boolean;
   /** The host is an IP address or a single label such as `localhost`. */
   isAddress: boolean;
   /** The host has a punycode label, which may hide a look-alike name. */
   usesPunycode: boolean;
   /** Plain `http` to a host that is not this machine. */
   unencrypted: boolean;
+  /** `https`: the only case where the panel shows a padlock. */
+  encrypted: boolean;
 }
 
 const IPV4 = /^\d{1,3}(\.\d{1,3}){3}$/;
@@ -103,59 +48,87 @@ const isLoopback = (host: string) =>
   host === "[::1]" ||
   /^127\.\d{1,3}\.\d{1,3}\.\d{1,3}$/.test(host);
 
-/** The registrable domain of `host` (lowercase, as `URL` writes it). */
-export function registrableDomainOf(host: string): string {
-  const trimmed = host.replace(/\.$/, "");
-  if (trimmed.startsWith("[") || IPV4.test(trimmed) || !trimmed.includes(".")) {
-    return trimmed;
-  }
-  const labels = trimmed.split(".");
-  const lastTwo = labels.slice(-2).join(".");
-  const [secondLevel, topLevel] = labels.slice(-2);
-  const suffixLabels =
-    SHARED_HOSTING_SUFFIXES.has(lastTwo) ||
-    (topLevel.length === 2 &&
-      (COUNTRY_SECOND_LEVELS.has(secondLevel) || secondLevel.length <= 3))
-      ? 2
-      : 1;
-  return labels.slice(-(suffixLabels + 1)).join(".");
-}
+const isAddressHost = (host: string) =>
+  host.startsWith("[") || IPV4.test(host) || !host.includes(".");
 
 /**
- * The page a server asked to open, or none when it is no `http` or `https`
- * URL a card may offer (another scheme, user info, unparsable).
+ * The registrable domain of `host` (lowercase, as `URL` writes it, without a
+ * final dot): the label registered under its public suffix. Addresses and
+ * single labels are kept whole, as is a host that is itself a public suffix.
  */
-export function parseElicitationUrl(url: string): ElicitationUrl | undefined {
-  let parsed: URL;
+export function registrableDomainOf(host: string): string {
+  const name = host.replace(/\.$/, "");
+  if (isAddressHost(name)) return name;
+  return getDomain(name, { allowPrivateDomains: true }) ?? name;
+}
+
+/** The card's view of a page, from the parts the event carries. */
+export function describeElicitationPage(
+  page: ElicitationPage,
+): ElicitationPageView {
+  const host = page.host.toLowerCase();
+  const trailingDot = host.endsWith(".") && host.length > 1;
+  const name = trailingDot ? host.slice(0, -1) : host;
+  const registrableDomain = registrableDomainOf(name);
+  const subdomain = name.endsWith(registrableDomain)
+    ? name.slice(0, name.length - registrableDomain.length)
+    : "";
+  return {
+    origin: page.origin,
+    scheme: page.scheme,
+    host,
+    port: page.port,
+    registrableDomain,
+    subdomain,
+    trailingDot,
+    more: page.more,
+    isAddress: isAddressHost(name),
+    usesPunycode: name.split(".").some((label) => label.startsWith("xn--")),
+    unencrypted: page.scheme === "http" && !isLoopback(name),
+    encrypted: page.scheme === "https",
+  };
+}
+
+/** The card's view of a page known only by its origin (a kept record). */
+export function describeOrigin(
+  origin: string,
+): ElicitationPageView | undefined {
+  let url: URL;
   try {
-    parsed = new URL(url);
+    url = new URL(origin);
   } catch {
     return undefined;
   }
-  if (
-    (parsed.protocol !== "https:" && parsed.protocol !== "http:") ||
-    parsed.username !== "" ||
-    parsed.password !== "" ||
-    parsed.hostname === ""
-  ) {
+  if (url.protocol !== "https:" && url.protocol !== "http:") return undefined;
+  return describeElicitationPage({
+    scheme: url.protocol.slice(0, -1),
+    host: url.hostname,
+    port: url.port ? Number(url.port) : undefined,
+    origin: url.origin,
+    more: false,
+  });
+}
+
+/**
+ * The URL the answer handed over, if it is one to open: `http` or `https`,
+ * without user info, on the very origin the card showed the person.
+ */
+export function openableUrl(
+  url: string | undefined,
+  page: ElicitationPageView,
+): string | undefined {
+  if (!url) return undefined;
+  try {
+    const parsed = new URL(url);
+    return (parsed.protocol === "https:" || parsed.protocol === "http:") &&
+      parsed.username === "" &&
+      parsed.password === "" &&
+      parsed.origin === page.origin
+      ? parsed.href
+      : undefined;
+  } catch {
     return undefined;
   }
-  const host = parsed.hostname;
-  const registrableDomain = registrableDomainOf(host);
-  const subdomain = host.endsWith(registrableDomain)
-    ? host.slice(0, host.length - registrableDomain.length)
-    : "";
-  return {
-    href: parsed.href,
-    origin: parsed.origin,
-    host,
-    port: parsed.port,
-    registrableDomain,
-    subdomain,
-    isAddress: host.startsWith("[") || IPV4.test(host) || !host.includes("."),
-    usesPunycode: host.split(".").some((label) => label.startsWith("xn--")),
-    unencrypted: parsed.protocol === "http:" && !isLoopback(host),
-  };
 }
 
 /**
@@ -164,9 +137,9 @@ export function parseElicitationUrl(url: string): ElicitationUrl | undefined {
  * the app's own origin, which a frame must never show.
  */
 export function mayOpenInline(
-  url: ElicitationUrl,
+  page: ElicitationPageView,
   inlineAllowed: boolean,
   appOrigin: string = window.location.origin,
 ): boolean {
-  return inlineAllowed && url.origin !== appOrigin;
+  return inlineAllowed && page.origin !== appOrigin;
 }

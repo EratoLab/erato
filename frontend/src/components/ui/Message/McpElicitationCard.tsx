@@ -1,23 +1,26 @@
 import { t } from "@lingui/core/macro";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo } from "react";
 
 import {
+  elicitationIdsOfCall,
+  startMcpElicitationAnswer,
   updateMcpElicitation,
   useMcpElicitationStore,
-  elicitationIdsOfCall,
 } from "@/hooks/chat/store/mcpElicitationStore";
 import {
   fetchAnswerMcpElicitation,
   fetchGetMcpElicitation,
 } from "@/lib/generated/v1betaApi/v1betaApiComponents";
 import {
+  describeElicitationPage,
+  describeOrigin,
   mayOpenInline,
-  parseElicitationUrl,
+  openableUrl,
 } from "@/lib/mcpElicitation/elicitationUrl";
 
 import { Card } from "../Container/Card";
 import { Button } from "../Controls/Button";
-import { OpenNewWindowIcon, WarningIcon } from "../icons";
+import { OpenNewWindowIcon, ShieldIcon, WarningIcon } from "../icons";
 
 import type {
   ElicitationCardStatus,
@@ -25,9 +28,10 @@ import type {
 } from "@/hooks/chat/store/mcpElicitationStore";
 import type {
   ElicitationAnswer,
+  McpElicitationAnswerResponse,
   ToolElicitationRecord,
 } from "@/lib/generated/v1betaApi/v1betaApiSchemas";
-import type { ElicitationUrl } from "@/lib/mcpElicitation/elicitationUrl";
+import type { ElicitationPageView } from "@/lib/mcpElicitation/elicitationUrl";
 
 // eslint-disable-next-line lingui/no-unlocalized-strings -- status value
 const TIMED_OUT: ElicitationCardStatus = "timed_out";
@@ -37,30 +41,32 @@ const STATUS_RETRY_MS = 2_000;
 const MAX_STATUS_FAILURES = 3;
 
 /** The host with its registrable domain set apart; never truncated. */
-export function ElicitationHost({ url }: { url: ElicitationUrl }) {
+export function ElicitationHost({ page }: { page: ElicitationPageView }) {
   return (
     <span className="break-all" data-testid="mcp-elicitation-host">
-      {url.subdomain && (
-        <span className="text-theme-fg-secondary">{url.subdomain}</span>
+      {page.subdomain && (
+        <span className="text-theme-fg-secondary">{page.subdomain}</span>
       )}
       <strong
         className="font-semibold text-theme-fg-primary"
         data-testid="mcp-elicitation-domain"
       >
-        {url.registrableDomain}
+        {page.registrableDomain}
       </strong>
-      {url.port && (
-        <span className="text-theme-fg-secondary">{`:${url.port}`}</span>
+      {page.trailingDot && (
+        <span className="text-theme-fg-secondary">{"."}</span>
+      )}
+      {page.port !== undefined && (
+        <span className="text-theme-fg-secondary">{`:${page.port}`}</span>
       )}
     </span>
   );
 }
 
-const isNotFound = (error: unknown) =>
-  typeof error === "object" &&
-  error !== null &&
-  "status" in error &&
-  error.status === 404;
+const statusOf = (error: unknown): unknown =>
+  typeof error === "object" && error !== null && "status" in error
+    ? error.status
+    : undefined;
 
 /**
  * Follows a request while it may still change, so the card shows its end
@@ -123,7 +129,8 @@ export function useFollowElicitation(entry: McpElicitationEntry | undefined) {
             return;
           }
         } catch (error) {
-          if (stopped() || isNotFound(error)) return;
+          // Another replica holds the request: the panel keeps its close.
+          if (stopped() || statusOf(error) === 404) return;
           failures += 1;
           if (failures >= MAX_STATUS_FAILURES) return;
           await new Promise((resolve) =>
@@ -141,30 +148,57 @@ function applyStatus(elicitationId: string, status: ElicitationCardStatus) {
   const ended = status !== "pending" && status !== "accepted";
   updateMcpElicitation(
     elicitationId,
-    ended ? { status, panelOpen: false } : { status },
+    ended ? { status, panelOpen: false, pageUrl: undefined } : { status },
   );
 }
 
+/**
+ * Sends the person's answer. For `accept`, the response hands over the
+ * page's URL, to the request's owner only; the caller opens it and nothing
+ * keeps it. A request this replica does not hold, or a failed send, leaves
+ * the card as it was, with a note to try again.
+ */
 async function sendAnswer(
   entry: McpElicitationEntry,
   answer: ElicitationAnswer,
-): Promise<void> {
+): Promise<McpElicitationAnswerResponse | undefined> {
   const elicitationId = entry.request.elicitation_id;
   if (!entry.chatId) {
+    updateMcpElicitation(elicitationId, { answering: false });
     applyStatus(elicitationId, "unavailable");
-    return;
+    return undefined;
   }
   try {
-    const response = await fetchAnswerMcpElicitation({
+    return await fetchAnswerMcpElicitation({
       pathParams: { elicitationId },
       body: { chat_id: entry.chatId, answer },
     });
-    if (response.status) {
-      applyStatus(elicitationId, response.status);
-    }
   } catch {
-    applyStatus(elicitationId, "unavailable");
+    updateMcpElicitation(elicitationId, { answering: false, retry: true });
+    return undefined;
   }
+}
+
+/** The URL an accept handed over, if it is one to open. */
+function acceptedUrl(
+  response: McpElicitationAnswerResponse,
+  page: ElicitationPageView,
+): string | undefined {
+  return response.taken && response.status === "accepted"
+    ? openableUrl(response.url, page)
+    : undefined;
+}
+
+/** Records an answer that opened nothing. */
+function settleWithout(
+  elicitationId: string,
+  response: McpElicitationAnswerResponse,
+) {
+  updateMcpElicitation(elicitationId, { answering: false });
+  applyStatus(
+    elicitationId,
+    response.status === "accepted" ? "unavailable" : response.status,
+  );
 }
 
 function statusLine(
@@ -180,16 +214,17 @@ function statusLine(
           message: `Opened in a new tab. ${server} will say when the page is done.`,
         });
       }
-      return entry.panelOpen
-        ? t({
-            id: "chat.mcpElicitation.status.openedHere",
-            message: `Opened in the panel at the bottom of the chat. ${server} will say when the page is done.`,
-          })
-        : t({
-            id: "chat.mcpElicitation.status.closedHere",
-            message:
-              "You closed the page. It cannot be opened again; ask the assistant to start over if needed.",
-          });
+      if (entry.opened === "inline" && entry.panelOpen) {
+        return t({
+          id: "chat.mcpElicitation.status.openedHere",
+          message: `Opened in the panel at the bottom of the chat. ${server} will say when the page is done.`,
+        });
+      }
+      return t({
+        id: "chat.mcpElicitation.status.closedHere",
+        message:
+          "You closed the page. It cannot be opened again; ask the assistant to start over if needed.",
+      });
     case "completed":
       return t({
         id: "chat.mcpElicitation.status.completed",
@@ -222,9 +257,10 @@ function statusLine(
 
 /**
  * The consent card for one page an MCP server asks the person to open. Drawn
- * by Erato, outside any frame: which server asks, its message (marked as the
- * server's words), the page's domain set apart and its whole URL. Nothing
- * opens until the person clicks.
+ * by Erato, outside any frame and in Erato's own style, with Erato's lines
+ * first (where the page is) and the server's message after them, set apart.
+ * It never has the page's URL before the person opens it; nothing opens
+ * until they click.
  */
 export function McpElicitationCard({
   elicitationId,
@@ -234,59 +270,87 @@ export function McpElicitationCard({
   const entry = useMcpElicitationStore((state) => state.entries[elicitationId]);
   // An open panel follows its own request, wherever the person is in the app.
   useFollowElicitation(entry?.panelOpen ? undefined : entry);
-  const url = useMemo(
-    () => (entry ? parseElicitationUrl(entry.request.url) : undefined),
+  const page = useMemo(
+    () => (entry ? describeElicitationPage(entry.request.page) : undefined),
     [entry],
   );
-  const [busy, setBusy] = useState(false);
-  if (!entry) return null;
+  if (!entry || !page) return null;
 
   const server = entry.request.server_name;
-  const inline = url ? mayOpenInline(url, entry.request.inline_allowed) : false;
+  const inline = mayOpenInline(page, entry.request.inline_allowed);
   const pending = entry.status === "pending";
-
-  const answer = async (
-    answer: ElicitationAnswer,
-    opened?: McpElicitationEntry["opened"],
-  ) => {
-    // One choice per request: the page's URL may be good for one load only.
-    const current = useMcpElicitationStore.getState().entries[elicitationId];
-    if (current?.status !== "pending" || current.opened) return;
-    if (opened) {
-      updateMcpElicitation(elicitationId, {
-        opened,
-        panelOpen: opened === "inline",
-        status: "accepted",
-      });
-    } else {
-      updateMcpElicitation(elicitationId, {
-        status: answer === "decline" ? "declined" : "cancelled",
-      });
-    }
-    setBusy(true);
-    try {
-      await sendAnswer(entry, answer);
-    } finally {
-      setBusy(false);
-    }
-  };
+  const busy = entry.answering === true;
 
   const openHere = () => {
-    void answer("accept", "inline");
+    if (!startMcpElicitationAnswer(elicitationId)) return;
+    void (async () => {
+      const response = await sendAnswer(entry, "accept");
+      if (!response) return;
+      const url = acceptedUrl(response, page);
+      if (!url) {
+        settleWithout(elicitationId, response);
+        return;
+      }
+      updateMcpElicitation(elicitationId, {
+        answering: false,
+        status: response.status,
+        opened: "inline",
+        panelOpen: true,
+        pageUrl: url,
+      });
+    })();
   };
   const openInNewTab = () => {
-    const current = useMcpElicitationStore.getState().entries[elicitationId];
-    if (!url || current?.status !== "pending" || current.opened) return;
-    // Opened by the click itself, with no way back to the app.
+    if (!startMcpElicitationAnswer(elicitationId)) return;
+    // The tab opens with the click, blank; the URL comes with the answer.
+    // eslint-disable-next-line lingui/no-unlocalized-strings -- window target
+    const tab = window.open("", "_blank");
+    void (async () => {
+      const response = await sendAnswer(entry, "accept");
+      const url = response && acceptedUrl(response, page);
+      if (!response || !url) {
+        tab?.close();
+        if (response) settleWithout(elicitationId, response);
+        return;
+      }
+      if (tab) {
+        updateMcpElicitation(elicitationId, {
+          answering: false,
+          status: response.status,
+          opened: "tab",
+        });
+        // No way back to the app from the page.
+        tab.opener = null;
+        tab.location.replace(url);
+      } else {
+        // The browser blocked the tab: one button opens it instead.
+        updateMcpElicitation(elicitationId, {
+          answering: false,
+          status: response.status,
+          opened: "tab",
+          pageUrl: url,
+        });
+      }
+    })();
+  };
+  const openBlockedTab = () => {
+    const url =
+      useMcpElicitationStore.getState().entries[elicitationId]?.pageUrl;
+    if (!url) return;
+    // Once only: the URL may be good for one load.
+    updateMcpElicitation(elicitationId, { pageUrl: undefined });
     // eslint-disable-next-line lingui/no-unlocalized-strings -- window features
-    window.open(url.href, "_blank", "noopener,noreferrer");
-    void answer("accept", "tab");
+    window.open(url, "_blank", "noopener,noreferrer");
   };
   const decline = () => {
-    void answer("decline");
+    if (!startMcpElicitationAnswer(elicitationId)) return;
+    void (async () => {
+      const response = await sendAnswer(entry, "decline");
+      if (response) settleWithout(elicitationId, response);
+    })();
   };
 
-  const status = url ? statusLine(entry, url.registrableDomain) : undefined;
+  const status = statusLine(entry, page.registrableDomain);
 
   return (
     <div
@@ -296,20 +360,80 @@ export function McpElicitationCard({
     >
       <Card
         variant="surface"
+        tone="info"
         bordered
         size="sm"
         data-testid="mcp-elicitation-card"
         data-status={entry.status}
       >
         <div className="flex flex-col gap-3 text-sm">
-          <p className="font-medium text-theme-fg-primary">
-            {t({
-              id: "chat.mcpElicitation.title",
-              message: `${server} asks you to open a page`,
-            })}
+          <p className="flex items-center gap-2 font-medium text-theme-fg-primary">
+            <ShieldIcon className="size-4 shrink-0" />
+            <span>
+              {t({
+                id: "chat.mcpElicitation.title",
+                message: `${server} asks you to open a page`,
+              })}
+            </span>
           </p>
+          <div className="flex flex-col gap-1">
+            <span className="text-xs text-theme-fg-secondary">
+              {t({
+                id: "chat.mcpElicitation.domain",
+                message: "The page is on",
+              })}
+            </span>
+            <span className="text-base">
+              <ElicitationHost page={page} />
+            </span>
+            <span
+              className="break-all text-xs text-theme-fg-secondary"
+              data-testid="mcp-elicitation-address"
+            >
+              {`${page.scheme}://${page.host}${
+                page.port !== undefined ? `:${page.port}` : ""
+              }${page.more ? "/…" : "/"}`}
+            </span>
+            {page.more && (
+              <span className="text-xs text-theme-fg-secondary">
+                {t({
+                  id: "chat.mcpElicitation.hiddenRest",
+                  message:
+                    "The rest of the address is a one-time link and is not shown.",
+                })}
+              </span>
+            )}
+          </div>
+          {pending && (page.usesPunycode || page.unencrypted) && (
+            <div
+              className="flex flex-col gap-1 text-xs text-theme-warning-fg"
+              role="note"
+              data-testid="mcp-elicitation-warning"
+            >
+              {page.usesPunycode && (
+                <span className="flex items-start gap-2">
+                  <WarningIcon className="mt-0.5 size-4 shrink-0" />
+                  {t({
+                    id: "chat.mcpElicitation.warning.punycode",
+                    message:
+                      "This address uses international characters (xn--) and may imitate another site. Check it before you open it.",
+                  })}
+                </span>
+              )}
+              {page.unencrypted && (
+                <span className="flex items-start gap-2">
+                  <WarningIcon className="mt-0.5 size-4 shrink-0" />
+                  {t({
+                    id: "chat.mcpElicitation.warning.unencrypted",
+                    message:
+                      "This page is not encrypted (http). Do not enter a password there unless you trust the network.",
+                  })}
+                </span>
+              )}
+            </div>
+          )}
           {entry.request.message && (
-            <figure className="flex flex-col gap-1">
+            <figure className="flex flex-col gap-1 border-t border-theme-border pt-3">
               <figcaption className="text-xs text-theme-fg-secondary">
                 {t({
                   id: "chat.mcpElicitation.messageFrom",
@@ -317,128 +441,101 @@ export function McpElicitationCard({
                 })}
               </figcaption>
               <blockquote
-                className="whitespace-pre-wrap break-words border-l-2 border-theme-border pl-3 text-theme-fg-primary"
+                className="whitespace-pre-wrap break-words border-l-2 border-theme-border pl-3 italic text-theme-fg-primary"
                 data-testid="mcp-elicitation-message"
               >
                 {entry.request.message}
               </blockquote>
             </figure>
           )}
-          {url ? (
+          {pending ? (
             <>
-              <div className="flex flex-col gap-1">
-                <span className="text-xs text-theme-fg-secondary">
-                  {t({
-                    id: "chat.mcpElicitation.domain",
-                    message: "The page is on",
-                  })}
-                </span>
-                <span className="text-base">
-                  <ElicitationHost url={url} />
-                </span>
-                <span className="text-xs text-theme-fg-secondary">
-                  {t({
-                    id: "chat.mcpElicitation.fullAddress",
-                    message: "Full address:",
-                  })}{" "}
-                  <code
-                    className="break-all text-theme-fg-primary"
-                    data-testid="mcp-elicitation-url"
+              <p className="text-xs text-theme-fg-secondary">
+                {t({
+                  id: "chat.mcpElicitation.privacy",
+                  message:
+                    "The assistant does not see this page or what you enter there.",
+                })}
+              </p>
+              <div className="flex flex-wrap gap-2">
+                {inline && (
+                  <Button
+                    variant="secondary"
+                    onClick={openHere}
+                    disabled={busy}
+                    data-testid="mcp-elicitation-open-here"
                   >
-                    {url.href}
-                  </code>
-                </span>
-              </div>
-              {(url.usesPunycode || url.unencrypted) && pending && (
-                <div
-                  className="flex items-start gap-2 text-xs text-theme-warning-fg"
-                  role="note"
-                  data-testid="mcp-elicitation-warning"
-                >
-                  <WarningIcon className="mt-0.5 size-4 shrink-0" />
-                  <span>
-                    {url.usesPunycode
-                      ? t({
-                          id: "chat.mcpElicitation.warning.punycode",
-                          message:
-                            "This address uses international characters (xn--) and may imitate another site. Check it before you open it.",
-                        })
-                      : t({
-                          id: "chat.mcpElicitation.warning.unencrypted",
-                          message:
-                            "This page is not encrypted (http). Do not enter a password there unless you trust the network.",
-                        })}
-                  </span>
-                </div>
-              )}
-              {pending ? (
-                <>
-                  <p className="text-xs text-theme-fg-secondary">
                     {t({
-                      id: "chat.mcpElicitation.privacy",
-                      message:
-                        "The assistant does not see this page or what you enter there.",
+                      id: "chat.mcpElicitation.openHere",
+                      message: "Open here",
                     })}
-                  </p>
-                  <div className="flex flex-wrap gap-2">
-                    {inline && (
-                      <Button
-                        variant="secondary"
-                        onClick={openHere}
-                        disabled={busy}
-                        data-testid="mcp-elicitation-open-here"
-                      >
-                        {t({
-                          id: "chat.mcpElicitation.openHere",
-                          message: "Open here",
-                        })}
-                      </Button>
-                    )}
-                    <Button
-                      variant="primary"
-                      icon={<OpenNewWindowIcon />}
-                      onClick={openInNewTab}
-                      disabled={busy}
-                      data-testid="mcp-elicitation-open-tab"
-                    >
-                      {t({
-                        id: "chat.mcpElicitation.openInNewTab",
-                        message: "Open in a new tab",
-                      })}
-                    </Button>
-                    <Button
-                      variant="ghost"
-                      onClick={decline}
-                      disabled={busy}
-                      data-testid="mcp-elicitation-decline"
-                    >
-                      {t({
-                        id: "chat.mcpElicitation.decline",
-                        message: "Decline",
-                      })}
-                    </Button>
-                  </div>
-                </>
-              ) : (
-                status && (
-                  <p
-                    className="text-theme-fg-secondary"
-                    role="status"
-                    data-testid="mcp-elicitation-status"
-                  >
-                    {status}
-                  </p>
-                )
+                  </Button>
+                )}
+                <Button
+                  variant="primary"
+                  icon={<OpenNewWindowIcon />}
+                  onClick={openInNewTab}
+                  disabled={busy}
+                  data-testid="mcp-elicitation-open-tab"
+                >
+                  {t({
+                    id: "chat.mcpElicitation.openInNewTab",
+                    message: "Open in a new tab",
+                  })}
+                </Button>
+                <Button
+                  variant="ghost"
+                  onClick={decline}
+                  disabled={busy}
+                  data-testid="mcp-elicitation-decline"
+                >
+                  {t({
+                    id: "chat.mcpElicitation.decline",
+                    message: "Decline",
+                  })}
+                </Button>
+              </div>
+              {entry.retry && (
+                <p
+                  className="text-xs text-theme-warning-fg"
+                  role="status"
+                  data-testid="mcp-elicitation-retry"
+                >
+                  {t({
+                    id: "chat.mcpElicitation.retry",
+                    message:
+                      "Erato could not reach this request just now. Try again.",
+                  })}
+                </p>
               )}
             </>
           ) : (
-            <p className="text-theme-error-fg" role="note">
-              {t({
-                id: "chat.mcpElicitation.invalidUrl",
-                message:
-                  "This request names an address Erato does not open. Nothing was opened.",
-              })}
-            </p>
+            <>
+              {status && (
+                <p
+                  className="text-theme-fg-secondary"
+                  role="status"
+                  data-testid="mcp-elicitation-status"
+                >
+                  {status}
+                </p>
+              )}
+              {entry.opened === "tab" && entry.pageUrl && (
+                <div>
+                  <Button
+                    variant="primary"
+                    icon={<OpenNewWindowIcon />}
+                    onClick={openBlockedTab}
+                    data-testid="mcp-elicitation-open-blocked-tab"
+                  >
+                    {t({
+                      id: "chat.mcpElicitation.openBlockedTab",
+                      message: "The browser blocked the tab. Open the page",
+                    })}
+                  </Button>
+                </div>
+              )}
+            </>
           )}
         </div>
       </Card>
@@ -477,7 +574,7 @@ function McpElicitationRecordRow({
 }: {
   record: ToolElicitationRecord;
 }) {
-  const url = parseElicitationUrl(record.origin);
+  const page = describeOrigin(record.origin);
   const outcome = recordOutcome(record);
   return (
     <div
@@ -490,8 +587,8 @@ function McpElicitationRecordRow({
           message: "Page on",
         })}
       </span>
-      {url ? <ElicitationHost url={url} /> : <span>{record.origin}</span>}
-      <span aria-hidden="true">{"\u00B7"}</span>
+      {page ? <ElicitationHost page={page} /> : <span>{record.origin}</span>}
+      <span aria-hidden="true">{"·"}</span>
       <span>{outcome}</span>
     </div>
   );

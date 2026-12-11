@@ -38,9 +38,6 @@ const CLIENT_TRANSPORT_POLL_INTERVAL: Duration = Duration::from_secs(1);
 const LIVE_SUBMISSION_RECONNECT_GRACE: Duration = Duration::from_secs(15);
 /// Shared command: a client asks the generation to park one of its calls.
 const CLIENT_TOOL_PARK_COMMAND: &str = "client_tool_park";
-/// The person's answer to a URL elicitation shown by a call that runs on
-/// another replica than the one the answer reached.
-const MCP_ELICITATION_ANSWER_COMMAND: &str = "mcp_elicitation_answer";
 
 pub(crate) fn owner_pod() -> String {
     std::env::var("POD_NAME")
@@ -752,31 +749,6 @@ impl BackgroundTaskManager {
 
                         if command_type == "abort" {
                             task.request_abort();
-                        } else if command_type == MCP_ELICITATION_ANSWER_COMMAND {
-                            let elicitation_id = command
-                                .try_get::<Option<String>>("", "tool_call_id")
-                                .ok()
-                                .flatten()
-                                .and_then(|value| Uuid::parse_str(&value).ok());
-                            let payload = command
-                                .try_get::<Option<JsonValue>>("", "payload")
-                                .ok()
-                                .flatten()
-                                .unwrap_or(JsonValue::Null);
-                            let owner = payload["owner"].as_str();
-                            let answer = serde_json::from_value::<
-                                crate::services::mcp_elicitation::ElicitationAnswer,
-                            >(payload["answer"].clone());
-                            if let (Some(elicitation_id), Some(owner), Ok(answer)) =
-                                (elicitation_id, owner, answer)
-                            {
-                                let _ = crate::services::mcp_elicitation::registry().answer(
-                                    elicitation_id,
-                                    owner,
-                                    Some(task.chat_id),
-                                    answer,
-                                );
-                            }
                         } else if command_type == "client_tool_result" {
                             let tool_call_id =
                                 match command.try_get::<Option<String>>("", "tool_call_id") {
@@ -1008,24 +980,6 @@ impl BackgroundTaskManager {
             CLIENT_TOOL_PARK_COMMAND,
             Some(tool_call_id),
             Some(serde_json::json!({ "operation_executor": executor })),
-        )
-        .await
-    }
-
-    /// Passes the person's answer to URL elicitation `elicitation_id` to the
-    /// replica that runs `generation_id`, which checks `owner` and the chat.
-    pub async fn enqueue_mcp_elicitation_answer(
-        &self,
-        generation_id: Uuid,
-        elicitation_id: Uuid,
-        owner: &str,
-        answer: crate::services::mcp_elicitation::ElicitationAnswer,
-    ) -> Result<(), String> {
-        self.enqueue_command(
-            generation_id,
-            MCP_ELICITATION_ANSWER_COMMAND,
-            Some(&elicitation_id.to_string()),
-            Some(serde_json::json!({ "owner": owner, "answer": answer })),
         )
         .await
     }

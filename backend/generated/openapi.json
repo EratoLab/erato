@@ -3237,7 +3237,7 @@
         "tags": [
           "mcp_elicitations"
         ],
-        "summary": "Answers a URL elicitation: `accept` once the person opened the page,\n`decline` or `cancel`. The server gets the answer; the model never sees\nthe request.",
+        "summary": "Answers a URL elicitation: `accept` when the person opens the page,\n`decline` or `cancel`. The server gets the answer; the model never sees\nthe request. An accepted answer returns the page's URL, to its owner only.",
         "operationId": "answer_mcp_elicitation",
         "parameters": [
           {
@@ -3279,7 +3279,7 @@
             "description": "When the user has no access to the chat"
           },
           "404": {
-            "description": "No such request is waiting for this user in this chat"
+            "description": "No such request waits for this user in this chat on this replica; try again"
           }
         },
         "security": [
@@ -11253,6 +11253,40 @@
           "timed_out"
         ]
       },
+      "ElicitationPage": {
+        "type": "object",
+        "description": "What the card may show of the page before the person opens it: never the\nURL itself, whose path or query may hold a one-time token that lets\nwhoever opens it first take over the page (a sign-in). The URL is handed\nto its owner only when they open it, by the answer endpoint.",
+        "required": [
+          "scheme",
+          "host",
+          "origin",
+          "more"
+        ],
+        "properties": {
+          "host": {
+            "type": "string",
+            "description": "The host as the URL parser reads it: lowercase, punycode (`xn--`) for\na non-ASCII name, IPv6 addresses in brackets."
+          },
+          "more": {
+            "type": "boolean",
+            "description": "Whether the URL goes on past its origin (a path or a query), which the\ncard shows only as an ellipsis."
+          },
+          "origin": {
+            "type": "string",
+            "description": "The page's origin, as the browser writes it."
+          },
+          "port": {
+            "type": "integer",
+            "format": "int32",
+            "description": "The port, when not the scheme's default.",
+            "minimum": 0
+          },
+          "scheme": {
+            "type": "string",
+            "description": "`http` or `https`."
+          }
+        }
+      },
       "ElicitationStatus": {
         "type": "string",
         "description": "Where a request stands, as the web app shows it.",
@@ -12273,16 +12307,21 @@
       "McpElicitationAnswerResponse": {
         "type": "object",
         "required": [
-          "taken"
+          "taken",
+          "status"
         ],
         "properties": {
           "status": {
             "$ref": "#/components/schemas/ElicitationStatus",
-            "description": "The request's state after the answer. Absent when the answer was\npassed on to the replica that runs the call."
+            "description": "The request's state after the answer."
           },
           "taken": {
             "type": "boolean",
             "description": "Whether the answer was taken: false when the request was answered or\nended already, and `status` says how."
+          },
+          "url": {
+            "type": "string",
+            "description": "The page to open, for a taken `accept` only. Open it at once and keep\nit nowhere: it may hold a one-time token."
           }
         }
       },
@@ -12914,7 +12953,7 @@
       },
       "MessageSubmitStreamingResponseMcpElicitation": {
         "type": "object",
-        "description": "Sent when an MCP server asks the person to open a page while one of its\ntools runs (URL elicitation, MCP 2025-11-25). The web app shows it on a\ncard it draws itself, outside any frame; nothing opens until the person\nclicks. The answer goes to `POST /me/mcp-elicitations/{elicitation_id}/answer`\nand the request's state is read from `GET /me/mcp-elicitations/{elicitation_id}`.\nThe model never sees it.",
+        "description": "Sent when an MCP server asks the person to open a page while one of its\ntools runs (URL elicitation, MCP 2025-11-25). The web app shows it on a\ncard it draws itself, outside any frame; nothing opens until the person\nclicks. The event never carries the URL: the answer\n`POST /me/mcp-elicitations/{elicitation_id}/answer` with `accept` returns\nit to the request's owner. The request's state is read from\n`GET /me/mcp-elicitations/{elicitation_id}`. The model never sees it.",
         "required": [
           "message_id",
           "tool_call_id",
@@ -12922,7 +12961,7 @@
           "server_id",
           "server_name",
           "message",
-          "url",
+          "page",
           "inline_allowed",
           "answer_timeout_ms"
         ],
@@ -12950,6 +12989,10 @@
             "type": "string",
             "format": "uuid"
           },
+          "page": {
+            "$ref": "#/components/schemas/ElicitationPage",
+            "description": "Where the page is, without its path or query."
+          },
           "server_id": {
             "type": "string"
           },
@@ -12960,10 +13003,6 @@
           "tool_call_id": {
             "type": "string",
             "description": "The call that is waiting for the answer."
-          },
-          "url": {
-            "type": "string",
-            "description": "The page to open, an `http` or `https` URL. Show all of it before the\nperson opens it."
           }
         }
       },

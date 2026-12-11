@@ -94,6 +94,26 @@ fn expand_env_filter(filter_str: String) -> String {
     new_filter_parts.join(",")
 }
 
+/// Keeps the MCP SDK's own logs at `info` unless the filter names `rmcp`
+/// itself. At `debug` the SDK logs every message it receives, with its
+/// parameters: a URL elicitation's URL, which may carry a one-time token,
+/// tool arguments and results. `RUST_LOG=debug` alone must not export those
+/// to stdout or the OpenTelemetry collector; naming `rmcp` (such as
+/// `rmcp=debug`) is a deliberate choice to see them.
+pub(crate) fn quiet_mcp_request_logs(filter: String) -> String {
+    let names_rmcp = filter.split(',').any(|part| {
+        let target = part.trim().split('=').next().unwrap_or_default();
+        target == "rmcp" || target.starts_with("rmcp::")
+    });
+    if names_rmcp {
+        filter
+    } else if filter.trim().is_empty() {
+        "rmcp=info".to_string()
+    } else {
+        format!("{filter},rmcp=info")
+    }
+}
+
 /// Guard struct that shuts down the OpenTelemetry tracer provider when dropped.
 /// This ensures that all spans are exported before the application exits.
 pub struct TelemetryGuard;
@@ -120,7 +140,7 @@ impl Drop for TelemetryGuard {
 pub fn init_telemetry(config: &AppConfig) -> Result<TelemetryGuard> {
     // 1. Setup Environment Filter
     let rust_log = std::env::var("RUST_LOG").unwrap_or_else(|_| "info".to_string());
-    let expanded_filter = expand_env_filter(rust_log);
+    let expanded_filter = quiet_mcp_request_logs(expand_env_filter(rust_log));
 
     // When tokio-console is enabled, we need to enable tokio and runtime tracing
     #[cfg(feature = "tokio-console")]
@@ -233,4 +253,31 @@ pub fn init_telemetry(config: &AppConfig) -> Result<TelemetryGuard> {
     }
 
     Ok(TelemetryGuard)
+}
+
+#[cfg(test)]
+mod mcp_request_log_tests {
+    use super::quiet_mcp_request_logs;
+
+    #[test]
+    fn the_mcp_sdk_stays_at_info_unless_named() {
+        assert_eq!(quiet_mcp_request_logs("info".into()), "info,rmcp=info");
+        assert_eq!(quiet_mcp_request_logs("debug".into()), "debug,rmcp=info");
+        assert_eq!(
+            quiet_mcp_request_logs("info,erato=trace".into()),
+            "info,erato=trace,rmcp=info"
+        );
+        assert_eq!(quiet_mcp_request_logs(String::new()), "rmcp=info");
+        // Named on purpose: left as written.
+        assert_eq!(quiet_mcp_request_logs("rmcp=debug".into()), "rmcp=debug");
+        assert_eq!(
+            quiet_mcp_request_logs("info, rmcp::service=trace".into()),
+            "info, rmcp::service=trace"
+        );
+        // A target that only starts with the letters is not the SDK.
+        assert_eq!(
+            quiet_mcp_request_logs("rmcpx=debug".into()),
+            "rmcpx=debug,rmcp=info"
+        );
+    }
 }

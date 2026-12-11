@@ -5,11 +5,11 @@ import {
   updateMcpElicitation,
   useMcpElicitationStore,
 } from "@/hooks/chat/store/mcpElicitationStore";
-import { parseElicitationUrl } from "@/lib/mcpElicitation/elicitationUrl";
+import { describeElicitationPage } from "@/lib/mcpElicitation/elicitationUrl";
 
 import { ElicitationHost, useFollowElicitation } from "./McpElicitationCard";
 import { Button } from "../Controls/Button";
-import { CloseIcon, LockIcon } from "../icons";
+import { CloseIcon, LockIcon, ShieldIcon } from "../icons";
 
 /**
  * The sandbox a page shown inside the chat gets: its own origin, scripts and
@@ -28,7 +28,12 @@ const openPanels = (
   state: ReturnType<typeof useMcpElicitationStore.getState>,
 ) =>
   Object.values(state.entries)
-    .filter((entry) => entry?.opened === "inline" && entry.panelOpen)
+    .filter(
+      (entry) =>
+        entry?.opened === "inline" &&
+        entry.panelOpen &&
+        entry.pageUrl !== undefined,
+    )
     .map((entry) => entry?.request.elicitation_id)
     .join(" ");
 
@@ -43,14 +48,16 @@ function InlinePage({ elicitationId }: { elicitationId: string }) {
   const entry = useMcpElicitationStore((state) => state.entries[elicitationId]);
   // Closes the panel when the server reports the page done.
   useFollowElicitation(entry);
-  const requestUrl = entry?.request.url;
-  const url = useMemo(
-    () => (requestUrl ? parseElicitationUrl(requestUrl) : undefined),
-    [requestUrl],
+  const pageParts = entry?.request.page;
+  const page = useMemo(
+    () => (pageParts ? describeElicitationPage(pageParts) : undefined),
+    [pageParts],
   );
+  // The frame's address is set once: the URL may be good for one load.
+  const [src] = useState(entry?.pageUrl);
   const [folded, setFolded] = useState(false);
-  if (!url) return null;
-  const domain = url.registrableDomain;
+  if (!page || !src) return null;
+  const domain = page.registrableDomain;
   const label = t({
     id: "chat.mcpElicitation.panel.label",
     message: `Page from ${domain}`,
@@ -63,9 +70,17 @@ function InlinePage({ elicitationId }: { elicitationId: string }) {
       data-ui="mcp-elicitation-panel"
     >
       <header className="flex items-center gap-2 border-b border-theme-border bg-theme-bg-secondary px-3 py-2 text-sm">
-        <LockIcon className="size-4 shrink-0 text-theme-fg-secondary" />
+        <ShieldIcon className="size-4 shrink-0 text-theme-fg-secondary" />
         <div className="min-w-0 flex-1">
-          <ElicitationHost url={url} />
+          <span className="flex items-center gap-1">
+            {page.encrypted && (
+              <LockIcon
+                className="size-3.5 shrink-0 text-theme-fg-secondary"
+                data-testid="mcp-elicitation-panel-lock"
+              />
+            )}
+            <ElicitationHost page={page} />
+          </span>
           <p className="text-xs text-theme-fg-secondary">
             {t({
               id: "chat.mcpElicitation.panel.note",
@@ -98,7 +113,7 @@ function InlinePage({ elicitationId }: { elicitationId: string }) {
         />
       </header>
       <iframe
-        src={url.href}
+        src={src}
         title={label}
         sandbox={INLINE_PAGE_SANDBOX}
         referrerPolicy="no-referrer"

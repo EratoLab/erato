@@ -3058,18 +3058,28 @@ msgstr "Die Seite liegt auf"
 
 #. js-lingui-explicit-id
 #: src/components/ui/Message/McpElicitationCard.tsx
-msgid "chat.mcpElicitation.fullAddress"
-msgstr "Vollständige Adresse:"
+#~ msgid "chat.mcpElicitation.fullAddress"
+#~ msgstr "Vollständige Adresse:"
 
 #. js-lingui-explicit-id
 #: src/components/ui/Message/McpElicitationCard.tsx
-msgid "chat.mcpElicitation.invalidUrl"
-msgstr "Diese Anfrage nennt eine Adresse, die Erato nicht öffnet. Es wurde nichts geöffnet."
+msgid "chat.mcpElicitation.hiddenRest"
+msgstr "Der Rest der Adresse ist ein Einmal-Link und wird nicht angezeigt."
+
+#. js-lingui-explicit-id
+#: src/components/ui/Message/McpElicitationCard.tsx
+#~ msgid "chat.mcpElicitation.invalidUrl"
+#~ msgstr "Diese Anfrage nennt eine Adresse, die Erato nicht öffnet. Es wurde nichts geöffnet."
 
 #. js-lingui-explicit-id
 #: src/components/ui/Message/McpElicitationCard.tsx
 msgid "chat.mcpElicitation.messageFrom"
 msgstr "Nachricht von {server}:"
+
+#. js-lingui-explicit-id
+#: src/components/ui/Message/McpElicitationCard.tsx
+msgid "chat.mcpElicitation.openBlockedTab"
+msgstr "Der Browser hat den Tab blockiert. Seite öffnen"
 
 #. js-lingui-explicit-id
 #: src/components/ui/Message/McpElicitationCard.tsx
@@ -3135,6 +3145,11 @@ msgstr "Seite auf"
 #: src/components/ui/Message/McpElicitationCard.tsx
 msgid "chat.mcpElicitation.record.timedOut"
 msgstr "Zeit abgelaufen"
+
+#. js-lingui-explicit-id
+#: src/components/ui/Message/McpElicitationCard.tsx
+msgid "chat.mcpElicitation.retry"
+msgstr "Erato konnte diese Anfrage gerade nicht erreichen. Versuchen Sie es erneut."
 
 #. js-lingui-explicit-id
 #: src/components/ui/Message/McpElicitationCard.tsx
@@ -12568,6 +12583,11 @@ msgstr "Speichern"
 #: src/components/ui/ToolCall/McpAppView.tsx
 msgid "trace.tool.appView.download.title"
 msgstr "{fileName} speichern?"
+
+#. js-lingui-explicit-id
+#: src/components/ui/ToolCall/McpAppView.tsx
+msgid "trace.tool.appView.label"
+msgstr "App von {serverName}"
 
 #. js-lingui-explicit-id
 #: src/components/ui/ToolCall/McpAppView.tsx

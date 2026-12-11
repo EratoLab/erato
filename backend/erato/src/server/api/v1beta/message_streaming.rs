@@ -1710,7 +1710,14 @@ async fn show_mcp_elicitation<MSG>(
 where
     MSG: SendAsSseEvent + From<MessageSubmitStreamingResponseMcpElicitation>,
 {
-    let ticket = elicitation_registry().open(&elicitation.audience, prompt);
+    // One waiting request per call, a few per user; others are declined.
+    let Some(ticket) =
+        elicitation
+            .shown
+            .admit(elicitation_registry(), &elicitation.audience, prompt)
+    else {
+        return Ok(());
+    };
     let event = MessageSubmitStreamingResponseMcpElicitation::new(
         &ticket,
         &elicitation.audience,
@@ -1724,7 +1731,6 @@ where
         origin = %ticket.request.origin(),
         "MCP server asked the person to open a page"
     );
-    elicitation.shown.push(ticket);
     if let Some(task) = task {
         send_background_event(
             task,
@@ -28854,10 +28860,72 @@ mod mcp_progress_event_tests {
         )
     }
 
+    /// A database that records every statement it is sent, as written.
+    #[derive(Debug, Default)]
+    struct RecordingDb {
+        statements: std::sync::Mutex<Vec<String>>,
+    }
+
+    #[async_trait::async_trait]
+    impl sea_orm::ProxyDatabaseTrait for RecordingDb {
+        async fn query(
+            &self,
+            statement: sea_orm::Statement,
+        ) -> Result<Vec<sea_orm::ProxyRow>, sea_orm::DbErr> {
+            self.statements
+                .lock()
+                .unwrap()
+                .push(format!("{statement:?}"));
+            Ok(vec![])
+        }
+
+        async fn execute(
+            &self,
+            statement: sea_orm::Statement,
+        ) -> Result<sea_orm::ProxyExecResult, sea_orm::DbErr> {
+            self.statements
+                .lock()
+                .unwrap()
+                .push(format!("{statement:?}"));
+            Ok(sea_orm::ProxyExecResult {
+                last_insert_id: 0,
+                rows_affected: 1,
+            })
+        }
+    }
+
     #[tokio::test]
     async fn url_elicitation_reaches_the_person_and_never_the_model() {
+        let recording = Arc::new(RecordingDb::default());
+        struct Shared(Arc<RecordingDb>);
+        impl std::fmt::Debug for Shared {
+            fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                self.0.fmt(f)
+            }
+        }
+        #[async_trait::async_trait]
+        impl sea_orm::ProxyDatabaseTrait for Shared {
+            async fn query(
+                &self,
+                statement: sea_orm::Statement,
+            ) -> Result<Vec<sea_orm::ProxyRow>, sea_orm::DbErr> {
+                self.0.query(statement).await
+            }
+            async fn execute(
+                &self,
+                statement: sea_orm::Statement,
+            ) -> Result<sea_orm::ProxyExecResult, sea_orm::DbErr> {
+                self.0.execute(statement).await
+            }
+        }
+        let db = sea_orm::Database::connect_proxy(
+            sea_orm::DbBackend::Postgres,
+            Arc::new(Box::new(Shared(recording.clone()))),
+        )
+        .await
+        .unwrap();
         let manager = crate::services::background_tasks::BackgroundTaskManager::new(
-            None,
+            Some(db),
             Default::default(),
             None,
         );
@@ -28893,34 +28961,66 @@ mod mcp_progress_event_tests {
             let StreamingEvent::McpElicitation(card) = &event else {
                 panic!("not a card: {event:?}");
             };
-            assert_eq!(card.url, "http://127.0.0.1:8765/view/SECRET-ONE-TIME-TOKEN");
+            // Where the page is, never the URL with its one-time token.
+            assert_eq!(card.page.origin, "http://127.0.0.1:8765");
+            assert_eq!(card.page.host, "127.0.0.1");
+            assert_eq!(card.page.port, Some(8765));
+            assert!(card.page.more);
             assert_eq!(card.message, "Sign in to example.com for the assistant.");
             assert_eq!(card.server_name, "Browser");
             assert_eq!(card.tool_call_id, "call-sign-in");
             assert_eq!(card.message_id, message_id);
             assert!(card.inline_allowed);
-            assert!(sse_rx.try_recv().unwrap().is_ok());
-            assert!(streaming_event_to_sse(&event).is_ok());
+            // Neither the live stream, nor the replay of the history, nor
+            // anything written to the database carries the token.
+            let live = format!("{:?}", sse_rx.try_recv().unwrap().unwrap());
+            assert!(live.contains("mcp_elicitation"), "{live}");
+            assert!(!live.contains("SECRET-ONE-TIME-TOKEN"), "{live}");
+            let replayed = format!("{:?}", streaming_event_to_sse(&event).unwrap());
+            assert!(replayed.contains("mcp_elicitation"), "{replayed}");
+            assert!(!replayed.contains("SECRET-ONE-TIME-TOKEN"), "{replayed}");
+            for kept in task.get_event_history().await {
+                let kept = serde_json::to_string(&kept).unwrap();
+                assert!(!kept.contains("SECRET-ONE-TIME-TOKEN"), "{kept}");
+            }
+            let written = recording.statements.lock().unwrap().clone();
+            assert!(
+                written.iter().any(
+                    |statement| statement.contains("temp_chat_generation_events")
+                        && statement.contains("mcp_elicitation")
+                ),
+                "{written:?}"
+            );
+            assert!(
+                written
+                    .iter()
+                    .all(|statement| !statement.contains("SECRET-ONE-TIME-TOKEN")),
+                "{written:?}"
+            );
             let card_id = card.elicitation_id;
-            // Only its owner can answer it.
+            // Only its owner can answer it, and only their accept gets the URL.
             assert!(
                 elicitation_registry()
                     .answer(
                         card_id,
                         "user-b",
-                        Some(chat_id),
+                        chat_id,
                         crate::services::mcp_elicitation::ElicitationAnswer::Accept,
                     )
                     .is_err()
             );
-            elicitation_registry()
+            let answered = elicitation_registry()
                 .answer(
                     card_id,
                     "user-a",
-                    Some(chat_id),
+                    chat_id,
                     crate::services::mcp_elicitation::ElicitationAnswer::Accept,
                 )
                 .unwrap();
+            assert_eq!(
+                answered.url.as_deref(),
+                Some("http://127.0.0.1:8765/view/SECRET-ONE-TIME-TOKEN")
+            );
             future.await.unwrap()
         };
         // The tool's result, which the model reads, is the server's alone.

@@ -2683,6 +2683,40 @@ export type ElicitationOutcome =
   | "timed_out";
 
 /**
+ * What the card may show of the page before the person opens it: never the
+ * URL itself, whose path or query may hold a one-time token that lets
+ * whoever opens it first take over the page (a sign-in). The URL is handed
+ * to its owner only when they open it, by the answer endpoint.
+ */
+export type ElicitationPage = {
+  /**
+   * The host as the URL parser reads it: lowercase, punycode (`xn--`) for
+   * a non-ASCII name, IPv6 addresses in brackets.
+   */
+  host: string;
+  /**
+   * Whether the URL goes on past its origin (a path or a query), which the
+   * card shows only as an ellipsis.
+   */
+  more: boolean;
+  /**
+   * The page's origin, as the browser writes it.
+   */
+  origin: string;
+  /**
+   * The port, when not the scheme's default.
+   *
+   * @format int32
+   * @minimum 0
+   */
+  port?: number;
+  /**
+   * `http` or `https`.
+   */
+  scheme: string;
+};
+
+/**
  * Where a request stands, as the web app shows it.
  */
 export type ElicitationStatus =
@@ -3226,12 +3260,17 @@ export type McpElicitationAnswerRequest = {
 };
 
 export type McpElicitationAnswerResponse = {
-  status?: ElicitationStatus;
+  status: ElicitationStatus;
   /**
    * Whether the answer was taken: false when the request was answered or
    * ended already, and `status` says how.
    */
   taken: boolean;
+  /**
+   * The page to open, for a taken `accept` only. Open it at once and keep
+   * it nowhere: it may hold a one-time token.
+   */
+  url?: string;
 };
 
 export type McpElicitationStatusResponse = {
@@ -3608,9 +3647,10 @@ export type MessageSubmitStreamingResponseError = GenerationErrorType & {
  * Sent when an MCP server asks the person to open a page while one of its
  * tools runs (URL elicitation, MCP 2025-11-25). The web app shows it on a
  * card it draws itself, outside any frame; nothing opens until the person
- * clicks. The answer goes to `POST /me/mcp-elicitations/{elicitation_id}/answer`
- * and the request's state is read from `GET /me/mcp-elicitations/{elicitation_id}`.
- * The model never sees it.
+ * clicks. The event never carries the URL: the answer
+ * `POST /me/mcp-elicitations/{elicitation_id}/answer` with `accept` returns
+ * it to the request's owner. The request's state is read from
+ * `GET /me/mcp-elicitations/{elicitation_id}`. The model never sees it.
  */
 export type MessageSubmitStreamingResponseMcpElicitation = {
   /**
@@ -3640,6 +3680,7 @@ export type MessageSubmitStreamingResponseMcpElicitation = {
    * @format uuid
    */
   message_id: string;
+  page: ElicitationPage;
   server_id: string;
   /**
    * The server's name as the chat shows it.
@@ -3649,11 +3690,6 @@ export type MessageSubmitStreamingResponseMcpElicitation = {
    * The call that is waiting for the answer.
    */
   tool_call_id: string;
-  /**
-   * The page to open, an `http` or `https` URL. Show all of it before the
-   * person opens it.
-   */
-  url: string;
 };
 
 export type MessageSubmitStreamingResponseMessage =

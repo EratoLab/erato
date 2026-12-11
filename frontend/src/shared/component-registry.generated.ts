@@ -466,6 +466,10 @@ export { EratoEmailSuggestion } from "@/components/ui/Message/EratoEmailSuggesti
 export { ImageContentDisplay } from "@/components/ui/Message/ImageContentDisplay";
 export { ImageLightbox } from "@/components/ui/Message/ImageLightbox";
 export { LocalSearchCoverageNotice } from "@/components/ui/Message/LocalSearchCoverageNotice";
+export { ElicitationHost } from "@/components/ui/Message/McpElicitationCard";
+export { McpElicitationCard } from "@/components/ui/Message/McpElicitationCard";
+export { McpElicitationCards } from "@/components/ui/Message/McpElicitationCard";
+export { useFollowElicitation } from "@/components/ui/Message/McpElicitationCard";
 export { McpToolApprovalCard } from "@/components/ui/Message/McpToolApprovalCard";
 export type { McpToolApprovalRequestPart } from "@/components/ui/Message/McpToolApprovalCard";
 export { MermaidBlock } from "@/components/ui/Message/MermaidBlock";

@@ -13,16 +13,26 @@ export type ElicitationCardStatus = ElicitationStatus | "unavailable";
 
 /**
  * A page an MCP server asked the person to open (URL elicitation), as the
- * chat received it. Kept in memory only: the URL may carry a one-time token.
+ * chat received it: where the page is, never its URL. Kept in memory only.
  */
 export interface McpElicitationEntry {
   request: MessageSubmitStreamingResponseMcpElicitation;
   /** The chat the request was shown in; the answer names it. */
   chatId: string | null;
   status: ElicitationCardStatus;
+  /** An answer is on its way: no second one may start. */
+  answering?: boolean;
+  /** The last answer did not reach the request; the person may try again. */
+  retry?: boolean;
   /** Set only by the person's click, never otherwise. */
   opened?: ElicitationOpened;
-  /** Whether the page shows inside the chat, below the card. */
+  /**
+   * The page's URL, handed over by the answer to the person's "Open here",
+   * for the panel's frame. In memory only, never stored or logged: it may
+   * hold a one-time token.
+   */
+  pageUrl?: string;
+  /** Whether the page shows inside the chat. */
   panelOpen: boolean;
   /** When the request reached this tab, to time it out here too. */
   receivedAt: number;
@@ -94,6 +104,20 @@ export function updateMcpElicitation(
       },
     };
   });
+}
+
+/**
+ * Starts the person's one answer to a request, or refuses a second: only a
+ * pending request with no answer on its way and nothing opened may be
+ * answered. Synchronous, so two clicks in a row cannot both pass.
+ */
+export function startMcpElicitationAnswer(elicitationId: string): boolean {
+  const entry = useMcpElicitationStore.getState().entries[elicitationId];
+  if (entry?.status !== "pending" || entry.answering || entry.opened) {
+    return false;
+  }
+  updateMcpElicitation(elicitationId, { answering: true, retry: false });
+  return true;
 }
 
 /** The requests of one tool call, oldest first, as a stable key. */
