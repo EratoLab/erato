@@ -524,7 +524,15 @@ test.describe("A send that gets no answer goes again by itself", () => {
       await expectOneBubble(page, text);
       await expectSavedOnce(page, chatId, text);
 
-      await chatIsReadyToChat(page, { expectAssistantResponse: true });
+      // The chat shows the two answers the server holds, with no stand-in
+      // left over from the send that went again.
+      await expect(
+        page.locator(
+          '[data-testid="message-assistant"][data-message-id^="temp-"]',
+        ),
+      ).toHaveCount(0, { timeout: 15000 });
+      await expect(page.getByTestId("message-assistant")).toHaveCount(2);
+      await chatIsReadyToChat(page);
       await textbox(page).press("Enter");
       await expect(
         page.getByTestId("message-user").filter({ hasText: typed }),
