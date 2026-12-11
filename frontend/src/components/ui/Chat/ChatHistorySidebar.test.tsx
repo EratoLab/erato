@@ -2409,6 +2409,31 @@ describe("ChatHistorySidebar", () => {
       ).toBe(false);
     });
 
+    it("stands on the spot beside a slim rail too, the rail's own toggle unseen", async () => {
+      mockedCollapsedMode = "slim";
+      installHostShell(
+        { topBarButtons: 1 },
+        shellAnswers({ "topBarButtons.set": { set: true } }),
+      );
+      forgetSidebarWidth("wide");
+      render(await tree());
+      flushFrames();
+
+      expect(document.documentElement).toHaveAttribute("data-sidebar-corner");
+      expect(sidebarMode()).toBe("slim");
+      const toggle = cornerToggle();
+      expect(toggle).toHaveAccessibleName(/expand sidebar/i);
+      const slot = document.querySelector(
+        '[data-ui="sidebar-header"] [data-ui="sidebar-toggle"]',
+      )?.parentElement;
+      expect(slot).toHaveClass("invisible");
+
+      fireEvent.click(toggle!);
+      expect(sidebarMode()).toBe("expanded");
+      expect(cornerToggle()).toBe(toggle);
+      expect(toggle).toHaveAccessibleName("collapse sidebar");
+    });
+
     it("stays the page's own where the app does not draw the top buttons", async () => {
       installHostShell({ leftEdgeSwipe: 1 });
       forgetSidebarWidth("wide");

@@ -303,7 +303,13 @@ const ChatHistoryHeader = memo<{
     <SidebarBand edge="header">
       {/* In slim mode, show logo with hover toggle or just toggle button */}
       {isSlimMode && (
-        <div className="flex w-full items-center">
+        <div
+          className={clsx(
+            "flex w-full items-center",
+            // The corner's toggle stands over this one's place.
+            corner && "invisible",
+          )}
+        >
           {sidebarLogoPath ? (
             <SidebarLogo
               logoPath={sidebarLogoPath}
@@ -620,7 +626,6 @@ export const ChatHistorySidebar = memo<ChatHistorySidebarProps>(
     });
     const corner = useSidebarCorner({
       wide: !isNarrowScreen,
-      hidingMode: effectiveCollapsedMode === "hidden",
       toggles: Boolean(onToggleCollapse),
     });
 
