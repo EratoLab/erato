@@ -47,7 +47,7 @@ import {
   useChatDetail,
 } from "@/lib/generated/v1betaApi/v1betaApiComponents";
 import { claimLeftEdge, LEFT_EDGE_SWIPE_CAPABILITY } from "@/lib/hostLeftEdge";
-import { hostShellWithCapability } from "@/lib/hostShell";
+import { hostShellWithCapability, inHostShell } from "@/lib/hostShell";
 import { TOP_BAR_BUTTON_KIND } from "@/lib/shell/contract/topBarButtons";
 import { CHAT_LIST_ICONS } from "@/lib/shell/icons/chatListIcons";
 import { chatListSections } from "@/lib/shell/panel/chatListSections";
@@ -99,6 +99,7 @@ import {
   useSidebarDrawerSwipe,
   useSidebarEdgeOpen,
 } from "./useSidebarDrawerSwipe";
+import { useSidebarFollowsWidth } from "./useSidebarFollowsWidth";
 import { Button } from "../Controls/Button";
 import { UserProfileThemeDropdown } from "../Controls/UserProfileThemeDropdown";
 import { CopyErrorButton } from "../Feedback/CopyErrorButton";
@@ -602,6 +603,12 @@ export const ChatHistorySidebar = memo<ChatHistorySidebarProps>(
     // On a narrow screen the open sidebar pushes the page aside; after a
     // pick in it the person wants to see where they went.
     const isNarrowScreen = useIsNarrowScreen();
+    useSidebarFollowsWidth({
+      enabled: inHostShell(),
+      narrow: isNarrowScreen,
+      collapsed,
+      toggle: onToggleCollapse,
+    });
     const isDrawerOpen = useSidebarPushesPage(collapsed);
     const closeDrawerAfterPick = useCallback(() => {
       if (isDrawerOpen) {
@@ -1008,8 +1015,12 @@ export const ChatHistorySidebar = memo<ChatHistorySidebarProps>(
     const edgeOpensDrawer = drawerEdgeShell !== null;
     // On a wide screen the sidebar stands beside the page; in a host app a
     // drag from the left edge opens it there too, instead of going back.
+    // Only where it hides entirely: a slim sidebar keeps its rail at the
+    // edge, and the host's back swipe keeps the edge.
     const besideEdgeShell =
-      !isNarrowScreen && onToggleCollapse ? edgeShell : null;
+      !isNarrowScreen && onToggleCollapse && effectiveCollapsedMode === "hidden"
+        ? edgeShell
+        : null;
     const edgeOpensBeside = besideEdgeShell !== null;
     // One shell either way, so a fold between widths keeps the claim.
     const claimedEdgeShell = drawerEdgeShell ?? besideEdgeShell;

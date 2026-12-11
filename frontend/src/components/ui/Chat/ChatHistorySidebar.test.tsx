@@ -17,6 +17,7 @@ import { messages as enMessages } from "@/locales/en/messages.json";
 
 import { ChatHistorySidebar } from "./ChatHistorySidebar";
 import { useSidebarPage } from "./sidebarPage";
+import { forgetSidebarWidth } from "./useSidebarFollowsWidth";
 
 import type { ChatSession } from "@/types/chat";
 import type { I18n, Messages } from "@lingui/core";
@@ -224,6 +225,7 @@ describe("ChatHistorySidebar", () => {
     mockedAssistantHubEnabled = false;
     mockedScheduledEnabled = false;
     mockedNarrowScreen = false;
+    forgetSidebarWidth();
     mockedScheduledLists = {};
     mockUseChatDetail.mockReset();
     mockUseChatDetail.mockReturnValue({ data: undefined });
@@ -1646,6 +1648,8 @@ describe("ChatHistorySidebar", () => {
 
     beforeEach(() => {
       mockedNarrowScreen = true;
+      // An app that has been running narrow: a drawer a test opens stays.
+      forgetSidebarWidth("narrow");
       shellRequest.mockClear();
       window.ERATO_SHELL = {
         contract: 1,
@@ -2089,6 +2093,10 @@ describe("ChatHistorySidebar", () => {
       mockClaimLeftEdge.mockClear();
       await renderDrawer(false);
 
+      // A host app starting wide opens the sidebar, where there is room.
+      expect(sidebarMode()).toBe("expanded");
+      fireEvent.click(screen.getByRole("button", { name: "collapse sidebar" }));
+      expect(sidebarMode()).toBe("hidden");
       // The host's back swipe would take the edge otherwise.
       expect(mockClaimLeftEdge).toHaveBeenCalledWith(window.ERATO_SHELL);
       const edge = screen.getByTestId("sidebar-edge");
@@ -2105,6 +2113,18 @@ describe("ChatHistorySidebar", () => {
       expect(drawer().style.transform).toBe("");
       expect(sidebarMode()).toBe("expanded");
       expect(haptics()).toHaveLength(1);
+    });
+
+    it("leaves the edge to the host beside a slim sidebar", async () => {
+      mockedNarrowScreen = false;
+      mockedCollapsedMode = "slim";
+      mockClaimLeftEdge.mockClear();
+      await renderDrawer(true);
+      fireEvent.click(screen.getByRole("button", { name: "collapse sidebar" }));
+
+      expect(sidebarMode()).toBe("slim");
+      expect(mockClaimLeftEdge).not.toHaveBeenCalled();
+      expect(screen.queryByTestId("sidebar-edge")).not.toBeInTheDocument();
     });
 
     it("keeps the claim on the left edge when the width changes", async () => {
