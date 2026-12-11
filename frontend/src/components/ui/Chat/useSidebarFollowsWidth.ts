@@ -22,6 +22,10 @@ export function forgetSidebarWidth(width: Width | null = null) {
  * and a wide start leaves it open). In between, it stays as the person leaves
  * it, also when another page mounts the sidebar again. Applied before the
  * page is drawn, so neither width shows the other's state first.
+ *
+ * Returns the state to render: already the new width's while the change is
+ * on its way, so no render of the old state is committed at the new width,
+ * where a control that belongs to neither would go and come back.
  */
 export function useSidebarFollowsWidth({
   enabled,
@@ -33,12 +37,12 @@ export function useSidebarFollowsWidth({
   narrow: boolean;
   collapsed: boolean;
   toggle: (() => void) | undefined;
-}) {
+}): boolean {
+  const width: Width = narrow ? "narrow" : "wide";
   useLayoutEffect(() => {
     if (!enabled || !toggle) {
       return;
     }
-    const width: Width = narrow ? "narrow" : "wide";
     if (width === setFor) {
       return;
     }
@@ -46,5 +50,6 @@ export function useSidebarFollowsWidth({
     if (collapsed === (width === "wide")) {
       toggle();
     }
-  }, [enabled, narrow, collapsed, toggle]);
+  }, [enabled, width, collapsed, toggle]);
+  return enabled && toggle && width !== setFor ? width === "narrow" : collapsed;
 }

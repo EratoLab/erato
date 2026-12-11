@@ -24,6 +24,27 @@ describe("useSidebarFollowsWidth", () => {
     expect(toggle).toHaveBeenCalledTimes(1);
   });
 
+  it("renders the new width's state while the change is on its way", () => {
+    // The toggle here changes nothing, so the render the hook returned is
+    // the one before the change lands.
+    const { result, rerender } = mount(true, true);
+    expect(result.current).toBe(true);
+
+    rerender({ narrow: false, collapsed: true });
+    expect(result.current).toBe(false);
+    // Landed: the state as set again.
+    rerender({ narrow: false, collapsed: false });
+    expect(result.current).toBe(false);
+
+    rerender({ narrow: true, collapsed: false });
+    expect(result.current).toBe(true);
+  });
+
+  it("renders the state as set where it does not follow the width", () => {
+    const { result } = mount(false, true, false);
+    expect(result.current).toBe(true);
+  });
+
   it("opens it on unfolding and closes it on folding", () => {
     const { toggle, rerender } = mount(true, true);
     expect(toggle).not.toHaveBeenCalled();

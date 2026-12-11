@@ -2330,68 +2330,74 @@ body:has(.app-viewport) {
   }
 }
 
-/* In the app on a wide screen held in the hand (the unfolded iPhone Duo):
-   the sidebar's toggle stands on the corner spot the app gives it in the
-   left app of Split View, as Messages' button stands there: 38 px, 29 px from
-   the screen's top and left edges. Open or collapsed, so it stays where it
-   was when the sidebar opens with the width. Beside an inset (a phone turned,
-   its sensor housing at the side) it keeps 0.5rem from the inset instead.
-   The top bar's row, Share in it, is centred on the toggle's line. */
-@media (min-width: 640px) {
-  @media not all and (hover: hover) and (pointer: fine) {
-    :root[data-system-glass] {
-      --app-corner-control: 38px;
-      /* From the safe area's corner, where the page starts. */
-      --app-corner-left: max(0.5rem, 29px - var(--safe-area-left));
-      --app-corner-top: max(0.5rem, 29px - var(--safe-area-top));
-      --chat-top-bar-toggle-column: calc(
-        var(--app-corner-left) + var(--app-corner-control) + 0.5rem
-      );
-    }
+/* The app's corner spot for the sidebar's toggle (useSidebarCorner, which
+   sets the attribute: in an app that draws the top buttons, on a wide screen
+   held in the hand, the unfolded iPhone Duo). For the left app of Split View
+   the app stands the button 38 pt, 29 pt from the top and the left, as
+   Messages' button stands there; here the page's toggle stands on the same
+   spot, open or collapsed, so it stays still from the left half to full
+   screen. Beside an inset (a phone turned, its sensor housing at the side) it
+   keeps 0.5rem from the inset instead. The open sidebar's rail and the top
+   bar's row line up with it. */
+:root[data-sidebar-corner] {
+  --app-corner-control: 38px;
+  /* From the safe area's corner, where the page and the sidebar start. */
+  --app-corner-left: max(0.5rem, 29px - var(--safe-area-left));
+  --app-corner-top: max(0.5rem, 29px - var(--safe-area-top));
+  --chat-top-bar-toggle-column: calc(
+    var(--app-corner-left) + var(--app-corner-control) + 0.5rem
+  );
+}
 
-    /* Collapsed: the floating toggle, which the app draws as its glass
-       button on this box. */
-    :root[data-system-glass]
-      [data-ui="sidebar-toggle"][data-surface="floating"] {
-      left: var(--app-corner-left);
-      top: var(--app-corner-top);
-      width: var(--app-corner-control);
-      height: var(--app-corner-control);
-    }
+/* The one toggle, kept in both states; the app draws its glass button on
+   this box. */
+:root[data-sidebar-corner] [data-ui="sidebar-toggle"][data-surface="floating"] {
+  left: var(--app-corner-left, 0.5rem);
+  top: var(--app-corner-top, 0.5rem);
+  width: var(--app-corner-control, 38px);
+  height: var(--app-corner-control, 38px);
+}
 
-    /* Open: the header's toggle, on the same spot. The sidebar starts at the
-       safe area's corner too. */
-    :root[data-system-glass]
-      [data-ui="sidebar"]:not([data-sidebar-mode="slim"])
-      > [data-ui="sidebar-header"] {
-      align-items: flex-start;
-      padding-top: var(--app-corner-top);
-    }
+/* The open sidebar: its rail is centred under the toggle (the rail is half
+   the slim width, which corner mode never shows), and its header keeps the
+   toggle's place, where its own toggle stays unseen. Specific enough to win
+   over a theme's rule on the sidebar. */
+:root[data-sidebar-corner] [data-ui="sidebar"][data-sidebar-mode] {
+  --theme-layout-sidebar-slim-width: calc(
+    2 * var(--app-corner-left, 0.5rem) + var(--app-corner-control, 38px)
+  );
+}
 
-    :root[data-system-glass]
-      [data-ui="sidebar"]:not([data-sidebar-mode="slim"])
-      > [data-ui="sidebar-header"]
-      [data-ui="sidebar-toggle"] {
-      width: var(--app-corner-control);
-      height: var(--app-corner-control);
-      margin-left: calc(
-        var(--app-corner-left) - var(--theme-spacing-shell-compact-padding-x)
-      );
-    }
+:root[data-sidebar-corner]
+  [data-ui="sidebar"][data-sidebar-mode]
+  > [data-ui="sidebar-header"] {
+  align-items: flex-start;
+  padding-top: var(--app-corner-top, 0.5rem);
+}
 
-    /* The top bar's content box is the toggle's row: its items centre on
-       the toggle's line. */
-    :root[data-system-glass] [data-ui="chat-top-bar"] {
-      min-height: calc(var(--app-corner-top) + var(--app-corner-control));
-      padding-top: var(--app-corner-top);
-    }
+:root[data-sidebar-corner]
+  [data-ui="sidebar"][data-sidebar-mode]
+  > [data-ui="sidebar-header"]
+  [data-ui="sidebar-toggle"] {
+  width: var(--app-corner-control, 38px);
+  height: var(--app-corner-control, 38px);
+  margin-left: calc(
+    var(--app-corner-left, 0.5rem) -
+      var(--theme-spacing-shell-compact-padding-x)
+  );
+}
 
-    :root[data-system-glass]
-      [data-ui="chat-top-bar"]
-      > :has(> [data-ui="chat-share-button"]) {
-      padding-block: 0;
-    }
-  }
+/* The top bar's content box is the toggle's row: its items, Share among
+   them, centre on the toggle's line. */
+:root[data-sidebar-corner] [data-ui="chat-top-bar"] {
+  min-height: calc(var(--app-corner-top) + var(--app-corner-control));
+  padding-top: var(--app-corner-top);
+}
+
+:root[data-sidebar-corner]
+  [data-ui="chat-top-bar"]
+  > :has(> [data-ui="chat-share-button"]) {
+  padding-block: 0;
 }
 
 /* Sidebar chat rows. Same reasoning as .anchored-popover-skin: held inline,

@@ -138,6 +138,12 @@ export function useIsTouchPointer(): boolean {
   return useMediaQuery(TOUCH_POINTER);
 }
 
+/** A mouse or trackpad that hovers is the main pointer: the opposite of the
+ * `no-hover:` variant. */
+export function useHasHoveringPointer(): boolean {
+  return useMediaQuery(HOVERING_POINTER);
+}
+
 /** Below `sm` without a hovering pointer, as the `no-hover:` variant reads it. */
 export function useIsNarrowTouchScreen(): boolean {
   const isNarrow = useIsBelow("sm");

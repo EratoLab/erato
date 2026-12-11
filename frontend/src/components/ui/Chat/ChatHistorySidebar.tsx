@@ -95,6 +95,7 @@ import {
 import { SidebarToggle } from "./SidebarToggle";
 import { useSidebarPushesPage } from "./sidebarPage";
 import { useChatHistoryFilterMenu } from "./useChatHistoryFilterMenu";
+import { useSidebarCorner } from "./useSidebarCorner";
 import {
   useSidebarDrawerSwipe,
   useSidebarEdgeOpen,
@@ -126,29 +127,38 @@ const ASSISTANTS_SECTION_EXPANDED_STORAGE_KEY =
 const GENERATION_ANNOUNCE_DEBOUNCE_MS = 1000;
 
 /**
- * The expand control, wherever the sidebar is collapsed. It reads the
- * attention count itself so a count change repaints this button rather than
- * the whole sidebar, and says the number aloud because the badge that draws
- * it is aria-hidden.
+ * The expand control, wherever the sidebar is collapsed; on the app's corner
+ * spot it stays while the sidebar is open too, as its collapse control
+ * (`expanded`). It reads the attention count itself so a count change
+ * repaints this button rather than the whole sidebar, and says the number
+ * aloud because the badge that draws it is aria-hidden.
  */
 const SidebarExpandToggle = ({
   ref,
   surface,
+  expanded = false,
+  corner = false,
   onToggle,
   className,
   children,
 }: {
   ref?: Ref<HTMLButtonElement>;
   surface: SidebarToggleSurface;
+  expanded?: boolean;
+  /** On the app's corner spot (`useSidebarCorner`). */
+  corner?: boolean;
   onToggle?: () => void;
   className?: string;
   children?: ReactNode;
 }) => {
-  const attentionCount = useGenerationIndicatorCount();
+  const generationCount = useGenerationIndicatorCount();
+  // The open sidebar shows the chats themselves.
+  const attentionCount = expanded ? 0 : generationCount;
   const own = useRef<HTMLButtonElement | null>(null);
   const element = useMergedRef(own, ref);
-  const label =
-    attentionCount > 0
+  const label = expanded
+    ? t`collapse sidebar`
+    : attentionCount > 0
       ? t({
           id: "chat.history.generation.expandWithAttention",
           message: plural(attentionCount, {
@@ -158,7 +168,8 @@ const SidebarExpandToggle = ({
         })
       : t`expand sidebar`;
   // The floating one a host app may draw as its own glass button; this one
-  // then keeps its place unseen.
+  // then keeps its place unseen. On the corner spot it stays in reach of the
+  // keyboard, for the open sidebar has no other collapse control there.
   const appDraws = useTopBarButton(
     TOP_BAR_BUTTON_KIND.panel,
     own,
@@ -171,12 +182,15 @@ const SidebarExpandToggle = ({
     <SidebarToggle
       ref={element}
       surface={surface}
-      expanded={false}
+      expanded={expanded}
       onClick={onToggle}
       label={label}
       attentionCount={attentionCount}
       badgeTestId="sidebar-generation-badge"
-      className={clsx(className, appDraws && "invisible")}
+      className={clsx(
+        className,
+        appDraws && (corner ? "opacity-0" : "invisible"),
+      )}
     >
       {children}
     </SidebarToggle>
@@ -270,6 +284,8 @@ SidebarLogo.displayName = "SidebarLogo";
 const ChatHistoryHeader = memo<{
   collapseToggleRef?: Ref<HTMLButtonElement>;
   collapsed: boolean;
+  /** The corner spot's button stands over this one's place instead. */
+  corner: boolean;
   isSlimMode: boolean;
   onToggleCollapse?: () => void;
   showTitle?: boolean;
@@ -278,6 +294,7 @@ const ChatHistoryHeader = memo<{
   ({
     collapseToggleRef,
     collapsed,
+    corner,
     isSlimMode,
     onToggleCollapse,
     showTitle,
@@ -317,7 +334,7 @@ const ChatHistoryHeader = memo<{
             expanded
             onClick={onToggleCollapse}
             label={t`collapse sidebar`}
-            className="sidebar-icon-col-geometry"
+            className={clsx("sidebar-icon-col-geometry", corner && "invisible")}
             tabIndex={collapsed ? -1 : 0}
           />
           <div className="flex flex-1 items-center">
@@ -542,7 +559,7 @@ const ErrorDisplay = ({ error }: { error: Error }) => (
 export const ChatHistorySidebar = memo<ChatHistorySidebarProps>(
   ({
     className,
-    collapsed = false,
+    collapsed: collapsedAsSet = false,
     onNewChat,
     onToggleCollapse,
     showTitle = false,
@@ -590,6 +607,23 @@ export const ChatHistorySidebar = memo<ChatHistorySidebarProps>(
     // Get responsive collapsed mode (forces hidden on mobile even if config is slim)
     const effectiveCollapsedMode = useResponsiveCollapsedMode(collapsedMode);
 
+    // On a narrow screen the open sidebar pushes the page aside; after a
+    // pick in it the person wants to see where they went.
+    const isNarrowScreen = useIsNarrowScreen();
+    // Rendered as it is about to be for the width, so nothing of the other
+    // state shows at the new width for a frame.
+    const collapsed = useSidebarFollowsWidth({
+      enabled: inHostShell(),
+      narrow: isNarrowScreen,
+      collapsed: collapsedAsSet,
+      toggle: onToggleCollapse,
+    });
+    const corner = useSidebarCorner({
+      wide: !isNarrowScreen,
+      hidingMode: effectiveCollapsedMode === "hidden",
+      toggles: Boolean(onToggleCollapse),
+    });
+
     // Memoize slim/hidden mode calculations using effective mode
     const isSlimMode = useMemo(
       () => collapsed && effectiveCollapsedMode === "slim",
@@ -600,15 +634,6 @@ export const ChatHistorySidebar = memo<ChatHistorySidebarProps>(
       [collapsed, effectiveCollapsedMode],
     );
 
-    // On a narrow screen the open sidebar pushes the page aside; after a
-    // pick in it the person wants to see where they went.
-    const isNarrowScreen = useIsNarrowScreen();
-    useSidebarFollowsWidth({
-      enabled: inHostShell(),
-      narrow: isNarrowScreen,
-      collapsed,
-      toggle: onToggleCollapse,
-    });
     const isDrawerOpen = useSidebarPushesPage(collapsed);
     const closeDrawerAfterPick = useCallback(() => {
       if (isDrawerOpen) {
@@ -1106,10 +1131,16 @@ export const ChatHistorySidebar = memo<ChatHistorySidebarProps>(
           />
           {/* Placement stays here: the add-in's floating trigger disagrees
               about the z-index. */}
-          {isHiddenMode && (
+          {/* On the app's corner spot it stays while the sidebar is open,
+              as its collapse control: one button that never moves, which
+              the app draws as the same glass button in both states. One
+              expression, so the button is kept across widths and states. */}
+          {(isHiddenMode || corner) && (
             <SidebarExpandToggle
               ref={expandToggleRef}
               surface="floating"
+              expanded={!collapsed}
+              corner={corner}
               onToggle={nativePanel.drawn ? nativePanel.open : onToggleCollapse}
               className="absolute left-2 top-2 z-[43] touch-phone:left-[var(--phone-edge-inset)]"
             />
@@ -1177,6 +1208,7 @@ export const ChatHistorySidebar = memo<ChatHistorySidebarProps>(
             <ChatHistoryHeader
               collapseToggleRef={collapseToggleRef}
               collapsed={collapsed}
+              corner={corner}
               isSlimMode={isSlimMode}
               onToggleCollapse={onToggleCollapse}
               showTitle={showTitle}
