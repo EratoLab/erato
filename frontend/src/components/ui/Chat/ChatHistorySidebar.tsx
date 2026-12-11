@@ -53,6 +53,7 @@ import { CHAT_LIST_ICONS } from "@/lib/shell/icons/chatListIcons";
 import { chatListSections } from "@/lib/shell/panel/chatListSections";
 import { generationSummary, panelTexts } from "@/lib/shell/panel/panelTexts";
 import { useNativeChatListPanel } from "@/lib/shell/panel/useNativeChatListPanel";
+import { clearSpotlightActionsThen } from "@/lib/shell/spotlightActions/useSpotlightActions";
 import {
   NativeTopBarButtons,
   useTopBarButton,
@@ -883,18 +884,21 @@ export const ChatHistorySidebar = memo<ChatHistorySidebarProps>(
     const handleSignOut = useCallback(() => {
       if (!isBrowser) return;
 
-      try {
-        const signOutUrl = "/oauth2/sign_out"; // eslint-disable-line lingui/no-unlocalized-strings
-        discardComposeDraftsOnUnload();
-        window.location.href = signOutUrl;
+      // The app forgets the actions before the page leaves.
+      clearSpotlightActionsThen(() => {
+        try {
+          const signOutUrl = "/oauth2/sign_out"; // eslint-disable-line lingui/no-unlocalized-strings
+          discardComposeDraftsOnUnload();
+          window.location.href = signOutUrl;
 
-        setTimeout(() => {
-          const fullUrl = `${env().apiRootUrl}${signOutUrl}`;
-          window.location.href = fullUrl;
-        }, 1000);
-      } catch (error) {
-        logger.log("Failed to sign out:", error);
-      }
+          setTimeout(() => {
+            const fullUrl = `${env().apiRootUrl}${signOutUrl}`;
+            window.location.href = fullUrl;
+          }, 1000);
+        } catch (error) {
+          logger.log("Failed to sign out:", error);
+        }
+      });
     }, [isBrowser]);
 
     const handleSearchClick = useCallback(() => {

@@ -172,6 +172,7 @@ import { useComposerSlot } from "@/lib/shell/composer/useComposerSlot";
 import { COMPOSER_ICONS } from "@/lib/shell/icons/composerIcons";
 import { compactChatLabel } from "@/lib/shell/menus/addMenuTexts";
 import { usePageCovered } from "@/lib/shell/piece/usePageCovered";
+import { useComposerStart } from "@/lib/shell/spotlightActions/composerStart";
 import { useVoiceActivity } from "@/lib/shell/voiceActivity/useVoiceActivity";
 import { playHaptic } from "@/lib/shellHaptics";
 import {
@@ -3443,6 +3444,17 @@ export const ChatInput = ({
     startConversationalAudioMode,
     startTranscriptAudioMode,
   ]);
+
+  // A start chosen in the phone's search opened a new chat: its composer
+  // starts it once it could start it by hand.
+  useComposerStart({
+    chatId,
+    ready: isSelectionReady && !isAudioModeButtonDisabled,
+    microphoneOff: microphonePhase === "off",
+    startConversation: startConversationalAudioMode,
+    startDictation: toggleDictationByHand,
+    startTranscript: startTranscriptAudioMode,
+  });
 
   const stopAudioRecordingByHand = useCallback(() => {
     playHaptic("light");
