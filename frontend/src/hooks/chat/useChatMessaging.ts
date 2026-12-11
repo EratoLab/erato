@@ -2528,6 +2528,7 @@ export function useChatMessaging(
         assistantId,
         selectedFacetIds,
         hostMade?.actionFacet ? null : actionFacet,
+        hostMade?.choiceKey ?? null,
       ]);
       const reusesClientMessageId = unsent?.fingerprint === sendFingerprint;
       const clientMessageId = reusesClientMessageId

@@ -31,6 +31,7 @@ import type {
   ComposerContextItem,
   ComposerMode,
   FileAttachmentGroup,
+  SendHostMadeParts,
 } from "@erato/frontend/library";
 import type { ComponentProps } from "react";
 
@@ -805,6 +806,7 @@ describe("AddinChatInput", () => {
       expect(onSendMessage.mock.calls[0]?.[12]).toEqual({
         fileIds: ["u1"],
         actionFacet: true,
+        choiceKey: expect.any(String),
       });
     });
 
@@ -818,6 +820,7 @@ describe("AddinChatInput", () => {
       expect(onSendMessage.mock.calls[0]?.[12]).toEqual({
         fileIds: [],
         actionFacet: true,
+        choiceKey: expect.any(String),
       });
     });
 
@@ -1918,6 +1921,35 @@ describe("AddinChatInput", () => {
 
       await waitFor(() => expect(onSendMessage).toHaveBeenCalledTimes(1));
       expect(uploadedNames()).toEqual(["b.pdf"]);
+    });
+
+    it("tells another ticked attachment by its own id, not by the upload's", async () => {
+      setSource({ itemAttachments: [attachment("a"), attachment("b")] });
+      h.fetchUploadFile
+        .mockResolvedValueOnce({ files: [{ id: "upload-1" }] })
+        .mockResolvedValueOnce({ files: [{ id: "upload-2" }] })
+        .mockResolvedValueOnce({ files: [{ id: "upload-3" }] });
+      const { onSendMessage } = renderInput({ freshChat: true });
+      const choiceKeyOf = (call: number) =>
+        (onSendMessage.mock.calls[call]?.[12] as SendHostMadeParts | undefined)
+          ?.choiceKey;
+
+      press("outlook-attachment:b", "Don't include b.pdf");
+      send();
+      await waitFor(() => expect(onSendMessage).toHaveBeenCalledTimes(1));
+      // The same tick again, under a new upload id: the same choice.
+      send();
+      await waitFor(() => expect(onSendMessage).toHaveBeenCalledTimes(2));
+      expect(choiceKeyOf(1)).toBe(choiceKeyOf(0));
+      expect(choiceKeyOf(0)).not.toContain("upload-1");
+
+      press("outlook-attachment:a", "Don't include a.pdf");
+      press("outlook-attachment:b", "Include b.pdf");
+      send();
+      await waitFor(() => expect(onSendMessage).toHaveBeenCalledTimes(3));
+      expect(uploadedNames()).toEqual(["a.pdf", "a.pdf", "b.pdf"]);
+      expect(choiceKeyOf(2)).toEqual(expect.any(String));
+      expect(choiceKeyOf(2)).not.toBe(choiceKeyOf(0));
     });
 
     it("groups three, counts the ticks, and keeps them through (x) and (+)", async () => {

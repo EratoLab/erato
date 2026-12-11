@@ -26,4 +26,10 @@ export interface SendHostMadeParts {
   fileIds?: string[];
   /** The action facet is the host's own, built again for each send. */
   actionFacet?: boolean;
+  /**
+   * The person's choices on the host's side, e.g. which mail and attachments
+   * go along, told by the host's own stable ids: another choice is another
+   * message, even where the host-made files look alike.
+   */
+  choiceKey?: string;
 }

@@ -6842,6 +6842,7 @@ describe("useChatMessaging", () => {
         ownFileIds: string[],
         attempt: number,
         hostMade: boolean,
+        choiceKey?: string,
       ) => {
         const threadUpload = `thread-upload-${attempt}`;
         await act(async () => {
@@ -6862,17 +6863,24 @@ describe("useChatMessaging", () => {
             undefined,
             undefined,
             hostMade
-              ? { fileIds: [threadUpload], actionFacet: true }
+              ? { fileIds: [threadUpload], actionFacet: true, choiceKey }
               : undefined,
           );
         });
       };
       const sendTwice = async (
-        second: { text?: string; ownFileIds?: string[] },
+        second: { text?: string; ownFileIds?: string[]; choiceKey?: string },
         hostMade = true,
       ) => {
         const { result } = setupChatMessagingTest(null);
-        await sendFromHost(result, "Find us a slot", ["own-file"], 1, hostMade);
+        await sendFromHost(
+          result,
+          "Find us a slot",
+          ["own-file"],
+          1,
+          hostMade,
+          "thread with a.pdf",
+        );
         const firstId = sentId();
         await act(async () => {
           submitOptions().onError(lostOnTheWay());
@@ -6883,6 +6891,7 @@ describe("useChatMessaging", () => {
           second.ownFileIds ?? ["own-file"],
           2,
           hostMade,
+          second.choiceKey ?? "thread with a.pdf",
         );
         return { firstId, secondId: sentId() };
       };
@@ -6891,6 +6900,21 @@ describe("useChatMessaging", () => {
         const { firstId, secondId } = await sendTwice({});
         expect(firstId).toMatch(UUID);
         expect(secondId).toBe(firstId);
+      });
+
+      it("keeps its id when the host's choices are the same and its upload is new", async () => {
+        const { firstId, secondId } = await sendTwice({
+          choiceKey: "thread with a.pdf",
+        });
+        expect(secondId).toBe(firstId);
+      });
+
+      it("gets a new id when the same text goes with other host choices", async () => {
+        const { firstId, secondId } = await sendTwice({
+          choiceKey: "thread with b.pdf",
+        });
+        expect(secondId).toMatch(UUID);
+        expect(secondId).not.toBe(firstId);
       });
 
       it("gets a new id when its text changed", async () => {

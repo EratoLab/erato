@@ -102,7 +102,10 @@ import {
   isStickySchedulingOn,
   toLocalOffsetIso,
 } from "../utils/outlookScheduleTool";
-import { planOutlookFiles } from "../utils/outlookSendFiles";
+import {
+  outlookSendChoiceKey,
+  planOutlookFiles,
+} from "../utils/outlookSendFiles";
 import { restoreComposerDraft } from "../utils/restoreComposerDraft";
 import { EmailTrimError } from "../utils/trimRawEmlBytes";
 import {
@@ -1274,10 +1277,13 @@ export const AddinChatInput = forwardRef<
 
       // Outlook builds the action facet and uploads the mail again for each
       // send, under a fresh time stamp and new file ids; only the rest tells
-      // a returned message sent again from a new one.
+      // a returned message sent again from a new one. Which mail goes along
+      // is told by Outlook's own ids instead.
+      const choiceKey = outlookSendChoiceKey(plan, stagedEmails);
       const hostMade = (fileIds: string[] = []): SendHostMadeParts => ({
         fileIds,
         actionFacet: true,
+        choiceKey,
       });
 
       if (!plan.uploads) {
@@ -1472,6 +1478,7 @@ export const AddinChatInput = forwardRef<
       restoreDraft,
       scheduleFacetAvailable,
       stagedDrops,
+      stagedEmails,
       threadConversationId,
       threadFile,
     ],
