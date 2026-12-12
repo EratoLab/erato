@@ -1941,7 +1941,7 @@ pub mod axum {
             );
             drop(reloadable);
             // The web app only: the add-in panes keep their host's look and
-            // look in their own platform folder first, and the desktop app's
+            // search their own platform folder first, and the desktop app's
             // windows load a package.
             if frontend.mount_path == MAIN_FRONTEND_MOUNT_PATH {
                 let registry = frontend_registry.clone();
@@ -3703,7 +3703,8 @@ mod tests {
     const FINGERPRINTED_SCRIPT: &str = "public/common/assets/app-Cf4s1aiG.js";
     const ACME_THEME_URL: &str = "/public/common/custom-theme/acme/theme.json";
     const GENERIC_THEME_URL: &str = "/public/common/custom-theme/theme.json";
-    const GENERIC_THEME: &str = r#"{"name":"Generic"}"#;
+    const GENERIC_THEME: &str =
+        r##"{"name":"Generic","theme":{"dark":{"colors":{"shell":{"page":"#000"}}}}}"##;
 
     impl FileServingFixture {
         fn new() -> Self {
@@ -4355,6 +4356,10 @@ mod tests {
                 "path": GENERIC_THEME_URL,
                 "json": GENERIC_THEME,
             }))
+        );
+        assert_eq!(
+            injected(&page, "THEME_START_COLORS"),
+            Some(serde_json::json!({ "dark": "#000" }))
         );
         let (response, served) = fixture.get(GENERIC_THEME_URL, &[]).await;
         assert_eq!(response.status(), 200);
