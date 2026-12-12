@@ -1214,7 +1214,6 @@ export const ChatInput = ({
       refetch: refetchFacets,
     },
   } = useSendEssentials({ isSelectionReady, isModelsLoaded, availableModels });
-  // A send needs the tools.
   useStartHold("facets", isFacetsLoading);
   const { fetcherOptions: fileFetchOptions } = useV1betaApiContext();
   const fileFetchOptionsRef = useRef(fileFetchOptions);

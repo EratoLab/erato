@@ -2,7 +2,7 @@ import { skipToken } from "@tanstack/react-query";
 import { renderHook } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-import { expectStartReport } from "@/lib/startPhase";
+import { expectStartReport, markStartOver } from "@/lib/startPhase";
 import { queryClientWrapper } from "@/test/queryClientWrapper";
 
 import { useMentionableAssistants } from "../useMentionableAssistants";
@@ -134,6 +134,7 @@ describe("useMentionableAssistants", () => {
     { enabled: false, delegationEnabled: true },
     { enabled: true, delegationEnabled: false },
   ])("skips every query when delegation is unavailable: %o", (features) => {
+    markStartOver();
     mocks.features.mockReturnValue(features);
     const { result } = renderHook(() => useMentionableAssistants(), {
       wrapper: queryClientWrapper(),
