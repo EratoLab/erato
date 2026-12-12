@@ -5,6 +5,7 @@ import {
   chatIdFromUrl,
   chatIsReadyToChat,
   ensureOpenSidebar,
+  selectModel,
   sendFirstMessage,
   setupStreamingRequestAbortHook,
 } from "./shared";
@@ -33,20 +34,10 @@ const textbox = (page: Page) =>
 const marker = (label: string) =>
   `${label}-${Math.random().toString(16).slice(2, 10)}`;
 
-const selectMockModel = async (page: Page) => {
-  const modelSelectorButton = page.locator(
-    'button[aria-controls="model-selector-dropdown"]',
-  );
-  await expect(modelSelectorButton).toBeVisible();
-  await modelSelectorButton.click();
-  await page.getByRole("menuitem", { name: "Mock-LLM", exact: true }).click();
-  await expect(modelSelectorButton).toContainText("Mock-LLM");
-};
-
 const openNewChat = async (page: Page) => {
   await page.goto("/");
   await chatIsReadyToChat(page);
-  await selectMockModel(page);
+  await selectModel(page, "Mock-LLM");
 };
 
 type SubmitSeen = { clientMessageId?: string; resend?: string };
@@ -72,7 +63,6 @@ type ServerMessage = {
   previous_message_id?: string;
   role: string;
   is_message_in_active_thread: boolean;
-  client_message_id?: string;
   content: { content_type: string; text?: string }[];
 };
 
@@ -136,8 +126,7 @@ const expectSavedOnce = async (page: Page, chatId: string, text: string) => {
       timeout: 15000,
     })
     .toBe(1);
-  const { users, assistants } = await savedTurn(page, chatId, text);
-  expect(users[0].client_message_id, "saved with its client id").toBeTruthy();
+  const { assistants } = await savedTurn(page, chatId, text);
   expect(assistants, "exactly one answer").toHaveLength(1);
   expect(await chatsHolding(page, text), "no other chat holds it").toEqual([
     chatId,
@@ -269,7 +258,6 @@ test.describe("A send that gets no answer goes again by itself", () => {
       expect(chatId).toBe(announcedChatId);
       await expectSavedOnce(page, chatId, text);
 
-      // A reload shows the same single turn.
       await page.reload();
       await chatIsReadyToChat(page, { expectAssistantResponse: true });
       await expectOneBubble(page, text);
@@ -692,7 +680,7 @@ test.describe("A send that gets no answer goes again by itself", () => {
       // A new chat whose first send waits for the network.
       await page.goto("/");
       await chatIsReadyToChat(page);
-      await selectMockModel(page);
+      await selectModel(page, "Mock-LLM");
       const text = `fast ${marker("moved-on")}`;
       const view = await watchView(page);
       await context.setOffline(true);

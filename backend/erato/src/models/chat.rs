@@ -2834,17 +2834,26 @@ pub async fn delete_unstarted_delegated_chat(
     }
 
     let txn = conn.begin().await?;
-    crate::db::entity::chat_file_uploads::Entity::delete_many()
-        .filter(crate::db::entity::chat_file_uploads::Column::ChatId.eq(*chat_id))
-        .exec(&txn)
-        .await?;
     messages::Entity::delete_many()
         .filter(messages::Column::ChatId.eq(*chat_id))
         .exec(&txn)
         .await?;
-    Chats::delete_by_id(*chat_id).exec(&txn).await?;
+    delete_chat_rows(&txn, chat_id).await?;
     txn.commit().await?;
 
+    Ok(())
+}
+
+/// Delete a chat that holds no message, and the file links made for it.
+async fn delete_chat_rows(
+    txn: &sea_orm::DatabaseTransaction,
+    chat_id: &Uuid,
+) -> Result<(), Report> {
+    crate::db::entity::chat_file_uploads::Entity::delete_many()
+        .filter(crate::db::entity::chat_file_uploads::Column::ChatId.eq(*chat_id))
+        .exec(txn)
+        .await?;
+    Chats::delete_by_id(*chat_id).exec(txn).await?;
     Ok(())
 }
 
@@ -2876,11 +2885,7 @@ pub async fn delete_chat_if_empty(
     if holds_messages {
         return Ok(false);
     }
-    crate::db::entity::chat_file_uploads::Entity::delete_many()
-        .filter(crate::db::entity::chat_file_uploads::Column::ChatId.eq(*chat_id))
-        .exec(&txn)
-        .await?;
-    Chats::delete_by_id(*chat_id).exec(&txn).await?;
+    delete_chat_rows(&txn, chat_id).await?;
     txn.commit().await?;
     Ok(true)
 }

@@ -4040,14 +4040,7 @@
             "description": "When an internal server error occurs"
           },
           "503": {
-            "description": "When the personal generation budget cannot be verified (plain text), or the answer to a repeated submit's message cannot be looked up (JSON, code = generation_lookup_unavailable)",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/GenerationLookupError"
-                }
-              }
-            }
+            "description": "When the personal generation budget cannot be verified, or the answer to a repeated submit's message cannot be looked up"
           }
         },
         "security": [
@@ -8612,11 +8605,6 @@
             "type": "string",
             "description": "The chat provider used to generate this message, if available."
           },
-          "client_message_id": {
-            "type": "string",
-            "format": "uuid",
-            "description": "The id the client gave this message when it submitted it\n(`client_message_id` of the submit request), if it gave one. A client\nthat re-sends a submit uses it to recognise the message it sent."
-          },
           "content": {
             "type": "array",
             "items": {
@@ -11813,23 +11801,6 @@
           "user",
           "task_result"
         ]
-      },
-      "GenerationLookupError": {
-        "type": "object",
-        "description": "Body of the `503` a repeated submit answers when it cannot tell whether\nthe answer to its message is still running. The message is saved; the\nclient may send the request again.",
-        "required": [
-          "code",
-          "message"
-        ],
-        "properties": {
-          "code": {
-            "type": "string",
-            "description": "Always `generation_lookup_unavailable`."
-          },
-          "message": {
-            "type": "string"
-          }
-        }
       },
       "GenerationRunningError": {
         "type": "object",

@@ -8,7 +8,7 @@ use crate::metrics::{
 };
 use crate::models::chat::{
     ChatCreatedVia, ChatCreationStatus, get_chat_by_message_id, get_or_create_chat,
-    get_or_create_chat_by_previous_message_id,
+    get_or_create_chat_by_previous_message_id, get_readable_chat,
 };
 use crate::models::message::{
     ApprovalItem, BudgetEnforcement, BudgetTokenUsage, BudgetUsage, ContentPart, ContentPartImage,
@@ -3172,20 +3172,6 @@ pub struct GenerationRunningError {
     pub started_at: Option<String>,
 }
 
-/// `code` of [`GenerationLookupError`].
-pub(crate) const GENERATION_LOOKUP_UNAVAILABLE: &str = "generation_lookup_unavailable";
-
-/// Body of the `503` a repeated submit answers when it cannot tell whether
-/// the answer to its message is still running. The message is saved; the
-/// client may send the request again.
-#[derive(Debug, Serialize, ToSchema)]
-#[serde(rename_all = "snake_case")]
-pub struct GenerationLookupError {
-    /// Always `generation_lookup_unavailable`.
-    pub code: String,
-    pub message: String,
-}
-
 /// What a client asks `/react` to answer.
 #[derive(Debug, Deserialize, ToSchema)]
 #[serde(rename_all = "snake_case")]
@@ -3355,9 +3341,6 @@ pub enum StreamRouteError {
     /// `continuestream` only: a decision by voice whose receipt does not let
     /// it through.
     VoiceReceiptRefused(Box<VoiceReceiptRefusedError>),
-    /// `submitstream` only: a repeated submit cannot tell whether the answer
-    /// to its message is still running.
-    GenerationLookup(Box<GenerationLookupError>),
 }
 
 impl From<(axum::http::StatusCode, String)> for StreamRouteError {
@@ -3409,11 +3392,6 @@ impl axum::response::IntoResponse for StreamRouteError {
             }
             StreamRouteError::VoiceReceiptRefused(body) => {
                 (axum::http::StatusCode::CONFLICT, Json(*body)).into_response()
-            }
-            // JSON, so a client never takes it for a gateway's error page and
-            // tries the request again as if it never arrived.
-            StreamRouteError::GenerationLookup(body) => {
-                (axum::http::StatusCode::SERVICE_UNAVAILABLE, Json(*body)).into_response()
             }
         }
     }
@@ -3801,73 +3779,11 @@ impl From<MessageSubmitStreamingResponseError> for EditMessageStreamingResponseM
     }
 }
 
-#[allow(clippy::too_many_arguments)]
-async fn bg_stream_save_user_message(
-    task: &Arc<StreamingTask>,
-    app_state: &AppState,
-    policy: &PolicyEngine,
-    me_user: &MeProfile,
-    chat: &chats::Model,
-    previous_message_id: Option<&Uuid>,
-    user_message: &str,
-    input_files_ids: &[Uuid],
-    input_parameters: Option<crate::models::message::InputParameters>,
-) -> Result<messages::Model, Report> {
-    bg_stream_save_user_row(
-        task,
-        app_state,
-        policy,
-        me_user,
-        chat,
-        previous_message_id,
-        user_text_parts(user_message),
-        input_files_ids,
-        input_parameters,
-    )
-    .await
-}
-
 /// The content of a user row the user typed.
 fn user_text_parts(user_message: &str) -> Vec<JsonValue> {
     vec![json!({
         "content_type": "text",
         "text": user_message.to_owned()})]
-}
-
-/// Persist one user-role row and announce it on the chat's stream.
-///
-/// Split out of [`bg_stream_save_user_message`] because a delivered task result
-/// is a user row whose content is not text: it takes the same lineage,
-/// authorization and `UserMessageSaved` event, and only the parts differ.
-#[allow(clippy::too_many_arguments)]
-pub(crate) async fn bg_stream_save_user_row(
-    task: &Arc<StreamingTask>,
-    app_state: &AppState,
-    policy: &PolicyEngine,
-    me_user: &MeProfile,
-    chat: &chats::Model,
-    previous_message_id: Option<&Uuid>,
-    content_parts: Vec<JsonValue>,
-    input_files_ids: &[Uuid],
-    input_parameters: Option<crate::models::message::InputParameters>,
-) -> Result<messages::Model, Report> {
-    let saved_user_message = save_user_row(
-        app_state,
-        policy,
-        me_user,
-        chat,
-        previous_message_id,
-        content_parts,
-        input_files_ids,
-        input_parameters,
-        None,
-    )
-    .await
-    .wrap_err("Failed to submit user message")?;
-
-    bg_stream_announce_user_row(task, app_state, &saved_user_message).await?;
-
-    Ok(saved_user_message)
 }
 
 /// Persist one user-role row, carrying the id the client gave it if any.
@@ -18963,11 +18879,7 @@ async fn find_repeated_submit(
         else {
             return Ok(None);
         };
-        let owned = chats::Entity::find_by_id(message.chat_id)
-            .one(&app_state.db)
-            .await?
-            .is_some_and(|chat| chat.owner_user_id == me_user.id);
-        Ok::<_, Report>(Some((message, owned)))
+        Ok::<_, Report>(Some(message))
     };
     let found = lookup.await.map_err(|error| {
         tracing::warn!(%error, %client_message_id, "Failed to look up a re-sent message");
@@ -18976,13 +18888,17 @@ async fn find_repeated_submit(
             "Failed to look up the message".to_string(),
         )
     })?;
-    let Some((message, owned)) = found else {
+    let Some(message) = found else {
         return Ok(None);
     };
-    let readable = owned
-        && get_message_by_id(&app_state.db, policy, &me_user.to_subject(), &message.id)
-            .await
-            .is_ok();
+    let readable = get_readable_chat(
+        &app_state.db,
+        policy,
+        &me_user.to_subject(),
+        &message.chat_id,
+    )
+    .await
+    .is_ok_and(|chat| chat.owner_user_id == me_user.id);
     if !readable {
         return Err((
             axum::http::StatusCode::NOT_FOUND,
@@ -19140,10 +19056,10 @@ async fn repeated_submit_events(
         .await
         .map_err(|error| {
             tracing::warn!(%error, "Could not look up the answer to a re-sent message");
-            StreamRouteError::GenerationLookup(Box::new(GenerationLookupError {
-                code: GENERATION_LOOKUP_UNAVAILABLE.to_string(),
-                message: "Could not look up the running generation".to_string(),
-            }))
+            (
+                axum::http::StatusCode::SERVICE_UNAVAILABLE,
+                "Could not look up the running generation".to_string(),
+            )
         })?;
     let Some(generation) = generation else {
         // Follows no generation, so its guard has none to bind executors to.
@@ -19366,20 +19282,6 @@ mod repeated_submit_tests {
             Some(id)
         );
     }
-
-    #[test]
-    fn the_read_model_carries_the_client_message_id_only_when_given() {
-        let id = Uuid::new_v4();
-        let with = serde_json::to_value(
-            ChatMessage::from_model(user_row(Uuid::new_v4(), Some(id))).unwrap(),
-        )
-        .unwrap();
-        assert_eq!(with["client_message_id"], json!(id));
-        let without =
-            serde_json::to_value(ChatMessage::from_model(user_row(Uuid::new_v4(), None)).unwrap())
-                .unwrap();
-        assert!(without.get("client_message_id").is_none());
-    }
 }
 
 /// Serve a submit whose save lost to another request with the same
@@ -19450,7 +19352,6 @@ fn thread_leaves_unanswered(tip: &messages::Model, message: &messages::Model) ->
     if tip.id == message.id {
         return true;
     }
-    // A stopped answer to it.
     tip.previous_message_id == Some(message.id)
         && tip.raw_message.get("role").and_then(JsonValue::as_str) == Some("assistant")
         && tip
@@ -19495,6 +19396,32 @@ async fn repeat_lacks_answer(app_state: &AppState, message: &messages::Model) ->
     })
 }
 
+/// A submit's mentioned assistants, checked against the chat it writes to.
+async fn submit_delegation_targets(
+    app_state: &AppState,
+    policy: &PolicyEngine,
+    me_user: &MeProfile,
+    request: &MessageSubmitRequest,
+    chat: &chats::Model,
+) -> Result<Vec<crate::services::delegation::DelegationTarget>, StreamRouteError> {
+    let chat_is_delegated = crate::models::chat::chat_is_delegated_run(chat);
+    crate::services::delegation::resolve_discovery(
+        &app_state.config.delegation,
+        chat_is_delegated,
+        request.allow_assistant_discovery,
+        false,
+    )?;
+    Ok(crate::services::delegation::validate_mentioned_assistants(
+        app_state,
+        policy,
+        &me_user.to_subject(),
+        request.mentioned_assistant_ids.as_deref(),
+        chat.assistant_id,
+        chat_is_delegated,
+    )
+    .await?)
+}
+
 /// Start the answer to a repeated submit's message that was left without
 /// one. The checks that guard a new turn apply; the stream opens as the
 /// repeated submit's did, then carries the answer.
@@ -19524,22 +19451,8 @@ async fn start_answer_to_repeat(
         ))?;
     reject_if_archived(&chat)?;
     let chat = accept_user_write_into_delegated_run(app_state, &chat).await?;
-    let chat_is_delegated = crate::models::chat::chat_is_delegated_run(&chat);
-    crate::services::delegation::resolve_discovery(
-        &app_state.config.delegation,
-        chat_is_delegated,
-        request.allow_assistant_discovery,
-        false,
-    )?;
-    let delegation_targets = crate::services::delegation::validate_mentioned_assistants(
-        app_state,
-        policy,
-        &me_user.to_subject(),
-        request.mentioned_assistant_ids.as_deref(),
-        chat.assistant_id,
-        chat_is_delegated,
-    )
-    .await?;
+    let delegation_targets =
+        submit_delegation_targets(app_state, policy, me_user, request, &chat).await?;
 
     let chat_id = chat.id;
     let (broadcast_rx, task) =
@@ -19796,27 +19709,12 @@ pub(crate) async fn start_or_repeat_message_submit(
     }
 
     let chat_id = chat.id;
-    let chat_assistant_id = chat.assistant_id;
-    let chat_is_delegated = crate::models::chat::chat_is_delegated_run(&chat);
-    let reasoning_efforts = chat.reasoning_efforts;
 
     // Validate assistant mentions before spawning (returns HTTP 400 on failure).
     // The validated targets feed the delegation tool offer.
-    crate::services::delegation::resolve_discovery(
-        &app_state.config.delegation,
-        chat_is_delegated,
-        request.allow_assistant_discovery,
-        false,
-    )?;
-    let delegation_targets = crate::services::delegation::validate_mentioned_assistants(
-        app_state,
-        policy,
-        &me_user.to_subject(),
-        request.mentioned_assistant_ids.as_deref(),
-        chat_assistant_id,
-        chat_is_delegated,
-    )
-    .await?;
+    let delegation_targets =
+        submit_delegation_targets(app_state, policy, me_user, &request, &chat).await?;
+    let reasoning_efforts = chat.reasoning_efforts;
 
     // Take the chat's generation lease. message_id is set later.
     let (broadcast_rx, task) =
@@ -19924,7 +19822,7 @@ fn is_resend(headers: &HeaderMap) -> bool {
         (status = NOT_FOUND, description = "When the chat does not exist or is not accessible"),
         (status = CONFLICT, body = GenerationRunningError, description = "When the chat is archived, or is a delegated run that is still in progress (plain text), or the chat's generation lease is already held and delegation.tasks.enabled is on (JSON, code = generation_running)"),
         (status = FORBIDDEN, body = BudgetLimitError, description = "When the personal generation budget has been reached"),
-        (status = SERVICE_UNAVAILABLE, body = GenerationLookupError, description = "When the personal generation budget cannot be verified (plain text), or the answer to a repeated submit's message cannot be looked up (JSON, code = generation_lookup_unavailable)"),
+        (status = SERVICE_UNAVAILABLE, description = "When the personal generation budget cannot be verified, or the answer to a repeated submit's message cannot be looked up"),
         (status = UNAUTHORIZED, description = "When no valid JWT token is provided"),
         (status = INTERNAL_SERVER_ERROR, description = "When an internal server error occurs")
     ),
@@ -21120,16 +21018,12 @@ pub(crate) enum SavedSubmit {
     /// The message is saved and announced; the answer to it is next.
     Saved(Box<(chats::Model, messages::Model)>),
     /// Another request with the same `client_message_id` saved the message
-    /// first. Nothing was written or announced.
+    /// first; nothing was written.
     AlreadySaved(Uuid),
 }
 
 /// Emit `ChatCreated` if this request created the chat, load the chat, and
 /// persist + announce the user's message.
-///
-/// A request with a `client_message_id` announces the chat only once the
-/// message is saved, so a request that loses the race to save it has
-/// announced nothing.
 ///
 /// Split from [`run_generation_after_user_message`] because a delivered task
 /// result enters the generation half with a user row this function did not
@@ -21245,54 +21139,37 @@ pub(crate) async fn save_user_message_for_submit(
         other => other,
     };
 
-    let saved_user_message = match request.client_message_id {
-        None => bg_stream_save_user_message(
-            task,
-            app_state,
-            policy,
-            me_user,
-            &chat,
-            effective_previous_message_id.as_ref(),
-            &request.user_message,
-            &request.input_files_ids,
-            user_input_parameters,
-        )
-        .await
-        .wrap_err("Failed to save user message")?,
-        Some(client_message_id) => {
-            let saved = save_user_row(
-                app_state,
-                policy,
-                me_user,
-                &chat,
-                effective_previous_message_id.as_ref(),
-                user_text_parts(&request.user_message),
-                &request.input_files_ids,
-                user_input_parameters,
-                Some(client_message_id),
-            )
-            .await;
-            let saved = match saved {
-                Ok(saved) => saved,
-                Err(error)
-                    if error
-                        .downcast_ref::<crate::models::message::ClientMessageIdTaken>()
-                        .is_some() =>
-                {
-                    tracing::info!(%client_message_id, "Another request saved this message first");
-                    return Ok(SavedSubmit::AlreadySaved(client_message_id));
-                }
-                Err(error) => return Err(error.wrap_err("Failed to save user message")),
-            };
-            if chat_was_created && request.is_resend_with_id() {
-                task.send_event(StreamingEvent::ChatCreated { chat_id })
-                    .await
-                    .map_err(Report::msg)?;
+    let saved = save_user_row(
+        app_state,
+        policy,
+        me_user,
+        &chat,
+        effective_previous_message_id.as_ref(),
+        user_text_parts(&request.user_message),
+        &request.input_files_ids,
+        user_input_parameters,
+        request.client_message_id,
+    )
+    .await;
+    let saved_user_message = match saved {
+        Ok(saved) => saved,
+        Err(error) => {
+            if let Some(taken) =
+                error.downcast_ref::<crate::models::message::ClientMessageIdTaken>()
+            {
+                let client_message_id = taken.0;
+                tracing::info!(%client_message_id, "Another request saved this message first");
+                return Ok(SavedSubmit::AlreadySaved(client_message_id));
             }
-            bg_stream_announce_user_row(task, app_state, &saved).await?;
-            saved
+            return Err(error.wrap_err("Failed to save user message"));
         }
     };
+    if chat_was_created && request.is_resend_with_id() {
+        task.send_event(StreamingEvent::ChatCreated { chat_id })
+            .await
+            .map_err(Report::msg)?;
+    }
+    bg_stream_announce_user_row(task, app_state, &saved_user_message).await?;
 
     tracing::info!("User message saved, id: {}", saved_user_message.id);
 

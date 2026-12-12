@@ -4,7 +4,7 @@
 
 use super::*;
 use crate::test_utils::MockLlmConfig;
-use erato::config::{AppConfig, BudgetModelRate};
+use erato::config::BudgetModelRate;
 use erato::state::AppState;
 use sea_orm::{PaginatorTrait, TransactionTrait};
 use std::time::Duration;
@@ -130,7 +130,6 @@ async fn a_repeat_after_the_answer_replays_the_opening_and_starts_nothing(pool: 
         .iter()
         .position(|kind| *kind == "user_message_saved")
         .unwrap();
-    // Announced only once the message is saved, right before it.
     assert_eq!(
         original_types[saved_at - 1],
         "chat_created",
@@ -139,10 +138,6 @@ async fn a_repeat_after_the_answer_replays_the_opening_and_starts_nothing(pool: 
     assert!(original_types.contains(&"assistant_message_completed"));
     let chat_id = original[saved_at - 1]["chat_id"].clone();
     let saved = of_type(&original, "user_message_saved")[0].clone();
-    assert_eq!(
-        saved["message"]["client_message_id"],
-        json!(client_message_id)
-    );
 
     let repeat = resend(&server, body.clone()).await;
     assert_eq!(
@@ -156,29 +151,10 @@ async fn a_repeat_after_the_answer_replays_the_opening_and_starts_nothing(pool: 
     assert_eq!(repeat[1]["message_id"], saved["message_id"]);
     assert_eq!(repeat[1]["message"]["id"], saved["message"]["id"]);
     assert_eq!(repeat[1]["message"]["content"], saved["message"]["content"]);
-    assert_eq!(
-        repeat[1]["message"]["client_message_id"],
-        json!(client_message_id)
-    );
 
     assert_eq!(chat_count(&state).await, 1);
     assert_eq!(message_count(&state).await, 2);
     assert_eq!(messages_with_client_id(&state, client_message_id).await, 1);
-
-    // The messages list carries the id too.
-    let listed: Value = server
-        .get(&format!(
-            "/api/v1beta/chats/{}/messages",
-            chat_id.as_str().unwrap()
-        ))
-        .with_bearer_token(TEST_JWT_TOKEN)
-        .await
-        .json();
-    let listed = listed["messages"].as_array().unwrap();
-    let user = listed.iter().find(|m| m["role"] == "user").unwrap();
-    let assistant = listed.iter().find(|m| m["role"] == "assistant").unwrap();
-    assert_eq!(user["client_message_id"], json!(client_message_id));
-    assert!(assistant.get("client_message_id").is_none());
 }
 
 #[sqlx::test(migrator = "crate::MIGRATOR")]
@@ -293,10 +269,8 @@ async fn a_repeat_is_not_refused_by_the_budget(pool: Pool<Postgres>) {
     let body = json!({"user_message": "Hello", "client_message_id": client_message_id});
     submit(&app_server(state.clone()), body.clone()).await;
 
-    // The same database, now with the user's budget spent. Cloned through
-    // AppConfig so it reads the same whether the state holds the config
-    // itself or a shared handle that derefs to it.
-    let mut config = AppConfig::clone(&state.config);
+    // The same database, now with the user's budget spent.
+    let mut config = state.config.clone();
     config.budget.enabled = true;
     config.budget.enforce_limit = true;
     config.budget.budget_period_days = 30;
@@ -594,10 +568,6 @@ async fn events_around_a_held_save(
     let all = data_of_text(&body);
     let saved = of_type(&all, "user_message_saved");
     assert_eq!(saved.len(), 1, "{all:?}");
-    assert_eq!(
-        saved[0]["message"]["client_message_id"],
-        json!(client_message_id)
-    );
     assert!(
         types(&all).contains(&"assistant_message_completed"),
         "{all:?}"

@@ -101,12 +101,11 @@ use crate::server::api::v1beta::message_streaming::{
     AbortStreamRequest, AbortStreamResponse, ActionFacetRequest, AlreadyContinuedError,
     CardChangedError, ChildrenWaitingError, ClientToolParkRequest, ClientToolParkResponse,
     ClientToolResultRequest, ClientToolResultResponse, CoveredByParentError, EditMessageRequest,
-    EditMessageStreamingResponseMessage, GenerationLookupError, GenerationRunningError,
-    MessageSubmitRequest, MessageSubmitStreamingResponseMessage, NothingToReactError,
-    ReactToTaskResultRequest, ResumeStreamRequest, VoiceReceiptRefusedError, abort_message_stream,
-    client_tool_park, client_tool_result, continue_message_sse, edit_message_sse,
-    message_submit_sse, platform_from_headers, react_to_task_result_sse, regenerate_message_sse,
-    resume_message_sse,
+    EditMessageStreamingResponseMessage, GenerationRunningError, MessageSubmitRequest,
+    MessageSubmitStreamingResponseMessage, NothingToReactError, ReactToTaskResultRequest,
+    ResumeStreamRequest, VoiceReceiptRefusedError, abort_message_stream, client_tool_park,
+    client_tool_result, continue_message_sse, edit_message_sse, message_submit_sse,
+    platform_from_headers, react_to_task_result_sse, regenerate_message_sse, resume_message_sse,
 };
 use crate::server::api::v1beta::share_grants::{
     CreateShareGrantRequest, CreateShareGrantResponse, ListShareGrantsResponse, ShareGrant,
@@ -745,7 +744,6 @@ pub fn router(app_state: AppState) -> OpenApiRouter<AppState> {
         AbortStreamRequest,
         AbortStreamResponse,
         GenerationRunningError,
-        GenerationLookupError,
         AlreadyContinuedError,
         CardChangedError,
         VoiceReceiptRefusedError,
@@ -2285,12 +2283,6 @@ pub struct ChatMessage {
     submission_outcome: Option<crate::services::submission_correction::SubmissionOutcome>,
     /// The unique ID of the message
     id: String,
-    /// The id the client gave this message when it submitted it
-    /// (`client_message_id` of the submit request), if it gave one. A client
-    /// that re-sends a submit uses it to recognise the message it sent.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[schema(nullable = false)]
-    client_message_id: Option<Uuid>,
     /// The ID of the chat this message belongs to
     chat_id: String,
     /// Role of the message sender. May be on of "user", "assistant", "system"
@@ -3225,7 +3217,6 @@ impl ChatMessage {
                 .as_ref()
                 .and_then(|metadata| metadata.submission_outcome.clone()),
             id: msg.id.to_string(),
-            client_message_id: msg.client_message_id,
             chat_id: msg.chat_id.to_string(),
             role: parsed_message.role.to_string(),
             chat_provider_id,

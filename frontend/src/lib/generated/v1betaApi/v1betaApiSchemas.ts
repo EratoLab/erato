@@ -1438,14 +1438,6 @@ export type ChatMessage = {
    */
   chat_provider_id?: string;
   /**
-   * The id the client gave this message when it submitted it
-   * (`client_message_id` of the submit request), if it gave one. A client
-   * that re-sends a submit uses it to recognise the message it sent.
-   *
-   * @format uuid
-   */
-  client_message_id?: string;
-  /**
    * The text content of the message
    */
   content: ContentPart[];
@@ -3018,19 +3010,6 @@ export type GenerationErrorType =
  * meaning without a migration.
  */
 export type GenerationInitiator = "user" | "task_result";
-
-/**
- * Body of the `503` a repeated submit answers when it cannot tell whether
- * the answer to its message is still running. The message is saved; the
- * client may send the request again.
- */
-export type GenerationLookupError = {
-  /**
-   * Always `generation_lookup_unavailable`.
-   */
-  code: string;
-  message: string;
-};
 
 /**
  * Body of the `409` a streaming route answers when the chat's generation

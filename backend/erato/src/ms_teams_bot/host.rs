@@ -175,10 +175,6 @@ impl From<StreamRouteError> for StartError {
             StreamRouteError::CoveredByParent(_) => StartError::Refused(Msg::ApprovalInParentChat),
             StreamRouteError::ChildrenWaiting(_) => StartError::Refused(Msg::ContinuesOnItsOwn),
             StreamRouteError::NothingToReact(_) => StartError::Refused(Msg::RequestNotProcessed),
-            // Teams never repeats a submit, which is the only way to this.
-            StreamRouteError::GenerationLookup(body) => {
-                StartError::internal("look up a running generation", body.message)
-            }
         }
     }
 }
