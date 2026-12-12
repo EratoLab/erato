@@ -3,6 +3,7 @@ import { expect, Page, test } from "@playwright/test";
 import {
   chatIsReadyToChat,
   ensureOpenSidebar,
+  selectModel,
   sendFirstMessage,
 } from "./shared";
 import { TAG_CI } from "./tags";
@@ -26,14 +27,28 @@ const textbox = (page: Page) =>
 const sidebarRowLink = (page: Page, chatId: string) =>
   page.getByRole("complementary").locator(`a:has([data-chat-id="${chatId}"])`);
 
-const selectMockModel = async (page: Page) => {
-  const modelSelectorButton = page.locator(
-    'button[aria-controls="model-selector-dropdown"]',
-  );
-  await expect(modelSelectorButton).toBeVisible();
-  await modelSelectorButton.click();
-  await page.getByRole("menuitem", { name: "Mock-LLM", exact: true }).click();
-  await expect(modelSelectorButton).toContainText("Mock-LLM");
+/** Holds the requests matching `pattern` until the returned function runs. */
+const holdRoute = async (page: Page, pattern: string) => {
+  let release: () => void = () => {};
+  const released = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  await page.route(pattern, async (route) => {
+    await released;
+    await route.continue();
+  });
+  return release;
+};
+
+/** The sends that reach the server from now on. */
+const countSubmits = (page: Page) => {
+  const submits: string[] = [];
+  page.on("request", (request) => {
+    if (request.url().includes("/api/v1beta/me/messages/submitstream")) {
+      submits.push(request.url());
+    }
+  });
+  return submits;
 };
 
 test(
@@ -41,26 +56,14 @@ test(
   { tag: TAG_CI },
   async ({ page }) => {
     // The tools answer only once the test lets them.
-    let releaseFacets: () => void = () => {};
-    const facetsReleased = new Promise<void>((resolve) => {
-      releaseFacets = resolve;
-    });
-    await page.route(FACETS, async (route) => {
-      await facetsReleased;
-      await route.continue();
-    });
+    const releaseFacets = await holdRoute(page, FACETS);
 
     await page.goto("/");
     await chatIsReadyToChat(page);
-    await selectMockModel(page);
+    await selectModel(page, "Mock-LLM");
 
     const text = `fast held-${Math.random().toString(16).slice(2, 10)}`;
-    const submits: string[] = [];
-    page.on("request", (request) => {
-      if (request.url().includes("/api/v1beta/me/messages/submitstream")) {
-        submits.push(request.url());
-      }
-    });
+    const submits = countSubmits(page);
 
     const view = await watchView(page);
     await textbox(page).fill(text);
@@ -97,7 +100,7 @@ test(
     // Two chats to switch between.
     await page.goto("/");
     await chatIsReadyToChat(page);
-    await selectMockModel(page);
+    await selectModel(page, "Mock-LLM");
     const chatA = await sendFirstMessage(page, "fast held-switch one");
     await chatIsReadyToChat(page, { expectAssistantResponse: true });
     await ensureOpenSidebar(page);
@@ -111,24 +114,12 @@ test(
     await chatIsReadyToChat(page, { expectAssistantResponse: true });
 
     // A fresh start in the first chat, its tools slowed.
-    let releaseFacets: () => void = () => {};
-    const facetsReleased = new Promise<void>((resolve) => {
-      releaseFacets = resolve;
-    });
-    await page.route(FACETS, async (route) => {
-      await facetsReleased;
-      await route.continue();
-    });
+    const releaseFacets = await holdRoute(page, FACETS);
     await page.goto(`/chat/${chatA}`);
     await expect(page.getByTestId("message-user")).toHaveCount(1);
     await expect(textbox(page)).toBeEnabled();
 
-    const submits: string[] = [];
-    page.on("request", (request) => {
-      if (request.url().includes("/api/v1beta/me/messages/submitstream")) {
-        submits.push(request.url());
-      }
-    });
+    const submits = countSubmits(page);
     const held = `held-switch ${Math.random().toString(16).slice(2, 10)}`;
     await textbox(page).fill(held);
     await textbox(page).press("Enter");
