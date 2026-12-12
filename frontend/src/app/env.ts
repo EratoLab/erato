@@ -42,11 +42,8 @@ export type Env = {
   themeTranslationLocales: string[] | null;
   /** Languages with a runtime translation override; null when the server does not say. */
   translationOverrideLocales: string[] | null;
-  /**
-   * The theme.json the server read for this page (web app only), so the
-   * theme need not be fetched; null when the page must fetch it.
-   */
-  themeStartConfig?: ThemeStartConfig | null;
+  /** The server's theme.json walk for this page (web app only); null when the page must fetch. */
+  themeStartConfig: ThemeStartConfig | null;
   faviconPath: string;
   themePath: string | null;
   themeConfigPath: string | null;
@@ -338,13 +335,9 @@ export type ThemeStartConfig =
 
 function asThemeStartConfig(value: unknown): ThemeStartConfig | null {
   if (typeof value !== "object" || value === null) return null;
-  const { absent, path, json } = value as Record<string, unknown>;
-  if (
-    !Array.isArray(absent) ||
-    !absent.every((entry): entry is string => typeof entry === "string")
-  ) {
-    return null;
-  }
+  const { absent: listed, path, json } = value as Record<string, unknown>;
+  const absent = asLocaleList(listed);
+  if (!absent) return null;
   if (path === null) return { absent, path };
   return typeof path === "string" && typeof json === "string"
     ? { absent, path, json }

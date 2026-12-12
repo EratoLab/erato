@@ -36,6 +36,7 @@ describe("themeConfig", () => {
     themeCustomerName: null,
     themeTranslationLocales: null,
     translationOverrideLocales: null,
+    themeStartConfig: null,
     faviconPath: "/favicon.svg",
     themePath: null,
     themeConfigPath: null,
@@ -959,7 +960,6 @@ describe("themeConfig", () => {
           "walked other locations than the page tries",
           { absent: ["/elsewhere/theme.json"], path: genericPath, json: "{}" },
         ],
-        ["cannot be read", { absent: [], path: acmePath, json: "{" }],
         [
           "says there is none after fewer locations than the page tries",
           { absent: [acmePath], path: null },

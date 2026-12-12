@@ -491,12 +491,9 @@ const describeRequestedThemes = (): RequestedTheme[] => {
 };
 
 /**
- * What the server put into the page about the walk below: the theme.json it
- * would load (`path`, `themeConfig`), or "none" when every location would be
- * answered 404. Taken only when the server walked these very locations: it
- * sends this for the web app alone, and only when it answers each location up
- * to the one it found itself (another service may answer the others). Any
- * other page, or a walk the server could not vouch for, fetches as before.
+ * The server's result for this walk (`THEME_START_CONFIG`): the theme found,
+ * "none" when every location is absent, or null, so the page fetches, when
+ * the server walked other locations.
  */
 const startTheme = (
   pathsToTry: string[],
@@ -511,14 +508,10 @@ const startTheme = (
     walked.every((path, index) => path === pathsToTry[index]);
   if (!sameWalk) return null;
   if (given.path === null) return "none";
-  try {
-    return {
-      path: given.path,
-      themeConfig: JSON.parse(given.json) as CustomThemeConfig,
-    };
-  } catch {
-    return null;
-  }
+  return {
+    path: given.path,
+    themeConfig: JSON.parse(given.json) as CustomThemeConfig,
+  };
 };
 
 export async function loadResolvedThemeConfig(

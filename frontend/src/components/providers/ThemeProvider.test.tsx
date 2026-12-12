@@ -43,6 +43,7 @@ const createMockEnv = (overrides: Partial<Env> = {}): Env => ({
   themeCustomerName: null,
   themeTranslationLocales: null,
   translationOverrideLocales: null,
+  themeStartConfig: null,
   faviconPath: "/favicon.svg",
   themePath: null,
   themeConfigPath: null,
