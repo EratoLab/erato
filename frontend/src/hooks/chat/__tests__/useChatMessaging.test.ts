@@ -1441,8 +1441,8 @@ describe("useChatMessaging", () => {
     "does not follow %s again when leaving for a new chat closes its stream",
     async (_kind, start) => {
       const { result, sendSSEEvent } = setupChatMessagingTest();
-      // Closing a connection runs its close handler at once, as the SSE
-      // client's cleanup does. Counted: rejoins the close itself opens.
+      // Like the SSE client, closing calls onClose synchronously; count
+      // resumestream connections opened during that call.
       let closing = false;
       let rejoinsWhileClosing = 0;
       mockCreateSSEConnection.mockImplementation((url, callbacks) => {

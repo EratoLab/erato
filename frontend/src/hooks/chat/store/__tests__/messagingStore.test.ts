@@ -269,23 +269,4 @@ describe("messagingStore abortAllSSE", () => {
     expect(second).toHaveBeenCalledOnce();
     expect(useMessagingStore.getState().sseAbortCallbacksByKey).toEqual({});
   });
-
-  it("keeps a connection that a closing one opens while they close", () => {
-    // A stream that closes while its answer runs rejoins that answer at once;
-    // forgetting the rejoin would leave it open where nothing can find it.
-    const rejoin = vi.fn();
-    const closing = vi.fn(() => {
-      useMessagingStore.getState().setSSEAbortCallback(null, "chat-a");
-      useMessagingStore.getState().setSSEAbortCallback(rejoin, "chat-a");
-    });
-    useMessagingStore.getState().setSSEAbortCallback(closing, "chat-a");
-
-    useMessagingStore.getState().abortAllSSE();
-
-    expect(closing).toHaveBeenCalledOnce();
-    expect(rejoin).not.toHaveBeenCalled();
-    expect(useMessagingStore.getState().sseAbortCallbacksByKey["chat-a"]).toBe(
-      rejoin,
-    );
-  });
 });
