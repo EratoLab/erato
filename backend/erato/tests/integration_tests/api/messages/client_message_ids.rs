@@ -4,7 +4,7 @@
 
 use super::*;
 use crate::test_utils::MockLlmConfig;
-use erato::config::BudgetModelRate;
+use erato::config::{AppConfig, BudgetModelRate};
 use erato::state::AppState;
 use sea_orm::{PaginatorTrait, TransactionTrait};
 use std::time::Duration;
@@ -269,8 +269,9 @@ async fn a_repeat_is_not_refused_by_the_budget(pool: Pool<Postgres>) {
     let body = json!({"user_message": "Hello", "client_message_id": client_message_id});
     submit(&app_server(state.clone()), body.clone()).await;
 
-    // The same database, now with the user's budget spent.
-    let mut config = state.config.clone();
+    // The same database, now with the user's budget spent. `AppConfig::clone`
+    // copies the config itself even where the state holds a shared handle.
+    let mut config = AppConfig::clone(&state.config);
     config.budget.enabled = true;
     config.budget.enforce_limit = true;
     config.budget.budget_period_days = 30;
