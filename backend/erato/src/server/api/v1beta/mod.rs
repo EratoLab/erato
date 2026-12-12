@@ -172,6 +172,10 @@ pub fn router(app_state: AppState) -> OpenApiRouter<AppState> {
         max_upload_size as u64 / 1024
     );
 
+    // One `Arc<AppState>` for the middlewares: cloning `AppState` per
+    // middleware per request costs more than most handlers.
+    let middleware_state = std::sync::Arc::new(app_state.clone());
+
     // build our application with a route
     let me_routes = Router::new()
         .route(
@@ -347,11 +351,11 @@ pub fn router(app_state: AppState) -> OpenApiRouter<AppState> {
             get(entra_id::list_organization_groups),
         )
         .route_layer(middleware::from_fn_with_state(
-            app_state.clone(),
+            middleware_state.clone(),
             policy_engine_middleware::policy_engine_middleware,
         ))
         .route_layer(middleware::from_fn_with_state(
-            app_state.clone(),
+            middleware_state.clone(),
             me_profile_middleware::user_profile_middleware,
         ))
         // RequestBodyLimitLayer is used in addition to DefaultBodyLimit,
@@ -514,11 +518,11 @@ pub fn router(app_state: AppState) -> OpenApiRouter<AppState> {
             post(ms_office::ews_proxy).layer(DefaultBodyLimit::max(max_upload_size * 10)),
         )
         .route_layer(middleware::from_fn_with_state(
-            app_state.clone(),
+            middleware_state.clone(),
             policy_engine_middleware::policy_engine_middleware,
         ))
         .route_layer(middleware::from_fn_with_state(
-            app_state.clone(),
+            middleware_state.clone(),
             me_profile_middleware::user_profile_middleware,
         ));
 

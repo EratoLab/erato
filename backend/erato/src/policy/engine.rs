@@ -208,7 +208,16 @@ impl PolicyEngine {
             })
             .await
             .map_err(|error| eyre!(error.to_string()))?;
-        Ok(Self {
+        Ok(self.with_template(db, engine))
+    }
+
+    /// A request-scoped engine on a prepared template, with its own facts loader.
+    pub(crate) fn with_template(
+        &self,
+        db: &DatabaseConnection,
+        engine: Arc<RwLock<Engine>>,
+    ) -> Self {
+        Self {
             engine,
             loader: Arc::new(RwLock::new(Some(PolicyFactsLoader::new(
                 db.clone(),
@@ -217,7 +226,11 @@ impl PolicyEngine {
             shared_facts: self.shared_facts.clone(),
             templates: self.templates.clone(),
             evaluation_slots: self.evaluation_slots.clone(),
-        })
+        }
+    }
+
+    pub(crate) fn template(&self) -> &Arc<RwLock<Engine>> {
+        &self.engine
     }
 
     #[cfg(test)]
@@ -1560,5 +1573,31 @@ mod tests {
             .unwrap();
 
         assert_eq!(allowed, requested_ids);
+    }
+
+    #[tokio::test]
+    async fn a_shared_configuration_reuses_its_template_until_it_changes() {
+        let engine = crate::state::GlobalPolicyEngine::new();
+        let db = DatabaseConnection::default();
+        let first = Arc::new(AppConfig::default());
+        let a = engine.request_engine(&db, &first).await.unwrap();
+        let b = engine.request_engine(&db, &first).await.unwrap();
+        assert!(Arc::ptr_eq(&a.engine, &b.engine));
+
+        let mut changed = AppConfig::default();
+        changed.chat_sharing.enabled = !first.chat_sharing.enabled;
+        let changed = Arc::new(changed);
+        let c = engine.request_engine(&db, &changed).await.unwrap();
+        assert!(!Arc::ptr_eq(&a.engine, &c.engine));
+        let data = c.engine.read().await.get_data();
+        assert_eq!(
+            data["config"]["chat_sharing"]["enabled"],
+            regorus::Value::from(changed.chat_sharing.enabled)
+        );
+
+        // Equal content still reaches the template prepared for it before.
+        let same = Arc::new(AppConfig::default());
+        let d = engine.request_engine(&db, &same).await.unwrap();
+        assert!(Arc::ptr_eq(&a.engine, &d.engine));
     }
 }

@@ -422,7 +422,7 @@ pub(crate) async fn complete_user_profile(
 /// If the `X-Forwarded-Access-Token` header is present (typically set by oauth2-proxy),
 /// it will be stored in the `MeProfile` for use with external APIs like MS Graph.
 pub(crate) async fn user_profile_middleware(
-    State(app_state): State<AppState>,
+    State(app_state): State<std::sync::Arc<AppState>>,
     mut req: Request,
     next: Next,
 ) -> Result<Response, StatusCode> {

@@ -2495,7 +2495,7 @@ pub(super) async fn a_restart_while_parked_gives_one_continuation_and_no_duplica
     let resumed = record_parent_resumes(&mut llm);
     let parent_rows = rows_of(chat_id, &state.db).await.len();
     let child_rows = rows_of(child.id, &state.db).await.len();
-    let config = state.config.clone();
+    let config = (*state.config).clone();
     server.abort();
     drop(_pane);
     drop(state);
@@ -2573,7 +2573,7 @@ fn cleanup_args(
         generation_stale_after_secs: state.config.generation_status.stale_after_secs,
         result_max_chars: state.config.delegation.result_max_chars,
         durable_operations_enabled: true,
-        app_config: std::sync::Arc::new(state.config.clone()),
+        app_config: state.config.arc().clone(),
         waiting_parents_cursor: Default::default(),
     }
 }

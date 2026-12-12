@@ -1,7 +1,7 @@
 use crate::actors::manager::ActorManager;
 use crate::config::{AppConfig, ChatProviderConfig, PromptSourceSpecification, SummaryConfig};
 use crate::distribution::Distribution;
-use crate::distribution::runtime::{McpAppState, ReloadableAppState};
+use crate::distribution::runtime::{McpAppState, Reloadable, ReloadableAppState};
 use crate::policy::engine::PolicyEngine;
 use crate::policy::types::Subject;
 use crate::query_metrics::install_postgres_query_metrics;
@@ -36,7 +36,7 @@ use std::hash::Hash;
 use std::str::FromStr;
 use std::sync::Arc;
 use std::time::Duration;
-use tokio::sync::{RwLock, Semaphore};
+use tokio::sync::Semaphore;
 use tracing::instrument;
 use url::Url;
 
@@ -48,6 +48,16 @@ const DEFAULT_SUMMARY_SYSTEM_PROMPT: &str = "Generate a summary for the topic of
 #[derive(Debug, Clone)]
 pub struct GlobalPolicyEngine {
     engine: PolicyEngine,
+    /// The template last prepared, by identity of its configuration: requests
+    /// with the same configuration skip building the template key.
+    last_template: Arc<std::sync::Mutex<Option<LastTemplate>>>,
+}
+
+#[derive(Debug)]
+struct LastTemplate {
+    /// Held so its address cannot be reused by a different configuration.
+    config: Arc<AppConfig>,
+    engine: Arc<tokio::sync::RwLock<regorus::Engine>>,
 }
 
 impl Default for GlobalPolicyEngine {
@@ -60,27 +70,37 @@ impl GlobalPolicyEngine {
     pub fn new() -> Self {
         Self {
             engine: PolicyEngine::new(),
+            last_template: Default::default(),
         }
     }
 
+    /// A request engine for [`AppState::effective_config`] only. One template
+    /// is kept, for the configuration seen last (by identity), so callers with
+    /// another configuration would keep replacing it.
     pub async fn request_engine(
         &self,
         db: &DatabaseConnection,
-        config: &AppConfig,
+        config: &Arc<AppConfig>,
     ) -> Result<PolicyEngine, Report> {
-        self.engine.for_request(db, config).await
-    }
-
-    /// Create a request context without resource database queries
-    /// Returns a request-scoped PolicyEngine clone for use in the request handler
-    #[instrument(skip_all)]
-    pub async fn get_engine_with_rebuild_check(
-        &self,
-        db: &DatabaseConnection,
-        config: &AppConfig,
-        _time_threshold: Duration,
-    ) -> Result<PolicyEngine, Report> {
-        self.request_engine(db, config).await
+        let last = self
+            .last_template
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .as_ref()
+            .filter(|last| Arc::ptr_eq(&last.config, config))
+            .map(|last| last.engine.clone());
+        if let Some(engine) = last {
+            return Ok(self.engine.with_template(db, engine));
+        }
+        let request = self.engine.for_request(db, config).await?;
+        *self
+            .last_template
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(LastTemplate {
+            config: config.clone(),
+            engine: request.template().clone(),
+        });
+        Ok(request)
     }
 
     /// Initialize configuration for non-request callers.
@@ -98,6 +118,41 @@ impl GlobalPolicyEngine {
     }
 }
 
+/// The startup configuration, shared by every clone of [`AppState`] (handlers'
+/// `State` extractors clone it per request) so a clone never deep-copies it.
+/// Writing (tests adjust a state's configuration) copies it first if another
+/// holder shares it.
+#[derive(Clone, Debug, erato_memory::HeapSize)]
+pub struct SharedConfig(Arc<AppConfig>);
+
+impl SharedConfig {
+    /// The shared allocation, for callers that keep the configuration.
+    #[must_use]
+    pub fn arc(&self) -> &Arc<AppConfig> {
+        &self.0
+    }
+}
+
+impl From<AppConfig> for SharedConfig {
+    fn from(config: AppConfig) -> Self {
+        Self(Arc::new(config))
+    }
+}
+
+impl std::ops::Deref for SharedConfig {
+    type Target = AppConfig;
+
+    fn deref(&self) -> &AppConfig {
+        &self.0
+    }
+}
+
+impl std::ops::DerefMut for SharedConfig {
+    fn deref_mut(&mut self) -> &mut AppConfig {
+        Arc::make_mut(&mut self.0)
+    }
+}
+
 pub struct AppState {
     #[doc(hidden)]
     pub memory_reservation: Option<crate::metrics::owned::Reservation>,
@@ -109,7 +164,7 @@ pub struct AppState {
         Option<Arc<crate::services::entra_group_overage::EntraGroupOverageResolver>>,
     pub default_file_storage_provider: Option<String>,
     pub file_storage_providers: HashMap<String, FileStorage>,
-    pub config: AppConfig,
+    pub config: SharedConfig,
     pub client_operations: crate::services::client_operations::OperationRegistry,
     /// Executor streams held by this replica (ERMAIN-1000).
     pub executor_streams: crate::services::client_operations::executor_stream::ExecutorStreamHub,
@@ -124,7 +179,7 @@ pub struct AppState {
     pub system_prompt_renderer: SystemPromptRenderer,
     /// Concrete, startup-discovered artifacts made available by this process.
     pub distribution: Arc<Distribution>,
-    pub reloadable: Arc<RwLock<ReloadableAppState>>,
+    pub reloadable: Arc<Reloadable>,
     /// Optional inference client used instead of provider-specific clients built from config.
     /// This allows tests to inject deterministic responses and provider failures.
     pub genai_client_override: Option<Arc<dyn GenAIClient>>,
@@ -232,7 +287,7 @@ impl AppState {
             &distribution.frontend_bundles.office_addin,
         )?;
         let mcp_servers = McpServers::new(&config);
-        let reloadable = Arc::new(RwLock::new(ReloadableAppState::new(
+        let reloadable = Arc::new(Reloadable::new(ReloadableAppState::new(
             &config,
             &distribution,
             mcp_servers.clone(),
@@ -417,7 +472,7 @@ impl AppState {
             entra_group_overage,
             default_file_storage_provider: config.default_file_storage_provider.clone(),
             file_storage_providers,
-            config,
+            config: config.into(),
             prompt_guardrails,
             scheduled_deliveries,
             actor_manager,
@@ -458,24 +513,9 @@ impl AppState {
         self.reloadable.read().await.voice_switches
     }
 
-    /// Clone the startup config with the active runtime settings applied.
-    pub async fn effective_config(&self) -> AppConfig {
-        let mut config = self.config.clone();
-        let reloadable = self.reloadable.read().await;
-        reloadable.mcp.config.apply_to(&mut config);
-        reloadable.voice_switches.apply_to(&mut config);
-        config.release_notes.clone_from(&reloadable.release_notes);
-        config.i18n.language.clone_from(&reloadable.i18n.language);
-        config.frontend.translation_po_compilation_mode =
-            reloadable.i18n.translation_po_compilation_mode;
-        config
-            .integrations
-            .ms_office
-            .teams
-            .bot
-            .inactivity_nudge
-            .clone_from(&reloadable.teams_nudge);
-        config
+    /// The startup config with the active runtime settings applied, cached until either changes.
+    pub async fn effective_config(&self) -> Arc<AppConfig> {
+        self.reloadable.effective_config(self.config.arc()).await
     }
 
     pub fn encrypt(&self, value: &str) -> Result<String, Report> {
@@ -1660,5 +1700,122 @@ mod request_header_tests {
                 }
             );
         }
+    }
+}
+
+#[cfg(test)]
+mod effective_config_tests {
+    use super::*;
+    use crate::services::mcp_manager::McpServers;
+
+    fn reloadable(config: &AppConfig) -> Reloadable {
+        let distribution = Distribution::load(config);
+        Reloadable::new(ReloadableAppState::new(
+            config,
+            &distribution,
+            McpServers::new(config),
+        ))
+    }
+
+    #[tokio::test]
+    async fn the_effective_config_is_shared_until_something_changes() {
+        let config = SharedConfig::from(AppConfig::default());
+        let reloadable = reloadable(&config);
+        let first = reloadable.effective_config(config.arc()).await;
+        assert!(Arc::ptr_eq(
+            &first,
+            &reloadable.effective_config(config.arc()).await
+        ));
+        // A cloned state's configuration (as `AppState::clone` makes it)
+        // reaches the same cached effective config.
+        let clone = config.clone();
+        assert!(Arc::ptr_eq(
+            &first,
+            &reloadable.effective_config(clone.arc()).await
+        ));
+    }
+
+    #[tokio::test]
+    async fn a_field_written_in_place_reaches_the_next_reader() {
+        let config = SharedConfig::from(AppConfig::default());
+        let reloadable = reloadable(&config);
+        let before = reloadable.effective_config(config.arc()).await;
+        assert!(
+            !before
+                .integrations
+                .ms_office
+                .teams
+                .bot
+                .inactivity_nudge
+                .enabled
+        );
+
+        reloadable.write().await.teams_nudge.enabled = true;
+        let after = reloadable.effective_config(config.arc()).await;
+        assert!(
+            after
+                .integrations
+                .ms_office
+                .teams
+                .bot
+                .inactivity_nudge
+                .enabled
+        );
+
+        let switches = reloadable.read().await.voice_switches;
+        reloadable.write().await.voice_switches = crate::config::VoiceSwitches {
+            read_aloud: !switches.read_aloud,
+            ..switches
+        };
+        let flipped = reloadable.effective_config(config.arc()).await;
+        assert_eq!(
+            flipped.audio_read_aloud.enabled,
+            !after.audio_read_aloud.enabled
+        );
+    }
+
+    #[tokio::test]
+    async fn a_replaced_state_reaches_the_next_reader() {
+        let config = SharedConfig::from(AppConfig::default());
+        let reloadable = reloadable(&config);
+        let before = reloadable.effective_config(config.arc()).await;
+        let mut next = reloadable.read().await.clone();
+        next.release_notes.enabled = !before.release_notes.enabled;
+        *reloadable.write().await = next;
+        assert_eq!(
+            reloadable
+                .effective_config(config.arc())
+                .await
+                .release_notes
+                .enabled,
+            !before.release_notes.enabled
+        );
+    }
+
+    #[tokio::test]
+    async fn a_changed_startup_config_is_not_answered_from_the_cache() {
+        let mut config = SharedConfig::from(AppConfig::default());
+        let reloadable = reloadable(&config);
+        let original = config.clone();
+        let before = reloadable.effective_config(config.arc()).await;
+        // Writing through a shared configuration copies it first.
+        config.chat_sharing.enabled = !before.chat_sharing.enabled;
+        assert_eq!(original.chat_sharing.enabled, before.chat_sharing.enabled);
+        assert_eq!(
+            reloadable
+                .effective_config(config.arc())
+                .await
+                .chat_sharing
+                .enabled,
+            !before.chat_sharing.enabled
+        );
+        assert_eq!(
+            reloadable
+                .effective_config(original.arc())
+                .await
+                .chat_sharing
+                .enabled,
+            before.chat_sharing.enabled
+        );
     }
 }

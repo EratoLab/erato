@@ -20,6 +20,7 @@ use eyre::{Report, WrapErr, eyre};
 use sea_orm::{ColumnTrait, EntityTrait, QueryFilter, QueryOrder};
 use std::collections::HashMap;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
 
 pub const ADMIN_PANEL_SOURCE_SERVICE: &str = "erato_admin_panel";
 const TRANSLATION_PO_SOURCE_TYPE: &str = "translation_po";
@@ -104,6 +105,100 @@ impl DistributionBundle {
             .filter_map(|file| translation_locale(&file.filename))
             .collect()
     }
+}
+
+/// [`ReloadableAppState`] behind its lock, as the application shares it.
+///
+/// Every `write()` counts as a change, whether it replaces the whole state
+/// (a reload) or one field (an admin switch, a test). Values derived from
+/// the state, such as the effective configuration, are cached against that
+/// count, so a change of any kind is seen by the next reader.
+#[derive(Debug)]
+pub struct Reloadable {
+    state: tokio::sync::RwLock<ReloadableAppState>,
+    generation: AtomicU64,
+    effective_config: std::sync::Mutex<Option<CachedEffectiveConfig>>,
+}
+
+#[derive(Debug)]
+struct CachedEffectiveConfig {
+    generation: u64,
+    /// Held so its address cannot be reused by a different configuration.
+    startup: Arc<AppConfig>,
+    effective: Arc<AppConfig>,
+}
+
+impl Reloadable {
+    #[must_use]
+    pub fn new(state: ReloadableAppState) -> Self {
+        Self {
+            state: tokio::sync::RwLock::new(state),
+            generation: AtomicU64::new(0),
+            effective_config: std::sync::Mutex::new(None),
+        }
+    }
+
+    pub async fn read(&self) -> tokio::sync::RwLockReadGuard<'_, ReloadableAppState> {
+        self.state.read().await
+    }
+
+    pub fn try_read(
+        &self,
+    ) -> Result<tokio::sync::RwLockReadGuard<'_, ReloadableAppState>, tokio::sync::TryLockError>
+    {
+        self.state.try_read()
+    }
+
+    /// Lock for writing. The change count moves while the lock is held, so a
+    /// reader that sees the new count also sees the written state.
+    pub async fn write(&self) -> tokio::sync::RwLockWriteGuard<'_, ReloadableAppState> {
+        let guard = self.state.write().await;
+        self.generation.fetch_add(1, Ordering::Relaxed);
+        guard
+    }
+
+    /// `startup` with the current runtime settings applied, built once per
+    /// change of either and shared until the next.
+    pub(crate) async fn effective_config(&self, startup: &Arc<AppConfig>) -> Arc<AppConfig> {
+        let state = self.state.read().await;
+        let generation = self.generation.load(Ordering::Relaxed);
+        let mut cached = self
+            .effective_config
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if let Some(entry) = cached.as_ref()
+            && entry.generation == generation
+            && Arc::ptr_eq(&entry.startup, startup)
+        {
+            return entry.effective.clone();
+        }
+        let effective = Arc::new(apply_runtime_settings((**startup).clone(), &state));
+        *cached = Some(CachedEffectiveConfig {
+            generation,
+            startup: startup.clone(),
+            effective: effective.clone(),
+        });
+        effective
+    }
+}
+
+/// Layer the runtime settings that may change without a restart over the
+/// startup config.
+fn apply_runtime_settings(mut config: AppConfig, reloadable: &ReloadableAppState) -> AppConfig {
+    reloadable.mcp.config.apply_to(&mut config);
+    reloadable.voice_switches.apply_to(&mut config);
+    config.release_notes.clone_from(&reloadable.release_notes);
+    config.i18n.language.clone_from(&reloadable.i18n.language);
+    config.frontend.translation_po_compilation_mode =
+        reloadable.i18n.translation_po_compilation_mode;
+    config
+        .integrations
+        .ms_office
+        .teams
+        .bot
+        .inactivity_nudge
+        .clone_from(&reloadable.teams_nudge);
+    config
 }
 
 /// The part of application state that may be replaced while the process is
