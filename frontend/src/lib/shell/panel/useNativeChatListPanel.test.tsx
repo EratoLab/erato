@@ -3,8 +3,8 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { FILTER_MENU_FIXTURES } from "@/lib/shell/menus/__fixtures__/filterMenu.fixtures";
 import { playHaptic } from "@/lib/shellHaptics";
-import { resetStartHolds, startHolds } from "@/lib/startHolds";
-import { expectStartReport, resetStartPhase } from "@/lib/startPhase";
+import { startHolds } from "@/lib/startHolds";
+import { expectStartReport } from "@/lib/startPhase";
 import {
   emitHostShellEvent,
   installHostShell,
@@ -156,14 +156,7 @@ describe("useNativeChatListPanel", () => {
   });
 
   describe("a covering app's start", () => {
-    afterEach(() => {
-      resetStartHolds();
-      resetStartPhase();
-    });
-
     it("waits for the app's first answer, not for the list", async () => {
-      // Another test may have ended the start of this page load.
-      resetStartPhase();
       expectStartReport();
       let answer: () => void = () => {};
       installHostShell(
@@ -186,8 +179,6 @@ describe("useNativeChatListPanel", () => {
     });
 
     it("does not wait where the app offers no panel, or on a wide screen", () => {
-      // Another test may have ended the start of this page load.
-      resetStartPhase();
       expectStartReport();
       installHostShell({ systemMenus: 1 });
       renderHook(() => useNativeChatListPanel(input()));

@@ -8,7 +8,6 @@ import {
   expectStartReport,
   isStartOver,
   markStartOver,
-  resetStartPhase,
   useStartIsOver,
 } from "./startPhase";
 
@@ -47,7 +46,6 @@ describe("the start phase", () => {
   });
 
   afterEach(() => {
-    resetStartPhase();
     queryClient.clear();
     vi.useRealTimers();
   });
@@ -106,10 +104,5 @@ describe("the start phase", () => {
     await frames();
     expect(result.current).toBe(true);
     expect(isStartOver()).toBe(true);
-  });
-
-  it("has nothing to wait for without a query cache or a covering host", () => {
-    const { result } = renderHook(() => useStartIsOver());
-    expect(result.current).toBe(true);
   });
 });

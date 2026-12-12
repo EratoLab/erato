@@ -1,19 +1,10 @@
 import { renderHook } from "@testing-library/react";
-import { afterEach, describe, expect, it } from "vitest";
+import { describe, expect, it } from "vitest";
 
-import { resetStartHolds, startHolds, useStartHold } from "./startHolds";
-import {
-  expectStartReport,
-  markStartOver,
-  resetStartPhase,
-} from "./startPhase";
+import { startHolds, useStartHold } from "./startHolds";
+import { expectStartReport, markStartOver } from "./startPhase";
 
 describe("useStartHold", () => {
-  afterEach(() => {
-    resetStartHolds();
-    resetStartPhase();
-  });
-
   it("takes no hold where no covering app waits for a report", () => {
     renderHook(() => useStartHold("models", true));
     expect(startHolds()).toEqual([]);

@@ -11,11 +11,7 @@ import {
 import { userEvent } from "storybook/test";
 import { beforeEach, expect, it, vi } from "vitest";
 
-import {
-  expectStartReport,
-  markStartOver,
-  resetStartPhase,
-} from "@/lib/startPhase";
+import { expectStartReport, markStartOver } from "@/lib/startPhase";
 import { messages } from "@/locales/en/messages.json";
 
 import { BrowserInbox } from "./BrowserInbox";
@@ -43,7 +39,6 @@ function mount() {
 }
 beforeEach(() => {
   vi.resetAllMocks();
-  resetStartPhase();
   api.useProfile.mockReturnValue({ data: { id: "user" } });
   i18n.load("en", messages as unknown as Messages);
   i18n.activate("en");
@@ -115,8 +110,6 @@ it("clears the previous account and rereads on focus", async () => {
   expect(await screen.findByText("New announcement")).toBeInTheDocument();
 });
 
-// Reminders arrive like notices: asked during the start, they held a
-// covering app's start screen and queued with the first screen's requests.
 it("asks for reminders only once the start is over", async () => {
   expectStartReport();
   api.fetchGetBrowserInbox.mockResolvedValue([]);

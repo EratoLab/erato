@@ -1,5 +1,5 @@
 import { act, renderHook } from "@testing-library/react";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const fetchReplySpeechStyle = vi.hoisted(() => vi.fn());
 const fetchApprovalSpeechStyle = vi.hoisted(() => vi.fn());
@@ -14,11 +14,8 @@ vi.mock("@/providers/FeatureConfigProvider", () => ({
   }),
 }));
 
-import {
-  expectStartReport,
-  markStartOver,
-  resetStartPhase,
-} from "@/lib/startPhase";
+import { expectStartReport, markStartOver } from "@/lib/startPhase";
+import { queryClientWrapper } from "@/test/queryClientWrapper";
 
 import { useSpeechPlayback } from "./speechPlayback";
 import {
@@ -113,7 +110,6 @@ describe("asking for the voice settings at sign-in", () => {
     fetchApprovalSpeechStyle.mockResolvedValue({ spoken: true });
     expectStartReport();
   });
-  afterEach(() => resetStartPhase());
 
   it("keeps showing what a message asked for before the start was over", async () => {
     // A fresh page load: nobody signed in or asked yet.
@@ -121,26 +117,28 @@ describe("asking for the voice settings at sign-in", () => {
     const phase = await import("@/lib/startPhase");
     const traces = await import("./voiceTraces");
     phase.expectStartReport();
-    try {
-      renderHook(() => traces.useVoiceTracesShown(true));
-      await vi.waitFor(() =>
-        expect(traces.useVoiceTraces.getState().shown).toBe(true),
-      );
-      expect(fetchReplySpeechStyle).toHaveBeenCalledTimes(1);
+    renderHook(() => traces.useVoiceTracesShown(true), {
+      wrapper: queryClientWrapper(),
+    });
+    await vi.waitFor(() =>
+      expect(traces.useVoiceTraces.getState().shown).toBe(true),
+    );
+    expect(fetchReplySpeechStyle).toHaveBeenCalledTimes(1);
 
-      renderHook(() => traces.usePrimeVoiceTraces("start-user"));
-      await act(async () => phase.markStartOver());
-      expect(traces.useVoiceTraces.getState().shown).toBe(true);
-      expect(fetchReplySpeechStyle).toHaveBeenCalledTimes(1);
-    } finally {
-      phase.resetStartPhase();
-    }
+    renderHook(() => traces.usePrimeVoiceTraces("start-user"), {
+      wrapper: queryClientWrapper(),
+    });
+    await act(async () => phase.markStartOver());
+    expect(traces.useVoiceTraces.getState().shown).toBe(true);
+    expect(fetchReplySpeechStyle).toHaveBeenCalledTimes(1);
   });
 
   // Replies and cards stay spoken until the answer; a message with a trace
   // asks for itself.
   it("waits until the start is over", async () => {
-    renderHook(() => usePrimeVoiceTraces("start-user"));
+    renderHook(() => usePrimeVoiceTraces("start-user"), {
+      wrapper: queryClientWrapper(),
+    });
     expect(fetchReplySpeechStyle).not.toHaveBeenCalled();
     expect(fetchApprovalSpeechStyle).not.toHaveBeenCalled();
 

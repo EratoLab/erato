@@ -5,6 +5,8 @@ import { beforeAll, afterEach, afterAll } from "vitest";
 import { messages as enMessages } from "@/locales/en/messages.json";
 
 import { server } from "./mocks/server";
+import { resetStartHolds } from "./startHolds";
+import { resetStartPhase } from "./startPhase";
 
 import type { Messages } from "@lingui/core";
 
@@ -73,6 +75,12 @@ beforeAll(() => server.listen());
 // Reset any request handlers that we may add during the tests,
 // so they don't affect other tests.
 afterEach(() => server.resetHandlers());
+
+// Each test is a new page load.
+afterEach(() => {
+  resetStartHolds();
+  resetStartPhase();
+});
 
 // Clean up after the tests are finished.
 afterAll(() => server.close());

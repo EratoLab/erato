@@ -1,8 +1,8 @@
 import { render } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { resetStartHolds, startHolds } from "@/lib/startHolds";
-import { expectStartReport, resetStartPhase } from "@/lib/startPhase";
+import { startHolds } from "@/lib/startHolds";
+import { expectStartReport } from "@/lib/startPhase";
 
 import { ProfileProvider } from "../ProfileProvider";
 
@@ -37,8 +37,6 @@ const page = () => (
 
 describe("ProfileProvider and a covering app's start", () => {
   afterEach(() => {
-    resetStartHolds();
-    resetStartPhase();
     profileState.value = { profile: undefined, isLoading: true, error: null };
   });
 

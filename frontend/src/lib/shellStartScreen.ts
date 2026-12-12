@@ -1,7 +1,11 @@
 import { hostShellWithCapability } from "@/lib/hostShell";
 import { toHex } from "@/lib/shell/colors";
 import { onStartHoldsChange, startHolds } from "@/lib/startHolds";
-import { expectStartReport, markStartOver } from "@/lib/startPhase";
+import {
+  afterQuietFrames,
+  expectStartReport,
+  markStartOver,
+} from "@/lib/startPhase";
 
 import type { HostShell } from "@/lib/hostShell";
 
@@ -90,8 +94,7 @@ export function reportDrawnWhenSettled(limitMs = SETTLE_LIMIT_MS): () => void {
     reported = true;
     stopCounting?.();
     sendReady(shell);
-    // What the first screen does not need is asked only now, so it held
-    // neither the report nor the first screen's own requests.
+    // Lets the deferred requests go (`startPhase`).
     markStartOver();
   });
   return () => controller.abort();
@@ -141,14 +144,14 @@ export function whenSettled(
 ): Promise<void> {
   return new Promise((resolve) => {
     let finished = false;
-    let frame = 0;
+    let cancelFrames = () => {};
     const waitingFor = new Set<HTMLImageElement>();
 
     const finish = () => {
       if (finished) return;
       finished = true;
       clearTimeout(limit);
-      window.cancelAnimationFrame(frame);
+      cancelFrames();
       onRequestEnd.delete(check);
       stopHolds();
       signal.removeEventListener("abort", finish);
@@ -158,7 +161,7 @@ export function whenSettled(
     const busy = () => held() || loadingImages().length > 0;
     function check() {
       if (finished) return;
-      window.cancelAnimationFrame(frame);
+      cancelFrames();
       // Called again when a file arrives or a hold goes.
       if (held()) return;
       const images = loadingImages();
@@ -171,12 +174,7 @@ export function whenSettled(
         }
         return;
       }
-      frame = window.requestAnimationFrame(() => {
-        frame = window.requestAnimationFrame(() => {
-          if (busy()) check();
-          else finish();
-        });
-      });
+      cancelFrames = afterQuietFrames(busy, finish, check);
     }
 
     const limit = setTimeout(finish, limitMs);

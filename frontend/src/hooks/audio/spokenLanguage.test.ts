@@ -1,11 +1,8 @@
 import { act, renderHook } from "@testing-library/react";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 
-import {
-  expectStartReport,
-  markStartOver,
-  resetStartPhase,
-} from "@/lib/startPhase";
+import { expectStartReport, markStartOver } from "@/lib/startPhase";
+import { queryClientWrapper } from "@/test/queryClientWrapper";
 
 import {
   mainLanguage,
@@ -76,11 +73,12 @@ describe("asking for the person's main language", () => {
     fetchSpokenLanguage.mockResolvedValue({ main: "hi" });
     expectStartReport();
   });
-  afterEach(() => resetStartPhase());
 
   // Nothing on the first screen speaks; the interface language stands in.
   it("waits until the start is over", async () => {
-    renderHook(() => usePrimeMainLanguage("user"));
+    renderHook(() => usePrimeMainLanguage("user"), {
+      wrapper: queryClientWrapper(),
+    });
     expect(fetchSpokenLanguage).not.toHaveBeenCalled();
 
     await act(async () => markStartOver());

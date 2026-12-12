@@ -1,5 +1,7 @@
-import { QueryClientContext } from "@tanstack/react-query";
-import { useContext, useEffect, useSyncExternalStore } from "react";
+import { useQueryClient } from "@tanstack/react-query";
+import { useEffect } from "react";
+
+import { createValueStore, useValueStore } from "@/utils/chat/valueStore";
 
 import type { QueryClient } from "@tanstack/react-query";
 
@@ -23,10 +25,9 @@ export const START_LIMIT_MS = 3000;
 /** With a covering host whose page never reports. */
 export const COVERED_START_LIMIT_MS = 8000;
 
-let over = false;
+let startOver = createValueStore(false);
 let reportExpected = false;
 let watching = false;
-const listeners = new Set<() => void>();
 
 /** A covering host will hear the page's report, which ends the start. */
 export function expectStartReport(): void {
@@ -40,60 +41,67 @@ export function isStartReportExpected(): boolean {
 
 /** The start is over: deferred requests may go. Once per page load. */
 export function markStartOver(): void {
-  if (over) return;
-  over = true;
-  for (const listener of [...listeners]) listener();
+  startOver.set(true);
 }
 
 /** Whether the start is over. */
 export function isStartOver(): boolean {
-  return over;
-}
-
-function subscribe(listener: () => void): () => void {
-  listeners.add(listener);
-  return () => listeners.delete(listener);
+  return startOver.get();
 }
 
 /**
  * Starts watching for the end of the start, once. With a covering host the
  * report ends it (`markStartOver`); otherwise the query cache going quiet.
  */
-function watchStart(queryClient: QueryClient | undefined): void {
-  if (over || watching) return;
+function watchStart(queryClient: QueryClient): void {
+  if (isStartOver() || watching) return;
+  watching = true;
   if (reportExpected) {
-    watching = true;
     setTimeout(markStartOver, COVERED_START_LIMIT_MS);
     return;
   }
-  if (queryClient) watchQueries(queryClient);
+  watchQueries(queryClient);
+}
+
+/**
+ * After two frames, so what arrived last is painted: `onQuiet` if nothing is
+ * `busy` then, else `onBusy`. Returns a function that cancels it.
+ */
+export function afterQuietFrames(
+  busy: () => boolean,
+  onQuiet: () => void,
+  onBusy?: () => void,
+): () => void {
+  let frame = window.requestAnimationFrame(() => {
+    frame = window.requestAnimationFrame(() => {
+      if (busy()) onBusy?.();
+      else onQuiet();
+    });
+  });
+  return () => window.cancelAnimationFrame(frame);
 }
 
 /** Ends the start once no query has been fetching for two frames. */
 function watchQueries(queryClient: QueryClient): void {
-  watching = true;
   const limit = setTimeout(finish, START_LIMIT_MS);
-  let frame = 0;
+  let cancelFrames = () => {};
+  const busy = () => queryClient.isFetching() > 0;
   const unsubscribe = queryClient.getQueryCache().subscribe(check);
   function finish() {
     clearTimeout(limit);
-    window.cancelAnimationFrame(frame);
+    cancelFrames();
     unsubscribe();
     markStartOver();
   }
   function check() {
-    if (over) {
+    if (isStartOver()) {
       finish();
       return;
     }
-    window.cancelAnimationFrame(frame);
+    cancelFrames();
     // Called again when a query's state changes.
-    if (queryClient.isFetching() > 0) return;
-    frame = window.requestAnimationFrame(() => {
-      frame = window.requestAnimationFrame(() => {
-        if (queryClient.isFetching() === 0) finish();
-      });
-    });
+    if (busy()) return;
+    cancelFrames = afterQuietFrames(busy, finish);
   }
   check();
 }
@@ -103,21 +111,17 @@ function watchQueries(queryClient: QueryClient): void {
  * pass it as the query's gate. Turns true once and stays true.
  */
 export function useStartIsOver(): boolean {
-  const queryClient = useContext(QueryClientContext);
-  const isOver = useSyncExternalStore(subscribe, isStartOver, isStartOver);
-  // Without a covering host and without a query cache there is no start to
-  // wait for.
-  const nothingToWaitFor = !reportExpected && !queryClient;
+  const queryClient = useQueryClient();
+  const isOver = useValueStore(startOver);
   useEffect(() => {
     if (!isOver) watchStart(queryClient);
   }, [isOver, queryClient]);
-  return isOver || nothingToWaitFor;
+  return isOver;
 }
 
 /** For tests: a new page load. */
 export function resetStartPhase(): void {
-  over = false;
+  startOver = createValueStore(false);
   reportExpected = false;
   watching = false;
-  listeners.clear();
 }

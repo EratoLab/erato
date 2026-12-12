@@ -7,7 +7,7 @@ import {
 } from "@tanstack/react-query";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { useToastStore } from "@/components/ui/Toast/toastStore";
 import { useGenerationStatusStore } from "@/hooks/chat/store/generationStatusStore";
@@ -17,8 +17,8 @@ import {
   useGetChatAssistant,
   useRecentChats,
 } from "@/lib/generated/v1betaApi/v1betaApiComponents";
-import { resetStartHolds, startHolds } from "@/lib/startHolds";
-import { expectStartReport, resetStartPhase } from "@/lib/startPhase";
+import { startHolds } from "@/lib/startHolds";
+import { expectStartReport } from "@/lib/startPhase";
 import { messages as enMessages } from "@/locales/en/messages.json";
 import { useChatContext } from "@/providers/ChatProvider";
 import { StaticFeatureConfigProvider } from "@/providers/FeatureConfigProvider";
@@ -283,14 +283,7 @@ describe("AssistantChatSpacePage", () => {
   });
 
   describe("a covering app's start", () => {
-    afterEach(() => {
-      resetStartHolds();
-      resetStartPhase();
-    });
-
     it("waits for the assistant, not its spinner", () => {
-      // Another test may have ended the start of this page load.
-      resetStartPhase();
       expectStartReport();
       (useGetAssistant as Mock).mockReturnValue({
         data: undefined,

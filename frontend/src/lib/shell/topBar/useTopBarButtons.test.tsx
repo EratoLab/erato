@@ -1,17 +1,9 @@
 import { act, render, screen, waitFor } from "@testing-library/react";
 import { useRef } from "react";
-import {
-  afterEach,
-  beforeEach,
-  describe,
-  expect,
-  it,
-  onTestFinished,
-  vi,
-} from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { resetStartHolds, startHolds } from "@/lib/startHolds";
-import { expectStartReport, resetStartPhase } from "@/lib/startPhase";
+import { startHolds } from "@/lib/startHolds";
+import { expectStartReport } from "@/lib/startPhase";
 import {
   emitHostShellEvent,
   installHostShell,
@@ -143,12 +135,7 @@ describe("the page's round buttons over its top", () => {
   });
 
   it("hold a covering app's start until the app draws each button the page shows", async () => {
-    resetStartPhase();
     expectStartReport();
-    onTestFinished(() => {
-      resetStartHolds();
-      resetStartPhase();
-    });
     const answers: ((answer: unknown) => void)[] = [];
     const request = installHostShell(
       { topBarButtons: 1 },
@@ -177,12 +164,7 @@ describe("the page's round buttons over its top", () => {
   });
 
   it("hold no start for an app that cannot draw them, or a kit's row", async () => {
-    resetStartPhase();
     expectStartReport();
-    onTestFinished(() => {
-      resetStartHolds();
-      resetStartPhase();
-    });
     const request = installHostShell(
       { topBarButtons: 1 },
       shellAnswers({ "topBarButtons.set": { set: false } }),

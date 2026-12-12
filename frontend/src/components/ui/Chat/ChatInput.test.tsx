@@ -52,12 +52,8 @@ import { readTeamsTranscriptIndex } from "@/hooks/teams/useTeamsTranscriptIndex"
 import { useVirtualKeyboardViewport } from "@/hooks/ui/useVirtualKeyboardViewport";
 import { ADD_MENU_FIXTURES } from "@/lib/shell/menus/__fixtures__/addMenu.fixtures";
 import { describeAddMenu } from "@/lib/shell/menus/describeAddMenu";
-import { resetStartHolds, startHolds } from "@/lib/startHolds";
-import {
-  expectStartReport,
-  markStartOver,
-  resetStartPhase,
-} from "@/lib/startPhase";
+import { startHolds } from "@/lib/startHolds";
+import { expectStartReport, markStartOver } from "@/lib/startPhase";
 import { messages as enMessages } from "@/locales/en/messages.json";
 import {
   emitHostShellEvent,
@@ -666,13 +662,7 @@ describe("ChatInput", () => {
   );
 
   it("holds a covering app's start until the models and the tools are in", async () => {
-    // Another test may have ended the start of this page load.
-    resetStartPhase();
     expectStartReport();
-    onTestFinished(() => {
-      resetStartHolds();
-      resetStartPhase();
-    });
     const selection = {
       availableModels: [],
       selectedModel: null,
@@ -2025,13 +2015,7 @@ describe("ChatInput", () => {
       };
 
     it("holds a covering app's start until the app answered its bar", async () => {
-      // Another test may have ended the start of this page load.
-      resetStartPhase();
       expectStartReport();
-      onTestFinished(() => {
-        resetStartHolds();
-        resetStartPhase();
-      });
       let answer: () => void = () => {};
       const request = installHostShell(
         { composerBar: 1, systemMenus: 1 },
@@ -2086,12 +2070,7 @@ describe("ChatInput", () => {
     // start: the bar still holds the cover, so it shows first, not the page's
     // composer it would replace.
     it("holds a covering app's start for its bar when only connectors make the +", async () => {
-      resetStartPhase();
       expectStartReport();
-      onTestFinished(() => {
-        resetStartHolds();
-        resetStartPhase();
-      });
       mockUseUserPreferencesFeature.mockReturnValue({
         mcpServersTabEnabled: true,
       });

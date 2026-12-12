@@ -1,10 +1,10 @@
 import { skipToken } from "@tanstack/react-query";
 import { render, renderHook, screen } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
-import { beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 
-import { resetStartHolds, startHolds } from "@/lib/startHolds";
-import { expectStartReport, resetStartPhase } from "@/lib/startPhase";
+import { startHolds } from "@/lib/startHolds";
+import { expectStartReport } from "@/lib/startPhase";
 
 import { useChatHeader } from "../useChatHeader";
 
@@ -157,12 +157,7 @@ describe("useChatHeader", () => {
   });
 
   it("holds a covering app's start while a reopened chat's details load", () => {
-    resetStartPhase();
     expectStartReport();
-    onTestFinished(() => {
-      resetStartHolds();
-      resetStartPhase();
-    });
     mockUseChatDetail.mockReturnValue({ data: undefined, isLoading: true });
 
     const { rerender } = renderHook(() => useChatHeader("chat-1"));
@@ -181,12 +176,7 @@ describe("useChatHeader", () => {
   });
 
   it("holds no start for a new chat, or details that failed to load", () => {
-    resetStartPhase();
     expectStartReport();
-    onTestFinished(() => {
-      resetStartHolds();
-      resetStartPhase();
-    });
     mockUseChatDetail.mockReturnValue({ data: undefined, isLoading: false });
     renderHook(() => useChatHeader(undefined));
     renderHook(() => useChatHeader("chat-1"));
