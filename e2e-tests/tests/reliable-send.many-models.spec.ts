@@ -605,14 +605,14 @@ test.describe("A send that gets no answer goes again by itself", () => {
       await chatIsReadyToChat(page, { expectAssistantResponse: true });
       await page.unroute(SUBMIT);
 
-      // The server itself refuses (JSON): that is an answer, not sent again.
+      // The server itself refuses (plain text): that is an answer, not sent again.
       const refused = `fast ${marker("refused")}`;
       const before = submits.length;
       await page.route(SUBMIT, (route: Route) =>
         route.fulfill({
           status: 503,
-          contentType: "application/json",
-          body: JSON.stringify({ error: "generation_lookup_unavailable" }),
+          contentType: "text/plain; charset=utf-8",
+          body: "Could not look up the running generation",
         }),
       );
       await textbox(page).fill(refused);

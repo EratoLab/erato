@@ -18870,24 +18870,16 @@ async fn find_repeated_submit(
     let Some(client_message_id) = request.client_message_id else {
         return Ok(None);
     };
-    let lookup = async {
-        let Some(message) = crate::models::message::find_message_by_client_message_id(
-            &app_state.db,
-            client_message_id,
-        )
-        .await?
-        else {
-            return Ok(None);
-        };
-        Ok::<_, Report>(Some(message))
-    };
-    let found = lookup.await.map_err(|error| {
-        tracing::warn!(%error, %client_message_id, "Failed to look up a re-sent message");
-        (
-            axum::http::StatusCode::INTERNAL_SERVER_ERROR,
-            "Failed to look up the message".to_string(),
-        )
-    })?;
+    let found =
+        crate::models::message::find_message_by_client_message_id(&app_state.db, client_message_id)
+            .await
+            .map_err(|error| {
+                tracing::warn!(%error, %client_message_id, "Failed to look up a re-sent message");
+                (
+                    axum::http::StatusCode::INTERNAL_SERVER_ERROR,
+                    "Failed to look up the message".to_string(),
+                )
+            })?;
     let Some(message) = found else {
         return Ok(None);
     };

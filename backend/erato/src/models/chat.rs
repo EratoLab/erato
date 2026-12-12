@@ -2861,8 +2861,7 @@ async fn delete_chat_rows(
 /// it, and tell whether it was deleted.
 ///
 /// For a chat a submit created that then saved nothing: one that lost the race
-/// to save a re-sent message. Such a chat was never announced to the client,
-/// and the chat lists leave a chat without messages out, so nobody saw it.
+/// to save a re-sent message.
 pub async fn delete_chat_if_empty(
     conn: &DatabaseConnection,
     chat_id: &Uuid,
