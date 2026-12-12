@@ -547,6 +547,7 @@ export const DEFAULT_STUBS = {
   }),
   useDesktopSidecar: () => ({ client: null }),
   useFacets: () => ({ data: { action_facets: [] } }),
+  useSendEssentials: () => ({ ready: true }),
   useFeatureConfig: () => ({
     sidebar: {
       chatHistoryShowMetadata: true,

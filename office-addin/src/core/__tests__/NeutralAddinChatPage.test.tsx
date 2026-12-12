@@ -57,17 +57,8 @@ const spies = vi.hoisted(() => ({
   uploadedFiles: [] as { id: string; filename: string }[],
   controller: { current: null as AddinChatController | null },
   regenerate: { current: null as ((messageId: string) => void) | null },
-  // The tools and the models an edit or a regenerate sends with.
-  useFacets: vi.fn((): { data?: { action_facets: unknown[] } } => ({
-    data: { action_facets: [] },
-  })),
-  useActiveModelSelection: vi.fn(() => ({
-    availableModels: [] as { chat_provider_id: string }[],
-    selectedModel: null,
-    setSelectedModel: vi.fn(),
-    isSelectionReady: true,
-    isModelsLoaded: true,
-  })),
+  // Whether the models and the tools an edit or a regenerate sends with are in.
+  useSendEssentials: vi.fn(() => ({ ready: true })),
   inputProps: {
     current: null as null | {
       onSendMessage: (
@@ -233,8 +224,7 @@ vi.mock("@erato/frontend/library", async () => {
       />
     ),
     useChatHeader: spies.useChatHeader,
-    useFacets: spies.useFacets,
-    useActiveModelSelection: spies.useActiveModelSelection,
+    useSendEssentials: spies.useSendEssentials,
     useGenerationIndicatorCount: () => spies.generationIndicatorCount.current,
     MessageList: ({ modelSwitches }: { modelSwitches?: unknown }) => (
       <div
@@ -1160,18 +1150,14 @@ describe("AddinChatCore reruns", () => {
     beforeEdit.mockClear();
   });
 
-  const facets = spies.useFacets.getMockImplementation()!;
-  const models = spies.useActiveModelSelection.getMockImplementation()!;
-
   afterEach(() => {
     cleanup();
     spies.useChatMessaging.mockImplementation(messaging);
-    spies.useFacets.mockImplementation(facets);
-    spies.useActiveModelSelection.mockImplementation(models);
+    spies.useSendEssentials.mockImplementation(() => ({ ready: true }));
   });
 
-  it("takes no edit or regenerate until the tools are in", async () => {
-    spies.useFacets.mockImplementation(() => ({ data: undefined }));
+  it("takes no edit or regenerate until the models and the tools are in", async () => {
+    spies.useSendEssentials.mockImplementation(() => ({ ready: false }));
     const controller = renderCore();
     const preparer = vi.fn(() => step({ actionFacet: DOCUMENT_FACET }));
     controller.rerunPreparationRef.current = preparer;
@@ -1188,19 +1174,6 @@ describe("AddinChatCore reruns", () => {
     expect(beforeEdit).not.toHaveBeenCalled();
     expect(regenerateMessage).not.toHaveBeenCalled();
     expect(editMessage).not.toHaveBeenCalled();
-  });
-
-  it("takes no regenerate while models are listed but none is picked yet", () => {
-    spies.useActiveModelSelection.mockImplementation(() => ({
-      ...models(),
-      availableModels: [{ chat_provider_id: "model-1" }],
-      isSelectionReady: false,
-    }));
-    const controller = renderCore();
-
-    expect(controller.controlsContext.canSend).toBe(false);
-    act(() => spies.regenerate.current!("a1"));
-    expect(regenerateMessage).not.toHaveBeenCalled();
   });
 
   it("lets edit and regenerate go once the tools and the models are in", () => {

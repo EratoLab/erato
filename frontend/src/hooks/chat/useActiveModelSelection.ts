@@ -29,7 +29,6 @@ export function useActiveModelSelection({
     refetch,
   } = useAvailableModels({});
   const availableModels = useMemo(() => modelsData ?? [], [modelsData]);
-  // Kept through a failed refetch: a list that came once still counts.
   const isModelsLoaded = modelsData !== undefined;
   const refetchModels = useCallback(() => {
     void refetch();
@@ -126,12 +125,14 @@ export function useActiveModelSelection({
 
     // States
     isModelsLoading,
-    /** The list has come in once: an empty one is an answer too. */
+    /**
+     * Came in once, kept through a failed refetch; an empty list is an
+     * answer too.
+     */
     isModelsLoaded,
     modelsError,
     isSelectionReady,
 
-    /** Asks for the list again, e.g. after it failed to load. */
     refetchModels,
   };
 }

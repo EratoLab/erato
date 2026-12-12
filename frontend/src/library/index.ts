@@ -528,6 +528,7 @@ export {
   useTokenManagement,
   useActiveModelSelection,
 } from "@/hooks/chat";
+export { useSendEssentials } from "@/hooks/chat/useSendEssentials";
 export { useBudgetStatus } from "@/hooks/budget/useBudgetStatus";
 export {
   useConversationDropzone,

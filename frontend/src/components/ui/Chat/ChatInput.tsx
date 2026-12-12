@@ -112,6 +112,7 @@ import {
   useMentionableAssistants,
   MENTION_SUGGESTION_LIMIT,
 } from "@/hooks/chat/useMentionableAssistants";
+import { useSendEssentials } from "@/hooks/chat/useSendEssentials";
 import {
   TooManyFilesError,
   UnsupportedFileTypeError,
@@ -127,10 +128,7 @@ import {
   useIsNarrowTouchScreen,
   useIsTouchPointer,
 } from "@/hooks/useResponsive";
-import {
-  fetchGetFile,
-  useFacets,
-} from "@/lib/generated/v1betaApi/v1betaApiComponents";
+import { fetchGetFile } from "@/lib/generated/v1betaApi/v1betaApiComponents";
 import { useV1betaApiContext } from "@/lib/generated/v1betaApi/v1betaApiContext";
 import {
   composerControls,
@@ -220,7 +218,10 @@ import { ChatInputTokenUsage } from "./ChatInputTokenUsage";
 import { ChatUsageAdvisory, useUsageAdvisory } from "./ChatUsageAdvisory";
 import { ComposerContextArea } from "./ComposerContext/ComposerContextArea";
 import { ComposerModeChips } from "./ComposerContext/ComposerModeChips";
-import { ComposerNoticeView } from "./ComposerContext/ComposerNoticeView";
+import {
+  ComposerNoticeView,
+  noticeIcon,
+} from "./ComposerContext/ComposerNoticeView";
 import {
   claimedFileIdsOf,
   includedEstimatesOf,
@@ -867,7 +868,7 @@ export const ChatInput = ({
   } = useActiveModelSelection({
     initialModel,
   });
-  // A send needs the models: a covering app's start waits for them.
+  // A send needs the models.
   useStartHold("models", isModelsLoading);
 
   const availableModels = controlledAvailableModels ?? internalAvailableModels;
@@ -1201,31 +1202,27 @@ export const ChatInput = ({
     toggleDictationForCurrentTarget();
   }, [toggleDictationForCurrentTarget]);
 
+  // A send waits for the models and the tools; typing goes on meanwhile.
   const {
-    data: facetsData,
-    error: facetsError,
-    isLoading: isFacetsLoading,
-    refetch: refetchFacets,
-  } = useFacets({});
-  // A send needs the tools: a covering app's start waits for them.
+    ready: sendEssentialsReady,
+    modelsReady,
+    facetsReady,
+    facets: {
+      data: facetsData,
+      error: facetsError,
+      isLoading: isFacetsLoading,
+      refetch: refetchFacets,
+    },
+  } = useSendEssentials({ isSelectionReady, isModelsLoaded, availableModels });
+  // A send needs the tools.
   useStartHold("facets", isFacetsLoading);
   const { fetcherOptions: fileFetchOptions } = useV1betaApiContext();
   const fileFetchOptionsRef = useRef(fileFetchOptions);
   const availableFacets = useMemo(() => facetsData?.facets ?? [], [facetsData]);
   const globalFacetSettings = facetsData?.global_facet_settings;
 
-  // A send waits for the models and the tools. Without them it would go out
-  // with the server's first model and no tools, and say nothing of it. Typing
-  // goes on meanwhile; a list that failed shows its error with a retry. An
-  // empty list of models is an answer: the server picks, as before.
-  const modelsReady =
-    isSelectionReady || (isModelsLoaded && availableModels.length === 0);
-  const facetsReady = facetsData !== undefined;
-  const sendEssentialsReady = modelsReady && facetsReady;
   const modelsFailed = !modelsReady && Boolean(modelsError);
-  // A send asked for before then is held, not dropped: the draft stays in
-  // the composer and goes, as if sent at that moment, once both are in. Kept
-  // per compose session, so it ends with a switch to another chat.
+  // Held per compose session: a switch to another chat ends it.
   const [sendHeldInSession, setSendHeldInSession] = useState<string | null>(
     null,
   );
@@ -1963,8 +1960,6 @@ export const ChatInput = ({
       return;
     }
 
-    // A held send ends with the chat it was held in: its text stays there as
-    // a draft, and nothing goes when the person comes back.
     setSendHeldInSession(null);
     pendingRunModeChoiceRef.current = null;
 
@@ -2476,8 +2471,7 @@ export const ChatInput = ({
     }
     // A draft queued while a reopened chat's running answer streams can be
     // due before the models or the tools are in: it stays queued until they
-    // are, never goes out without them. A failed list shows its error and
-    // retry; the effect re-runs once it loads.
+    // are, never goes out without them.
     if (!sendEssentialsReady) {
       return;
     }
@@ -3230,9 +3224,8 @@ export const ChatInput = ({
       setDelegationRunModeIntent("send");
       return;
     }
-    // Before the models and the tools are in, a send is held and goes once
-    // they are (the effect below). A delegation choice already made is kept
-    // for that send.
+    // Held until the essentials are in (the effect below); a delegation
+    // choice already made is kept.
     if (!sendEssentialsReady && Boolean(canSendMessage) && !isSendDisabled) {
       e.preventDefault();
       setSendHeldInSession(composeSessionId);
@@ -4364,7 +4357,6 @@ export const ChatInput = ({
     id: "chat.sendEssentials.retry",
     message: "Retry",
   });
-  const retryModels = () => refetchModels();
   const retryFacets = () => void refetchFacets();
   /* eslint-disable lingui/no-unlocalized-strings -- the notices' ids */
   const essentialsNotices: ComposerNotice[] = [
@@ -4385,7 +4377,7 @@ export const ChatInput = ({
             tone: "error" as const,
             text: modelsErrorText,
             actions: [
-              { id: "retry", label: retryLoadLabel, onSelect: retryModels },
+              { id: "retry", label: retryLoadLabel, onSelect: refetchModels },
             ],
           },
         ]
@@ -5516,6 +5508,9 @@ export const ChatInput = ({
             <Alert
               key={notice.id}
               type={notice.tone}
+              role={notice.tone === "error" ? "alert" : "status"}
+              geometryVariant="message"
+              icon={notice.busy ? noticeIcon(notice) : undefined}
               className="mb-1"
               action={notice.actions?.map((action) => (
                 <Button

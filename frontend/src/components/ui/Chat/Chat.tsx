@@ -26,6 +26,7 @@ import { useChatCanEdit } from "@/hooks/chat/useChatCanEdit";
 import { useChatReasoningEffort } from "@/hooks/chat/useChatReasoningEffort";
 import { useApplyComposerPreset } from "@/hooks/chat/useComposerPreset";
 import { useMessageFeedback } from "@/hooks/chat/useMessageFeedback";
+import { useSendEssentials } from "@/hooks/chat/useSendEssentials";
 import { useConversationDropzone } from "@/hooks/files/useConversationDropzone";
 import { useFileUploadWithTokenCheck } from "@/hooks/files/useFileUploadWithTokenCheck";
 import { useSharedItemsIntoComposer } from "@/hooks/files/useSharedItemsIntoComposer";
@@ -37,7 +38,6 @@ import { useIsNarrowTouchScreen } from "@/hooks/useResponsive";
 import {
   chatMessagesQuery,
   useChatDetail,
-  useFacets,
 } from "@/lib/generated/v1betaApi/v1betaApiComponents";
 import { useSystemGlass } from "@/lib/shellSystemGlass";
 import { useChatSession, useChatTranscript } from "@/providers/ChatProvider";
@@ -359,14 +359,13 @@ export const Chat = ({
   } = useActiveModelSelection({
     initialModel: initialModelOverride ?? currentChatLastModel,
   });
-  // Edit and regenerate are sends: like the composer's, they wait for the
-  // models and the tools, or they would go out with the server's first model
-  // and no tools and say nothing of it. The composer shows a failed list's
-  // error and retry. Same query as the composer's, read once.
-  const { data: facetsData } = useFacets({});
-  const sendEssentialsReady =
-    (isSelectionReady || (isModelsLoaded && availableModels.length === 0)) &&
-    facetsData !== undefined;
+  // Edit and regenerate wait for the models and tools, like the composer's
+  // send (which shows a failed list's retry).
+  const { ready: sendEssentialsReady } = useSendEssentials({
+    isSelectionReady,
+    isModelsLoaded,
+    availableModels,
+  });
   // A kit's top-left accessory draws the model picker in place of the
   // composer's, so it gets the levels here. The tools are the composer's own
   // state, so its "Default" names the model's level, not a tool's.
