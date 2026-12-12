@@ -2,6 +2,7 @@ import clsx from "clsx";
 import { useRef } from "react";
 
 import { useIsNarrowScreen } from "@/hooks/ui";
+import { useNativeColumn } from "@/lib/shell/panel/nativeColumn";
 
 import { ERATO_GEOMETRY_CLASS } from "../styles/geometryClassNames";
 
@@ -20,7 +21,8 @@ export function useSidebarPushesPage(sidebarCollapsed: boolean): boolean {
  * sidebar's `pageRef` as well, so a drag can move the page. From the sm
  * breakpoint up the page makes room for the sidebar with a margin; below it
  * the open sidebar pushes the page aside, and the page is out of reach for
- * Tab and screen readers until it comes back.
+ * Tab and screen readers until it comes back. Beside the app's column on a
+ * wide page (`useNativeColumn`) the margin is the column's width instead.
  */
 export function useSidebarPage(
   sidebarCollapsed: boolean,
@@ -29,6 +31,7 @@ export function useSidebarPage(
   const ref = useRef<HTMLDivElement>(null);
   const pushable = useIsNarrowScreen();
   const pushed = pushable && !sidebarCollapsed;
+  const column = useNativeColumn().drawn;
   return {
     ref,
     className: clsx(
@@ -36,9 +39,13 @@ export function useSidebarPage(
       // Only the side margin: the app's chat moves its top margin into the
       // status bar when its first message arrives, which must not slide.
       "transition-[margin-left,transform] duration-300 ease-in-out motion-reduce:transition-none",
-      !sidebarCollapsed &&
+      column &&
+        "sm:ml-[max(0px,calc(var(--app-column-left,0px)-var(--safe-area-left)))]",
+      !column &&
+        !sidebarCollapsed &&
         "sm:ml-[var(--sidebar-width-override,var(--theme-layout-sidebar-width))]",
-      sidebarCollapsed &&
+      !column &&
+        sidebarCollapsed &&
         collapsedMode === "slim" &&
         "sm:ml-[var(--theme-layout-sidebar-slim-width)]",
     ),

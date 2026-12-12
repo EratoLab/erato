@@ -10,6 +10,7 @@ import {
   shellAnswers,
 } from "@/test/hostShellStub";
 
+import { useNativeColumn } from "./nativeColumn";
 import { useNativeChatListPanel } from "./useNativeChatListPanel";
 
 import type { NativeChatListPanelInput } from "./useNativeChatListPanel";
@@ -75,6 +76,7 @@ const input = (
   more: Partial<NativeChatListPanelInput> = {},
 ): NativeChatListPanelInput => ({
   enabled: true,
+  beside: false,
   list: {
     pinned: [],
     recent: { chats: [chat("c1"), chat("c2")], folded: false },
@@ -121,6 +123,17 @@ const input = (
 const offered = () =>
   installHostShell(
     { chatListPanel: 1, systemMenus: 1 },
+    shellAnswers({
+      "chatListPanel.set": { set: true },
+      "chatListPanel.close": null,
+      "chatListPanel.open": null,
+      "systemMenus.confirm": { chosen: "confirm" },
+    }),
+  );
+
+const offeredWithColumn = () =>
+  installHostShell(
+    { chatListPanel: 3, systemMenus: 1 },
     shellAnswers({
       "chatListPanel.set": { set: true },
       "chatListPanel.close": null,
@@ -364,5 +377,61 @@ describe("useNativeChatListPanel", () => {
     await drawn(options);
     emitHostShellEvent("chatListPanel.account", {});
     expect(options.on.settings).toHaveBeenCalled();
+  });
+
+  describe("beside a page laid out wide", () => {
+    afterEach(() => removeHostShell());
+
+    it("draws nothing there for an app before the column", () => {
+      const request = offered();
+      const { result } = renderHook(() =>
+        useNativeChatListPanel(input({ beside: true })),
+      );
+      expect(result.current.drawn).toBe(false);
+      expect(request).not.toHaveBeenCalled();
+    });
+
+    it("asks for the column and keeps the page clear of its width", async () => {
+      const request = offeredWithColumn();
+      const onOpenChange = vi.fn();
+      const hook = renderHook(() => ({
+        panel: useNativeChatListPanel(input({ beside: true, onOpenChange })),
+        column: useNativeColumn(),
+      }));
+      await waitFor(() => expect(hook.result.current.column.drawn).toBe(true));
+      const [, panel] = request.mock.calls.find(
+        ([method]) => method === "chatListPanel.set",
+      ) as [string, { beside?: boolean }];
+      expect(panel.beside).toBe(true);
+
+      act(() => {
+        emitHostShellEvent("chatListPanel.opened", {});
+        emitHostShellEvent("chatListPanel.column", { width: 317 });
+      });
+      expect(hook.result.current.panel.isOpen).toBe(true);
+      expect(onOpenChange).toHaveBeenCalledWith(true);
+      expect(hook.result.current.column.width).toBe(317);
+      expect(
+        document.documentElement.style.getPropertyValue("--app-column-left"),
+      ).toBe("317px");
+
+      act(() => emitHostShellEvent("chatListPanel.column", { width: 0 }));
+      expect(
+        document.documentElement.style.getPropertyValue("--app-column-left"),
+      ).toBe("");
+      hook.unmount();
+      expect(document.documentElement.style.length).toBe(0);
+    });
+
+    it("leaves the column open for a dialog of the page's", async () => {
+      const request = offeredWithColumn();
+      const options = input({ beside: true });
+      await drawn(options);
+      rowPick("recent", "c2", "rename");
+      await waitFor(() =>
+        expect(options.rows.onSessionEditTitle).toHaveBeenCalledWith("c2"),
+      );
+      expect(request).not.toHaveBeenCalledWith("chatListPanel.close");
+    });
   });
 });

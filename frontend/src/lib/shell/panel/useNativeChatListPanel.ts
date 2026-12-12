@@ -1,6 +1,13 @@
 import { skipToken } from "@tanstack/react-query";
 import { enUS } from "date-fns/locale";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 
 import { useTheme } from "@/components/providers/ThemeProvider";
 import {
@@ -24,6 +31,7 @@ import { hostShellWithCapability } from "@/lib/hostShell";
 import { themeColor } from "@/lib/shell/colors";
 import {
   CHAT_LIST_PANEL_ACCOUNT_BUTTON_VERSION,
+  CHAT_LIST_PANEL_BESIDE_VERSION,
   CHAT_LIST_PANEL_CAPABILITY,
   CHAT_LIST_PANEL_EVENT,
   CHAT_LIST_PANEL_MENU,
@@ -60,6 +68,7 @@ import {
   describeChatListPanel,
   sectionGroupKey,
 } from "./describeChatListPanel";
+import { setNativeColumn } from "./nativeColumn";
 
 import type { ChatListSectionsInput } from "./chatListSections";
 import type {
@@ -80,8 +89,15 @@ const NO_TITLE_HINTS: Readonly<Record<string, string | undefined>> = {};
 
 /** What the web sidebar knows of the list, as it holds it. */
 export interface NativeChatListPanelInput {
-  /** The phone's drawer, with no kit drawing the list. */
+  /** The list as the app's, with no kit drawing it. */
   enabled: boolean;
+  /**
+   * The page is laid out wide: the app draws a column beside it, from
+   * `chatListPanel: 3`; an older app draws none there.
+   */
+  beside: boolean;
+  /** The app opened or closed the panel (a swipe, a switch of arrangement). */
+  onOpenChange?: (open: boolean) => void;
   /** The chats as the sidebar lays them out, with the recent section's folds. */
   list: Pick<ChatListSectionsInput<ChatSession>, "pinned" | "recent">;
   folds: { pinned: boolean; assistants: boolean };
@@ -156,18 +172,31 @@ function useNow(enabled: boolean): Date {
   return now;
 }
 
+/** Whether the app draws the list as a column beside a page laid out wide. */
+export const offersChatListColumn = (): boolean =>
+  hostShellWithCapability(
+    CHAT_LIST_PANEL_CAPABILITY,
+    CHAT_LIST_PANEL_BESIDE_VERSION,
+  ) !== null;
+
 /**
  * The web sidebar's list drawn as the app's own panel, where the app offers
- * `chatListPanel` on a phone: it describes what the sidebar shows, and each
- * pick does what the sidebar's own does. `drawn` while the app draws it; the
- * sidebar then keeps its drawer, its edge and its gesture to itself.
+ * `chatListPanel`: it describes what the sidebar shows, and each pick does
+ * what the sidebar's own does. On a page laid out narrow it is a panel the
+ * page is pushed aside for; on one laid out wide a column beside the page
+ * (`beside`), whose width `useNativeColumn` tells. `drawn` while the app
+ * draws it; the sidebar then keeps its drawer, its edge and its gesture to
+ * itself, and on a wide page draws none of its own.
  */
 export function useNativeChatListPanel(input: NativeChatListPanelInput): {
   drawn: boolean;
+  isOpen: boolean;
   open: () => void;
+  close: () => void;
 } {
   const {
     enabled: wanted,
+    beside,
     navigation,
     list,
     folds,
@@ -196,7 +225,21 @@ export function useNativeChatListPanel(input: NativeChatListPanelInput): {
         CHAT_LIST_PANEL_ACCOUNT_BUTTON_VERSION,
       ) !== null,
   );
-  const enabled = wanted && offered;
+  const [besideOffered] = useState(offersChatListColumn);
+  const enabled = wanted && offered && (!beside || besideOffered);
+  const [isOpen, setOpen] = useState(false);
+  const [columnWidth, setColumnWidth] = useState(0);
+  const onOpenChange = useRef(input.onOpenChange);
+  useLayoutEffect(() => {
+    onOpenChange.current = input.onOpenChange;
+  });
+  // Only the column's moves are the person's to follow: the app closes the
+  // panel itself as it switches between the arrangements.
+  const columnDrawn = useRef(false);
+  const opened = useCallback((open: boolean) => {
+    setOpen(open);
+    if (columnDrawn.current) onOpenChange.current?.(open);
+  }, []);
   const { showLogout } = useAuthFeature();
   const filterValues = filter?.values;
   const filterCapabilities = filter?.capabilities;
@@ -347,6 +390,7 @@ export function useNativeChatListPanel(input: NativeChatListPanelInput): {
       },
       generation,
       covered,
+      beside,
     });
   }, [
     enabled,
@@ -384,6 +428,7 @@ export function useNativeChatListPanel(input: NativeChatListPanelInput): {
     accountAsButton,
     generation,
     covered,
+    beside,
   ]);
 
   /** The chat a row of `section` shows, as that section holds it. */
@@ -397,7 +442,7 @@ export function useNativeChatListPanel(input: NativeChatListPanelInput): {
           : recent.chats;
     return chats.find((session) => session.id === id);
   };
-  const { drawn, shell } = useDescribedPiece({
+  const { drawn, drawnAs, shell } = useDescribedPiece({
     capability: CHAT_LIST_PANEL_CAPABILITY,
     version: CHAT_LIST_PANEL_VERSION,
     described,
@@ -440,7 +485,7 @@ export function useNativeChatListPanel(input: NativeChatListPanelInput): {
           const entries = describeAccountMenu({ showLogout });
           void chooseMenuEntry(shell, entries, pick.itemId).then((entry) => {
             if (!entry) return;
-            closePanel();
+            if (!beside) closePanel();
             actions[entry.id]?.();
           });
         } else if (pick.menu === CHAT_LIST_PANEL_MENU.row) {
@@ -466,10 +511,12 @@ export function useNativeChatListPanel(input: NativeChatListPanelInput): {
           void chooseMenuEntry(shell, menu.entries, pick.itemId).then(
             (entry) => {
               if (!entry) return;
-              // A dialog of the page's own opens over the page, not the panel.
+              // A dialog of the page's own opens over the page, not the
+              // panel; the column beside a wide page stays, dimmed under it.
               if (
-                entry.id === CHAT_HISTORY_ROW_MENU_ID.rename ||
-                entry.id === CHAT_HISTORY_ROW_MENU_ID.share
+                !beside &&
+                (entry.id === CHAT_HISTORY_ROW_MENU_ID.rename ||
+                  entry.id === CHAT_HISTORY_ROW_MENU_ID.share)
               ) {
                 closePanel();
               }
@@ -502,8 +549,35 @@ export function useNativeChatListPanel(input: NativeChatListPanelInput): {
         // One page at a time, as the web list asks; a paused list offers none.
         if (hasMore && !loadingMore) input.on.loadMore?.();
       },
+      [CHAT_LIST_PANEL_EVENT.opened]: () => opened(true),
+      [CHAT_LIST_PANEL_EVENT.closed]: () => opened(false),
+      [CHAT_LIST_PANEL_EVENT.column]: (payload) => {
+        const width = (payload as { width?: unknown } | undefined)?.width;
+        if (typeof width === "number" && width >= 0) setColumnWidth(width);
+      },
     },
   });
+
+  // The column from the app's answer to a description with `beside`, not
+  // from the page's own width: until then the app may still draw the narrow
+  // panel, and an `open` would open that. Gone or narrow, it tells no width.
+  const besideDrawn = drawnAs?.beside === true;
+  useLayoutEffect(() => {
+    columnDrawn.current = besideDrawn;
+  }, [besideDrawn]);
+  useLayoutEffect(() => {
+    setNativeColumn({
+      drawn: besideDrawn,
+      width: besideDrawn ? columnWidth : 0,
+    });
+  }, [besideDrawn, columnWidth]);
+  useEffect(() => () => setNativeColumn({ drawn: false, width: 0 }), []);
+  useEffect(() => {
+    if (!drawn) {
+      setOpen(false);
+      setColumnWidth(0);
+    }
+  }, [drawn]);
 
   const closePanel = useCallback(() => {
     if (shell) {
@@ -520,5 +594,5 @@ export function useNativeChatListPanel(input: NativeChatListPanelInput): {
       );
     }
   }, [shell]);
-  return { drawn, open };
+  return { drawn, isOpen: drawn && isOpen, open, close: closePanel };
 }
