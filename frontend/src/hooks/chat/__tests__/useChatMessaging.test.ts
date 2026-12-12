@@ -1421,6 +1421,65 @@ describe("useChatMessaging", () => {
     expect(result.current.error).toBeNull();
   });
 
+  it.each([
+    [
+      "a send",
+      (current: ReturnType<typeof useChatMessaging>) =>
+        current.sendMessage("Left for a new chat"),
+    ],
+    [
+      "an edit",
+      (current: ReturnType<typeof useChatMessaging>) =>
+        current.editMessage("msg1", "Edited content"),
+    ],
+    [
+      "a regenerate",
+      (current: ReturnType<typeof useChatMessaging>) =>
+        current.regenerateMessage("msg2"),
+    ],
+  ])(
+    "does not follow %s again when leaving for a new chat closes its stream",
+    async (_kind, start) => {
+      const { result, sendSSEEvent } = setupChatMessagingTest();
+      // Like the SSE client, closing calls onClose synchronously; count
+      // resumestream connections opened during that call.
+      let closing = false;
+      let rejoinsWhileClosing = 0;
+      mockCreateSSEConnection.mockImplementation((url, callbacks) => {
+        if (url.includes("/resumestream")) {
+          if (closing) rejoinsWhileClosing += 1;
+          return vi.fn();
+        }
+        sseCallbacks = callbacks;
+        return vi.fn(() => {
+          closing = true;
+          try {
+            callbacks.onClose?.();
+          } finally {
+            closing = false;
+          }
+        });
+      });
+
+      await act(async () => {
+        await start(result.current);
+      });
+      await sendSSEEvent({
+        message_type: "assistant_message_started",
+        message_id: "assistant-left",
+      });
+      expect(result.current.isStreaming).toBe(true);
+
+      // What "New Chat" does first.
+      act(() => {
+        useMessagingStore.getState().abortAllSSE();
+      });
+
+      expect(rejoinsWhileClosing).toBe(0);
+      expect(result.current.error).toBeNull();
+    },
+  );
+
   it("reconciles from the server when a resume closes without completing", async () => {
     const { result, startStreaming, sendSSEEvent, simulateConnectionClose } =
       setupChatMessagingTest();

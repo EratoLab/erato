@@ -138,6 +138,7 @@ import {
 } from "./store/messageQueueStore";
 import {
   getStreamKey,
+  isClosingDeliberately,
   NEW_CHAT_STREAM_KEY,
   useMessagingStore,
 } from "./store/messagingStore";
@@ -2788,6 +2789,7 @@ export function useChatMessaging(
             } else if (currentlyStreaming) {
               setSSECleanupForKey(activeStreamKey, null);
               setSSEAbortCallback(null, activeStreamKey);
+              if (isClosingDeliberately()) return;
               const resumed = attemptResumeStream({
                 reason: "submitstream-onClose-unexpected",
                 streamKeyHint: activeStreamKey,
@@ -3020,6 +3022,7 @@ export function useChatMessaging(
             } else {
               setSSECleanupForKey(activeStreamKey, null);
               setSSEAbortCallback(null, activeStreamKey);
+              if (isClosingDeliberately()) return;
               const resumed = attemptResumeStream({
                 reason: "editstream-onClose-unexpected",
                 streamKeyHint: activeStreamKey,
@@ -3185,6 +3188,7 @@ export function useChatMessaging(
             } else {
               setSSECleanupForKey(activeStreamKey, null);
               setSSEAbortCallback(null, activeStreamKey);
+              if (isClosingDeliberately()) return;
               const resumed = attemptResumeStream({
                 reason: "regeneratestream-onClose-unexpected",
                 streamKeyHint: activeStreamKey,
@@ -3551,6 +3555,7 @@ export function useChatMessaging(
               }
               setSSECleanupForKey(activeStreamKey, null);
               setSSEAbortCallback(null, activeStreamKey);
+              if (isClosingDeliberately()) return;
               rewindToSeed(activeStreamKey);
               const resumed = attemptResumeStream({
                 reason: "continuestream-onClose-unexpected",
