@@ -222,7 +222,7 @@ describe("the web ChatProvider while a reply streams", () => {
     );
   });
 
-  it("says the thinking placeholder waits for the connection while it does", async () => {
+  it("shows the pending note on the thinking placeholder", async () => {
     const queryClient = new QueryClient({
       defaultOptions: { queries: { retry: false, staleTime: Infinity } },
     });
@@ -266,7 +266,10 @@ describe("the web ChatProvider while a reply streams", () => {
     act(() =>
       useMessagingStore
         .getState()
-        .setStreaming({ ...thinking, waitingForNetwork: true }, CHAT_ID),
+        .setStreaming(
+          { ...thinking, pendingLabel: "Waiting for the connection…" },
+          CHAT_ID,
+        ),
     );
     await settle();
     expect(container.textContent).toContain("Waiting for the connection…");
@@ -274,7 +277,7 @@ describe("the web ChatProvider while a reply streams", () => {
     act(() =>
       useMessagingStore
         .getState()
-        .setStreaming({ waitingForNetwork: false }, CHAT_ID),
+        .setStreaming({ pendingLabel: null }, CHAT_ID),
     );
     await settle();
     expect(container.textContent).not.toContain("Waiting for the connection…");

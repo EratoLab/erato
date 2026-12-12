@@ -123,7 +123,6 @@ export interface AddinChatInputRenderProps {
     disabledMcpServerIds?: string[],
     disabledMcpTools?: string[],
     prepare?: AddinSendPreparation,
-    /** What the host put into the send itself, so a re-Send is told by the rest. */
     hostMade?: SendHostMadeParts,
   ) => void;
   onFilePreview: (file: FileUploadItem) => void;

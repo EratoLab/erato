@@ -6784,11 +6784,11 @@ describe("useChatMessaging", () => {
       await act(async () => {
         submitOptions().resend?.onWaitingForNetwork?.(true);
       });
-      expect(result.current.waitingForNetwork).toBe(true);
+      expect(result.current.pendingLabel).toBe("Waiting for the connection…");
       await act(async () => {
         submitOptions().resend?.onWaitingForNetwork?.(false);
       });
-      expect(result.current.waitingForNetwork).toBe(false);
+      expect(result.current.pendingLabel).toBeNull();
     });
 
     it("puts its text back when it gives up, and sent again unchanged keeps its id", async () => {
@@ -6826,7 +6826,6 @@ describe("useChatMessaging", () => {
         await act(async () => {
           submitOptions().onError(lostOnTheWay());
         });
-        // The composer took the returned text.
         expect(composerGetsBack()).toBe("Lost in a tunnel");
       };
 
@@ -6896,9 +6895,7 @@ describe("useChatMessaging", () => {
             undefined,
             undefined,
             undefined,
-            hostMade
-              ? { fileIds: [threadUpload], actionFacet: true, choiceKey }
-              : undefined,
+            hostMade ? { fileIds: [threadUpload], choiceKey } : undefined,
           );
         });
       };

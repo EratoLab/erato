@@ -19,13 +19,12 @@ export interface SendMessagePreparation {
  * What a host put into a send by itself rather than what the person chose,
  * e.g. an email thread uploaded again under a new id. Left out when a re-Send
  * of a returned message is told apart from a new one; without it every file
- * and the action facet count.
+ * and the action facet count. A host that passes it owns the action facet:
+ * the facet counts only through `choiceKey`.
  */
 export interface SendHostMadeParts {
   /** Files the host uploaded for this send itself. */
   fileIds?: string[];
-  /** The action facet is the host's own, built again for each send. */
-  actionFacet?: boolean;
   /**
    * The person's choices on the host's side, e.g. which mail and attachments
    * go along, told by the host's own stable ids: another choice is another

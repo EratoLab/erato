@@ -41,7 +41,6 @@ import {
   AddinHistoryFilterStoreContext,
   getAddinChatHistoryFilterStore,
 } from "./addinChatHistoryFilterStore";
-import { placeholderContext } from "./placeholderContext";
 
 import type { ComponentType, MutableRefObject, ReactNode } from "react";
 
@@ -329,7 +328,6 @@ function AddinChatDataProvider({
     isLoading: isMessagingLoading,
     isStreaming,
     pendingLabel,
-    waitingForNetwork,
     isPendingResponse,
     isFinalizing,
     streamingContent,
@@ -346,7 +344,7 @@ function AddinChatDataProvider({
     chatId: session.effectiveChatId,
     silentChatId,
     platform,
-    ...(session.viewKey !== undefined ? { viewKey: session.viewKey } : {}),
+    viewKey: session.viewKey,
   });
   session.clearNewlyCreatedChatIdRef.current = clearNewlyCreatedChatId;
 
@@ -402,11 +400,6 @@ function AddinChatDataProvider({
                   message.id.includes("temp-")));
 
             if (isStreamingMessage) {
-              const context = placeholderContext(
-                message.id,
-                pendingLabel,
-                waitingForNetwork,
-              );
               const isOptimisticPlaceholder =
                 !isStreaming &&
                 message.status === "sending" &&
@@ -421,7 +414,9 @@ function AddinChatDataProvider({
                     : isStreaming
                       ? "typing"
                       : "done",
-                  ...(context ? { context } : {}),
+                  ...(pendingLabel && message.id.startsWith("temp-assistant-")
+                    ? { context: pendingLabel }
+                    : {}),
                 },
               };
             } else {
@@ -431,7 +426,7 @@ function AddinChatDataProvider({
           },
           {} as Record<string, AddinChatMessage>,
         ),
-      [messages, isStreaming, pendingLabel, waitingForNetwork],
+      [messages, isStreaming, pendingLabel],
     ),
   );
   const messageOrder = useStableValue(

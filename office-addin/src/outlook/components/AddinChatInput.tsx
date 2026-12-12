@@ -74,6 +74,7 @@ import {
   previewOutlookSend,
   resolveOutlookActionFacet,
   withOutlookItemIdentity,
+  type OutlookActionFacetInput,
   type OutlookSentDraft,
 } from "../utils/outlookActionFacet";
 import { OUTLOOK_REPLY_FROM_READ_FACET_ID } from "../utils/outlookClientActions";
@@ -149,7 +150,6 @@ interface AddinChatInputProps {
     disabledMcpTools?: string[],
     /** Never set here: Outlook reads its context before it sends. */
     prepare?: undefined,
-    /** The mail Outlook uploaded and the action facet it built, both again on every send. */
     hostMade?: SendHostMadeParts,
   ) => void;
   handleFileAttachments?: (files: FileUploadItem[]) => void;
@@ -1180,63 +1180,61 @@ export const AddinChatInput = forwardRef<
       const draftContextFingerprint = appointmentSnapshot
         ? outlookAppointmentFingerprint(appointmentSnapshot)
         : undefined;
+      const facetInput: OutlookActionFacetInput = {
+        itemKind: mailItem?.itemKind ?? null,
+        hasActiveSelection,
+        selectionData: composeSelection.data,
+        selectionSource: composeSelection.sourceProperty,
+        draftContextIncluded:
+          isDraftCarriable(mailItem, draftBody, appointmentContextAvailable) &&
+          !choices.draftOff,
+        draftBody,
+        draftParts,
+        lastSentDraftFingerprint: lastSentDraftRef.current?.sent ?? null,
+        draftContextFingerprint,
+        bodyFormat,
+        recipients,
+        availableFacetArgs,
+        isComposeMode: !!mailItem?.isComposeMode,
+        composeEmailAvailable,
+        appointmentRewriteAvailable,
+        appointmentContextAvailable,
+        appointmentSubject: appointmentSnapshot?.subject,
+        appointmentRequiredAttendees: formatAttendees(
+          appointmentSnapshot?.requiredAttendees,
+        ),
+        appointmentOptionalAttendees: formatAttendees(
+          appointmentSnapshot?.optionalAttendees,
+        ),
+        appointmentLocation: appointmentSnapshot?.location,
+        // Local wall time with offset — the template tells the model these
+        // are the user's local times; raw UTC would misreport the meeting
+        // time for every non-UTC user.
+        appointmentStart: appointmentSnapshot?.start
+          ? toLocalOffsetIso(appointmentSnapshot.start.toISOString())
+          : undefined,
+        appointmentEnd: appointmentSnapshot?.end
+          ? toLocalOffsetIso(appointmentSnapshot.end.toISOString())
+          : undefined,
+        isReadMode:
+          !!mailItem &&
+          mailItem.itemKind === "message" &&
+          !mailItem.isComposeMode,
+        replyFromReadAvailable,
+        scheduleFacetAvailable,
+        calendarAvailable: calendarFetcher !== null,
+        // Judged again here rather than read from render: the send can
+        // come after the window closed and before the re-render.
+        schedulingThreadActive: isStickySchedulingOn(
+          lastSchedulingSignalAt,
+          choices.schedulingEndedAt,
+          Date.now(),
+        ),
+        nowIso: toLocalOffsetIso(new Date().toISOString()),
+        timezone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+      };
       const { facet: resolvedFacet, sentDraftFingerprint } =
-        resolveOutlookActionFacet({
-          itemKind: mailItem?.itemKind ?? null,
-          hasActiveSelection,
-          selectionData: composeSelection.data,
-          selectionSource: composeSelection.sourceProperty,
-          draftContextIncluded:
-            isDraftCarriable(
-              mailItem,
-              draftBody,
-              appointmentContextAvailable,
-            ) && !choices.draftOff,
-          draftBody,
-          draftParts,
-          lastSentDraftFingerprint: lastSentDraftRef.current?.sent ?? null,
-          draftContextFingerprint,
-          bodyFormat,
-          recipients,
-          availableFacetArgs,
-          isComposeMode: !!mailItem?.isComposeMode,
-          composeEmailAvailable,
-          appointmentRewriteAvailable,
-          appointmentContextAvailable,
-          appointmentSubject: appointmentSnapshot?.subject,
-          appointmentRequiredAttendees: formatAttendees(
-            appointmentSnapshot?.requiredAttendees,
-          ),
-          appointmentOptionalAttendees: formatAttendees(
-            appointmentSnapshot?.optionalAttendees,
-          ),
-          appointmentLocation: appointmentSnapshot?.location,
-          // Local wall time with offset — the template tells the model these
-          // are the user's local times; raw UTC would misreport the meeting
-          // time for every non-UTC user.
-          appointmentStart: appointmentSnapshot?.start
-            ? toLocalOffsetIso(appointmentSnapshot.start.toISOString())
-            : undefined,
-          appointmentEnd: appointmentSnapshot?.end
-            ? toLocalOffsetIso(appointmentSnapshot.end.toISOString())
-            : undefined,
-          isReadMode:
-            !!mailItem &&
-            mailItem.itemKind === "message" &&
-            !mailItem.isComposeMode,
-          replyFromReadAvailable,
-          scheduleFacetAvailable,
-          calendarAvailable: calendarFetcher !== null,
-          // Judged again here rather than read from render: the send can
-          // come after the window closed and before the re-render.
-          schedulingThreadActive: isStickySchedulingOn(
-            lastSchedulingSignalAt,
-            choices.schedulingEndedAt,
-            Date.now(),
-          ),
-          nowIso: toLocalOffsetIso(new Date().toISOString()),
-          timezone: Intl.DateTimeFormat().resolvedOptions().timeZone,
-        });
+        resolveOutlookActionFacet(facetInput);
       const actionFacet = withOutlookItemIdentity(
         resolvedFacet,
         itemIdentity,
@@ -1275,14 +1273,27 @@ export const AddinChatInput = forwardRef<
           attachmentIdsSent: sent.attachmentIdsSent,
         });
 
-      // Outlook builds the action facet and uploads the mail again for each
-      // send, under a fresh time stamp and new file ids; only the rest tells
-      // a returned message sent again from a new one. Which mail goes along
-      // is told by Outlook's own ids instead.
-      const choiceKey = outlookSendChoiceKey(plan, stagedEmails);
+      // Outlook uploads the mail again under new file ids on every send, so
+      // its own ids tell which mail goes along. The facet counts as chosen:
+      // without its time stamp, and with the context a send again leaves out
+      // as already sent.
+      const chosenFacet = withOutlookItemIdentity(
+        resolveOutlookActionFacet({
+          ...facetInput,
+          lastSentDraftFingerprint: null,
+        }).facet,
+        itemIdentity,
+        availableFacetArgs,
+      );
+      const choiceKey = JSON.stringify([
+        outlookSendChoiceKey(plan, stagedEmails),
+        chosenFacet && {
+          ...chosenFacet,
+          args: { ...chosenFacet.args, now_iso: undefined },
+        },
+      ]);
       const hostMade = (fileIds: string[] = []): SendHostMadeParts => ({
         fileIds,
-        actionFacet: true,
         choiceKey,
       });
 

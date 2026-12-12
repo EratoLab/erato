@@ -1018,7 +1018,7 @@ describe("AddinChatCore prepared sends", () => {
 
   it("hands a host's own send parts on to the send", () => {
     const controller = renderCore();
-    const hostMade = { fileIds: ["thread-upload"], actionFacet: true };
+    const hostMade = { fileIds: ["thread-upload"], choiceKey: "thread" };
 
     act(() =>
       controller.handleSendMessage(

@@ -32,7 +32,6 @@ import {
   useValueStore,
   useValueStoreSelector,
 } from "@/utils/chat/valueStore";
-import { waitingForConnectionText } from "@/utils/chat/waitingForConnection";
 
 import { useChatInputFeature } from "./FeatureConfigProvider";
 import { useFileCapabilitiesContext } from "./FileCapabilitiesProvider";
@@ -422,7 +421,7 @@ export function ChatProvider({
     messages,
     isLoading: isMessagingLoading,
     isStreaming,
-    waitingForNetwork,
+    pendingLabel,
     isPendingResponse,
     isFinalizing,
     streamingContent,
@@ -505,8 +504,8 @@ export function ChatProvider({
                 authorId: "assistant_id",
                 loading: {
                   state: loadingState,
-                  ...(waitingForNetwork && msg.id.startsWith("temp-assistant-")
-                    ? { context: waitingForConnectionText() }
+                  ...(pendingLabel && msg.id.startsWith("temp-assistant-")
+                    ? { context: pendingLabel }
                     : {}),
                 },
               };
@@ -517,7 +516,7 @@ export function ChatProvider({
           },
           {} as Record<string, ChatMessage>,
         ),
-      [messages, isStreaming, waitingForNetwork],
+      [messages, isStreaming, pendingLabel],
     ),
   );
   const orderedMessageIds = useStableValue(

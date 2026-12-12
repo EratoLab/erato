@@ -15,6 +15,8 @@ export const NETWORK_WAIT_MS = 2 * 60_000;
 export interface SendWhenOnlineOptions {
   /** Ends the wait and the next tries; the error is the signal's reason. */
   signal?: AbortSignal;
+  /** Sends the first try at once; the waits and their back-off begin with the second. */
+  sendFirstAtOnce?: boolean;
   /** Called with true while the send waits for the network, false when it goes on. */
   onWaitingForNetwork?: (waiting: boolean) => void;
   /**
@@ -38,6 +40,7 @@ export async function sendWhenOnline<T>(
   send: () => Promise<T>,
   {
     signal,
+    sendFirstAtOnce = false,
     onWaitingForNetwork,
     mayResend = () => true,
     connectivity = defaultConnectivity,
@@ -74,9 +77,12 @@ export async function sendWhenOnline<T>(
     }
   };
 
+  const sentAtOnce = sendFirstAtOnce ? 1 : 0;
   let lastError: unknown;
   for (let attempt = 1; ; attempt += 1) {
-    await waitForServer(attempt - 1, lastError);
+    if (attempt > sentAtOnce) {
+      await waitForServer(attempt - 1 - sentAtOnce, lastError);
+    }
     if (attempt > 1 && !(await stillSignedIn())) throw new SignedOutError();
     signal?.throwIfAborted();
     try {

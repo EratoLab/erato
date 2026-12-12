@@ -814,7 +814,6 @@ export type {
   SendMessagePreparation,
 } from "@/hooks/chat/sendMessagePreparation";
 export type { AssistantMention } from "@/utils/chat/assistantMentions";
-export { waitingForConnectionText } from "@/utils/chat/waitingForConnection";
 export type { DelegationRunMode } from "@/lib/generated/v1betaApi/v1betaApiSchemas";
 export type {
   ActionFacetInfo,

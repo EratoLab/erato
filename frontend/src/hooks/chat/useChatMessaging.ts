@@ -109,6 +109,7 @@ import {
 } from "@/utils/chat/messageUtils";
 import { useStableValue } from "@/utils/chat/stableValues";
 import { useValueStore } from "@/utils/chat/valueStore";
+import { waitingForConnectionText } from "@/utils/chat/waitingForConnection";
 import { createLogger } from "@/utils/debugLogger";
 import { FrontendRequestError } from "@/utils/errorReport";
 import { isGatewayAnswer, RESEND_HEADER } from "@/utils/sse/resendMarks";
@@ -194,24 +195,6 @@ const MAX_NETWORK_RESUME_ATTEMPTS = 6;
 
 const X_ERATO_PLATFORM_HEADER = "X-Erato-Platform";
 const RESUME_STREAM_URL = "/api/v1beta/me/messages/resumestream";
-
-/**
- * A new id for a message the composer sends. The server saves a message once
- * per id, so the same request sent again after a network failure replays the
- * first instead of saving a second. randomUUID exists only in secure
- * contexts; a development origin may be plain http.
- */
-const newClientMessageId = (): string => {
-  const { crypto } = globalThis;
-  if (typeof crypto.randomUUID === "function") return crypto.randomUUID();
-  const bytes = crypto.getRandomValues(new Uint8Array(16));
-  bytes[6] = (bytes[6] & 0x0f) | 0x40;
-  bytes[8] = (bytes[8] & 0x3f) | 0x80;
-  const hex = Array.from(bytes, (byte) =>
-    byte.toString(16).padStart(2, "0"),
-  ).join("");
-  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
-};
 
 /**
  * `content` without `returned`, when it holds that text as a block of its own
@@ -588,7 +571,6 @@ export function useChatMessaging(
 
   // Add explicit navigation hook
   const explicitNav = useExplicitNavigation();
-  // Where the person is now, for a send that arrives long after it was made.
   const { pathname } = useLocation();
   const liveView = hostViewKey ?? pathname;
   const liveViewRef = useRef(liveView);
@@ -1102,13 +1084,13 @@ export function useChatMessaging(
     [finishTurnFromServer],
   );
 
-  // For backward compatibility with tests
   /** Per stream key: ends a send that waits to go again, when Stop is pressed. */
   const stopResendByKeyRef = useRef(new Map<string, () => void>());
 
   /** Per compose session: the last send that gave up, by its text and files. */
   const unsentSendsRef = useRef<Record<string, UnsentSend>>({});
 
+  // For backward compatibility with tests
   const cancelMessage = useCallback(() => {
     stopSpeechPlaybackByUser();
     const preparation = preparationAbortByKeyRef.current[streamKey];
@@ -1656,10 +1638,8 @@ export function useChatMessaging(
               "[DEBUG_STREAMING] processStreamEvent: assistant_message_completed event. Full payload:",
               responseData,
             );
-            // Call the new external handler to update store and trigger explicit navigation.
-            // Its navigation reads the route this send was made from, so a
-            // late resend's answer leads to its new chat only while the
-            // person is still there, as at chat_created.
+            // Call the new external handler to update store and trigger explicit navigation
+            // Left out once the person has left the view a resent send came from, as at chat_created.
             externalHandleMessageComplete(
               responseData,
               activeStreamKey,
@@ -2487,12 +2467,14 @@ export function useChatMessaging(
       // A send that gave up put its text back in this composer. Sent again
       // unchanged, it keeps its id: had the server saved it after all, the
       // repeat replays that message instead of saving a second.
-      const sendSettings = JSON.stringify([
+      const chosenSettings = [
         modelId,
         assistantId,
         selectedFacetIds,
-        actionFacet,
-      ]);
+        hostMade ? null : actionFacet,
+        hostMade?.choiceKey ?? null,
+      ];
+      const sendSettings = JSON.stringify(chosenSettings);
       const unsent = unsentSendsRef.current[composeSessionId];
       delete unsentSendsRef.current[composeSessionId];
       // Joined to other text in the composer (typed while it waited, or a
@@ -2518,22 +2500,17 @@ export function useChatMessaging(
         mentionedAssistants = unsent.mentions;
       }
       const submittedFiles = (inputFileIds ?? []).map(fileById);
-      // Only what the person chose: what a host made itself (an email thread
-      // uploaded again, a fresh time stamp) differs on every send.
+      // Only what the person chose; see SendHostMadeParts.
       const sendFingerprint = JSON.stringify([
         content,
         (inputFileIds ?? []).filter((id) => !hostMade?.fileIds?.includes(id)),
         mentionedAssistants,
-        modelId,
-        assistantId,
-        selectedFacetIds,
-        hostMade?.actionFacet ? null : actionFacet,
-        hostMade?.choiceKey ?? null,
+        ...chosenSettings,
       ]);
       const reusesClientMessageId = unsent?.fingerprint === sendFingerprint;
       const clientMessageId = reusesClientMessageId
         ? unsent.clientMessageId
-        : newClientMessageId();
+        : globalThis.crypto.randomUUID();
       const unsentAgain: UnsentSend = {
         fingerprint: sendFingerprint,
         text: content,
@@ -2542,7 +2519,6 @@ export function useChatMessaging(
         settings: sendSettings,
         clientMessageId,
       };
-      // The view the send was made from: a late resend leads nowhere else.
       const sentFromView = liveViewRef.current;
 
       // Create optimistic user message immediately on submit so UI updates
@@ -2585,6 +2561,12 @@ export function useChatMessaging(
         // Also clear the store value
         setNewlyCreatedChatIdInStore(null);
       }
+      const clearPendingNewChat = () => {
+        if (!silentChatId) return;
+        setAwaitingFirstStreamChunkForNewChat(false);
+        setNewlyCreatedChatId(null);
+        setNewlyCreatedChatIdInStore(null);
+      };
 
       setSubmittingForKey(streamKey, true);
       logger.log(
@@ -2625,11 +2607,7 @@ export function useChatMessaging(
           removeUserMessages([userMessage.id], streamKey);
           endWaitTurn(streamKey);
           resetStreaming(streamKey);
-          if (silentChatId) {
-            setAwaitingFirstStreamChunkForNewChat(false);
-            setNewlyCreatedChatId(null);
-            setNewlyCreatedChatIdInStore(null);
-          }
+          clearPendingNewChat();
           setSubmittingForKey(streamKey, false);
           prepare.onAbandoned?.();
           return undefined;
@@ -2797,14 +2775,17 @@ export function useChatMessaging(
         let stopPressed = false;
         let resending = false;
         let heardAnything = false;
-        const putTextBack = (key: string) => {
-          unsentSendsRef.current[composeSessionId] = unsentAgain;
+        const saveDraftBack = (key: string) => {
           useComposeSessionStore.getState().saveRefusedDraft(composeSessionId, {
             message: content,
             attachedFiles: submittedFiles.filter((file) => file !== undefined),
             mentionedAssistants: mentionedAssistants ?? [],
           });
           removeUserMessages([userMessage.id], key);
+        };
+        const putTextBack = (key: string) => {
+          unsentSendsRef.current[composeSessionId] = unsentAgain;
+          saveDraftBack(key);
         };
         // A Stop once something was heard, or while it waits to go again,
         // means nothing more goes out: the server takes a resend of a stopped
@@ -2824,11 +2805,7 @@ export function useChatMessaging(
           ) {
             putTextBack(activeKey);
             restoreGenerationStatus?.();
-            if (silentChatId) {
-              setAwaitingFirstStreamChunkForNewChat(false);
-              setNewlyCreatedChatId(null);
-              setNewlyCreatedChatIdInStore(null);
-            }
+            clearPendingNewChat();
           }
           getSSECleanupForKey(activeKey)?.();
           setSSECleanupForKey(activeKey, null);
@@ -2857,8 +2834,7 @@ export function useChatMessaging(
         const cleanup = createSSEConnection(sseUrl, {
           idleTimeoutMs: CHAT_STREAM_IDLE_TIMEOUT_MS,
           // Until the answer starts, a send that got no answer goes again as
-          // it was: the server saves a message once per client id and replays
-          // the first stream. Once the answer streams, resuming it takes over.
+          // it was; after that, resuming takes over.
           resend: {
             mayResend: () => !answerStartedHere && !stopPressed,
             onResending: (active) => {
@@ -2876,7 +2852,7 @@ export function useChatMessaging(
               useMessagingStore
                 .getState()
                 .setStreaming(
-                  { waitingForNetwork: waiting },
+                  { pendingLabel: waiting ? waitingForConnectionText() : null },
                   connectionStreamKeyRef.current,
                 ),
           },
@@ -2960,28 +2936,16 @@ export function useChatMessaging(
                 connectionError instanceof SignedOutError) &&
               userMessage.id in
                 useMessagingStore.getState().getUserMessages(activeStreamKey);
-            if (neverConfirmed) {
-              unsentSendsRef.current[composeSessionId] = unsentAgain;
-            }
             if (isBudgetLimitRefusal(refusal) || neverConfirmed) {
               restoreGenerationStatus?.();
               setSSECleanupForKey(activeStreamKey, null);
               setSSEAbortCallback(null, activeStreamKey);
-              useComposeSessionStore
-                .getState()
-                .saveRefusedDraft(composeSessionId, {
-                  message: content,
-                  attachedFiles: submittedFiles.filter(
-                    (file) => file !== undefined,
-                  ),
-                  mentionedAssistants: mentionedAssistants ?? [],
-                });
-              removeUserMessages([userMessage.id], activeStreamKey);
-              if (silentChatId) {
-                setAwaitingFirstStreamChunkForNewChat(false);
-                setNewlyCreatedChatId(null);
-                setNewlyCreatedChatIdInStore(null);
+              if (neverConfirmed) {
+                putTextBack(activeStreamKey);
+              } else {
+                saveDraftBack(activeStreamKey);
               }
+              clearPendingNewChat();
             }
             if (
               refusal?.status === 409 &&
@@ -4008,7 +3972,6 @@ export function useChatMessaging(
     isLoading: chatMessagesQuery.isLoading,
     isStreaming: streaming.isStreaming,
     pendingLabel: streaming.pendingLabel ?? null,
-    waitingForNetwork: streaming.waitingForNetwork ?? false,
     isPendingResponse, // True immediately when send is clicked (for input disabling)
     isFinalizing: streaming.isFinalizing,
     streamingContent: streaming.content,

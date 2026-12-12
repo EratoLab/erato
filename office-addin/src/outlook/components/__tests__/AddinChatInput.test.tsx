@@ -794,7 +794,7 @@ describe("AddinChatInput", () => {
       expect(uploadErrorText()).toBe("");
     });
 
-    it("names the mail it uploaded and its action facet as its own, not the person's files", async () => {
+    it("names the mail it uploaded as its own, not the person's files", async () => {
       const { onSendMessage } = renderInput();
 
       send();
@@ -805,12 +805,11 @@ describe("AddinChatInput", () => {
       expect(onSendMessage.mock.calls[0]?.[11]).toBeUndefined();
       expect(onSendMessage.mock.calls[0]?.[12]).toEqual({
         fileIds: ["u1"],
-        actionFacet: true,
         choiceKey: expect.any(String),
       });
     });
 
-    it("names its action facet as its own on a send that uploads nothing", async () => {
+    it("names its choices on a send that uploads nothing", async () => {
       unstageDrops();
       const { onSendMessage } = renderInput();
 
@@ -819,7 +818,6 @@ describe("AddinChatInput", () => {
       await waitFor(() => expect(onSendMessage).toHaveBeenCalledTimes(1));
       expect(onSendMessage.mock.calls[0]?.[12]).toEqual({
         fileIds: [],
-        actionFacet: true,
         choiceKey: expect.any(String),
       });
     });
@@ -1162,6 +1160,26 @@ describe("AddinChatInput", () => {
       expect(await readText(item("outlook-selection")!.estimate!)).toContain(
         "selected_text: Could you confirm",
       );
+    });
+
+    it("tells an edited draft apart from the same draft sent again", async () => {
+      composeMessage("Dear Bob");
+      const { onSendMessage, rerender, ui } = renderInput({ chatId: "chat-1" });
+      const choiceKeyOf = (call: number) =>
+        (onSendMessage.mock.calls[call]?.[12] as SendHostMadeParts | undefined)
+          ?.choiceKey;
+
+      send();
+      await waitFor(() => expect(onSendMessage).toHaveBeenCalledTimes(1));
+      send();
+      await waitFor(() => expect(onSendMessage).toHaveBeenCalledTimes(2));
+      expect(choiceKeyOf(1)).toBe(choiceKeyOf(0));
+
+      composeMessage("Dear Bob, see you Monday");
+      rerender(ui());
+      send();
+      await waitFor(() => expect(onSendMessage).toHaveBeenCalledTimes(3));
+      expect(choiceKeyOf(2)).not.toBe(choiceKeyOf(0));
     });
 
     it("leaves the draft out after (x), brings it back with (+), and resets on another item", async () => {

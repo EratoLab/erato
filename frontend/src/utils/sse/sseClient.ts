@@ -8,21 +8,16 @@
  */
 
 import { mergeApiAuthHeaders } from "@/auth/apiRequestAuth";
-import {
-  fetchWithAuthRecovery,
-  isStillSignedIn,
-  SignedOutError,
-} from "@/auth/authRecovery";
+import { fetchWithAuthRecovery, SignedOutError } from "@/auth/authRecovery";
 import {
   connectivity,
-  isNetworkFailure,
   markNetworkFailure,
   markStalledStream,
 } from "@/lib/connectivity/connectivity";
 import { sendWhenOnline } from "@/lib/connectivity/sendWhenOnline";
 import { FrontendRequestError, sanitizeHeaders } from "@/utils/errorReport";
 
-import { isGatewayAnswer, RESEND_HEADER } from "./resendMarks";
+import { isGatewayAnswer, isHtmlPage, RESEND_HEADER } from "./resendMarks";
 import { createLogger } from "../debugLogger";
 
 // SSE event interface
@@ -62,7 +57,7 @@ export interface SSEOptions {
   resend?: {
     /**
      * Asked when a send fails and again right before each resend goes out;
-     * false hands the last failure to onError as today.
+     * false hands the last failure to onError.
      */
     mayResend: () => boolean;
     /** true while waiting for the network before a resend, false when it goes on or gives up. */
@@ -83,9 +78,6 @@ const logger = createLogger("NETWORK", "SSE_CLIENT");
 
 const isAbortError = (error: unknown) =>
   error instanceof Error && error.name === "AbortError";
-
-const gotNoAnswer = (error: unknown) =>
-  isNetworkFailure(error) || isGatewayAnswer(error);
 
 const getResponseContext = (response: Response, body?: string) => ({
   status: response.status,
@@ -213,7 +205,7 @@ export function createSSEConnection(url: string, options: SSEOptions = {}) {
   const { signal } = abortController;
   // Each send has its own signal, ended by the caller's abort or a stall, so
   // a stalled send can be given up and the request sent again.
-  let attempt = new AbortController();
+  let attempt: AbortController | undefined;
   let stalled = false;
   // Read through a call: the flag is set from a timer, which flow analysis
   // can't see.
@@ -235,7 +227,7 @@ export function createSSEConnection(url: string, options: SSEOptions = {}) {
         `Nothing received for ${timeoutMs}ms, treating stream as dead`,
       );
       stalled = true;
-      attempt.abort();
+      attempt?.abort();
     }, timeoutMs);
   };
   const armIdleTimer = () => armStallTimer(idleTimeoutMs);
@@ -428,9 +420,10 @@ export function createSSEConnection(url: string, options: SSEOptions = {}) {
         const trimmedBody = bodyText.trim();
         // A sign-in gate or a proxy answers with a whole HTML page, which
         // would otherwise show up as the error text.
-        const isPage =
-          trimmedBody.startsWith("<") ||
-          (response.headers.get("content-type") ?? "").includes("html");
+        const isPage = isHtmlPage(
+          trimmedBody,
+          response.headers.get("content-type"),
+        );
         const detail =
           trimmedBody.length > 0 && !isPage
             ? trimmedBody
@@ -484,8 +477,8 @@ export function createSSEConnection(url: string, options: SSEOptions = {}) {
             );
       // Our own FrontendRequestErrors carry an HTTP response; anything else
       // means the connection itself failed, before or during the stream.
-      // With `resend`, a throw from the caller's handler is not that: it
-      // must not be sent again. (Without it, it is reported as before.)
+      // With `resend`, a throw from the caller's handler is not a lost
+      // connection: it must not be sent again.
       if (
         !(cause instanceof FrontendRequestError) &&
         !(resend && didCallerThrow())
@@ -513,26 +506,17 @@ export function createSSEConnection(url: string, options: SSEOptions = {}) {
     onWaitingForNetwork,
   }: NonNullable<SSEOptions["resend"]>) => {
     let lastError: unknown;
-    try {
-      await sendOnce();
-      return;
-    } catch (error) {
-      if (signal.aborted || !gotNoAnswer(error) || !mayResend()) throw error;
-      lastError = error;
-    }
-    setResending(true);
-    let resends = 0;
-    const resendOnce = async () => {
-      // sendWhenOnline checks the sign-in before its own resends only.
-      if (resends === 0 && !(await isStillSignedIn())) {
-        throw new SignedOutError();
-      }
+    let sends = 0;
+    const sendAgain = async () => {
       // Asked again after the wait: the caller may have given up meanwhile.
       // Not a network failure, so sendWhenOnline stops; ends with lastError.
-      if (!mayResend()) throw new Error("Resend no longer wanted");
-      resends += 1;
+      if (sends > 0 && !mayResend()) {
+        throw new Error("Resend no longer wanted");
+      }
+      const resendNumber = sends;
+      sends += 1;
       try {
-        await sendOnce(resends);
+        await sendOnce(resendNumber);
       } catch (error) {
         lastError = error;
         // sendWhenOnline sends again after a network failure only.
@@ -542,11 +526,16 @@ export function createSSEConnection(url: string, options: SSEOptions = {}) {
       }
     };
     try {
-      await sendWhenOnline(resendOnce, {
+      await sendWhenOnline(sendAgain, {
         signal,
+        sendFirstAtOnce: true,
         onWaitingForNetwork,
-        mayResend,
-        maxAttempts: RESEND_MAX_ATTEMPTS - 1,
+        mayResend: () => {
+          if (!mayResend()) return false;
+          setResending(true);
+          return true;
+        },
+        maxAttempts: RESEND_MAX_ATTEMPTS,
       });
     } catch (error) {
       // An abort is the caller's; it is handled below.
@@ -584,5 +573,3 @@ export function createSSEConnection(url: string, options: SSEOptions = {}) {
     }
   };
 }
-
-export { isGatewayAnswer, RESEND_HEADER } from "./resendMarks";

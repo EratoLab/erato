@@ -10,9 +10,9 @@ import {
 import { NETWORK_WAIT_MS } from "@/lib/connectivity/sendWhenOnline";
 import { FrontendRequestError } from "@/utils/errorReport";
 
+import { RESEND_HEADER } from "./resendMarks";
 import {
   createSSEConnection,
-  RESEND_HEADER,
   RESEND_MAX_ATTEMPTS,
   type SSEEvent,
 } from "./sseClient";
@@ -35,6 +35,20 @@ const makeAbortablePendingStream = (signal: AbortSignal) =>
         () => {
           controller.error(new DOMException("Aborted", "AbortError"));
         },
+        { once: true },
+      );
+    },
+  });
+
+// A stream that delivers one chunk and then goes silent without closing,
+// like a connection that died on the way.
+const makeSilentStream = (signal: AbortSignal, chunk = "data: hi\n\n") =>
+  new ReadableStream<Uint8Array>({
+    start(controller) {
+      controller.enqueue(new TextEncoder().encode(chunk));
+      signal.addEventListener(
+        "abort",
+        () => controller.error(new DOMException("Aborted", "AbortError")),
         { once: true },
       );
     },
@@ -318,20 +332,6 @@ describe("sseClient network failures", () => {
     vi.restoreAllMocks();
     vi.unstubAllGlobals();
   });
-
-  // A stream that delivers one chunk and then goes silent without closing,
-  // like a connection that died on the way.
-  const makeSilentStream = (signal: AbortSignal) =>
-    new ReadableStream<Uint8Array>({
-      start(controller) {
-        controller.enqueue(new TextEncoder().encode("data: hi\n\n"));
-        signal.addEventListener(
-          "abort",
-          () => controller.error(new DOMException("Aborted", "AbortError")),
-          { once: true },
-        );
-      },
-    });
 
   it("reports a stream that goes silent past idleTimeoutMs as a network failure", async () => {
     vi.useFakeTimers();
@@ -874,14 +874,7 @@ describe("sseClient resend", () => {
           ok: true,
           status: 200,
           statusText: "OK",
-          body: new ReadableStream<Uint8Array>({
-            start(controller) {
-              controller.enqueue(new TextEncoder().encode("data: one\n\n"));
-              init.signal?.addEventListener("abort", () =>
-                controller.error(new DOMException("Aborted", "AbortError")),
-              );
-            },
-          }),
+          body: makeSilentStream(init.signal as AbortSignal, "data: one\n\n"),
         }),
       streamOf("data: two\n\n"),
     );
