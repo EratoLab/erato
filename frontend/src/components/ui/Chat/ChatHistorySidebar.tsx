@@ -51,8 +51,12 @@ import { hostShellWithCapability, inHostShell } from "@/lib/hostShell";
 import { TOP_BAR_BUTTON_KIND } from "@/lib/shell/contract/topBarButtons";
 import { CHAT_LIST_ICONS } from "@/lib/shell/icons/chatListIcons";
 import { chatListSections } from "@/lib/shell/panel/chatListSections";
+import { useNativeColumn } from "@/lib/shell/panel/nativeColumn";
 import { generationSummary, panelTexts } from "@/lib/shell/panel/panelTexts";
-import { useNativeChatListPanel } from "@/lib/shell/panel/useNativeChatListPanel";
+import {
+  offersChatListColumn,
+  useNativeChatListPanel,
+} from "@/lib/shell/panel/useNativeChatListPanel";
 import { clearSpotlightActionsThen } from "@/lib/shell/spotlightActions/useSpotlightActions";
 import {
   NativeTopBarButtons,
@@ -629,15 +633,19 @@ export const ChatHistorySidebar = memo<ChatHistorySidebarProps>(
       wide: !isNarrowScreen,
       toggles: Boolean(onToggleCollapse),
     });
+    // On a wide page the app may draw the list as a column beside it: the
+    // web sidebar then stays out of sight, open or not, and `collapsed` is
+    // whether the column is closed.
+    const besideDrawn = useNativeColumn().drawn;
 
     // Memoize slim/hidden mode calculations using effective mode
     const isSlimMode = useMemo(
-      () => collapsed && effectiveCollapsedMode === "slim",
-      [collapsed, effectiveCollapsedMode],
+      () => !besideDrawn && collapsed && effectiveCollapsedMode === "slim",
+      [besideDrawn, collapsed, effectiveCollapsedMode],
     );
     const isHiddenMode = useMemo(
-      () => collapsed && effectiveCollapsedMode === "hidden",
-      [collapsed, effectiveCollapsedMode],
+      () => besideDrawn || (collapsed && effectiveCollapsedMode === "hidden"),
+      [besideDrawn, collapsed, effectiveCollapsedMode],
     );
 
     const isDrawerOpen = useSidebarPushesPage(collapsed);
@@ -966,11 +974,24 @@ export const ChatHistorySidebar = memo<ChatHistorySidebarProps>(
       [navigate, closeDrawerAfterPick],
     );
 
+    // The column follows `collapsed`, and a swipe that opens it, or a fold
+    // that closes it, comes back as the same state.
+    const columnFollows = useRef({ wide: !isNarrowScreen, collapsed });
+    columnFollows.current = { wide: !isNarrowScreen, collapsed };
+    const followColumn = useCallback(
+      (open: boolean) => {
+        const { wide, collapsed: closed } = columnFollows.current;
+        if (wide && open === closed) onToggleCollapse?.();
+      },
+      [onToggleCollapse],
+    );
     const nativePanel = useNativeChatListPanel({
       enabled:
-        isNarrowScreen &&
+        (isNarrowScreen || offersChatListColumn()) &&
         onToggleCollapse !== undefined &&
         componentRegistry.ChatHistoryList == null,
+      beside: !isNarrowScreen,
+      onOpenChange: followColumn,
       list: chatList,
       folds: {
         pinned: !isPinnedChatsExpanded,
@@ -1052,7 +1073,10 @@ export const ChatHistorySidebar = memo<ChatHistorySidebarProps>(
     // Only where it hides entirely: a slim sidebar keeps its rail at the
     // edge, and the host's back swipe keeps the edge.
     const besideEdgeShell =
-      !isNarrowScreen && onToggleCollapse && effectiveCollapsedMode === "hidden"
+      !isNarrowScreen &&
+      onToggleCollapse &&
+      effectiveCollapsedMode === "hidden" &&
+      !nativePanel.drawn
         ? edgeShell
         : null;
     const edgeOpensBeside = besideEdgeShell !== null;
@@ -1081,6 +1105,18 @@ export const ChatHistorySidebar = memo<ChatHistorySidebarProps>(
     useEffect(() => {
       if (nativePanel.drawn && isDrawerOpen) dismissDrawer();
     }, [nativePanel.drawn, isDrawerOpen, dismissDrawer]);
+    // The column beside a wide page opens and closes with `collapsed`.
+    const columnShown = besideDrawn && nativePanel.drawn;
+    const {
+      isOpen: columnOpen,
+      open: openColumn,
+      close: closeColumn,
+    } = nativePanel;
+    useEffect(() => {
+      if (!columnShown) return;
+      if (!collapsed && !columnOpen) openColumn();
+      else if (collapsed && columnOpen) closeColumn();
+    }, [columnShown, collapsed, columnOpen, openColumn, closeColumn]);
 
     // Width is runtime state (slim vs expanded); the surface lives in
     // .sidebar-skin so [data-ui="sidebar"] stays themeable. The override
@@ -1150,7 +1186,11 @@ export const ChatHistorySidebar = memo<ChatHistorySidebarProps>(
               surface="floating"
               expanded={!collapsed}
               corner={corner}
-              onToggle={nativePanel.drawn ? nativePanel.open : onToggleCollapse}
+              onToggle={
+                nativePanel.drawn && isNarrowScreen
+                  ? nativePanel.open
+                  : onToggleCollapse
+              }
               className="absolute left-2 top-2 z-[43] touch-phone:left-[var(--phone-edge-inset)]"
             />
           )}
@@ -1208,7 +1248,9 @@ export const ChatHistorySidebar = memo<ChatHistorySidebarProps>(
             data-pushes-page={isNarrowScreen ? "" : undefined}
             // Slid out of view on a narrow screen: out of reach for Tab and
             // screen readers too.
-            inert={isNarrowScreen && isHiddenMode ? true : undefined}
+            inert={
+              (isNarrowScreen || besideDrawn) && isHiddenMode ? true : undefined
+            }
             data-ui="sidebar"
             data-sidebar-mode={
               isHiddenMode ? "hidden" : isSlimMode ? "slim" : "expanded"

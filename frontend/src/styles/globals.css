@@ -1621,7 +1621,12 @@ body:has(.app-viewport) {
   padding: max(var(--modal-overlay-gutter), var(--safe-area-top))
     max(var(--modal-overlay-gutter), var(--safe-area-right))
     max(var(--modal-overlay-gutter), var(--safe-area-bottom))
-    max(var(--modal-overlay-gutter), var(--safe-area-left));
+    max(
+      var(--modal-overlay-gutter),
+      var(--safe-area-left),
+      /* Beside the app's open column (nativeColumn.ts), which the app dims. */
+        var(--app-column-left, 0px) + var(--modal-overlay-gutter)
+    );
 }
 
 /* A full-screen dialog is the page: what shows around it inside the safe
@@ -2402,6 +2407,14 @@ body:has(.app-viewport) {
   [data-ui="chat-top-bar"]
   > :has(> [data-ui="chat-share-button"]) {
   padding-block: 0;
+}
+
+/* Share as the app's button (Chat), as large as the toggle it lines up with. */
+:root[data-sidebar-corner]
+  [data-ui="chat-top-bar"]
+  [data-ui="chat-share-button"].floating-control-skin {
+  width: var(--app-corner-control);
+  height: var(--app-corner-control);
 }
 
 /* Sidebar chat rows. Same reasoning as .anchored-popover-skin: held inline,

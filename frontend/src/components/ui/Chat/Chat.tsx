@@ -38,6 +38,8 @@ import {
   chatMessagesQuery,
   useChatDetail,
 } from "@/lib/generated/v1betaApi/v1betaApiComponents";
+import { useNativeColumn } from "@/lib/shell/panel/nativeColumn";
+import { topBarButtonsOffered } from "@/lib/shell/topBar/useTopBarButtons";
 import { useSystemGlass } from "@/lib/shellSystemGlass";
 import { useChatSession, useChatTranscript } from "@/providers/ChatProvider";
 import {
@@ -836,6 +838,15 @@ export const Chat = ({
   const isNarrowTouchScreen = useIsNarrowTouchScreen();
   const floatsTopBar =
     systemGlass && isNarrowTouchScreen && layoutMode === "conversation";
+  // In an app that draws the top buttons, Share is its button at any width;
+  // on a wide page it stays in the top bar's row.
+  const [appDrawsTopButtons] = useState(topBarButtonsOffered);
+  const shareIsAppButton =
+    floatsTopBar ||
+    (systemGlass && appDrawsTopButtons && layoutMode === "conversation");
+  // Beside the app's column, the corner toggle floats over the page while
+  // the column is closed, whatever the configured mode.
+  const besideColumn = useNativeColumn().drawn;
   const topBarRef = useRef<HTMLDivElement>(null);
   const hasTopBar = Boolean(TopLeftAccessory) || canShareCurrentChat;
 
@@ -1071,7 +1082,7 @@ export const Chat = ({
                   "flex min-w-0 shrink-0 items-center",
                   // In hidden mode the sidebar's toggle floats over this corner.
                   sidebarCollapsed &&
-                    collapsedMode === "hidden" &&
+                    (collapsedMode === "hidden" || besideColumn) &&
                     "pl-[var(--chat-top-bar-toggle-column)]",
                 )}
                 data-ui="chat-top-bar"
@@ -1096,7 +1107,7 @@ export const Chat = ({
                         : "pr-3 sm:pr-4",
                     )}
                   >
-                    {floatsTopBar ? (
+                    {shareIsAppButton ? (
                       <FloatingShareButton
                         label={currentShareButtonLabel}
                         shared={currentChatShareLink?.enabled === true}
