@@ -172,8 +172,8 @@ pub fn router(app_state: AppState) -> OpenApiRouter<AppState> {
         max_upload_size as u64 / 1024
     );
 
-    // The middlewares share one state; cloning `AppState` itself for each
-    // middleware of every request cost more than most handlers.
+    // One `Arc<AppState>` for the middlewares: cloning `AppState` per
+    // middleware per request costs more than most handlers.
     let middleware_state = std::sync::Arc::new(app_state.clone());
 
     // build our application with a route

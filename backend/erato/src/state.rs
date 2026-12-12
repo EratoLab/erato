@@ -48,6 +48,16 @@ const DEFAULT_SUMMARY_SYSTEM_PROMPT: &str = "Generate a summary for the topic of
 #[derive(Debug, Clone)]
 pub struct GlobalPolicyEngine {
     engine: PolicyEngine,
+    /// The template last prepared, by identity of its configuration: requests
+    /// with the same configuration skip building the template key.
+    last_template: Arc<std::sync::Mutex<Option<LastTemplate>>>,
+}
+
+#[derive(Debug)]
+struct LastTemplate {
+    /// Held so its address cannot be reused by a different configuration.
+    config: Arc<AppConfig>,
+    engine: Arc<tokio::sync::RwLock<regorus::Engine>>,
 }
 
 impl Default for GlobalPolicyEngine {
@@ -60,41 +70,37 @@ impl GlobalPolicyEngine {
     pub fn new() -> Self {
         Self {
             engine: PolicyEngine::new(),
+            last_template: Default::default(),
         }
     }
 
-    /// A request engine for the effective configuration
-    /// ([`AppState::effective_config`]). The engine remembers the template of
-    /// the one configuration it saw last, so pass only that configuration
-    /// here; a caller with any other one uses [`Self::request_engine_for`],
-    /// or the two would keep displacing each other's template.
+    /// A request engine for [`AppState::effective_config`] only. One template
+    /// is kept, for the configuration seen last (by identity), so callers with
+    /// another configuration would keep replacing it.
     pub async fn request_engine(
         &self,
         db: &DatabaseConnection,
         config: &Arc<AppConfig>,
     ) -> Result<PolicyEngine, Report> {
-        self.engine.for_request_shared(db, config).await
-    }
-
-    /// A request engine for any configuration, looked up by its content.
-    pub async fn request_engine_for(
-        &self,
-        db: &DatabaseConnection,
-        config: &AppConfig,
-    ) -> Result<PolicyEngine, Report> {
-        self.engine.for_request(db, config).await
-    }
-
-    /// Create a request context without resource database queries
-    /// Returns a request-scoped PolicyEngine clone for use in the request handler
-    #[instrument(skip_all)]
-    pub async fn get_engine_with_rebuild_check(
-        &self,
-        db: &DatabaseConnection,
-        config: &AppConfig,
-        _time_threshold: Duration,
-    ) -> Result<PolicyEngine, Report> {
-        self.request_engine_for(db, config).await
+        let last = self
+            .last_template
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .as_ref()
+            .filter(|last| Arc::ptr_eq(&last.config, config))
+            .map(|last| last.engine.clone());
+        if let Some(engine) = last {
+            return Ok(self.engine.with_template(db, engine));
+        }
+        let request = self.engine.for_request(db, config).await?;
+        *self
+            .last_template
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(LastTemplate {
+            config: config.clone(),
+            engine: request.template().clone(),
+        });
+        Ok(request)
     }
 
     /// Initialize configuration for non-request callers.
@@ -112,14 +118,11 @@ impl GlobalPolicyEngine {
     }
 }
 
-/// The startup configuration, shared by every clone of [`AppState`].
-///
-/// Axum clones the state for each middleware and extractor of a request; a
-/// deep copy of the configuration each time was most of a small request's
-/// CPU time. Reading goes through `Deref`. Writing (tests adjust a state's
-/// configuration) copies it first if another holder shares it, so each
-/// `AppState` still has a configuration of its own, as before.
-#[derive(Clone, Debug)]
+/// The startup configuration, shared by every clone of [`AppState`] (handlers'
+/// `State` extractors clone it per request) so a clone never deep-copies it.
+/// Writing (tests adjust a state's configuration) copies it first if another
+/// holder shares it.
+#[derive(Clone, Debug, erato_memory::HeapSize)]
 pub struct SharedConfig(Arc<AppConfig>);
 
 impl SharedConfig {
@@ -147,12 +150,6 @@ impl std::ops::Deref for SharedConfig {
 impl std::ops::DerefMut for SharedConfig {
     fn deref_mut(&mut self) -> &mut AppConfig {
         Arc::make_mut(&mut self.0)
-    }
-}
-
-impl erato_memory::HeapSize for SharedConfig {
-    fn heap_size(&self, c: &mut erato_memory::Context) {
-        self.0.heap_size(c);
     }
 }
 
@@ -516,14 +513,9 @@ impl AppState {
         self.reloadable.read().await.voice_switches
     }
 
-    /// The startup config with the active runtime settings applied. Built
-    /// once per change of either and shared, not copied per request.
+    /// The startup config with the active runtime settings applied, cached until either changes.
     pub async fn effective_config(&self) -> Arc<AppConfig> {
-        self.reloadable
-            .effective_config(self.config.arc(), |reloadable| {
-                apply_runtime_settings((*self.config).clone(), reloadable)
-            })
-            .await
+        self.reloadable.effective_config(self.config.arc()).await
     }
 
     pub fn encrypt(&self, value: &str) -> Result<String, Report> {
@@ -1433,25 +1425,6 @@ impl erato_memory::HeapSize for FileCacheKey {
     }
 }
 
-/// Layer the runtime settings that may change without a restart over the
-/// startup config.
-fn apply_runtime_settings(mut config: AppConfig, reloadable: &ReloadableAppState) -> AppConfig {
-    reloadable.mcp.config.apply_to(&mut config);
-    reloadable.voice_switches.apply_to(&mut config);
-    config.release_notes.clone_from(&reloadable.release_notes);
-    config.i18n.language.clone_from(&reloadable.i18n.language);
-    config.frontend.translation_po_compilation_mode =
-        reloadable.i18n.translation_po_compilation_mode;
-    config
-        .integrations
-        .ms_office
-        .teams
-        .bot
-        .inactivity_nudge
-        .clone_from(&reloadable.teams_nudge);
-    config
-}
-
 impl Clone for AppState {
     fn clone(&self) -> Self {
         let mut state = Self {
@@ -1744,30 +1717,29 @@ mod effective_config_tests {
         ))
     }
 
-    async fn effective(reloadable: &Reloadable, config: &SharedConfig) -> Arc<AppConfig> {
-        reloadable
-            .effective_config(config.arc(), |state| {
-                apply_runtime_settings((**config).clone(), state)
-            })
-            .await
-    }
-
     #[tokio::test]
     async fn the_effective_config_is_shared_until_something_changes() {
         let config = SharedConfig::from(AppConfig::default());
         let reloadable = reloadable(&config);
-        let first = effective(&reloadable, &config).await;
-        assert!(Arc::ptr_eq(&first, &effective(&reloadable, &config).await));
-        // A clone of the state shares the configuration, and the cache.
+        let first = reloadable.effective_config(config.arc()).await;
+        assert!(Arc::ptr_eq(
+            &first,
+            &reloadable.effective_config(config.arc()).await
+        ));
+        // A cloned state's configuration (as `AppState::clone` makes it)
+        // reaches the same cached effective config.
         let clone = config.clone();
-        assert!(Arc::ptr_eq(&first, &effective(&reloadable, &clone).await));
+        assert!(Arc::ptr_eq(
+            &first,
+            &reloadable.effective_config(clone.arc()).await
+        ));
     }
 
     #[tokio::test]
     async fn a_field_written_in_place_reaches_the_next_reader() {
         let config = SharedConfig::from(AppConfig::default());
         let reloadable = reloadable(&config);
-        let before = effective(&reloadable, &config).await;
+        let before = reloadable.effective_config(config.arc()).await;
         assert!(
             !before
                 .integrations
@@ -1779,7 +1751,7 @@ mod effective_config_tests {
         );
 
         reloadable.write().await.teams_nudge.enabled = true;
-        let after = effective(&reloadable, &config).await;
+        let after = reloadable.effective_config(config.arc()).await;
         assert!(
             after
                 .integrations
@@ -1795,7 +1767,7 @@ mod effective_config_tests {
             read_aloud: !switches.read_aloud,
             ..switches
         };
-        let flipped = effective(&reloadable, &config).await;
+        let flipped = reloadable.effective_config(config.arc()).await;
         assert_eq!(
             flipped.audio_read_aloud.enabled,
             !after.audio_read_aloud.enabled
@@ -1806,12 +1778,16 @@ mod effective_config_tests {
     async fn a_replaced_state_reaches_the_next_reader() {
         let config = SharedConfig::from(AppConfig::default());
         let reloadable = reloadable(&config);
-        let before = effective(&reloadable, &config).await;
+        let before = reloadable.effective_config(config.arc()).await;
         let mut next = reloadable.read().await.clone();
         next.release_notes.enabled = !before.release_notes.enabled;
         *reloadable.write().await = next;
         assert_eq!(
-            effective(&reloadable, &config).await.release_notes.enabled,
+            reloadable
+                .effective_config(config.arc())
+                .await
+                .release_notes
+                .enabled,
             !before.release_notes.enabled
         );
     }
@@ -1821,16 +1797,24 @@ mod effective_config_tests {
         let mut config = SharedConfig::from(AppConfig::default());
         let reloadable = reloadable(&config);
         let original = config.clone();
-        let before = effective(&reloadable, &config).await;
+        let before = reloadable.effective_config(config.arc()).await;
         // Writing through a shared configuration copies it first.
         config.chat_sharing.enabled = !before.chat_sharing.enabled;
         assert_eq!(original.chat_sharing.enabled, before.chat_sharing.enabled);
         assert_eq!(
-            effective(&reloadable, &config).await.chat_sharing.enabled,
+            reloadable
+                .effective_config(config.arc())
+                .await
+                .chat_sharing
+                .enabled,
             !before.chat_sharing.enabled
         );
         assert_eq!(
-            effective(&reloadable, &original).await.chat_sharing.enabled,
+            reloadable
+                .effective_config(original.arc())
+                .await
+                .chat_sharing
+                .enabled,
             before.chat_sharing.enabled
         );
     }

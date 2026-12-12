@@ -157,13 +157,9 @@ impl Reloadable {
         guard
     }
 
-    /// The configuration `derive` builds from `startup` and the current
-    /// state, built once per change of either and shared until the next.
-    pub(crate) async fn effective_config(
-        &self,
-        startup: &Arc<AppConfig>,
-        derive: impl FnOnce(&ReloadableAppState) -> AppConfig,
-    ) -> Arc<AppConfig> {
+    /// `startup` with the current runtime settings applied, built once per
+    /// change of either and shared until the next.
+    pub(crate) async fn effective_config(&self, startup: &Arc<AppConfig>) -> Arc<AppConfig> {
         let state = self.state.read().await;
         let generation = self.generation.load(Ordering::Relaxed);
         let mut cached = self
@@ -176,7 +172,7 @@ impl Reloadable {
         {
             return entry.effective.clone();
         }
-        let effective = Arc::new(derive(&state));
+        let effective = Arc::new(apply_runtime_settings((**startup).clone(), &state));
         *cached = Some(CachedEffectiveConfig {
             generation,
             startup: startup.clone(),
@@ -184,6 +180,25 @@ impl Reloadable {
         });
         effective
     }
+}
+
+/// Layer the runtime settings that may change without a restart over the
+/// startup config.
+fn apply_runtime_settings(mut config: AppConfig, reloadable: &ReloadableAppState) -> AppConfig {
+    reloadable.mcp.config.apply_to(&mut config);
+    reloadable.voice_switches.apply_to(&mut config);
+    config.release_notes.clone_from(&reloadable.release_notes);
+    config.i18n.language.clone_from(&reloadable.i18n.language);
+    config.frontend.translation_po_compilation_mode =
+        reloadable.i18n.translation_po_compilation_mode;
+    config
+        .integrations
+        .ms_office
+        .teams
+        .bot
+        .inactivity_nudge
+        .clone_from(&reloadable.teams_nudge);
+    config
 }
 
 /// The part of application state that may be replaced while the process is

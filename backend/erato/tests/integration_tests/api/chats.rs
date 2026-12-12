@@ -2942,7 +2942,7 @@ async fn recent_chats_bounds_materialized_history(pool: Pool<Postgres>) {
     }
     let policy = state
         .global_policy_engine
-        .get_engine_with_rebuild_check(&state.db, &state.config, std::time::Duration::ZERO)
+        .request_engine(&state.db, &state.effective_config().await)
         .await
         .unwrap();
     let measurements = Arc::new(Mutex::new(Vec::new()));

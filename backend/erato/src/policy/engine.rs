@@ -152,17 +152,7 @@ pub struct PolicyEngine {
     loader: Arc<RwLock<Option<PolicyFactsLoader>>>,
     shared_facts: SharedFacts,
     templates: moka::future::Cache<String, Arc<RwLock<Engine>>>,
-    /// The template last prepared for a shared configuration, by identity:
-    /// requests with the same configuration skip building the template key.
-    last_template: Arc<std::sync::Mutex<Option<LastTemplate>>>,
     evaluation_slots: Arc<Semaphore>,
-}
-
-#[derive(Debug)]
-struct LastTemplate {
-    /// Held so its address cannot be reused by a different configuration.
-    config: Arc<AppConfig>,
-    engine: Arc<RwLock<Engine>>,
 }
 
 impl Default for PolicyEngine {
@@ -178,7 +168,6 @@ impl PolicyEngine {
             loader: Arc::new(RwLock::new(None)),
             shared_facts: SharedFacts::default(),
             templates: moka::future::Cache::new(16),
-            last_template: Default::default(),
             evaluation_slots: EVALUATION_SLOTS
                 .get_or_init(|| Arc::new(Semaphore::new(MAX_CONCURRENT_POLICY_EVALUATIONS)))
                 .clone(),
@@ -196,34 +185,6 @@ impl PolicyEngine {
             self.for_request_memory_inner(db, config),
         )
         .await
-    }
-
-    /// [`Self::for_request`] for a shared configuration, which is read once
-    /// per configuration rather than once per request.
-    pub(crate) async fn for_request_shared(
-        &self,
-        db: &DatabaseConnection,
-        config: &Arc<AppConfig>,
-    ) -> Result<Self, Report> {
-        let last = self
-            .last_template
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .as_ref()
-            .filter(|last| Arc::ptr_eq(&last.config, config))
-            .map(|last| last.engine.clone());
-        if let Some(engine) = last {
-            return Ok(self.with_template(db, engine));
-        }
-        let request = self.for_request(db, config).await?;
-        *self
-            .last_template
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(LastTemplate {
-            config: config.clone(),
-            engine: request.engine.clone(),
-        });
-        Ok(request)
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -251,7 +212,11 @@ impl PolicyEngine {
     }
 
     /// A request-scoped engine on a prepared template, with its own facts loader.
-    fn with_template(&self, db: &DatabaseConnection, engine: Arc<RwLock<Engine>>) -> Self {
+    pub(crate) fn with_template(
+        &self,
+        db: &DatabaseConnection,
+        engine: Arc<RwLock<Engine>>,
+    ) -> Self {
         Self {
             engine,
             loader: Arc::new(RwLock::new(Some(PolicyFactsLoader::new(
@@ -260,9 +225,12 @@ impl PolicyEngine {
             )))),
             shared_facts: self.shared_facts.clone(),
             templates: self.templates.clone(),
-            last_template: self.last_template.clone(),
             evaluation_slots: self.evaluation_slots.clone(),
         }
+    }
+
+    pub(crate) fn template(&self) -> &Arc<RwLock<Engine>> {
+        &self.engine
     }
 
     #[cfg(test)]
@@ -1609,17 +1577,17 @@ mod tests {
 
     #[tokio::test]
     async fn a_shared_configuration_reuses_its_template_until_it_changes() {
-        let engine = PolicyEngine::new();
+        let engine = crate::state::GlobalPolicyEngine::new();
         let db = DatabaseConnection::default();
         let first = Arc::new(AppConfig::default());
-        let a = engine.for_request_shared(&db, &first).await.unwrap();
-        let b = engine.for_request_shared(&db, &first).await.unwrap();
+        let a = engine.request_engine(&db, &first).await.unwrap();
+        let b = engine.request_engine(&db, &first).await.unwrap();
         assert!(Arc::ptr_eq(&a.engine, &b.engine));
 
         let mut changed = AppConfig::default();
         changed.chat_sharing.enabled = !first.chat_sharing.enabled;
         let changed = Arc::new(changed);
-        let c = engine.for_request_shared(&db, &changed).await.unwrap();
+        let c = engine.request_engine(&db, &changed).await.unwrap();
         assert!(!Arc::ptr_eq(&a.engine, &c.engine));
         let data = c.engine.read().await.get_data();
         assert_eq!(
@@ -1629,7 +1597,7 @@ mod tests {
 
         // Equal content still reaches the template prepared for it before.
         let same = Arc::new(AppConfig::default());
-        let d = engine.for_request_shared(&db, &same).await.unwrap();
+        let d = engine.request_engine(&db, &same).await.unwrap();
         assert!(Arc::ptr_eq(&a.engine, &d.engine));
     }
 }

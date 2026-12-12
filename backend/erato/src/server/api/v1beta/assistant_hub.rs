@@ -306,9 +306,10 @@ async fn records_to_response(
     include_audience_grants: bool,
 ) -> Vec<AssistantHubVersion> {
     let config = &app_state.config.assistant_hub;
+    let effective_config = app_state.effective_config().await;
     let (available_models, editable_sources) = match app_state
         .global_policy_engine
-        .request_engine_for(&app_state.db, &app_state.config)
+        .request_engine(&app_state.db, &effective_config)
         .await
     {
         Ok(policy) => {

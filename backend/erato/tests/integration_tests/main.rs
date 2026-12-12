@@ -264,7 +264,7 @@ async fn test_app_state_internal(
     // Do initial rebuild to populate policy data
     let policy_engine = app_state
         .global_policy_engine
-        .get_engine_with_rebuild_check(&db, &app_state.config, std::time::Duration::ZERO)
+        .request_engine(&db, &app_state.effective_config().await)
         .await
         .unwrap();
 
