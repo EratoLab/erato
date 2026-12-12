@@ -307,6 +307,8 @@ export const CHAT_LIST_PANEL_FIXTURES: Record<string, ChatListPanelState> = {
   }),
   kitList: fixture({ kitList: true }),
   covered: fixture({ covered: true }),
+  // A page laid out wide, from version 3: the column beside it.
+  beside: fixture({ beside: true }),
 };
 
 /** The state's own fields; each takes more than one value across the fixtures. */
@@ -329,4 +331,5 @@ export const CHAT_LIST_PANEL_STATE_KEYS = everyValue<
   "account",
   "generation",
   "covered",
+  "beside",
 );

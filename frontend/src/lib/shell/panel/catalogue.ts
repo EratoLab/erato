@@ -109,6 +109,14 @@ const appMessages = (): CatalogueDocument[] => [
   }),
   eventDocument({ event: CHAT_LIST_PANEL_EVENT.opened, payload: {} }),
   eventDocument({ event: CHAT_LIST_PANEL_EVENT.closed, payload: {} }),
+  eventDocument(
+    { event: CHAT_LIST_PANEL_EVENT.column, payload: { width: 317 } },
+    "open",
+  ),
+  eventDocument(
+    { event: CHAT_LIST_PANEL_EVENT.column, payload: { width: 0 } },
+    "gone",
+  ),
 ];
 
 export function buildCatalogue(): ChatListPanelCatalogue {

@@ -123,6 +123,7 @@ import { usePendingCaret } from "@/hooks/ui/usePendingCaret";
 import { useKeyboardCoversPage } from "@/hooks/ui/useVirtualKeyboardViewport";
 import { useDocumentHidden } from "@/hooks/useDocumentHidden";
 import {
+  useIsBelow,
   useIsMobile,
   useIsNarrowTouchScreen,
   useIsTouchPointer,
@@ -2850,12 +2851,15 @@ export const ChatInput = ({
   // ride in via componentRegistry.ChatAddMenuExtraContent regardless of width).
   // Still skipped when a host overrides the whole selector (ChatFileSourceSelector).
   const isMobile = useIsMobile();
+  // An app that draws the composer as its bar draws it at any width; the
+  // web composer then keeps the phone's one line and "+" it mirrors.
+  const [appDrawsBar] = useState(offersComposerBar);
   const canUploadFiles = Boolean(handleFileAttachments) && uploadEnabled;
   const hasFacets = availableFacets.length > 0;
   const hasAddMenuExtraContent =
     componentRegistry.ChatAddMenuExtraContent != null;
   const useUnifiedMobileMenu =
-    (isMobile || hasAddMenuExtraContent) &&
+    (isMobile || hasAddMenuExtraContent || appDrawsBar) &&
     componentRegistry.ChatFileSourceSelector == null &&
     (canUploadFiles ||
       hasFacets ||
@@ -2867,7 +2871,9 @@ export const ChatInput = ({
   const isNarrowTouchScreen = useIsNarrowTouchScreen();
   const isTouchPointer = useIsTouchPointer();
   const oneLineComposer =
-    showControls && useUnifiedMobileMenu && isNarrowTouchScreen;
+    showControls &&
+    useUnifiedMobileMenu &&
+    (isNarrowTouchScreen || appDrawsBar);
   // The layout changes the field's width and padding under a kept draft.
   useLayoutEffect(() => {
     if (textareaRef.current) {
@@ -4182,9 +4188,10 @@ export const ChatInput = ({
   );
   // The store's flag, as `useSidebar().isOpen` reads it.
   const sidebarCollapsed = useUIStore((state) => state.isSidebarOpen);
-  // On a phone (the one-line composer's screen) the web drawer, open, pushes
-  // the page aside with its composer.
-  const webDrawerOpen = !sidebarCollapsed;
+  // On a narrow page the web drawer, open, pushes the page aside with its
+  // composer; on a wide one the sidebar or the app's column stands beside it.
+  const narrowPage = useIsBelow("sm");
+  const webDrawerOpen = narrowPage && !sidebarCollapsed;
   // Not while the drawer has the page pushed aside: the box would be there.
   const barSlot = useComposerSlot(
     barOffered && !webDrawerOpen,
@@ -4778,7 +4785,7 @@ export const ChatInput = ({
             const Row = StagedAttachmentRowContext.Provider;
             const inRow =
               stagedFilesInRow &&
-              isNarrowTouchScreen &&
+              (isNarrowTouchScreen || appDrawsBar) &&
               !ChatInputAttachmentPreview;
             if (contextItems === undefined) {
               return (
