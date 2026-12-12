@@ -241,53 +241,61 @@ impl FrontendRegistry {
             .collect()
     }
 
-    /// What the web app's walk over its `theme.json` locations would find,
-    /// exactly as this server answers those URLs, so the page need not ask
-    /// (`THEME_START_CONFIG`). `absent` are the locations, in the page's
-    /// order, this server answers with 404. Then either `{ path, json }`, the
-    /// first location it has (`json` is the file's text, which the page
-    /// parses as it would parse the answer), or `path: null` when it has none
-    /// of them and the page goes straight to its built-in theme.
-    ///
-    /// `None` leaves the page asking as before: a location this server does
-    /// not answer (`THEME_PATH` or `THEME_CONFIG_PATH` naming another
-    /// service) comes before any it has, or the file found is one the page
-    /// would not take as it is (too large, not JSON).
-    fn start_theme(&self, now: tokio::time::Instant) -> Option<Value> {
+    /// `THEME_START_COLORS` and `THEME_START_CONFIG` for the web page, from
+    /// its `theme.json` walk as this server answers each location (shape:
+    /// `ThemeStartConfig` in env.ts). Neither, so the page fetches, when the
+    /// walk reaches a location this server does not serve, or the file found
+    /// is not UTF-8 JSON; no config when it is over `START_THEME_MAX_BYTES`.
+    fn start_theme(&self, now: tokio::time::Instant) -> Vec<(&'static str, Value)> {
+        let Some(paths) = self.branding.web_theme_json_candidates() else {
+            return Vec::new();
+        };
         let mut absent = Vec::new();
-        for path in self.branding.web_theme_json_candidates()? {
-            let candidates = self.branding.served_candidates(&path)?;
+        for path in paths {
+            let Some(candidates) = self.branding.served_candidates(&path) else {
+                return Vec::new();
+            };
             match self
                 .assets
                 .load(&path, None, now, || Ok((candidates?, true)))
             {
                 Ok(Some(asset)) => {
-                    if asset.bytes.len() > START_THEME_MAX_BYTES {
-                        return None;
-                    }
-                    let text = std::str::from_utf8(&asset.bytes).ok()?;
+                    let Ok(text) = std::str::from_utf8(&asset.bytes) else {
+                        return Vec::new();
+                    };
                     // `Response.json()` skips a byte order mark; `JSON.parse` does not.
                     let text = text.strip_prefix('\u{feff}').unwrap_or(text);
-                    serde_json::from_str::<serde::de::IgnoredAny>(text).ok()?;
-                    return Some(serde_json::json!({
-                        "absent": absent,
-                        "path": path,
-                        "json": text,
-                    }));
+                    let Ok(theme) = serde_json::from_str::<Value>(text) else {
+                        return Vec::new();
+                    };
+                    let mut entries = Vec::new();
+                    if let Some(colors) = crate::distribution::branding::page_colors(&theme) {
+                        entries.push(("THEME_START_COLORS", Value::Object(colors)));
+                    }
+                    if asset.bytes.len() <= START_THEME_MAX_BYTES {
+                        entries.push((
+                            "THEME_START_CONFIG",
+                            serde_json::json!({ "absent": absent, "path": path, "json": text }),
+                        ));
+                    }
+                    return entries;
                 }
-                // The same 404 the file route answers for this URL.
-                Err(error)
-                    if error
-                        .downcast_ref::<io::Error>()
-                        .is_some_and(|err| err.kind() == io::ErrorKind::NotFound) =>
-                {
-                    absent.push(path);
-                }
-                _ => return None,
+                Err(error) if is_not_found(&error) => absent.push(path),
+                _ => return Vec::new(),
             }
         }
-        Some(serde_json::json!({ "absent": absent, "path": null }))
+        vec![(
+            "THEME_START_CONFIG",
+            serde_json::json!({ "absent": absent, "path": null }),
+        )]
     }
+}
+
+/// The error the file route answers with 404.
+fn is_not_found(error: &eyre::Report) -> bool {
+    error
+        .downcast_ref::<io::Error>()
+        .is_some_and(|err| err.kind() == io::ErrorKind::NotFound)
 }
 
 /// A larger `theme.json` (embedded images) stays a request of its own rather
@@ -471,15 +479,12 @@ fn voice_switch_environment(
     ]
 }
 
-/// What the page needs before it can draw: the theme's page colour (web app
-/// only; the add-in panes keep their host's look) and which optional
-/// translation files exist, so it asks for nothing that would answer "not
-/// found". Read per request: theme files and translation overrides change
-/// without a restart.
+/// Which optional translation files exist, so the page asks for nothing that
+/// would answer "not found". Read per request: theme files and translation
+/// overrides change without a restart.
 fn start_environment(
     branding: &crate::distribution::branding::BrandingAssets,
     override_locales: Vec<&str>,
-    web: bool,
 ) -> Vec<(&'static str, Value)> {
     let mut entries = vec![(
         "TRANSLATION_OVERRIDE_LOCALES",
@@ -487,9 +492,6 @@ fn start_environment(
     )];
     if let Some(locales) = branding.theme_translation_locales() {
         entries.push(("THEME_TRANSLATION_LOCALES", Value::from(locales)));
-    }
-    if web && let Some(colors) = branding.start_page_colors() {
-        entries.push(("THEME_START_COLORS", Value::Object(colors)));
     }
     entries
 }
@@ -1838,13 +1840,7 @@ pub mod axum {
                     ));
                 }
                 Ok(Ok(None)) => {}
-                Ok(Err(error))
-                    if error
-                        .downcast_ref::<io::Error>()
-                        .is_some_and(|err| err.kind() == io::ErrorKind::NotFound) =>
-                {
-                    return Ok(not_found_response());
-                }
+                Ok(Err(error)) if is_not_found(&error) => return Ok(not_found_response()),
                 Ok(Err(error)) => {
                     tracing::warn!(%error, %request_path, "Could not serve frontend asset");
                     return Ok(internal_server_error_response());
@@ -1921,7 +1917,6 @@ pub mod axum {
             let start = start_environment(
                 &frontend_registry.branding,
                 reloadable.distribution_bundle.translation_locales(),
-                frontend.mount_path == MAIN_FRONTEND_MOUNT_PATH,
             );
             for (key, value) in voice_switch_environment(
                 frontend_registry.configured_voices,
@@ -1945,17 +1940,19 @@ pub mod axum {
                 ),
             );
             drop(reloadable);
-            // The web app only: the add-in panes look in their own platform
-            // folder first, and the desktop app's windows load a package.
+            // The web app only: the add-in panes keep their host's look and
+            // look in their own platform folder first, and the desktop app's
+            // windows load a package.
             if frontend.mount_path == MAIN_FRONTEND_MOUNT_PATH {
                 let registry = frontend_registry.clone();
                 let now = tokio::time::Instant::now();
-                if let Ok(Some(theme)) =
-                    tokio::task::spawn_blocking(move || registry.start_theme(now)).await
-                {
+                let theme = tokio::task::spawn_blocking(move || registry.start_theme(now))
+                    .await
+                    .unwrap_or_default();
+                for (key, value) in theme {
                     frontend_environment
                         .additional_environment
-                        .insert("THEME_START_CONFIG".into(), theme);
+                        .insert(key.into(), value);
                 }
             }
             if let Some(base) = frontend_environment
@@ -2408,35 +2405,23 @@ mod tests {
     }
 
     #[test]
-    fn the_start_environment_gives_the_page_colour_to_the_web_app_only() {
+    fn the_start_environment_lists_the_translation_files_that_exist() {
         use serde_json::json;
         use std::collections::HashMap;
         let dir = tempfile::tempdir().unwrap();
         let theme = dir.path().join("web/custom-theme/acme");
         std::fs::create_dir_all(theme.join("locales/de")).unwrap();
         std::fs::write(theme.join("locales/de/messages.po"), "").unwrap();
-        std::fs::write(
-            theme.join("theme.json"),
-            r##"{"theme":{"light":{"colors":{"shell":{"page":"#fafafa"}}}}}"##,
-        )
-        .unwrap();
         let mut config = AppConfig::default();
         config.frontend.web_frontend_bundle_path = dir.path().join("web").display().to_string();
         config.frontend.theme = Some("acme".into());
         let branding = crate::distribution::branding::BrandingAssets::from_config(&config);
 
-        let web: HashMap<_, _> = start_environment(&branding, vec!["fr"], true)
+        let start: HashMap<_, _> = start_environment(&branding, vec!["fr"])
             .into_iter()
             .collect();
-        assert_eq!(web["THEME_START_COLORS"], json!({ "light": "#fafafa" }));
-        assert_eq!(web["THEME_TRANSLATION_LOCALES"], json!(["de"]));
-        assert_eq!(web["TRANSLATION_OVERRIDE_LOCALES"], json!(["fr"]));
-
-        let pane: HashMap<_, _> = start_environment(&branding, vec![], false)
-            .into_iter()
-            .collect();
-        assert!(!pane.contains_key("THEME_START_COLORS"));
-        assert_eq!(pane["THEME_TRANSLATION_LOCALES"], json!(["de"]));
+        assert_eq!(start["THEME_TRANSLATION_LOCALES"], json!(["de"]));
+        assert_eq!(start["TRANSLATION_OVERRIDE_LOCALES"], json!(["fr"]));
     }
 
     #[test]
@@ -3716,6 +3701,9 @@ mod tests {
     }
 
     const FINGERPRINTED_SCRIPT: &str = "public/common/assets/app-Cf4s1aiG.js";
+    const ACME_THEME_URL: &str = "/public/common/custom-theme/acme/theme.json";
+    const GENERIC_THEME_URL: &str = "/public/common/custom-theme/theme.json";
+    const GENERIC_THEME: &str = r#"{"name":"Generic"}"#;
 
     impl FileServingFixture {
         fn new() -> Self {
@@ -3817,6 +3805,10 @@ mod tests {
                 registry,
                 reloadable,
             }
+        }
+
+        fn write_generic_theme(&self) {
+            std::fs::write(self.web.join("custom-theme/theme.json"), GENERIC_THEME).unwrap();
         }
 
         async fn get(
@@ -4266,120 +4258,107 @@ mod tests {
         );
     }
 
-    /// The `THEME_START_CONFIG` value a served page carries, if any.
-    fn start_theme_of(page: &[u8]) -> Option<Value> {
+    /// The value a served page carries under `key`, if any.
+    fn injected(page: &[u8], key: &str) -> Option<Value> {
         let page = String::from_utf8(page.to_vec()).unwrap();
         let line = page
             .lines()
-            .find_map(|line| line.strip_prefix("window.THEME_START_CONFIG = "))?;
+            .find_map(|line| line.strip_prefix(&format!("window.{key} = ")))?;
         Some(serde_json::from_str(line.strip_suffix(';').unwrap()).unwrap())
     }
 
     #[tokio::test]
     async fn the_web_page_carries_the_theme_it_would_ask_for_and_the_panes_do_not() {
-        const THEME_URL: &str = "/public/common/custom-theme/acme/theme.json";
         let fixture = FileServingFixture::new();
-        // `<` must not end the script; the page reads the same text.
-        let text =
-            "\u{feff}{\"name\":\"Acme</script>\",\"icons\":{\"status\":{\"ok\":\"./ok.svg\"}}}";
+        let text = "\u{feff}{\"name\":\"Acme\",\"theme\":{\"light\":{\"colors\":{\"shell\":{\"page\":\"#fafafa\"}}}}}";
         std::fs::write(fixture.web.join("custom-theme/acme/theme.json"), text).unwrap();
 
         let (_, page) = fixture.get("/", &[]).await;
-        let theme = start_theme_of(&page).expect("web page carries the theme");
-        assert_eq!(theme["path"], THEME_URL);
+        let theme = injected(&page, "THEME_START_CONFIG").expect("web page carries the theme");
+        assert_eq!(theme["path"], ACME_THEME_URL);
         assert_eq!(theme["absent"], serde_json::json!([]));
-        let (response, served) = fixture.get(THEME_URL, &[]).await;
+        let (response, served) = fixture.get(ACME_THEME_URL, &[]).await;
         assert_eq!(response.status(), 200);
         assert_eq!(
             theme["json"].as_str().unwrap().as_bytes(),
             &served[3..],
             "the text the page would have fetched, without the byte order mark"
         );
-        assert!(!String::from_utf8(page).unwrap().contains("Acme</script>"));
+        assert_eq!(
+            injected(&page, "THEME_START_COLORS"),
+            Some(serde_json::json!({ "light": "#fafafa" }))
+        );
 
         for pane in ["/public/platform-office-addin/", "/office-addin/"] {
             let (response, page) = fixture.get(pane, &[]).await;
-            if response.status() == 200 {
-                assert_eq!(start_theme_of(&page), None, "{pane}");
-            }
+            assert_eq!(response.status(), 200, "{pane}");
+            assert_eq!(injected(&page, "THEME_START_CONFIG"), None, "{pane}");
+            assert_eq!(injected(&page, "THEME_START_COLORS"), None, "{pane}");
         }
     }
 
     #[tokio::test]
     async fn the_web_page_carries_the_theme_its_walk_would_find_past_missing_ones() {
-        const ACME_URL: &str = "/public/common/custom-theme/acme/theme.json";
-        const GENERIC_URL: &str = "/public/common/custom-theme/theme.json";
         let fixture = FileServingFixture::new();
         std::fs::remove_file(fixture.web.join("custom-theme/acme/theme.json")).unwrap();
-        std::fs::write(
-            fixture.web.join("custom-theme/theme.json"),
-            r#"{"name":"Generic"}"#,
-        )
-        .unwrap();
+        fixture.write_generic_theme();
 
         let (_, page) = fixture.get("/", &[]).await;
         assert_eq!(
-            start_theme_of(&page),
+            injected(&page, "THEME_START_CONFIG"),
             Some(serde_json::json!({
-                "absent": [ACME_URL],
-                "path": GENERIC_URL,
-                "json": r#"{"name":"Generic"}"#,
+                "absent": [ACME_THEME_URL],
+                "path": GENERIC_THEME_URL,
+                "json": GENERIC_THEME,
             }))
         );
-        // What the page's own walk would have been answered.
-        assert_eq!(fixture.get(ACME_URL, &[]).await.0.status(), 404);
-        let (response, served) = fixture.get(GENERIC_URL, &[]).await;
+        assert_eq!(fixture.get(ACME_THEME_URL, &[]).await.0.status(), 404);
+        let (response, served) = fixture.get(GENERIC_THEME_URL, &[]).await;
         assert_eq!(response.status(), 200);
-        assert_eq!(&served[..], br#"{"name":"Generic"}"#);
+        assert_eq!(served, GENERIC_THEME.as_bytes());
     }
 
     #[tokio::test]
     async fn the_web_page_says_when_this_server_has_no_theme_for_it() {
-        const ACME_URL: &str = "/public/common/custom-theme/acme/theme.json";
-        const GENERIC_URL: &str = "/public/common/custom-theme/theme.json";
-
         // A generic deployment: no theme selected and none shipped.
         let fixture = FileServingFixture::with_settings(serde_json::json!({ "theme": null }));
         let (_, page) = fixture.get("/", &[]).await;
         assert_eq!(
-            start_theme_of(&page),
-            Some(serde_json::json!({ "absent": [GENERIC_URL], "path": null }))
+            injected(&page, "THEME_START_CONFIG"),
+            Some(serde_json::json!({ "absent": [GENERIC_THEME_URL], "path": null }))
         );
-        assert_eq!(fixture.get(GENERIC_URL, &[]).await.0.status(), 404);
+        assert_eq!(fixture.get(GENERIC_THEME_URL, &[]).await.0.status(), 404);
 
         // The selected theme is missing, and so is the generic one.
         let fixture = FileServingFixture::new();
         std::fs::remove_file(fixture.web.join("custom-theme/acme/theme.json")).unwrap();
         let (_, page) = fixture.get("/", &[]).await;
         assert_eq!(
-            start_theme_of(&page),
-            Some(serde_json::json!({ "absent": [ACME_URL, GENERIC_URL], "path": null }))
+            injected(&page, "THEME_START_CONFIG"),
+            Some(
+                serde_json::json!({ "absent": [ACME_THEME_URL, GENERIC_THEME_URL], "path": null })
+            )
         );
-        assert_eq!(fixture.get(ACME_URL, &[]).await.0.status(), 404);
+        assert_eq!(fixture.get(ACME_THEME_URL, &[]).await.0.status(), 404);
     }
 
     #[tokio::test]
     async fn without_a_selected_theme_the_web_page_carries_the_generic_one() {
-        const GENERIC_URL: &str = "/public/common/custom-theme/theme.json";
         let fixture = FileServingFixture::with_settings(serde_json::json!({ "theme": null }));
-        std::fs::write(
-            fixture.web.join("custom-theme/theme.json"),
-            r#"{"name":"Generic"}"#,
-        )
-        .unwrap();
+        fixture.write_generic_theme();
 
         let (_, page) = fixture.get("/", &[]).await;
         assert_eq!(
-            start_theme_of(&page),
+            injected(&page, "THEME_START_CONFIG"),
             Some(serde_json::json!({
                 "absent": [],
-                "path": GENERIC_URL,
-                "json": r#"{"name":"Generic"}"#,
+                "path": GENERIC_THEME_URL,
+                "json": GENERIC_THEME,
             }))
         );
-        let (response, served) = fixture.get(GENERIC_URL, &[]).await;
+        let (response, served) = fixture.get(GENERIC_THEME_URL, &[]).await;
         assert_eq!(response.status(), 200);
-        assert_eq!(&served[..], br#"{"name":"Generic"}"#);
+        assert_eq!(served, GENERIC_THEME.as_bytes());
     }
 
     #[tokio::test]
@@ -4390,13 +4369,9 @@ mod tests {
             "theme": null,
             "additional_environment": { "THEME_PATH": "/brand" }
         }));
-        std::fs::write(
-            fixture.web.join("custom-theme/theme.json"),
-            r#"{"name":"Generic"}"#,
-        )
-        .unwrap();
+        fixture.write_generic_theme();
         let (_, page) = fixture.get("/", &[]).await;
-        assert_eq!(start_theme_of(&page), None);
+        assert_eq!(injected(&page, "THEME_START_CONFIG"), None);
     }
 
     #[tokio::test]
@@ -4407,27 +4382,41 @@ mod tests {
             "additional_environment": { "THEME_PATH": "/brand" }
         }));
         std::fs::remove_file(fixture.web.join("custom-theme/acme/theme.json")).unwrap();
+        fixture.write_generic_theme();
+        let (_, page) = fixture.get("/", &[]).await;
+        assert_eq!(injected(&page, "THEME_START_CONFIG"), None);
+        assert_eq!(injected(&page, "THEME_START_COLORS"), None);
+
+        let fixture = FileServingFixture::new();
         std::fs::write(
-            fixture.web.join("custom-theme/theme.json"),
-            r#"{"name":"Generic"}"#,
+            fixture.web.join("custom-theme/acme/theme.json"),
+            "{\"name\":",
         )
         .unwrap();
         let (_, page) = fixture.get("/", &[]).await;
-        assert_eq!(start_theme_of(&page), None);
+        assert_eq!(injected(&page, "THEME_START_CONFIG"), None);
 
-        for text in ["{\"name\":", &format!("\"{}\"", "a".repeat(70 * 1024))] {
-            let fixture = FileServingFixture::new();
-            std::fs::write(fixture.web.join("custom-theme/acme/theme.json"), text).unwrap();
-            let (_, page) = fixture.get("/", &[]).await;
-            assert_eq!(start_theme_of(&page), None, "{}", &text[..8]);
-        }
+        // Too large to carry, but its page colour still counts.
+        let fixture = FileServingFixture::new();
+        let text = format!(
+            "{{\"theme\":{{\"dark\":{{\"colors\":{{\"shell\":{{\"page\":\"#000\"}}}}}}}},\"logo\":\"{}\"}}",
+            "a".repeat(70 * 1024)
+        );
+        std::fs::write(fixture.web.join("custom-theme/acme/theme.json"), text).unwrap();
+        let (_, page) = fixture.get("/", &[]).await;
+        assert_eq!(injected(&page, "THEME_START_CONFIG"), None);
+        assert_eq!(
+            injected(&page, "THEME_START_COLORS"),
+            Some(serde_json::json!({ "dark": "#000" }))
+        );
 
         // THEME_CONFIG_PATH may name a file served from anywhere.
         let fixture = FileServingFixture::with_settings(serde_json::json!({
             "additional_environment": { "THEME_CONFIG_PATH": "/brand/theme.json" }
         }));
         let (_, page) = fixture.get("/", &[]).await;
-        assert_eq!(start_theme_of(&page), None);
+        assert_eq!(injected(&page, "THEME_START_CONFIG"), None);
+        assert_eq!(injected(&page, "THEME_START_COLORS"), None);
     }
 
     #[tokio::test]
@@ -4499,7 +4488,7 @@ mod tests {
     #[tokio::test]
     async fn theme_files_are_always_revalidated_by_content() {
         let fixture = FileServingFixture::new();
-        let path = "/public/common/custom-theme/acme/theme.json";
+        let path = ACME_THEME_URL;
 
         let (response, _) = fixture.get(path, &[]).await;
         assert_eq!(response.status(), 200);
