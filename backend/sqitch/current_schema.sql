@@ -503,7 +503,8 @@ CREATE TABLE public.messages (
     input_file_uploads uuid[],
     generation_parameters jsonb,
     generation_metadata jsonb,
-    input_parameters jsonb
+    input_parameters jsonb,
+    client_message_id uuid
 );
 
 
@@ -1978,6 +1979,13 @@ CREATE INDEX idx_share_links_resource ON public.share_links USING btree (resourc
 --
 
 CREATE UNIQUE INDEX idx_users_issuer_subject ON public.users USING btree (issuer, subject);
+
+
+--
+-- Name: messages_client_message_id_key; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX messages_client_message_id_key ON public.messages USING btree (client_message_id);
 
 
 --

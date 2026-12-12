@@ -2834,18 +2834,59 @@ pub async fn delete_unstarted_delegated_chat(
     }
 
     let txn = conn.begin().await?;
-    crate::db::entity::chat_file_uploads::Entity::delete_many()
-        .filter(crate::db::entity::chat_file_uploads::Column::ChatId.eq(*chat_id))
-        .exec(&txn)
-        .await?;
     messages::Entity::delete_many()
         .filter(messages::Column::ChatId.eq(*chat_id))
         .exec(&txn)
         .await?;
-    Chats::delete_by_id(*chat_id).exec(&txn).await?;
+    delete_chat_rows(&txn, chat_id).await?;
     txn.commit().await?;
 
     Ok(())
+}
+
+/// Delete a chat that holds no message, and the file links made for it.
+async fn delete_chat_rows(
+    txn: &sea_orm::DatabaseTransaction,
+    chat_id: &Uuid,
+) -> Result<(), Report> {
+    crate::db::entity::chat_file_uploads::Entity::delete_many()
+        .filter(crate::db::entity::chat_file_uploads::Column::ChatId.eq(*chat_id))
+        .exec(txn)
+        .await?;
+    Chats::delete_by_id(*chat_id).exec(txn).await?;
+    Ok(())
+}
+
+/// Delete a chat that holds no message, along with the file links made for
+/// it, and tell whether it was deleted.
+///
+/// For a chat a submit created that then saved nothing: one that lost the race
+/// to save a re-sent message.
+pub async fn delete_chat_if_empty(
+    conn: &DatabaseConnection,
+    chat_id: &Uuid,
+) -> Result<bool, Report> {
+    let txn = conn.begin().await?;
+    // Locked so no message lands between the check and the delete: a message
+    // insert takes a key-share lock on its chat.
+    let Some(_chat) = Chats::find_by_id(*chat_id)
+        .lock_exclusive()
+        .one(&txn)
+        .await?
+    else {
+        return Ok(false);
+    };
+    let holds_messages = messages::Entity::find()
+        .filter(messages::Column::ChatId.eq(*chat_id))
+        .one(&txn)
+        .await?
+        .is_some();
+    if holds_messages {
+        return Ok(false);
+    }
+    delete_chat_rows(&txn, chat_id).await?;
+    txn.commit().await?;
+    Ok(true)
 }
 
 /// Archive a chat by setting its archived_at timestamp and clearing its pin.

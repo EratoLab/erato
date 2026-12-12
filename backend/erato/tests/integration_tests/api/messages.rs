@@ -4,6 +4,7 @@ mod approval_change_requests;
 mod approval_decided_once;
 mod approval_voice_commands;
 mod chained_apply;
+mod client_message_ids;
 mod client_operations;
 mod client_submissions;
 mod client_tool_decisions;

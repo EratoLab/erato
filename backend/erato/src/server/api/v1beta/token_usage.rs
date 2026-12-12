@@ -487,6 +487,7 @@ pub async fn token_usage_estimate(
 
         let now = Utc::now().into();
         let synthetic_message = messages::Model {
+            client_message_id: None,
             id: synthetic_message_id,
             chat_id: chat.id,
             raw_message,

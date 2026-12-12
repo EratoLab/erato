@@ -156,6 +156,7 @@ export interface SubmitStreamRequestBody {
   mentioned_assistant_ids?: string[];
   allow_assistant_discovery?: boolean;
   delegation_run_mode?: DelegationRunMode;
+  client_message_id?: string;
 }
 
 /**

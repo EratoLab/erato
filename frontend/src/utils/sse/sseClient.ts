@@ -8,14 +8,16 @@
  */
 
 import { mergeApiAuthHeaders } from "@/auth/apiRequestAuth";
-import { fetchWithAuthRecovery } from "@/auth/authRecovery";
+import { fetchWithAuthRecovery, SignedOutError } from "@/auth/authRecovery";
 import {
   connectivity,
   markNetworkFailure,
   markStalledStream,
 } from "@/lib/connectivity/connectivity";
+import { sendWhenOnline } from "@/lib/connectivity/sendWhenOnline";
 import { FrontendRequestError, sanitizeHeaders } from "@/utils/errorReport";
 
+import { isGatewayAnswer, isHtmlPage, RESEND_HEADER } from "./resendMarks";
 import { createLogger } from "../debugLogger";
 
 // SSE event interface
@@ -45,7 +47,32 @@ export interface SSEOptions {
    * long. Only for endpoints that answer right away.
    */
   connectTimeoutMs?: number;
+  /**
+   * Send the same request again when it got no answer: the fetch failed, a
+   * gateway answered in the server's place (502, 504, a 503 page), or the
+   * stream broke or stalled before it ended. Each resend waits until the
+   * server is reachable and carries `X-Erato-Resend: <n>`. Every other answer
+   * goes to `onError`.
+   */
+  resend?: {
+    /**
+     * Asked when a send fails and again right before each resend goes out;
+     * false hands the last failure to onError.
+     */
+    mayResend: () => boolean;
+    /** true while waiting for the network before a resend, false when it goes on or gives up. */
+    onWaitingForNetwork?: (waiting: boolean) => void;
+    /**
+     * true when a failed send is about to be sent again, false once the
+     * connection settles: the stream ended, the resends gave up, or it was
+     * aborted.
+     */
+    onResending?: (active: boolean) => void;
+  };
 }
+
+/** Tries in all for a request with `resend`, the first send included. */
+export const RESEND_MAX_ATTEMPTS = 5;
 
 const logger = createLogger("NETWORK", "SSE_CLIENT");
 
@@ -77,6 +104,7 @@ export function createSSEConnection(url: string, options: SSEOptions = {}) {
     body,
     idleTimeoutMs,
     connectTimeoutMs,
+    resend,
   } = options;
 
   const effectiveHeaders = mergeApiAuthHeaders({
@@ -89,13 +117,31 @@ export function createSSEConnection(url: string, options: SSEOptions = {}) {
   let abortController: AbortController | null = null;
   let isConnected = false;
   let isClosed = false;
+  let resending = false;
+  const setResending = (active: boolean) => {
+    if (resending === active) return;
+    resending = active;
+    resend?.onResending?.(active);
+  };
+  // Set when the caller's own handler threw: its bug, not a lost connection.
+  let callerThrew = false;
+  // Read through a call, like isStalled.
+  const didCallerThrow = () => callerThrew;
+  const callCaller = (handler: () => void) => {
+    try {
+      handler();
+    } catch (error) {
+      callerThrew = true;
+      throw error;
+    }
+  };
 
   const closeOnce = () => {
     if (isClosed) {
       return;
     }
     isClosed = true;
-    onClose?.();
+    callCaller(() => onClose?.());
   };
 
   // For GET requests, use the native EventSource
@@ -157,6 +203,9 @@ export function createSSEConnection(url: string, options: SSEOptions = {}) {
   logger.log("Using fetch-based approach for", method);
   abortController = new AbortController();
   const { signal } = abortController;
+  // Each send has its own signal, ended by the caller's abort or a stall, so
+  // a stalled send can be given up and the request sent again.
+  let attempt: AbortController | undefined;
   let stalled = false;
   // Read through a call: the flag is set from a timer, which flow analysis
   // can't see.
@@ -178,7 +227,7 @@ export function createSSEConnection(url: string, options: SSEOptions = {}) {
         `Nothing received for ${timeoutMs}ms, treating stream as dead`,
       );
       stalled = true;
-      abortController?.abort();
+      attempt?.abort();
     }, timeoutMs);
   };
   const armIdleTimer = () => armStallTimer(idleTimeoutMs);
@@ -199,7 +248,10 @@ export function createSSEConnection(url: string, options: SSEOptions = {}) {
   }
 
   // Function to parse SSE stream from fetch
-  const readSSEStream = async (stream: ReadableStream<Uint8Array>) => {
+  const readSSEStream = async (
+    stream: ReadableStream<Uint8Array>,
+    attemptSignal: AbortSignal,
+  ) => {
     let buffer = "";
     const decoder = new TextDecoder();
     const reader = stream.getReader();
@@ -207,7 +259,7 @@ export function createSSEConnection(url: string, options: SSEOptions = {}) {
     try {
       logger.log("Stream connected, starting to read using async generator");
       isConnected = true;
-      onOpen?.();
+      callCaller(() => onOpen?.());
       armIdleTimer();
 
       for await (const value of streamAsyncIterator(reader)) {
@@ -266,7 +318,7 @@ export function createSSEConnection(url: string, options: SSEOptions = {}) {
 
           // Only invoke callback if we have valid data
           if (eventData.data && eventData.data.trim() !== "") {
-            onMessage?.(eventData);
+            callCaller(() => onMessage?.(eventData));
           } else {
             logger.log("Skipping event with empty data");
           }
@@ -282,7 +334,7 @@ export function createSSEConnection(url: string, options: SSEOptions = {}) {
       if (isStalled()) {
         throw err;
       }
-      if (signal.aborted || isAbortError(err)) {
+      if (attemptSignal.aborted || isAbortError(err)) {
         logger.log("Stream aborted");
         isConnected = false;
         closeOnce();
@@ -294,15 +346,26 @@ export function createSSEConnection(url: string, options: SSEOptions = {}) {
     }
   };
 
-  // Execute the fetch request
-  void (async () => {
+  // One send of the request: resolves when the stream ends or is aborted,
+  // rejects with the error for onError. `resendNumber` marks a resend.
+  const sendOnce = async (resendNumber?: number) => {
+    const resendHeaders: Record<string, string> = resendNumber
+      ? { [RESEND_HEADER]: String(resendNumber) }
+      : {};
     const requestContext = {
       method,
       url,
-      headers: sanitizeHeaders(effectiveHeaders),
+      headers: sanitizeHeaders({ ...effectiveHeaders, ...resendHeaders }),
       body: method === "POST" ? body : undefined,
     };
     let response: Response | undefined;
+    const current = new AbortController();
+    attempt = current;
+    stalled = false;
+    callerThrew = false;
+    const attemptSignal = current.signal;
+    const endAttempt = () => current.abort(signal.reason);
+    signal.addEventListener("abort", endAttempt, { once: true });
 
     try {
       logger.log(`Initiating ${method} fetch request`);
@@ -320,9 +383,10 @@ export function createSSEConnection(url: string, options: SSEOptions = {}) {
         headers: mergeApiAuthHeaders({
           ...(method === "POST" && { "Content-Type": "application/json" }),
           ...headers,
+          ...resendHeaders,
         }),
         body: method === "POST" ? body : undefined,
-        signal,
+        signal: attemptSignal,
         // SSE needs these options
         cache: "no-store",
         credentials: "same-origin",
@@ -356,9 +420,10 @@ export function createSSEConnection(url: string, options: SSEOptions = {}) {
         const trimmedBody = bodyText.trim();
         // A sign-in gate or a proxy answers with a whole HTML page, which
         // would otherwise show up as the error text.
-        const isPage =
-          trimmedBody.startsWith("<") ||
-          (response.headers.get("content-type") ?? "").includes("html");
+        const isPage = isHtmlPage(
+          trimmedBody,
+          response.headers.get("content-type"),
+        );
         const detail =
           trimmedBody.length > 0 && !isPage
             ? trimmedBody
@@ -382,18 +447,17 @@ export function createSSEConnection(url: string, options: SSEOptions = {}) {
       }
 
       // Check if connection was aborted while fetching
-      // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition
-      if (signal.aborted) {
+      if (attemptSignal.aborted) {
         logger.log("Connection aborted after fetch but before reading stream");
         return;
       }
 
       logger.log("Fetch successful, processing stream");
       // Read the stream using the updated function with the async generator
-      await readSSEStream(response.body); // Pass the stream directly
+      await readSSEStream(response.body, attemptSignal); // Pass the stream directly
     } catch (err) {
       clearIdleTimer();
-      if (!isStalled() && (signal.aborted || isAbortError(err))) {
+      if (!isStalled() && (attemptSignal.aborted || isAbortError(err))) {
         // This is just a normal abort, not an error
         logger.log("Request aborted");
         isConnected = false;
@@ -413,7 +477,12 @@ export function createSSEConnection(url: string, options: SSEOptions = {}) {
             );
       // Our own FrontendRequestErrors carry an HTTP response; anything else
       // means the connection itself failed, before or during the stream.
-      if (!(cause instanceof FrontendRequestError)) {
+      // With `resend`, a throw from the caller's handler is not a lost
+      // connection: it must not be sent again.
+      if (
+        !(cause instanceof FrontendRequestError) &&
+        !(resend && didCallerThrow())
+      ) {
         if (isStalled()) {
           markStalledStream(error);
         } else {
@@ -422,8 +491,72 @@ export function createSSEConnection(url: string, options: SSEOptions = {}) {
         connectivity.reportNetworkFailure();
       }
       logger.log("Fetch error:", error.message);
-      onError?.(error);
       isConnected = false;
+      throw error;
+    } finally {
+      signal.removeEventListener("abort", endAttempt);
+    }
+  };
+
+  // The first send goes out at once, as without `resend`; only a send that
+  // got no answer waits for the server before the request goes out again.
+  // Rejects with the last send's error, or SignedOutError.
+  const sendWithResend = async ({
+    mayResend,
+    onWaitingForNetwork,
+  }: NonNullable<SSEOptions["resend"]>) => {
+    let lastError: unknown;
+    let sends = 0;
+    const sendAgain = async () => {
+      // Asked again after the wait: the caller may have given up meanwhile.
+      // Not a network failure, so sendWhenOnline stops; ends with lastError.
+      if (sends > 0 && !mayResend()) {
+        throw new Error("Resend no longer wanted");
+      }
+      const resendNumber = sends;
+      sends += 1;
+      try {
+        await sendOnce(resendNumber);
+      } catch (error) {
+        lastError = error;
+        // sendWhenOnline sends again after a network failure only.
+        throw isGatewayAnswer(error)
+          ? markNetworkFailure(new Error("Gateway answered"))
+          : error;
+      }
+    };
+    try {
+      await sendWhenOnline(sendAgain, {
+        signal,
+        sendFirstAtOnce: true,
+        onWaitingForNetwork,
+        mayResend: () => {
+          if (!mayResend()) return false;
+          setResending(true);
+          return true;
+        },
+        maxAttempts: RESEND_MAX_ATTEMPTS,
+      });
+    } catch (error) {
+      // An abort is the caller's; it is handled below.
+      if (error instanceof SignedOutError) throw error;
+      throw lastError;
+    } finally {
+      setResending(false);
+    }
+  };
+
+  // Execute the fetch request
+  void (async () => {
+    try {
+      await (resend ? sendWithResend(resend) : sendOnce());
+    } catch (err) {
+      if (resend && signal.aborted) {
+        logger.log("Request aborted");
+        closeOnce();
+        return;
+      }
+      onError?.(err as Error);
     }
   })();
 
@@ -435,6 +568,7 @@ export function createSSEConnection(url: string, options: SSEOptions = {}) {
       abortController.abort();
       abortController = null;
       isConnected = false;
+      setResending(false);
       closeOnce();
     }
   };

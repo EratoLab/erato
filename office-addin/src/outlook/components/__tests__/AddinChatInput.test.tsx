@@ -31,6 +31,7 @@ import type {
   ComposerContextItem,
   ComposerMode,
   FileAttachmentGroup,
+  SendHostMadeParts,
 } from "@erato/frontend/library";
 import type { ComponentProps } from "react";
 
@@ -793,6 +794,34 @@ describe("AddinChatInput", () => {
       expect(uploadErrorText()).toBe("");
     });
 
+    it("names the mail it uploaded as its own, not the person's files", async () => {
+      const { onSendMessage } = renderInput();
+
+      send();
+
+      await waitFor(() => expect(onSendMessage).toHaveBeenCalledTimes(1));
+      // The composer's own file stays the person's; the upload is Outlook's.
+      expect(onSendMessage.mock.calls[0]?.[1]).toEqual(["f1", "u1"]);
+      expect(onSendMessage.mock.calls[0]?.[11]).toBeUndefined();
+      expect(onSendMessage.mock.calls[0]?.[12]).toEqual({
+        fileIds: ["u1"],
+        choiceKey: expect.any(String),
+      });
+    });
+
+    it("names its choices on a send that uploads nothing", async () => {
+      unstageDrops();
+      const { onSendMessage } = renderInput();
+
+      send();
+
+      await waitFor(() => expect(onSendMessage).toHaveBeenCalledTimes(1));
+      expect(onSendMessage.mock.calls[0]?.[12]).toEqual({
+        fileIds: [],
+        choiceKey: expect.any(String),
+      });
+    });
+
     it("uploads different email sources separately and places provenance before bytes", async () => {
       readItem();
       stageThread();
@@ -1131,6 +1160,26 @@ describe("AddinChatInput", () => {
       expect(await readText(item("outlook-selection")!.estimate!)).toContain(
         "selected_text: Could you confirm",
       );
+    });
+
+    it("tells an edited draft apart from the same draft sent again", async () => {
+      composeMessage("Dear Bob");
+      const { onSendMessage, rerender, ui } = renderInput({ chatId: "chat-1" });
+      const choiceKeyOf = (call: number) =>
+        (onSendMessage.mock.calls[call]?.[12] as SendHostMadeParts | undefined)
+          ?.choiceKey;
+
+      send();
+      await waitFor(() => expect(onSendMessage).toHaveBeenCalledTimes(1));
+      send();
+      await waitFor(() => expect(onSendMessage).toHaveBeenCalledTimes(2));
+      expect(choiceKeyOf(1)).toBe(choiceKeyOf(0));
+
+      composeMessage("Dear Bob, see you Monday");
+      rerender(ui());
+      send();
+      await waitFor(() => expect(onSendMessage).toHaveBeenCalledTimes(3));
+      expect(choiceKeyOf(2)).not.toBe(choiceKeyOf(0));
     });
 
     it("leaves the draft out after (x), brings it back with (+), and resets on another item", async () => {
@@ -1890,6 +1939,35 @@ describe("AddinChatInput", () => {
 
       await waitFor(() => expect(onSendMessage).toHaveBeenCalledTimes(1));
       expect(uploadedNames()).toEqual(["b.pdf"]);
+    });
+
+    it("tells another ticked attachment by its own id, not by the upload's", async () => {
+      setSource({ itemAttachments: [attachment("a"), attachment("b")] });
+      h.fetchUploadFile
+        .mockResolvedValueOnce({ files: [{ id: "upload-1" }] })
+        .mockResolvedValueOnce({ files: [{ id: "upload-2" }] })
+        .mockResolvedValueOnce({ files: [{ id: "upload-3" }] });
+      const { onSendMessage } = renderInput({ freshChat: true });
+      const choiceKeyOf = (call: number) =>
+        (onSendMessage.mock.calls[call]?.[12] as SendHostMadeParts | undefined)
+          ?.choiceKey;
+
+      press("outlook-attachment:b", "Don't include b.pdf");
+      send();
+      await waitFor(() => expect(onSendMessage).toHaveBeenCalledTimes(1));
+      // The same tick again, under a new upload id: the same choice.
+      send();
+      await waitFor(() => expect(onSendMessage).toHaveBeenCalledTimes(2));
+      expect(choiceKeyOf(1)).toBe(choiceKeyOf(0));
+      expect(choiceKeyOf(0)).not.toContain("upload-1");
+
+      press("outlook-attachment:a", "Don't include a.pdf");
+      press("outlook-attachment:b", "Include b.pdf");
+      send();
+      await waitFor(() => expect(onSendMessage).toHaveBeenCalledTimes(3));
+      expect(uploadedNames()).toEqual(["a.pdf", "a.pdf", "b.pdf"]);
+      expect(choiceKeyOf(2)).toEqual(expect.any(String));
+      expect(choiceKeyOf(2)).not.toBe(choiceKeyOf(0));
     });
 
     it("groups three, counts the ticks, and keeps them through (x) and (+)", async () => {

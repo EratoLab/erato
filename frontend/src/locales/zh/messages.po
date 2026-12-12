@@ -13201,6 +13201,10 @@ msgstr "使用如此多的上下文可能会限制聊天会话，并减少上传
 msgid "Using tools"
 msgstr "正在使用工具"
 
+#: src/utils/chat/waitingForConnection.ts
+msgid "Waiting for the connection…"
+msgstr "正在等待网络连接…"
+
 #: src/components/ui/Feedback/ChatWarnings/BudgetWarning.tsx
 msgid "You are using {percentUsed}% of your budget ({formattedSpending} of {formattedLimit})."
 msgstr "您已使用预算的 {percentUsed}%（{formattedSpending} / {formattedLimit}）。"

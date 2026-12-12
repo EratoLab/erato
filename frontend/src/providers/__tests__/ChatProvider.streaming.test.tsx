@@ -137,6 +137,13 @@ describe("the web ChatProvider while a reply streams", () => {
         "*/api/v1beta/me/messages/resumestream",
         () => new HttpResponse(null, { status: 404 }),
       ),
+      // The page asks for the models and the file capabilities. Left to the
+      // network, whatever answers there can land mid-test with a body the
+      // lists' lookups throw on, so the test answers them itself.
+      http.get("*/api/v1beta/me/models", () => HttpResponse.json([])),
+      http.get("*/api/v1beta/me/file-capabilities", () =>
+        HttpResponse.json([]),
+      ),
     );
     seen.rows.length = 0;
     seen.sessions.length = 0;
@@ -213,5 +220,66 @@ describe("the web ChatProvider while a reply streams", () => {
     expect(container.textContent).toContain(
       `Now I compare${" the totals".repeat(CHUNKS + 1)}`,
     );
+  });
+
+  it("shows the pending note on the thinking placeholder", async () => {
+    const queryClient = new QueryClient({
+      defaultOptions: { queries: { retry: false, staleTime: Infinity } },
+    });
+    queryClient.setQueryData(
+      chatMessagesQuery({ pathParams: { chatId: CHAT_ID } }).queryKey,
+      storedChat(),
+    );
+    const { container } = render(
+      <QueryClientProvider client={queryClient}>
+        <StaticFeatureConfigProvider>
+          <ThemeProvider>
+            <I18nProvider i18n={i18n}>
+              <MemoryRouter initialEntries={[`/chat/${CHAT_ID}`]}>
+                <Routes>
+                  <Route
+                    path="/chat/:id"
+                    element={
+                      <ProfileProvider>
+                        <FileCapabilitiesProvider>
+                          <ChatProvider>
+                            <ChatPageStructure>{null}</ChatPageStructure>
+                          </ChatProvider>
+                        </FileCapabilitiesProvider>
+                      </ProfileProvider>
+                    }
+                  />
+                </Routes>
+              </MemoryRouter>
+            </I18nProvider>
+          </ThemeProvider>
+        </StaticFeatureConfigProvider>
+      </QueryClientProvider>,
+    );
+    await settle();
+    const thinking = {
+      isStreaming: false,
+      currentMessageId: "temp-assistant-1",
+      content: [],
+      createdAt: new Date(Date.UTC(2026, 0, 2)).toISOString(),
+    };
+    act(() =>
+      useMessagingStore
+        .getState()
+        .setStreaming(
+          { ...thinking, pendingLabel: "Waiting for the connection…" },
+          CHAT_ID,
+        ),
+    );
+    await settle();
+    expect(container.textContent).toContain("Waiting for the connection…");
+
+    act(() =>
+      useMessagingStore
+        .getState()
+        .setStreaming({ pendingLabel: null }, CHAT_ID),
+    );
+    await settle();
+    expect(container.textContent).not.toContain("Waiting for the connection…");
   });
 });

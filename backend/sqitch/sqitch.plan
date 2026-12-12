@@ -85,3 +85,4 @@
 0082_assistant_hub_events [0081_chat_file_cleanup] 2026-12-01T14:10:00Z Erato <dev@erato.chat> # Record Assistant Hub history
 0083_assistant_hub_version_submitter [0082_assistant_hub_events] 2026-12-01T14:30:00Z Erato <dev@erato.chat> # Preserve the submitter of each Hub version across ownership transfers
 0084_assistant_pins [0083_assistant_hub_version_submitter] 2026-12-01T15:15:00Z Erato <dev@erato.chat> # Personal assistant pins
+0085_message_client_ids [0084_assistant_pins] 2026-12-10T10:00:00Z Erato <dev@erato.chat> # Remember the client id of a submitted message
