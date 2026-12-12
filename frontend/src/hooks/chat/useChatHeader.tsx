@@ -58,7 +58,7 @@ export const useChatHeader = (
   );
   // A covering app's start shows a reopened chat as it is: archived or a
   // run, with its header and its composer closed, never opening up first.
-  useStartHold("chat", Boolean(chatId) && isLoading);
+  useStartHold("chat", isLoading);
   // A run started by the conversation that dispatched it has no local
   // streaming state here; the generating poll is what knows it is live.
   const generationKind = useGenerationStatusFor(chatId ?? "")?.kind;

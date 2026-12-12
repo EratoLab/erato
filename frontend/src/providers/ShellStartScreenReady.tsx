@@ -1,7 +1,6 @@
 import { skipToken } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 
-import { useOptionalTheme } from "@/components/providers/ThemeProvider";
 import {
   useProfile,
   useStartingAssistant,
@@ -82,11 +81,6 @@ export function ShellStartScreenReady() {
   // The first report says it: a shell that heard "no" forgets the kept page.
   // An answer that failed holds nothing.
   useStartHold("startingAssistant", keepsPages && answerQuery.isLoading);
-
-  // The layout shows once the theme is ready (ClientProviders); said here
-  // too, so the report never comes before it.
-  const themeReady = useOptionalTheme()?.isThemeReady ?? true;
-  useStartHold("theme", !themeReady);
 
   useEffect(() => reportDrawnWhenSettled(), []);
   return null;

@@ -136,7 +136,7 @@ export function useNativeTopBarButtons({ kitRow }: { kitRow: boolean }) {
     });
   }, [isOffered, colors, buttons, kitRow]);
 
-  const { drawnAs, refused, answered } = useDescribedPiece({
+  const { drawnAs, answered } = useDescribedPiece({
     capability: TOP_BAR_BUTTONS_CAPABILITY,
     version: TOP_BAR_BUTTONS_VERSION,
     described,
@@ -154,10 +154,8 @@ export function useNativeTopBarButtons({ kitRow }: { kitRow: boolean }) {
   // cannot, or its answer failed).
   const wanted = useValueStore(wantedKinds);
   const awaitingApp =
-    isOffered &&
     colors !== null &&
     !kitRow &&
-    !refused &&
     !(answered && drawnAs === null) &&
     [...wanted].some(
       (kind) => !drawnAs?.buttons.some((button) => button.kind === kind),

@@ -35,14 +35,10 @@ interface Data {
 async function mount(
   start: Data,
   seen: unknown[] = [],
-  theme: { isThemeReady: boolean } | undefined = undefined,
+  { reportExpected = false } = {},
 ) {
   let data = start;
-  let themed = theme;
   vi.resetModules();
-  vi.doMock("@/components/providers/ThemeProvider", () => ({
-    useOptionalTheme: () => themed,
-  }));
   vi.doMock("@/lib/generated/v1betaApi/v1betaApiComponents", () => ({
     useProfile: (variables: unknown) => {
       seen.push(variables);
@@ -59,7 +55,7 @@ async function mount(
     },
   }));
   const { ShellStartScreenReady } = await import("../ShellStartScreenReady");
-  if (theme) {
+  if (reportExpected) {
     // The holds count once the page said it reports, as main.tsx does.
     const { expectStartReport } = await import("@/lib/startPhase");
     expectStartReport();
@@ -68,10 +64,6 @@ async function mount(
   return {
     change(next: Data) {
       data = next;
-      view.rerender(<ShellStartScreenReady />);
-    },
-    themeReady() {
-      themed = { isThemeReady: true };
       view.rerender(<ShellStartScreenReady />);
     },
   };
@@ -102,25 +94,6 @@ describe("ShellStartScreenReady", () => {
     expect(variables.every((value) => typeof value === "symbol")).toBe(true);
   });
 
-  it("reports only once the theme is ready", async () => {
-    const request = installHostShell({ startScreen: 1 });
-    const page = await mount({ profile: profile(), answer: {} }, [], {
-      isThemeReady: false,
-    });
-    await new Promise((resolve) => setTimeout(resolve, 100));
-    expect(request).not.toHaveBeenCalledWith(
-      "startScreen.ready",
-      expect.anything(),
-    );
-
-    page.themeReady();
-    await waitFor(() =>
-      expect(request).toHaveBeenCalledWith("startScreen.ready", {
-        background: "#111827",
-      }),
-    );
-  });
-
   it("lets a start resume when nobody chose a start screen", async () => {
     const request = installHostShell({ startScreen: 2 });
     await mount({ profile: profile(), answer: {} });
@@ -135,7 +108,7 @@ describe("ShellStartScreenReady", () => {
     const page = await mount(
       { profile: profile(), answer: undefined, answerLoading: true },
       [],
-      { isThemeReady: true },
+      { reportExpected: true },
     );
     await new Promise((resolve) => setTimeout(resolve, 100));
     expect(request).not.toHaveBeenCalled();

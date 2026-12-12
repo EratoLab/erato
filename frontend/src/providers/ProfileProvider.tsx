@@ -20,8 +20,7 @@ export const ProfileContext = createContext<ProfileContextType | undefined>(
 
 export function ProfileProvider({ children }: { children: ReactNode }) {
   const { profile, isLoading, error } = useProfileApi();
-  // The first screen and a send need the profile: a covering app's start
-  // waits for it.
+  // The first screen and a send need the profile.
   useStartHold("profile", isLoading);
   useClientLocaleReport(profile);
   usePrimeVoiceTraces(profile?.id);

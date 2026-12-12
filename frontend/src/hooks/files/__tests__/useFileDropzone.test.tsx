@@ -71,6 +71,7 @@ vi.mock("@/providers/FileCapabilitiesProvider", () => ({
       },
     ],
     isLoading: false,
+    isLoaded: true,
     error: null,
   })),
 }));
@@ -380,6 +381,7 @@ describe("useFileDropzone", () => {
       ...loaded,
       capabilities: [],
       isLoading: true,
+      isLoaded: false,
     };
     capabilitiesMock.mockImplementation(() => current);
     const mockFetchUploadFile = vi.mocked(fetchUploadFile);

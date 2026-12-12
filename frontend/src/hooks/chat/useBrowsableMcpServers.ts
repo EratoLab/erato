@@ -29,9 +29,7 @@ export interface BrowsableMcpServers {
   servers: McpServerStatus[];
   /**
    * Connectors are on but the listing has not answered yet: they may still
-   * turn out to be available. The listing is asked only once the start is
-   * over, so it neither holds a host app's start cover nor queues with the
-   * first screen's requests.
+   * turn out to be available.
    */
   isListingPending: boolean;
 }

@@ -214,7 +214,7 @@ export default function AssistantChatSpacePage() {
     (!chatId &&
       startAssistant.isFetching &&
       !startAssistant.isFetchedAfterMount &&
-      (startAssistant.isError || startAssistant.data === undefined));
+      startAssistant.isError);
   // A covering app's start shows the assistant, not this spinner.
   useStartHold("assistant", loadingAssistant);
 

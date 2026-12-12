@@ -11,7 +11,7 @@ interface FileCapabilitiesContextType {
    * The answer has come. Unlike `!isLoading` it stays false while the request
    * waits for the network, when nothing is known about the types yet.
    */
-  isLoaded?: boolean;
+  isLoaded: boolean;
   error: unknown;
 }
 

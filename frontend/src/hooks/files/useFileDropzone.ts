@@ -176,8 +176,8 @@ export function withLocalSizes(
 }
 
 /**
- * Longest an upload waits for the file types before it goes unchecked, as it
- * did before they were waited for; the server checks them again.
+ * Longest an upload waits for the file types before it goes unchecked; the
+ * server checks them again.
  */
 export const CAPABILITIES_WAIT_LIMIT_MS = 10_000;
 
@@ -220,15 +220,12 @@ export function useFileDropzone({
   // Get file capabilities for pre-upload validation
   const {
     capabilities,
-    isLoading: isLoadingCapabilities,
     isLoaded: capabilitiesLoaded,
     error: capabilitiesError,
   } = useFileCapabilitiesContext();
   // Until the types are known nothing tells a file the server takes from one
   // it turns away, so an upload picked before then waits for them.
-  const capabilitiesPending =
-    isLoadingCapabilities ||
-    (capabilitiesLoaded === false && capabilitiesError == null);
+  const capabilitiesPending = !capabilitiesLoaded && capabilitiesError == null;
   const capabilitiesRef = useRef({
     capabilities,
     pending: capabilitiesPending,
