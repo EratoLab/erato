@@ -11,7 +11,7 @@
 # - infrastructure/k3d/erato-local/config/erato.toml (starter prompts, facets)
 
 [chat_providers]
-priority_order = ["gemini-3-5-flash-lite", "gemini-2-5-pro", "gpt-4-1", "gpt-4-1-mini", "gpt-4o-mini", "gpt-5", "gpt-4-1-no-image", "mock-llm-openai", "mock-llm-100k", "mock-llm-200k"]
+priority_order = ["gemini-3-5-flash-lite", "gemini-2-5-pro", "gpt-4-1", "gpt-4-1-mini", "gpt-4o-mini", "gpt-6-luna", "gpt-4-1-no-image", "mock-llm-openai", "mock-llm-100k", "mock-llm-200k"]
 
 # Summaries via the mock so the benchmark makes no real API calls.
 [chat_providers.summary]
@@ -75,19 +75,19 @@ base_url = "http://localhost:44320/base-openai/v1/placeholder"
 [chat_providers.providers.gpt-4o-mini.model_capabilities]
 supports_image_understanding = true
 
-[chat_providers.providers.gpt-5]
+[chat_providers.providers.gpt-6-luna]
 provider_kind = "openai_responses"
-model_name = "gpt-5"
-model_display_name = "GPT-5"
+model_name = "gpt-6-luna"
+model_display_name = "GPT-6 Luna"
 api_key = "dummy-not-used"
 base_url = "http://localhost:44320/base-openai/v1/placeholder"
 
-[chat_providers.providers.gpt-5.model_capabilities]
+[chat_providers.providers.gpt-6-luna.model_capabilities]
 supports_image_understanding = true
 supports_reasoning = true
 
-[chat_providers.providers.gpt-5.model_settings]
-reasoning_effort = "minimal"
+[chat_providers.providers.gpt-6-luna.model_settings]
+reasoning_effort = "low"
 
 [chat_providers.providers.gpt-4-1-no-image]
 provider_kind = "openai"
@@ -146,7 +146,7 @@ tags = ["input", "prompt_injection"]
 
 [model_permissions.rules.allow-e2e-many-models]
 rule_type = "allow-all"
-chat_provider_ids = ["gemini-3-5-flash-lite", "gemini-2-5-pro", "gpt-4-1", "gpt-4-1-mini", "gpt-4o-mini", "gpt-5", "gpt-4-1-no-image", "mock-llm-openai", "mock-llm-100k", "mock-llm-200k"]
+chat_provider_ids = ["gemini-3-5-flash-lite", "gemini-2-5-pro", "gpt-4-1", "gpt-4-1-mini", "gpt-4o-mini", "gpt-6-luna", "gpt-4-1-no-image", "mock-llm-openai", "mock-llm-100k", "mock-llm-200k"]
 
 [audio_transcription]
 enabled = true
