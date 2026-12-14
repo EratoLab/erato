@@ -2320,6 +2320,21 @@ msgstr "PowerPoint hat die Folie nicht übergeben, daher werden ihre Notizen, Di
 
 #. js-lingui-explicit-id
 #: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.card.warningShared.copyLinksUnknown"
+msgstr "Links, Zooms und zielgruppenorientierte Präsentationen, die zu den Folien {list} führen, erreichen sie nicht mehr, sobald die Kopien sie ersetzen."
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.card.warningShared.copyLosses"
+msgstr "Den Kopien der Folien {list} fehlen womöglich ihre Sprechernotizen und Kommentare."
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.card.warningShared.copyRisk"
+msgstr "Kommentare auf den Folien {list} kommen womöglich nicht mit in die Kopien."
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
 #~ msgid "officeAddin.powerpoint.changes.add"
 #~ msgstr "„{0}“ {place} hinzufügen (Layout {layout})"
 

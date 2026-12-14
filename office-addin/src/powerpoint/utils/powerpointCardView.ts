@@ -1,8 +1,10 @@
 import {
   powerpointFlagsText,
   powerpointNoteText,
+  powerpointSharedWarningText,
   powerpointUndoText,
   powerpointWarningText,
+  sharedWarningKind,
 } from "./powerpointApprovalPreview";
 import { cardGroups } from "./powerpointCardItems";
 import {
@@ -136,9 +138,22 @@ export function powerpointCardView(
     })),
     warnings: [],
   }));
-  for (const warning of warnings ? receipt.warnings : []) {
+  // A copy warning several slides share is said once, with the copies' note, for all of them.
+  const shown = warnings ? receipt.warnings : [];
+  const counts = new Map<string, number>();
+  for (const warning of shown) {
+    const kind = sharedWarningKind(warning);
+    if (kind) counts.set(kind, (counts.get(kind) ?? 0) + 1);
+  }
+  const shared = new Map<ReturnType<typeof sharedWarningKind>, number[]>();
+  for (const warning of shown) {
     const slide = renumber ? renumber(warning.slide) : warning.slide;
     if (slide === null) continue;
+    const kind = sharedWarningKind(warning);
+    if (kind && (counts.get(kind) ?? 0) > 1) {
+      shared.set(kind, [...(shared.get(kind) ?? []), slide]);
+      continue;
+    }
     let group = groups.find((candidate) => candidate.slide === slide);
     if (!group) {
       group = {
@@ -158,6 +173,9 @@ export function powerpointCardView(
   return {
     groups,
     tail: [
+      ...[...shared].flatMap(([kind, slides]) =>
+        kind ? [powerpointSharedWarningText(kind, slides)] : [],
+      ),
       ...(notes
         ? receipt.notes.map((note) =>
             powerpointNoteText(

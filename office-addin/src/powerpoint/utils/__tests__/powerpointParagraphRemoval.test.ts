@@ -383,6 +383,52 @@ describe("the check after a removal", () => {
     });
   });
 
+  it("counts a replacement whose own line reads as planned as made, though the removal beside it is not", async () => {
+    const twins = [
+      { text: "Intro", level: 1 },
+      { text: "Details: see slide 3", level: 1 },
+      { text: "Details: see slide 4", level: 1 },
+    ];
+    const deck = listDeck("\r", { breaksStay: true }, twins);
+    const { result } = await stageAndApply(deck, [
+      remove(1, "Details: see slide 3"),
+      {
+        op: "replace_text",
+        slideId: S2,
+        shapeId: "21",
+        find: "see slide 4",
+        replace: "see slide 3",
+        occurrence: null,
+      },
+    ]);
+    expect(list(deck).text).toBe("Intro\r\rDetails: see slide 3");
+    expect(result).toMatchObject({
+      status: "partial",
+      changed: ["slide 2: text of “Decisions”"],
+      left_out: [
+        "slide 2: text of “Decisions” not as intended: 3 paragraphs where 2 were planned",
+      ],
+    });
+  });
+
+  it("counts a replacement whose line the deck does not hold as not made", async () => {
+    const deck = listDeck("\r", { breaksStay: true });
+    deck.failWrite = "text";
+    const { result } = await stageAndApply(deck, [
+      remove(1),
+      {
+        op: "replace_text",
+        slideId: S2,
+        shapeId: "21",
+        find: "wave 2",
+        replace: "wave 3",
+        occurrence: null,
+      },
+    ]);
+    expect(list(deck).text).not.toContain("wave 3");
+    expect(result.changed).toEqual([]);
+  });
+
   it("reports a blank line that a text replacement leaves, and asks for a follow-up", async () => {
     const deck = listDeck("\n");
     const { result } = await stageAndApply(deck, [

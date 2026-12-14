@@ -1104,11 +1104,12 @@ describe("set_chart_data through the slide round trip", () => {
     ]);
     expect(text).toContain(
       [
-        // The lower chart, changed first, is the second in reading order.
-        "Chart “Pipeline by region” (2 of 2)",
-        "  2026 · West: 18 → 19",
+        // The lower chart, changed first, is the second in reading order, and the card lists the
+        // charts in that order (#1849).
         "Chart “Pipeline by region” (1 of 2)",
         "  2026 · West: 18 → 20",
+        "Chart “Pipeline by region” (2 of 2)",
+        "  2026 · West: 18 → 19",
       ].join("\n"),
     );
   });

@@ -544,12 +544,50 @@ describe("lines the change re-sorts and renumbers with set_paragraph", () => {
   });
 });
 
-describe("a removal the check does not confirm", () => {
-  it("does not make its shape written text: its numbers are read as the change left them", async () => {
+describe("a removal the check finds not made", () => {
+  const noteShape = (deck: FakeDeck) => deck.slides[0].shapes.at(-1)!;
+
+  // Slide 3 is deleted, so the old slide 4 is slide 3: the change renumbers its line right.
+  it("reads what the deck holds when the host keeps the break of a removed twin", async () => {
+    const deck = titleNoteDeck(
+      "Intro\rDetails: see slide 3\rDetails: see slide 4",
+    );
+    Object.assign(noteShape(deck), { breaksStay: true });
+    const { result } = await stageAndApply(deck, [
+      { op: "delete_slide", slideId: S3 },
+      setParagraph(1, "Details: see slide 3", ""),
+      replace(S1, "21", "see slide 4", "see slide 3"),
+    ]);
+    expect(noteText(deck)).toBe("Intro\r\rDetails: see slide 3");
+    expect(deck.slides[2].id).toBe(S4);
+    expect(result.left_out).not.toEqual([]);
+    expect(result.dependents).toBeUndefined();
+  });
+
+  it("reads what the deck holds when the host ignores the level of a renumbered line", async () => {
+    const deck = titleNoteDeck("Intro\rDetails: see slide 4");
+    Object.assign(noteShape(deck), {
+      paragraphFormatsStay: true,
+      paragraphs: [1, 1].map((level) => ({ level, bullet: "•" })),
+    });
+    const { result } = await stageAndApply(deck, [
+      { op: "delete_slide", slideId: S3 },
+      {
+        ...setParagraph(1, "Details: see slide 4", "Details: see slide 3"),
+        level: 2,
+      },
+    ]);
+    expect(noteText(deck)).toBe("Intro\rDetails: see slide 3");
+    expect(deck.slides[2].id).toBe(S4);
+    expect(result.left_out).not.toEqual([]);
+    expect(result.dependents).toBeUndefined();
+  });
+
+  it("lists the numbers the change left stale beside it", async () => {
     const deck = titleNoteDeck(
       "Revenue: see slide 2\rOrders: see slide 3\rOutlook: see slide 4",
     );
-    Object.assign(deck.slides[0].shapes.at(-1)!, {
+    Object.assign(noteShape(deck), {
       bulletsUnread: true,
       paragraphs: [1, 2, 3].map(() => ({ level: 1, bullet: "•" })),
     });
