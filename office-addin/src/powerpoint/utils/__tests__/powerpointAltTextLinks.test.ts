@@ -9,6 +9,7 @@ import {
   vi,
 } from "vitest";
 
+import { cardText } from "../../../test/helpers/powerpointCard";
 import { BOARD, editDeck } from "../../../test/mocks/powerpoint/boardDeck";
 import {
   issueCodes,
@@ -88,8 +89,13 @@ describe("set_alt_text", () => {
       }),
       alt("10", { decorative: true }),
     ]);
-    expect(receipt.approval_preview.summary).toContain(
-      "on slide 2 set the alt text of “Team photo” to “The finance team at the spring offsite”; on slide 2 mark “Divider” as decorative",
+    expect(cardText(receipt)).toContain(
+      [
+        "Picture “Team photo”",
+        "  Alt text “The finance team at the spring offsite”",
+        "Shape “Divider”",
+        "  Mark as decorative",
+      ].join("\n"),
     );
     expect(host.writeSyncs).toEqual([["alt", "alt", "alt"]]);
     expect(shape(deck, "30")).toMatchObject({
@@ -112,8 +118,8 @@ describe("set_alt_text", () => {
     const { receipt } = await stageAndApply(linkDeck(), [
       alt("30", { title: "Team", description: "" }),
     ]);
-    expect(receipt.approval_preview.summary).toContain(
-      "on slide 2 clear the alt text of “Team photo”",
+    expect(cardText(receipt)).toContain(
+      ["Picture “Team photo”", "  Clear the alt text"].join("\n"),
     );
   });
 });
@@ -126,8 +132,14 @@ describe("set_link", () => {
       link("30", null, "mailto:finance@example.com"),
       link("4", "Europe", null),
     ]);
-    expect(receipt.approval_preview.summary).toContain(
-      "on slide 2 link “services” to https://intranet.example/services; on slide 2 link “Team photo” to finance@example.com; on slide 2 remove the link from “Europe”",
+    expect(cardText(receipt)).toContain(
+      [
+        "Text “Growth in all regions / Europe up…”",
+        "  Link “services” to https://intranet.example/services",
+        "  Remove the link from “Europe”",
+        "Picture “Team photo”",
+        "  Link to finance@example.com",
+      ].join("\n"),
     );
     expect(host.writeSyncs).toEqual([["link", "link", "link"]]);
     expect(shape(deck, "4").links).toEqual([
@@ -156,8 +168,8 @@ describe("set_link", () => {
     const { host, receipt, result } = await stageAndApply(deck, [
       link("30", null, null),
     ]);
-    expect(receipt.approval_preview.summary).toContain(
-      "on slide 2 remove the link from “Team photo”",
+    expect(cardText(receipt)).toContain(
+      ["Picture “Team photo”", "  Remove the link"].join("\n"),
     );
     expect(host.writeSyncs).toEqual([["link"]]);
     expect(shape(deck, "30").shapeLink).toBeUndefined();

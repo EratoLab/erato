@@ -488,11 +488,14 @@ export {
   useStableValue,
 } from "@/utils/chat/stableValues";
 export {
+  catalogLoaded,
   defaultLocale,
   dynamicActivate,
   getSupportedLocale,
   getValidLocale,
   i18n,
+  inLocale,
+  loadCatalog,
 } from "@/lib/i18n";
 export {
   VoiceRuntimeProvider,

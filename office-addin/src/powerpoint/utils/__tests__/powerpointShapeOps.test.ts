@@ -9,6 +9,7 @@ import {
   vi,
 } from "vitest";
 
+import { cardText } from "../../../test/helpers/powerpointCard";
 import { BOARD, editDeck } from "../../../test/mocks/powerpoint/boardDeck";
 import {
   issueCodes,
@@ -88,8 +89,16 @@ describe("shape operations", () => {
       { op: "set_z_order", slideId: S2, shapeId: "6", position: "front" },
       place("9", { left: 800, rotation: 45 }),
     ]);
-    expect(receipt.approval_preview.summary).toContain(
-      "on slide 2 add a text box “Preliminary figures”; delete “Divider” on slide 2; bring “Callout” on slide 2 to the front; move “Badge” on slide 2, turned to 45°",
+    expect(cardText(receipt)).toContain(
+      [
+        "Add a text box “Preliminary / figures”",
+        "Shape “Divider”",
+        "  Delete from the slide",
+        "Text “Margins stable”",
+        "  Bring to the front",
+        "Shape “Badge”",
+        "  Move, turned to 45°",
+      ].join("\n"),
     );
     expect(receipt.undo_steps).toBe(1);
     // A deleted shape is a plain change: it follows the user's choice, never asks every time.

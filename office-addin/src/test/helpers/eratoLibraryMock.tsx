@@ -445,6 +445,11 @@ export const DEFAULT_STUBS = {
   componentRegistry: {},
   createBrowserClientInfo: (info: unknown) => info,
   dynamicActivate: async () => {},
+  // No other catalog than the interface's: text meant for the conversation's language stays in
+  // the interface's. Suites that check that language spread `chatCatalogStubs()` over these.
+  catalogLoaded: () => false,
+  inLocale: <T,>(_locale: string, compose: () => T): T => compose(),
+  loadCatalog: async () => false,
   clientToolAvailabilityChanged: noop,
   extractTextFromContent: () => "",
   findCapabilityByExtension: () => null,

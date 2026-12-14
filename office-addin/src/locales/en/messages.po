@@ -1699,217 +1699,754 @@ msgid "officeAddin.pinHint.title"
 msgstr "Pin to follow your mail"
 
 #. js-lingui-explicit-id
-#. placeholder {0}: quote(op.title)
-#: src/powerpoint/utils/powerpointApprovalPreview.ts
-msgid "officeAddin.powerpoint.changes.add"
-msgstr "add “{0}” {place} (layout {layout})"
+#: src/powerpoint/utils/powerpointCardText.ts
+msgid "officeAddin.powerpoint.card.addColumns"
+msgstr "{count, plural, one {Add # column before column {at}} other {Add # columns before column {at}}}"
 
 #. js-lingui-explicit-id
-#: src/powerpoint/utils/powerpointApprovalPreview.ts
-msgid "officeAddin.powerpoint.changes.addColumns"
-msgstr "{count, plural, one {on slide {position} add # column before column {at} of “{name}”} other {on slide {position} add # columns before column {at} of “{name}”}}"
+#: src/powerpoint/utils/powerpointCardText.ts
+msgid "officeAddin.powerpoint.card.addColumnsEnd"
+msgstr "{count, plural, one {Add # column at the end} other {Add # columns at the end}}"
 
 #. js-lingui-explicit-id
-#: src/powerpoint/utils/powerpointApprovalPreview.ts
-msgid "officeAddin.powerpoint.changes.addColumnsEnd"
-msgstr "{count, plural, one {on slide {position} add # column at the end of “{name}”} other {on slide {position} add # columns at the end of “{name}”}}"
+#: src/powerpoint/utils/powerpointCardText.ts
+msgid "officeAddin.powerpoint.card.addNotes"
+msgstr "Speaker notes: “{to}”"
 
 #. js-lingui-explicit-id
-#: src/powerpoint/utils/powerpointApprovalPreview.ts
-msgid "officeAddin.powerpoint.changes.addRows"
-msgstr "{count, plural, one {on slide {position} add # row above row {at} of “{name}”} other {on slide {position} add # rows above row {at} of “{name}”}}"
+#: src/powerpoint/utils/powerpointCardText.ts
+msgid "officeAddin.powerpoint.card.addRows"
+msgstr "{count, plural, one {Add # row above row {at}} other {Add # rows above row {at}}}"
 
 #. js-lingui-explicit-id
-#: src/powerpoint/utils/powerpointApprovalPreview.ts
-msgid "officeAddin.powerpoint.changes.addRowsEnd"
-msgstr "{count, plural, one {on slide {position} add # row at the end of “{name}”} other {on slide {position} add # rows at the end of “{name}”}}"
+#: src/powerpoint/utils/powerpointCardText.ts
+msgid "officeAddin.powerpoint.card.addRowsEnd"
+msgstr "{count, plural, one {Add # row at the end} other {Add # rows at the end}}"
 
 #. js-lingui-explicit-id
-#: src/powerpoint/utils/powerpointApprovalPreview.ts
-msgid "officeAddin.powerpoint.changes.addTable"
-msgstr "on slide {position} add an empty table of {rows} × {columns} cells"
+#: src/powerpoint/utils/powerpointCardText.ts
+msgid "officeAddin.powerpoint.card.addTable"
+msgstr "Add an empty table of {rows} × {columns} cells"
 
 #. js-lingui-explicit-id
-#: src/powerpoint/utils/powerpointApprovalPreview.ts
-msgid "officeAddin.powerpoint.changes.addTableNamed"
-msgstr "on slide {position} add a table of {rows} × {columns} cells (“{text}”, …)"
+#: src/powerpoint/utils/powerpointCardText.ts
+msgid "officeAddin.powerpoint.card.addTableNamed"
+msgstr "Add a table of {rows} × {columns} cells: “{first}”"
 
 #. js-lingui-explicit-id
-#: src/powerpoint/utils/powerpointApprovalPreview.ts
-msgid "officeAddin.powerpoint.changes.addTextBox"
-msgstr "on slide {position} add a text box “{text}”"
+#: src/powerpoint/utils/powerpointCardText.ts
+msgid "officeAddin.powerpoint.card.addTextBox"
+msgstr "Add a text box “{text}”"
 
 #. js-lingui-explicit-id
-#: src/powerpoint/utils/powerpointApprovalPreview.ts
-msgid "officeAddin.powerpoint.changes.addUntitled"
-msgstr "add a slide {place} (layout {layout})"
+#: src/powerpoint/utils/powerpointCardText.ts
+msgid "officeAddin.powerpoint.card.afterSlide"
+msgstr "after slide {slide}"
 
 #. js-lingui-explicit-id
-#: src/powerpoint/utils/powerpointApprovalPreview.ts
-msgid "officeAddin.powerpoint.changes.afterSlide"
-msgstr "after slide {position}"
+#: src/powerpoint/utils/powerpointCardText.ts
+msgid "officeAddin.powerpoint.card.altText"
+msgstr "Alt text “{text}”"
 
 #. js-lingui-explicit-id
-#: src/powerpoint/utils/powerpointApprovalPreview.ts
-msgid "officeAddin.powerpoint.changes.altText"
-msgstr "on slide {position} set the alt text of “{name}” to “{text}”"
-
-#. js-lingui-explicit-id
-#: src/powerpoint/utils/powerpointApprovalPreview.ts
-msgid "officeAddin.powerpoint.changes.atEnd"
+#: src/powerpoint/utils/powerpointCardText.ts
+msgid "officeAddin.powerpoint.card.atEnd"
 msgstr "at the end"
 
 #. js-lingui-explicit-id
-#: src/powerpoint/utils/powerpointApprovalPreview.ts
-msgid "officeAddin.powerpoint.changes.atStart"
+#: src/powerpoint/utils/powerpointCardText.ts
+msgid "officeAddin.powerpoint.card.atStart"
 msgstr "at the start"
 
 #. js-lingui-explicit-id
-#: src/powerpoint/utils/powerpointApprovalPreview.ts
-msgid "officeAddin.powerpoint.changes.bringForward"
-msgstr "bring “{name}” on slide {position} forward"
+#: src/powerpoint/utils/powerpointCardText.ts
+msgid "officeAddin.powerpoint.card.bringForward"
+msgstr "Bring forward"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointCardText.ts
+msgid "officeAddin.powerpoint.card.bringToFront"
+msgstr "Bring to the front"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointCardText.ts
+msgid "officeAddin.powerpoint.card.cell"
+msgstr "{row} · {column}: “{from}” → “{to}”"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointCardText.ts
+msgid "officeAddin.powerpoint.card.change"
+msgstr "“{from}” → “{to}”"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointCardText.ts
+msgid "officeAddin.powerpoint.card.chartCategories"
+msgstr "Categories: “{from}” → “{to}”"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointCardText.ts
+msgid "officeAddin.powerpoint.card.chartCategoryAxis"
+msgstr "Category axis title: “{to}”"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointCardText.ts
+msgid "officeAddin.powerpoint.card.chartLabel"
+msgstr "Data label {name} · {at}: “{to}”"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointCardText.ts
+msgid "officeAddin.powerpoint.card.chartNewSeries"
+msgstr "New series “{name}”: {to}"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointCardText.ts
+msgid "officeAddin.powerpoint.card.chartNoCategoryAxis"
+msgstr "Remove the category axis title"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointCardText.ts
+msgid "officeAddin.powerpoint.card.chartNoTitle"
+msgstr "Remove the chart title “{from}”"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointCardText.ts
+msgid "officeAddin.powerpoint.card.chartNoValueAxis"
+msgstr "Remove the value axis title"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointCardText.ts
+msgid "officeAddin.powerpoint.card.chartSeries"
+msgstr "Series name: “{from}” → “{to}”"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointCardText.ts
+msgid "officeAddin.powerpoint.card.chartTitle"
+msgstr "Chart title: “{from}” → “{to}”"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointCardText.ts
+msgid "officeAddin.powerpoint.card.chartValue"
+msgstr "{name} · {at}: {before} → {after}"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointCardText.ts
+msgid "officeAddin.powerpoint.card.chartValueAxis"
+msgstr "Value axis title: “{to}”"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointCardText.ts
+msgid "officeAddin.powerpoint.card.clearAltText"
+msgstr "Clear the alt text"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointCardText.ts
+msgid "officeAddin.powerpoint.card.column"
+msgstr "column {number}"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointCardText.ts
+msgid "officeAddin.powerpoint.card.countOneSlide"
+msgstr "{changes, plural, one {# change on 1 slide.} other {# changes on 1 slide.}}"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointCardText.ts
+msgid "officeAddin.powerpoint.card.countSlides"
+msgstr "{changes, plural, one {# change on {slides} slides.} other {# changes on {slides} slides.}}"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointCardText.ts
+msgid "officeAddin.powerpoint.card.decorative"
+msgstr "Mark as decorative"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointCardText.ts
+msgid "officeAddin.powerpoint.card.deleteColumns"
+msgstr "{count, plural, one {Delete column {columns}} other {Delete columns {columns}}}"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointCardText.ts
+msgid "officeAddin.powerpoint.card.deleteRows"
+msgstr "{count, plural, one {Delete row {rows}} other {Delete rows {rows}}}"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointCardText.ts
+msgid "officeAddin.powerpoint.card.deleteShape"
+msgstr "Delete from the slide"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointCardText.ts
+msgid "officeAddin.powerpoint.card.deleteSlide"
+msgstr "Delete this slide (“{title}”)"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointCardText.ts
+msgid "officeAddin.powerpoint.card.deleteSlideUntitled"
+msgstr "Delete this slide"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointCardText.ts
+msgid "officeAddin.powerpoint.card.duplicate"
+msgstr "Copy this slide (“{title}”) {place}"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointCardText.ts
+msgid "officeAddin.powerpoint.card.duplicateNext"
+msgstr "Copy this slide (“{title}”) right after it"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointCardText.ts
+msgid "officeAddin.powerpoint.card.duplicateNextUntitled"
+msgstr "Copy this slide right after it"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointCardText.ts
+msgid "officeAddin.powerpoint.card.duplicateUntitled"
+msgstr "Copy this slide {place}"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointCardText.ts
+msgid "officeAddin.powerpoint.card.emptyCell"
+msgstr "{row} · {column}: empty “{from}”"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointCardText.ts
+msgid "officeAddin.powerpoint.card.emptyParagraph"
+msgstr "Empty the paragraph “{old}”"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointCardText.ts
+msgid "officeAddin.powerpoint.card.fill"
+msgstr "Fill in “{to}”"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointCardText.ts
+msgid "officeAddin.powerpoint.card.fillCell"
+msgstr "{row} · {column}: “” → “{to}”"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointCardText.ts
+msgid "officeAddin.powerpoint.card.formatShape"
+msgstr "Format the whole text: {looks}"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointCardText.ts
+msgid "officeAddin.powerpoint.card.formatText"
+msgstr "Format “{text}”: {looks}"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointCardText.ts
+msgid "officeAddin.powerpoint.card.hide"
+msgstr "Hide in the slide show"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointCardText.ts
+msgid "officeAddin.powerpoint.card.layout"
+msgstr "New layout: {layout}"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointCardText.ts
+msgid "officeAddin.powerpoint.card.level"
+msgstr "“{old}” to indent level {level}"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointCardText.ts
+msgid "officeAddin.powerpoint.card.link"
+msgstr "Link to {address}"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointCardText.ts
+msgid "officeAddin.powerpoint.card.linkText"
+msgstr "Link “{what}” to {address}"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointCardText.ts
+msgid "officeAddin.powerpoint.card.mergeCells"
+msgstr "Merge the cells of rows {rows}, columns {columns}"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointCardText.ts
+msgid "officeAddin.powerpoint.card.more"
+msgstr "{count, plural, one {# further change is too much to list here.} other {# further changes are too many to list here.}}"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointCardText.ts
+msgid "officeAddin.powerpoint.card.move"
+msgstr "{count, plural, one {Slide {from} becomes slide {to}} other {Slides {from} become slides {to}, in that order}}"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointCardText.ts
+msgid "officeAddin.powerpoint.card.moveAndResize"
+msgstr "Move and resize"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointCardText.ts
+msgid "officeAddin.powerpoint.card.moveShape"
+msgstr "Move"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointCardText.ts
+msgid "officeAddin.powerpoint.card.newSlide"
+msgstr "New slide “{title}” {place} (layout {layout})"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointCardText.ts
+msgid "officeAddin.powerpoint.card.newSlides"
+msgstr "{count} new slides {place} (layout {layout}): {titles}"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointCardText.ts
+msgid "officeAddin.powerpoint.card.newSlidesOwnLayouts"
+msgstr "{count} new slides {place}, each on its own layout: {slides}"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointCardText.ts
+msgid "officeAddin.powerpoint.card.newSlidesUntitled"
+msgstr "{count} new slides {place} (layout {layout})"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointCardText.ts
+msgid "officeAddin.powerpoint.card.newSlideUntitled"
+msgstr "New slide {place} (layout {layout})"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointCardText.ts
+msgid "officeAddin.powerpoint.card.notDecorative"
+msgstr "Mark as not decorative"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointCardText.ts
+msgid "officeAddin.powerpoint.card.notes"
+msgstr "Speaker notes: “{from}” → “{to}”"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointCardText.ts
+msgid "officeAddin.powerpoint.card.paragraphLevel"
+msgstr "“{old}” → “{to}” at indent level {level}"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointCardText.ts
+msgid "officeAddin.powerpoint.card.placedAndTurned"
+msgstr "{placed}, turned to {degrees}°"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointCardText.ts
+msgid "officeAddin.powerpoint.card.quote"
+msgstr "“{text}”"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointCardText.ts
+msgid "officeAddin.powerpoint.card.removeNotes"
+msgstr "Remove the speaker notes “{from}”"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointCardText.ts
+msgid "officeAddin.powerpoint.card.removeText"
+msgstr "Remove “{old}”"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointCardText.ts
+msgid "officeAddin.powerpoint.card.reorder"
+msgstr "Paragraphs in a new order: {texts}"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointCardText.ts
+msgid "officeAddin.powerpoint.card.replaceSlide"
+msgstr "Replace this slide with “{title}”"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointCardText.ts
+msgid "officeAddin.powerpoint.card.replaceSlideUntitled"
+msgstr "Replace this slide with a new one"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointCardText.ts
+msgid "officeAddin.powerpoint.card.resizeShape"
+msgstr "Resize"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointCardText.ts
+msgid "officeAddin.powerpoint.card.row"
+msgstr "row {number}"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointCardText.ts
+msgid "officeAddin.powerpoint.card.sendBackward"
+msgstr "Send backward"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointCardText.ts
+msgid "officeAddin.powerpoint.card.sendToBack"
+msgstr "Send to the back"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointCardText.ts
+msgid "officeAddin.powerpoint.card.showAll"
+msgstr "{count, plural, one {Show the change} other {Show all # changes}}"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointCardText.ts
+msgid "officeAddin.powerpoint.card.showFewer"
+msgstr "Show fewer"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointCardText.ts
+msgid "officeAddin.powerpoint.card.slide"
+msgstr "Slide {slide}"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointCardText.ts
+msgid "officeAddin.powerpoint.card.splitCell"
+msgstr "Split the cell in row {row}, column {column} into {rows} × {columns} cells"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointCardText.ts
+msgid "officeAddin.powerpoint.card.turnShape"
+msgstr "Turn to {degrees}°"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointCardText.ts
+msgid "officeAddin.powerpoint.card.unhide"
+msgstr "Show in the slide show again"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointCardText.ts
+msgid "officeAddin.powerpoint.card.unlink"
+msgstr "Remove the link"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointCardText.ts
+msgid "officeAddin.powerpoint.card.unlinkText"
+msgstr "Remove the link from “{what}”"
 
 #. js-lingui-explicit-id
 #: src/powerpoint/utils/powerpointApprovalPreview.ts
-msgid "officeAddin.powerpoint.changes.bringToFront"
-msgstr "bring “{name}” on slide {position} to the front"
+msgid "officeAddin.powerpoint.card.warning.chartFormulas"
+msgstr "{shape}: formulas in its data sheet calculate its values, so they are not changed from here."
 
 #. js-lingui-explicit-id
 #: src/powerpoint/utils/powerpointApprovalPreview.ts
-msgid "officeAddin.powerpoint.changes.chart.axisTitles"
-msgstr "axis titles"
+msgid "officeAddin.powerpoint.card.warning.chartLayout"
+msgstr "{shape}: its data is laid out in a way the pane cannot write, so it is not changed from here."
 
 #. js-lingui-explicit-id
 #: src/powerpoint/utils/powerpointApprovalPreview.ts
-msgid "officeAddin.powerpoint.changes.chart.categories"
-msgstr "categories"
+msgid "officeAddin.powerpoint.card.warning.chartLinked"
+msgstr "{shape}: takes its data from a workbook outside the presentation, so its data is not changed from here."
 
 #. js-lingui-explicit-id
 #: src/powerpoint/utils/powerpointApprovalPreview.ts
-msgid "officeAddin.powerpoint.changes.chart.categoryCount"
-msgstr "categories ({from} → {to})"
+msgid "officeAddin.powerpoint.card.warning.chartType"
+msgstr "{shape}: PowerPoint keeps its data out of the pane's reach, so it is not changed from here."
 
 #. js-lingui-explicit-id
 #: src/powerpoint/utils/powerpointApprovalPreview.ts
-msgid "officeAddin.powerpoint.changes.chart.labels"
-msgstr "data labels"
+msgid "officeAddin.powerpoint.card.warning.copyLinksBoth"
+msgstr "Links or zooms on slides {slides} and the custom shows {shows} will no longer reach this slide once the copy replaces it."
 
 #. js-lingui-explicit-id
 #: src/powerpoint/utils/powerpointApprovalPreview.ts
-msgid "officeAddin.powerpoint.changes.chart.names"
-msgstr "series names"
+msgid "officeAddin.powerpoint.card.warning.copyLinksShows"
+msgstr "The custom shows {shows} will no longer include this slide once the copy replaces it."
 
 #. js-lingui-explicit-id
 #: src/powerpoint/utils/powerpointApprovalPreview.ts
-msgid "officeAddin.powerpoint.changes.chart.newSeries"
-msgstr "a new series “{name}”"
+msgid "officeAddin.powerpoint.card.warning.copyLinksSlides"
+msgstr "Links or zooms on slides {slides} will no longer reach this slide once the copy replaces it."
 
 #. js-lingui-explicit-id
 #: src/powerpoint/utils/powerpointApprovalPreview.ts
-msgid "officeAddin.powerpoint.changes.chart.noTitle"
-msgstr "no title"
+msgid "officeAddin.powerpoint.card.warning.copyLinksUnknown"
+msgstr "Links, zooms and custom shows that lead to this slide will no longer reach it once the copy replaces it."
 
 #. js-lingui-explicit-id
 #: src/powerpoint/utils/powerpointApprovalPreview.ts
-msgid "officeAddin.powerpoint.changes.chart.title"
-msgstr "the title “{title}”"
+msgid "officeAddin.powerpoint.card.warning.copyLosses"
+msgstr "The copy may lack the slide's speaker notes and comments."
 
 #. js-lingui-explicit-id
 #: src/powerpoint/utils/powerpointApprovalPreview.ts
-msgid "officeAddin.powerpoint.changes.chart.values"
-msgstr "values of {names}"
+msgid "officeAddin.powerpoint.card.warning.copyRisk"
+msgstr "Comments on this slide may not come along to the copy."
 
 #. js-lingui-explicit-id
 #: src/powerpoint/utils/powerpointApprovalPreview.ts
-msgid "officeAddin.powerpoint.changes.chartData"
-msgstr "on slide {position} change “{name}”: {parts}"
+msgid "officeAddin.powerpoint.card.warning.formatStays"
+msgstr "{shape}: the moved paragraphs take the formatting of the places they move to."
 
 #. js-lingui-explicit-id
 #: src/powerpoint/utils/powerpointApprovalPreview.ts
-msgid "officeAddin.powerpoint.changes.clearAltText"
-msgstr "on slide {position} clear the alt text of “{name}”"
-
-#. js-lingui-explicit-id
-#. placeholder {0}: changedSlideCount(ops)
-#: src/powerpoint/utils/powerpointApprovalPreview.ts
-msgid "officeAddin.powerpoint.changes.count"
-msgstr "{0, plural, one {Change # slide:} other {Change # slides:}}"
+msgid "officeAddin.powerpoint.card.warning.heightFromText"
+msgstr "{shape}: PowerPoint sets its height from its text."
 
 #. js-lingui-explicit-id
 #: src/powerpoint/utils/powerpointApprovalPreview.ts
-msgid "officeAddin.powerpoint.changes.decorative"
-msgstr "on slide {position} mark “{name}” as decorative"
-
-#. js-lingui-explicit-id
-#. placeholder {0}: quote(title)
-#: src/powerpoint/utils/powerpointApprovalPreview.ts
-msgid "officeAddin.powerpoint.changes.delete"
-msgstr "delete slide {position} (“{0}”)"
+msgid "officeAddin.powerpoint.card.warning.keepOut"
+msgstr "{shape}: will reach into an area the layout keeps clear."
 
 #. js-lingui-explicit-id
 #: src/powerpoint/utils/powerpointApprovalPreview.ts
-msgid "officeAddin.powerpoint.changes.deleteColumns"
-msgstr "{count, plural, one {on slide {position} delete column {columns} of “{name}”} other {on slide {position} delete columns {columns} of “{name}”}}"
+msgid "officeAddin.powerpoint.card.warning.layoutLeavesText"
+msgstr "Text in placeholders the new layout lacks stays where it is."
 
 #. js-lingui-explicit-id
 #: src/powerpoint/utils/powerpointApprovalPreview.ts
-msgid "officeAddin.powerpoint.changes.deleteRows"
-msgstr "{count, plural, one {on slide {position} delete row {rows} of “{name}”} other {on slide {position} delete rows {rows} of “{name}”}}"
+msgid "officeAddin.powerpoint.card.warning.lineBreakGoes"
+msgstr "{shape}: the line break in the rewritten paragraph goes."
 
 #. js-lingui-explicit-id
 #: src/powerpoint/utils/powerpointApprovalPreview.ts
-msgid "officeAddin.powerpoint.changes.deleteShape"
-msgstr "delete “{name}” on slide {position}"
+msgid "officeAddin.powerpoint.card.warning.linkRemoved"
+msgstr "{shape}: the link on the changed text is removed."
 
 #. js-lingui-explicit-id
 #: src/powerpoint/utils/powerpointApprovalPreview.ts
-msgid "officeAddin.powerpoint.changes.deleteUntitled"
-msgstr "delete slide {position}"
+msgid "officeAddin.powerpoint.card.warning.mergeJoinsText"
+msgstr "{shape}: several of the merged cells hold text, which PowerPoint may not all keep."
 
 #. js-lingui-explicit-id
 #: src/powerpoint/utils/powerpointApprovalPreview.ts
-msgid "officeAddin.powerpoint.changes.duplicate"
-msgstr "copy slide {position} (“{named}”) {place}"
+msgid "officeAddin.powerpoint.card.warning.mixedFormat"
+msgstr "{shape}: the mixed formatting in the changed text becomes one style."
 
 #. js-lingui-explicit-id
 #: src/powerpoint/utils/powerpointApprovalPreview.ts
-msgid "officeAddin.powerpoint.changes.duplicateNext"
-msgstr "copy slide {position} (“{named}”) right after it"
+msgid "officeAddin.powerpoint.card.warning.notesFormat"
+msgstr "The mixed formatting of the speaker notes becomes one style."
 
 #. js-lingui-explicit-id
 #: src/powerpoint/utils/powerpointApprovalPreview.ts
-msgid "officeAddin.powerpoint.changes.duplicateNextUntitled"
-msgstr "copy slide {position} right after it"
+msgid "officeAddin.powerpoint.card.warning.overlap"
+msgstr "{shape}: will overlap {other}."
 
 #. js-lingui-explicit-id
 #: src/powerpoint/utils/powerpointApprovalPreview.ts
-msgid "officeAddin.powerpoint.changes.duplicateUntitled"
-msgstr "copy slide {position} {place}"
+msgid "officeAddin.powerpoint.card.warning.replaceLosses"
+msgstr "The old slide's speaker notes, comments, animations, transitions and hidden state may go with it."
 
 #. js-lingui-explicit-id
 #: src/powerpoint/utils/powerpointApprovalPreview.ts
-msgid "officeAddin.powerpoint.changes.emptyParagraph"
-msgstr "on slide {position} empty the paragraph “{from}”"
+msgid "officeAddin.powerpoint.card.warning.roundTripComments"
+msgstr "The slide has comments, which a copy of the slide would not keep, so its notes, chart data or hidden state are not changed from here."
 
 #. js-lingui-explicit-id
 #: src/powerpoint/utils/powerpointApprovalPreview.ts
-msgid "officeAddin.powerpoint.changes.emptyTableCell"
-msgstr "on slide {position} empty the table cell “{from}”"
+msgid "officeAddin.powerpoint.card.warning.roundTripNotesUnknown"
+msgstr "PowerPoint does not show whether the slide has speaker notes, which a copy of the slide could lose, so its notes, chart data or hidden state are not changed from here."
 
 #. js-lingui-explicit-id
 #: src/powerpoint/utils/powerpointApprovalPreview.ts
-msgid "officeAddin.powerpoint.changes.fillNamed"
-msgstr "fill “{name}” on slide {position}"
+msgid "officeAddin.powerpoint.card.warning.roundTripUnavailable"
+msgstr "PowerPoint did not hand over the slide, so its notes, chart data or hidden state are not changed from here."
 
 #. js-lingui-explicit-id
 #: src/powerpoint/utils/powerpointApprovalPreview.ts
-msgid "officeAddin.powerpoint.changes.fillSubtitle"
-msgstr "fill the subtitle on slide {position}"
+#~ msgid "officeAddin.powerpoint.changes.add"
+#~ msgstr "add “{0}” {place} (layout {layout})"
 
 #. js-lingui-explicit-id
 #: src/powerpoint/utils/powerpointApprovalPreview.ts
-msgid "officeAddin.powerpoint.changes.fillTitle"
-msgstr "fill the title on slide {position}"
+#~ msgid "officeAddin.powerpoint.changes.addColumns"
+#~ msgstr "{count, plural, one {on slide {position} add # column before column {at} of “{name}”} other {on slide {position} add # columns before column {at} of “{name}”}}"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
+#~ msgid "officeAddin.powerpoint.changes.addColumnsEnd"
+#~ msgstr "{count, plural, one {on slide {position} add # column at the end of “{name}”} other {on slide {position} add # columns at the end of “{name}”}}"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
+#~ msgid "officeAddin.powerpoint.changes.addRows"
+#~ msgstr "{count, plural, one {on slide {position} add # row above row {at} of “{name}”} other {on slide {position} add # rows above row {at} of “{name}”}}"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
+#~ msgid "officeAddin.powerpoint.changes.addRowsEnd"
+#~ msgstr "{count, plural, one {on slide {position} add # row at the end of “{name}”} other {on slide {position} add # rows at the end of “{name}”}}"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
+#~ msgid "officeAddin.powerpoint.changes.addTable"
+#~ msgstr "on slide {position} add an empty table of {rows} × {columns} cells"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
+#~ msgid "officeAddin.powerpoint.changes.addTableNamed"
+#~ msgstr "on slide {position} add a table of {rows} × {columns} cells (“{text}”, …)"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
+#~ msgid "officeAddin.powerpoint.changes.addTextBox"
+#~ msgstr "on slide {position} add a text box “{text}”"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
+#~ msgid "officeAddin.powerpoint.changes.addUntitled"
+#~ msgstr "add a slide {place} (layout {layout})"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
+#~ msgid "officeAddin.powerpoint.changes.afterSlide"
+#~ msgstr "after slide {position}"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
+#~ msgid "officeAddin.powerpoint.changes.altText"
+#~ msgstr "on slide {position} set the alt text of “{name}” to “{text}”"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
+#~ msgid "officeAddin.powerpoint.changes.atEnd"
+#~ msgstr "at the end"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
+#~ msgid "officeAddin.powerpoint.changes.atStart"
+#~ msgstr "at the start"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
+#~ msgid "officeAddin.powerpoint.changes.bringForward"
+#~ msgstr "bring “{name}” on slide {position} forward"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
+#~ msgid "officeAddin.powerpoint.changes.bringToFront"
+#~ msgstr "bring “{name}” on slide {position} to the front"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
+#~ msgid "officeAddin.powerpoint.changes.chart.axisTitles"
+#~ msgstr "axis titles"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
+#~ msgid "officeAddin.powerpoint.changes.chart.categories"
+#~ msgstr "categories"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
+#~ msgid "officeAddin.powerpoint.changes.chart.categoryCount"
+#~ msgstr "categories ({from} → {to})"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
+#~ msgid "officeAddin.powerpoint.changes.chart.labels"
+#~ msgstr "data labels"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
+#~ msgid "officeAddin.powerpoint.changes.chart.names"
+#~ msgstr "series names"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
+#~ msgid "officeAddin.powerpoint.changes.chart.newSeries"
+#~ msgstr "a new series “{name}”"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
+#~ msgid "officeAddin.powerpoint.changes.chart.noTitle"
+#~ msgstr "no title"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
+#~ msgid "officeAddin.powerpoint.changes.chart.title"
+#~ msgstr "the title “{title}”"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
+#~ msgid "officeAddin.powerpoint.changes.chart.values"
+#~ msgstr "values of {names}"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
+#~ msgid "officeAddin.powerpoint.changes.chartData"
+#~ msgstr "on slide {position} change “{name}”: {parts}"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
+#~ msgid "officeAddin.powerpoint.changes.clearAltText"
+#~ msgstr "on slide {position} clear the alt text of “{name}”"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
+#~ msgid "officeAddin.powerpoint.changes.count"
+#~ msgstr "{0, plural, one {Change # slide:} other {Change # slides:}}"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
+#~ msgid "officeAddin.powerpoint.changes.decorative"
+#~ msgstr "on slide {position} mark “{name}” as decorative"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
+#~ msgid "officeAddin.powerpoint.changes.delete"
+#~ msgstr "delete slide {position} (“{0}”)"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
+#~ msgid "officeAddin.powerpoint.changes.deleteColumns"
+#~ msgstr "{count, plural, one {on slide {position} delete column {columns} of “{name}”} other {on slide {position} delete columns {columns} of “{name}”}}"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
+#~ msgid "officeAddin.powerpoint.changes.deleteRows"
+#~ msgstr "{count, plural, one {on slide {position} delete row {rows} of “{name}”} other {on slide {position} delete rows {rows} of “{name}”}}"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
+#~ msgid "officeAddin.powerpoint.changes.deleteShape"
+#~ msgstr "delete “{name}” on slide {position}"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
+#~ msgid "officeAddin.powerpoint.changes.deleteUntitled"
+#~ msgstr "delete slide {position}"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
+#~ msgid "officeAddin.powerpoint.changes.duplicate"
+#~ msgstr "copy slide {position} (“{named}”) {place}"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
+#~ msgid "officeAddin.powerpoint.changes.duplicateNext"
+#~ msgstr "copy slide {position} (“{named}”) right after it"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
+#~ msgid "officeAddin.powerpoint.changes.duplicateNextUntitled"
+#~ msgstr "copy slide {position} right after it"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
+#~ msgid "officeAddin.powerpoint.changes.duplicateUntitled"
+#~ msgstr "copy slide {position} {place}"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
+#~ msgid "officeAddin.powerpoint.changes.emptyParagraph"
+#~ msgstr "on slide {position} empty the paragraph “{from}”"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
+#~ msgid "officeAddin.powerpoint.changes.emptyTableCell"
+#~ msgstr "on slide {position} empty the table cell “{from}”"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
+#~ msgid "officeAddin.powerpoint.changes.fillNamed"
+#~ msgstr "fill “{name}” on slide {position}"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
+#~ msgid "officeAddin.powerpoint.changes.fillSubtitle"
+#~ msgstr "fill the subtitle on slide {position}"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
+#~ msgid "officeAddin.powerpoint.changes.fillTitle"
+#~ msgstr "fill the title on slide {position}"
 
 #. js-lingui-explicit-id
 #: src/powerpoint/utils/powerpointApprovalPreview.ts
@@ -1917,182 +2454,179 @@ msgid "officeAddin.powerpoint.changes.flags"
 msgstr "{count, plural, one {PowerPoint cannot make # change from here: check it by hand.} other {PowerPoint cannot make # changes from here: check them by hand.}}"
 
 #. js-lingui-explicit-id
-#: src/powerpoint/utils/powerpointApprovalPreview.ts
+#: src/powerpoint/utils/powerpointCardText.ts
 msgid "officeAddin.powerpoint.changes.format.bold"
 msgstr "bold"
 
 #. js-lingui-explicit-id
-#: src/powerpoint/utils/powerpointApprovalPreview.ts
+#: src/powerpoint/utils/powerpointCardText.ts
 msgid "officeAddin.powerpoint.changes.format.center"
 msgstr "centred"
 
 #. js-lingui-explicit-id
-#: src/powerpoint/utils/powerpointApprovalPreview.ts
+#: src/powerpoint/utils/powerpointCardText.ts
 msgid "officeAddin.powerpoint.changes.format.color"
 msgstr "colour {color}"
 
 #. js-lingui-explicit-id
-#: src/powerpoint/utils/powerpointApprovalPreview.ts
+#: src/powerpoint/utils/powerpointCardText.ts
 msgid "officeAddin.powerpoint.changes.format.font"
 msgstr "font {name}"
 
 #. js-lingui-explicit-id
-#: src/powerpoint/utils/powerpointApprovalPreview.ts
+#: src/powerpoint/utils/powerpointCardText.ts
 msgid "officeAddin.powerpoint.changes.format.italic"
 msgstr "italic"
 
 #. js-lingui-explicit-id
-#: src/powerpoint/utils/powerpointApprovalPreview.ts
+#: src/powerpoint/utils/powerpointCardText.ts
 msgid "officeAddin.powerpoint.changes.format.justify"
 msgstr "justified"
 
 #. js-lingui-explicit-id
-#: src/powerpoint/utils/powerpointApprovalPreview.ts
+#: src/powerpoint/utils/powerpointCardText.ts
 msgid "officeAddin.powerpoint.changes.format.left"
 msgstr "aligned left"
 
 #. js-lingui-explicit-id
-#: src/powerpoint/utils/powerpointApprovalPreview.ts
+#: src/powerpoint/utils/powerpointCardText.ts
 msgid "officeAddin.powerpoint.changes.format.notBold"
 msgstr "not bold"
 
 #. js-lingui-explicit-id
-#: src/powerpoint/utils/powerpointApprovalPreview.ts
+#: src/powerpoint/utils/powerpointCardText.ts
 msgid "officeAddin.powerpoint.changes.format.notItalic"
 msgstr "not italic"
 
 #. js-lingui-explicit-id
-#: src/powerpoint/utils/powerpointApprovalPreview.ts
+#: src/powerpoint/utils/powerpointCardText.ts
 msgid "officeAddin.powerpoint.changes.format.notUnderlined"
 msgstr "not underlined"
 
 #. js-lingui-explicit-id
-#: src/powerpoint/utils/powerpointApprovalPreview.ts
+#: src/powerpoint/utils/powerpointCardText.ts
 msgid "officeAddin.powerpoint.changes.format.right"
 msgstr "aligned right"
 
 #. js-lingui-explicit-id
-#: src/powerpoint/utils/powerpointApprovalPreview.ts
+#: src/powerpoint/utils/powerpointCardText.ts
 msgid "officeAddin.powerpoint.changes.format.size"
 msgstr "{size} pt"
 
 #. js-lingui-explicit-id
-#: src/powerpoint/utils/powerpointApprovalPreview.ts
+#: src/powerpoint/utils/powerpointCardText.ts
 msgid "officeAddin.powerpoint.changes.format.underlined"
 msgstr "underlined"
 
 #. js-lingui-explicit-id
 #: src/powerpoint/utils/powerpointApprovalPreview.ts
-msgid "officeAddin.powerpoint.changes.formatShape"
-msgstr "on slide {position} format the text of “{name}”: {looks}"
+#~ msgid "officeAddin.powerpoint.changes.formatShape"
+#~ msgstr "on slide {position} format the text of “{name}”: {looks}"
 
 #. js-lingui-explicit-id
 #: src/powerpoint/utils/powerpointApprovalPreview.ts
-msgid "officeAddin.powerpoint.changes.formatText"
-msgstr "on slide {position} format “{text}”: {looks}"
+#~ msgid "officeAddin.powerpoint.changes.formatText"
+#~ msgstr "on slide {position} format “{text}”: {looks}"
 
 #. js-lingui-explicit-id
 #: src/powerpoint/utils/powerpointApprovalPreview.ts
-msgid "officeAddin.powerpoint.changes.hideSlide"
-msgstr "hide slide {position} in the slide show"
-
-#. js-lingui-explicit-id
-#. placeholder {0}: quote(title)
-#: src/powerpoint/utils/powerpointApprovalPreview.ts
-msgid "officeAddin.powerpoint.changes.insertMany"
-msgstr "insert {count} slides (“{0}”, …) {place}"
-
-#. js-lingui-explicit-id
-#. placeholder {0}: quote(title)
-#: src/powerpoint/utils/powerpointApprovalPreview.ts
-msgid "officeAddin.powerpoint.changes.insertManyOwnLayouts"
-msgstr "insert {count} slides (“{0}”, …) {place}, each on its own layout: {layouts}"
+#~ msgid "officeAddin.powerpoint.changes.hideSlide"
+#~ msgstr "hide slide {position} in the slide show"
 
 #. js-lingui-explicit-id
 #: src/powerpoint/utils/powerpointApprovalPreview.ts
-msgid "officeAddin.powerpoint.changes.insertManyOwnLayoutsUntitled"
-msgstr "insert {count} slides {place}, each on its own layout: {layouts}"
+#~ msgid "officeAddin.powerpoint.changes.insertMany"
+#~ msgstr "insert {count} slides (“{0}”, …) {place}"
 
 #. js-lingui-explicit-id
 #: src/powerpoint/utils/powerpointApprovalPreview.ts
-msgid "officeAddin.powerpoint.changes.insertManyUntitled"
-msgstr "insert {count} slides {place}"
-
-#. js-lingui-explicit-id
-#. placeholder {0}: quote(title)
-#: src/powerpoint/utils/powerpointApprovalPreview.ts
-msgid "officeAddin.powerpoint.changes.insertOne"
-msgstr "insert “{0}” {place} (layout {layout})"
+#~ msgid "officeAddin.powerpoint.changes.insertManyOwnLayouts"
+#~ msgstr "insert {count} slides (“{0}”, …) {place}, each on its own layout: {layouts}"
 
 #. js-lingui-explicit-id
 #: src/powerpoint/utils/powerpointApprovalPreview.ts
-msgid "officeAddin.powerpoint.changes.insertOneUntitled"
-msgstr "insert a slide {place} (layout {layout})"
+#~ msgid "officeAddin.powerpoint.changes.insertManyOwnLayoutsUntitled"
+#~ msgstr "insert {count} slides {place}, each on its own layout: {layouts}"
 
 #. js-lingui-explicit-id
 #: src/powerpoint/utils/powerpointApprovalPreview.ts
-msgid "officeAddin.powerpoint.changes.layout"
-msgstr "give slide {position} the layout {layout}"
+#~ msgid "officeAddin.powerpoint.changes.insertManyUntitled"
+#~ msgstr "insert {count} slides {place}"
 
 #. js-lingui-explicit-id
 #: src/powerpoint/utils/powerpointApprovalPreview.ts
+#~ msgid "officeAddin.powerpoint.changes.insertOne"
+#~ msgstr "insert “{0}” {place} (layout {layout})"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
+#~ msgid "officeAddin.powerpoint.changes.insertOneUntitled"
+#~ msgstr "insert a slide {place} (layout {layout})"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
+#~ msgid "officeAddin.powerpoint.changes.layout"
+#~ msgstr "give slide {position} the layout {layout}"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointCardText.ts
 msgid "officeAddin.powerpoint.changes.layoutsOfMaster"
 msgstr "{layouts} (master {master})"
 
 #. js-lingui-explicit-id
 #: src/powerpoint/utils/powerpointApprovalPreview.ts
-msgid "officeAddin.powerpoint.changes.levelParagraph"
-msgstr "on slide {position} put “{from}” at indent level {level}"
+#~ msgid "officeAddin.powerpoint.changes.levelParagraph"
+#~ msgstr "on slide {position} put “{from}” at indent level {level}"
 
 #. js-lingui-explicit-id
 #: src/powerpoint/utils/powerpointApprovalPreview.ts
-msgid "officeAddin.powerpoint.changes.link"
-msgstr "on slide {position} link “{what}” to {address}"
+#~ msgid "officeAddin.powerpoint.changes.link"
+#~ msgstr "on slide {position} link “{what}” to {address}"
 
 #. js-lingui-explicit-id
 #: src/powerpoint/utils/powerpointApprovalPreview.ts
-msgid "officeAddin.powerpoint.changes.mergeCells"
-msgstr "on slide {position} merge the cells of rows {rows}, columns {columns} of “{name}”"
+#~ msgid "officeAddin.powerpoint.changes.mergeCells"
+#~ msgstr "on slide {position} merge the cells of rows {rows}, columns {columns} of “{name}”"
 
 #. js-lingui-explicit-id
 #: src/powerpoint/utils/powerpointApprovalPreview.ts
-msgid "officeAddin.powerpoint.changes.more"
-msgstr "and {left} more"
+#~ msgid "officeAddin.powerpoint.changes.more"
+#~ msgstr "and {left} more"
 
 #. js-lingui-explicit-id
 #: src/powerpoint/utils/powerpointApprovalPreview.ts
-msgid "officeAddin.powerpoint.changes.moreWarnings"
-msgstr "{unshown, plural, one {There is # more warning.} other {There are # more warnings.}}"
+#~ msgid "officeAddin.powerpoint.changes.moreWarnings"
+#~ msgstr "{unshown, plural, one {There is # more warning.} other {There are # more warnings.}}"
 
 #. js-lingui-explicit-id
 #: src/powerpoint/utils/powerpointApprovalPreview.ts
-msgid "officeAddin.powerpoint.changes.move"
-msgstr "move slide {position} {place}"
+#~ msgid "officeAddin.powerpoint.changes.move"
+#~ msgstr "move slide {position} {place}"
 
 #. js-lingui-explicit-id
 #: src/powerpoint/utils/powerpointApprovalPreview.ts
-msgid "officeAddin.powerpoint.changes.moveAndResizeShape"
-msgstr "move and resize “{name}” on slide {position}"
+#~ msgid "officeAddin.powerpoint.changes.moveAndResizeShape"
+#~ msgstr "move and resize “{name}” on slide {position}"
 
 #. js-lingui-explicit-id
 #: src/powerpoint/utils/powerpointApprovalPreview.ts
-msgid "officeAddin.powerpoint.changes.moveShape"
-msgstr "move “{name}” on slide {position}"
+#~ msgid "officeAddin.powerpoint.changes.moveShape"
+#~ msgstr "move “{name}” on slide {position}"
 
 #. js-lingui-explicit-id
 #: src/powerpoint/utils/powerpointApprovalPreview.ts
-msgid "officeAddin.powerpoint.changes.moveToEnd"
-msgstr "move slide {position} to the end"
+#~ msgid "officeAddin.powerpoint.changes.moveToEnd"
+#~ msgstr "move slide {position} to the end"
 
 #. js-lingui-explicit-id
 #: src/powerpoint/utils/powerpointApprovalPreview.ts
-msgid "officeAddin.powerpoint.changes.moveToStart"
-msgstr "move slide {position} to the start"
+#~ msgid "officeAddin.powerpoint.changes.moveToStart"
+#~ msgstr "move slide {position} to the start"
 
 #. js-lingui-explicit-id
 #: src/powerpoint/utils/powerpointApprovalPreview.ts
-msgid "officeAddin.powerpoint.changes.notDecorative"
-msgstr "on slide {position} mark “{name}” as not decorative"
+#~ msgid "officeAddin.powerpoint.changes.notDecorative"
+#~ msgstr "on slide {position} mark “{name}” as not decorative"
 
 #. js-lingui-explicit-id
 #: src/powerpoint/utils/powerpointApprovalPreview.ts
@@ -2176,90 +2710,88 @@ msgstr "New slides get a footer from the title slide."
 
 #. js-lingui-explicit-id
 #: src/powerpoint/utils/powerpointApprovalPreview.ts
-msgid "officeAddin.powerpoint.changes.placedAndTurned"
-msgstr "{placed}, turned to {degrees}°"
+#~ msgid "officeAddin.powerpoint.changes.placedAndTurned"
+#~ msgstr "{placed}, turned to {degrees}°"
 
 #. js-lingui-explicit-id
 #: src/powerpoint/utils/powerpointApprovalPreview.ts
-msgid "officeAddin.powerpoint.changes.removeNotes"
-msgstr "remove the speaker notes of slide {position}"
+#~ msgid "officeAddin.powerpoint.changes.removeNotes"
+#~ msgstr "remove the speaker notes of slide {position}"
 
 #. js-lingui-explicit-id
 #: src/powerpoint/utils/powerpointApprovalPreview.ts
-msgid "officeAddin.powerpoint.changes.removeText"
-msgstr "on slide {position} remove “{from}”"
+#~ msgid "officeAddin.powerpoint.changes.removeText"
+#~ msgstr "on slide {position} remove “{from}”"
 
 #. js-lingui-explicit-id
 #: src/powerpoint/utils/powerpointApprovalPreview.ts
-msgid "officeAddin.powerpoint.changes.reorderParagraphs"
-msgstr "on slide {position} reorder the paragraphs of “{name}”: {first}, …"
-
-#. js-lingui-explicit-id
-#. placeholder {0}: quote(title)
-#: src/powerpoint/utils/powerpointApprovalPreview.ts
-msgid "officeAddin.powerpoint.changes.replace"
-msgstr "replace slide {position} with “{0}”"
+#~ msgid "officeAddin.powerpoint.changes.reorderParagraphs"
+#~ msgstr "on slide {position} reorder the paragraphs of “{name}”: {first}, …"
 
 #. js-lingui-explicit-id
 #: src/powerpoint/utils/powerpointApprovalPreview.ts
-msgid "officeAddin.powerpoint.changes.replaceText"
-msgstr "on slide {position} change “{from}” to “{to}”"
+#~ msgid "officeAddin.powerpoint.changes.replace"
+#~ msgstr "replace slide {position} with “{0}”"
 
 #. js-lingui-explicit-id
 #: src/powerpoint/utils/powerpointApprovalPreview.ts
-msgid "officeAddin.powerpoint.changes.replaceUntitled"
-msgstr "replace slide {position} with a new slide"
+#~ msgid "officeAddin.powerpoint.changes.replaceText"
+#~ msgstr "on slide {position} change “{from}” to “{to}”"
 
 #. js-lingui-explicit-id
 #: src/powerpoint/utils/powerpointApprovalPreview.ts
-msgid "officeAddin.powerpoint.changes.resizeShape"
-msgstr "resize “{name}” on slide {position}"
+#~ msgid "officeAddin.powerpoint.changes.replaceUntitled"
+#~ msgstr "replace slide {position} with a new slide"
 
 #. js-lingui-explicit-id
 #: src/powerpoint/utils/powerpointApprovalPreview.ts
-msgid "officeAddin.powerpoint.changes.rewriteParagraph"
-msgstr "on slide {position} rewrite “{from}” as “{to}”"
+#~ msgid "officeAddin.powerpoint.changes.resizeShape"
+#~ msgstr "resize “{name}” on slide {position}"
 
 #. js-lingui-explicit-id
 #: src/powerpoint/utils/powerpointApprovalPreview.ts
-msgid "officeAddin.powerpoint.changes.rewriteParagraphLevel"
-msgstr "on slide {position} rewrite “{from}” as “{to}” at indent level {level}"
+#~ msgid "officeAddin.powerpoint.changes.rewriteParagraph"
+#~ msgstr "on slide {position} rewrite “{from}” as “{to}”"
 
 #. js-lingui-explicit-id
 #: src/powerpoint/utils/powerpointApprovalPreview.ts
-msgid "officeAddin.powerpoint.changes.sendBackward"
-msgstr "send “{name}” on slide {position} backward"
+#~ msgid "officeAddin.powerpoint.changes.rewriteParagraphLevel"
+#~ msgstr "on slide {position} rewrite “{from}” as “{to}” at indent level {level}"
 
 #. js-lingui-explicit-id
 #: src/powerpoint/utils/powerpointApprovalPreview.ts
-msgid "officeAddin.powerpoint.changes.sendToBack"
-msgstr "send “{name}” on slide {position} to the back"
+#~ msgid "officeAddin.powerpoint.changes.sendBackward"
+#~ msgstr "send “{name}” on slide {position} backward"
 
 #. js-lingui-explicit-id
 #: src/powerpoint/utils/powerpointApprovalPreview.ts
-msgid "officeAddin.powerpoint.changes.setNotes"
-msgstr "give slide {position} the speaker notes “{text}”"
+#~ msgid "officeAddin.powerpoint.changes.sendToBack"
+#~ msgstr "send “{name}” on slide {position} to the back"
 
 #. js-lingui-explicit-id
 #: src/powerpoint/utils/powerpointApprovalPreview.ts
-msgid "officeAddin.powerpoint.changes.splitCell"
-msgstr "on slide {position} split the cell in row {row}, column {column} of “{name}” into {rows} × {columns} cells"
+#~ msgid "officeAddin.powerpoint.changes.setNotes"
+#~ msgstr "give slide {position} the speaker notes “{text}”"
 
 #. js-lingui-explicit-id
 #: src/powerpoint/utils/powerpointApprovalPreview.ts
-msgid "officeAddin.powerpoint.changes.tableCell"
-msgstr "on slide {position} set a table cell to “{to}”"
-
-#. js-lingui-explicit-id
-#. placeholder {0}: op.cells.length
-#: src/powerpoint/utils/powerpointApprovalPreview.ts
-msgid "officeAddin.powerpoint.changes.tableCells"
-msgstr "{0, plural, one {change # table cell on slide {position}} other {change # table cells on slide {position}}}"
+#~ msgid "officeAddin.powerpoint.changes.splitCell"
+#~ msgstr "on slide {position} split the cell in row {row}, column {column} of “{name}” into {rows} × {columns} cells"
 
 #. js-lingui-explicit-id
 #: src/powerpoint/utils/powerpointApprovalPreview.ts
-msgid "officeAddin.powerpoint.changes.tableCellsNamed"
-msgstr "{cells, plural, one {on slide {position} set # table cell (“{to}”, …)} other {on slide {position} set # table cells (“{to}”, …)}}"
+#~ msgid "officeAddin.powerpoint.changes.tableCell"
+#~ msgstr "on slide {position} set a table cell to “{to}”"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
+#~ msgid "officeAddin.powerpoint.changes.tableCells"
+#~ msgstr "{0, plural, one {change # table cell on slide {position}} other {change # table cells on slide {position}}}"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
+#~ msgid "officeAddin.powerpoint.changes.tableCellsNamed"
+#~ msgstr "{cells, plural, one {on slide {position} set # table cell (“{to}”, …)} other {on slide {position} set # table cells (“{to}”, …)}}"
 
 #. js-lingui-explicit-id
 #: src/powerpoint/utils/powerpointApprovalPreview.ts
@@ -2273,8 +2805,8 @@ msgstr "Change the presentation"
 
 #. js-lingui-explicit-id
 #: src/powerpoint/utils/powerpointApprovalPreview.ts
-msgid "officeAddin.powerpoint.changes.turnShape"
-msgstr "turn “{name}” on slide {position} to {degrees}°"
+#~ msgid "officeAddin.powerpoint.changes.turnShape"
+#~ msgstr "turn “{name}” on slide {position} to {degrees}°"
 
 #. js-lingui-explicit-id
 #: src/powerpoint/utils/powerpointApprovalPreview.ts
@@ -2283,58 +2815,58 @@ msgstr "{steps, plural, one {To undo: click on the slide, then press {key} once.
 
 #. js-lingui-explicit-id
 #: src/powerpoint/utils/powerpointApprovalPreview.ts
-msgid "officeAddin.powerpoint.changes.unhideSlide"
-msgstr "show slide {position} in the slide show again"
+#~ msgid "officeAddin.powerpoint.changes.unhideSlide"
+#~ msgstr "show slide {position} in the slide show again"
 
 #. js-lingui-explicit-id
 #: src/powerpoint/utils/powerpointApprovalPreview.ts
-msgid "officeAddin.powerpoint.changes.unlink"
-msgstr "on slide {position} remove the link from “{what}”"
+#~ msgid "officeAddin.powerpoint.changes.unlink"
+#~ msgstr "on slide {position} remove the link from “{what}”"
 
 #. js-lingui-explicit-id
 #: src/powerpoint/utils/powerpointApprovalPreview.ts
-msgid "officeAddin.powerpoint.changes.warning.chartFormulas"
-msgstr "Slide {position}: formulas in the data sheet of “{shape}” calculate its values, so they are not changed from here."
+#~ msgid "officeAddin.powerpoint.changes.warning.chartFormulas"
+#~ msgstr "Slide {position}: formulas in the data sheet of “{shape}” calculate its values, so they are not changed from here."
 
 #. js-lingui-explicit-id
 #: src/powerpoint/utils/powerpointApprovalPreview.ts
-msgid "officeAddin.powerpoint.changes.warning.chartLayout"
-msgstr "Slide {position}: the data of “{shape}” is laid out in a way the pane cannot write, so it is not changed from here."
+#~ msgid "officeAddin.powerpoint.changes.warning.chartLayout"
+#~ msgstr "Slide {position}: the data of “{shape}” is laid out in a way the pane cannot write, so it is not changed from here."
 
 #. js-lingui-explicit-id
 #: src/powerpoint/utils/powerpointApprovalPreview.ts
-msgid "officeAddin.powerpoint.changes.warning.chartLinked"
-msgstr "Slide {position}: “{shape}” takes its data from a workbook outside the presentation, so its data is not changed from here."
+#~ msgid "officeAddin.powerpoint.changes.warning.chartLinked"
+#~ msgstr "Slide {position}: “{shape}” takes its data from a workbook outside the presentation, so its data is not changed from here."
 
 #. js-lingui-explicit-id
 #: src/powerpoint/utils/powerpointApprovalPreview.ts
-msgid "officeAddin.powerpoint.changes.warning.chartType"
-msgstr "Slide {position}: PowerPoint keeps the data of “{shape}” out of the pane's reach, so it is not changed from here."
+#~ msgid "officeAddin.powerpoint.changes.warning.chartType"
+#~ msgstr "Slide {position}: PowerPoint keeps the data of “{shape}” out of the pane's reach, so it is not changed from here."
 
 #. js-lingui-explicit-id
 #: src/powerpoint/utils/powerpointApprovalPreview.ts
-msgid "officeAddin.powerpoint.changes.warning.copyLinksBoth"
-msgstr "Slide {position}: links or zooms on slides {slides} and the custom shows {shows} will no longer reach it once the copy replaces it."
+#~ msgid "officeAddin.powerpoint.changes.warning.copyLinksBoth"
+#~ msgstr "Slide {position}: links or zooms on slides {slides} and the custom shows {shows} will no longer reach it once the copy replaces it."
 
 #. js-lingui-explicit-id
 #: src/powerpoint/utils/powerpointApprovalPreview.ts
-msgid "officeAddin.powerpoint.changes.warning.copyLinksShows"
-msgstr "Slide {position}: the custom shows {shows} will no longer include it once the copy replaces it."
+#~ msgid "officeAddin.powerpoint.changes.warning.copyLinksShows"
+#~ msgstr "Slide {position}: the custom shows {shows} will no longer include it once the copy replaces it."
 
 #. js-lingui-explicit-id
 #: src/powerpoint/utils/powerpointApprovalPreview.ts
-msgid "officeAddin.powerpoint.changes.warning.copyLinksSlides"
-msgstr "Slide {position}: links or zooms on slides {slides} will no longer reach it once the copy replaces it."
+#~ msgid "officeAddin.powerpoint.changes.warning.copyLinksSlides"
+#~ msgstr "Slide {position}: links or zooms on slides {slides} will no longer reach it once the copy replaces it."
 
 #. js-lingui-explicit-id
 #: src/powerpoint/utils/powerpointApprovalPreview.ts
-msgid "officeAddin.powerpoint.changes.warning.copyLinksUnknown"
-msgstr "Slide {position}: links, zooms and custom shows that lead to it will no longer reach it once the copy replaces it."
+#~ msgid "officeAddin.powerpoint.changes.warning.copyLinksUnknown"
+#~ msgstr "Slide {position}: links, zooms and custom shows that lead to it will no longer reach it once the copy replaces it."
 
 #. js-lingui-explicit-id
 #: src/powerpoint/utils/powerpointApprovalPreview.ts
-msgid "officeAddin.powerpoint.changes.warning.copyLosses"
-msgstr "Slide {position}: the copy may lack the slide's speaker notes and comments."
+#~ msgid "officeAddin.powerpoint.changes.warning.copyLosses"
+#~ msgstr "Slide {position}: the copy may lack the slide's speaker notes and comments."
 
 #. js-lingui-explicit-id
 #: src/powerpoint/utils/powerpointApprovalPreview.ts
@@ -2343,8 +2875,8 @@ msgstr "Slide {position}: the copy may lack the slide's speaker notes and commen
 
 #. js-lingui-explicit-id
 #: src/powerpoint/utils/powerpointApprovalPreview.ts
-msgid "officeAddin.powerpoint.changes.warning.copyRiskComments"
-msgstr "Slide {position}: comments on it may not come along to the copy."
+#~ msgid "officeAddin.powerpoint.changes.warning.copyRiskComments"
+#~ msgstr "Slide {position}: comments on it may not come along to the copy."
 
 #. js-lingui-explicit-id
 #: src/powerpoint/utils/powerpointApprovalPreview.ts
@@ -2353,73 +2885,73 @@ msgstr "Slide {position}: comments on it may not come along to the copy."
 
 #. js-lingui-explicit-id
 #: src/powerpoint/utils/powerpointApprovalPreview.ts
-msgid "officeAddin.powerpoint.changes.warning.formatStays"
-msgstr "Slide {position}: the moved paragraphs of “{shape}” take the formatting of the places they move to."
+#~ msgid "officeAddin.powerpoint.changes.warning.formatStays"
+#~ msgstr "Slide {position}: the moved paragraphs of “{shape}” take the formatting of the places they move to."
 
 #. js-lingui-explicit-id
 #: src/powerpoint/utils/powerpointApprovalPreview.ts
-msgid "officeAddin.powerpoint.changes.warning.heightFromText"
-msgstr "Slide {position}: PowerPoint sets the height of “{shape}” from its text."
+#~ msgid "officeAddin.powerpoint.changes.warning.heightFromText"
+#~ msgstr "Slide {position}: PowerPoint sets the height of “{shape}” from its text."
 
 #. js-lingui-explicit-id
 #: src/powerpoint/utils/powerpointApprovalPreview.ts
-msgid "officeAddin.powerpoint.changes.warning.keepOut"
-msgstr "Slide {position}: “{shape}” will reach into an area the layout keeps clear."
+#~ msgid "officeAddin.powerpoint.changes.warning.keepOut"
+#~ msgstr "Slide {position}: “{shape}” will reach into an area the layout keeps clear."
 
 #. js-lingui-explicit-id
 #: src/powerpoint/utils/powerpointApprovalPreview.ts
-msgid "officeAddin.powerpoint.changes.warning.layoutLeavesText"
-msgstr "Slide {position}: text in placeholders the new layout lacks stays where it is."
+#~ msgid "officeAddin.powerpoint.changes.warning.layoutLeavesText"
+#~ msgstr "Slide {position}: text in placeholders the new layout lacks stays where it is."
 
 #. js-lingui-explicit-id
 #: src/powerpoint/utils/powerpointApprovalPreview.ts
-msgid "officeAddin.powerpoint.changes.warning.lineBreakGoes"
-msgstr "Slide {position}: the line break in the rewritten paragraph of “{shape}” goes."
+#~ msgid "officeAddin.powerpoint.changes.warning.lineBreakGoes"
+#~ msgstr "Slide {position}: the line break in the rewritten paragraph of “{shape}” goes."
 
 #. js-lingui-explicit-id
 #: src/powerpoint/utils/powerpointApprovalPreview.ts
-msgid "officeAddin.powerpoint.changes.warning.linkRemoved"
-msgstr "Slide {position}: the link on the changed text of “{shape}” is removed."
+#~ msgid "officeAddin.powerpoint.changes.warning.linkRemoved"
+#~ msgstr "Slide {position}: the link on the changed text of “{shape}” is removed."
 
 #. js-lingui-explicit-id
 #: src/powerpoint/utils/powerpointApprovalPreview.ts
-msgid "officeAddin.powerpoint.changes.warning.mergeJoinsText"
-msgstr "Slide {position}: several of the cells merged in “{shape}” hold text, which PowerPoint may not all keep."
+#~ msgid "officeAddin.powerpoint.changes.warning.mergeJoinsText"
+#~ msgstr "Slide {position}: several of the cells merged in “{shape}” hold text, which PowerPoint may not all keep."
 
 #. js-lingui-explicit-id
 #: src/powerpoint/utils/powerpointApprovalPreview.ts
-msgid "officeAddin.powerpoint.changes.warning.mixedFormat"
-msgstr "Slide {position}: the mixed formatting in the changed text of “{shape}” becomes one style."
+#~ msgid "officeAddin.powerpoint.changes.warning.mixedFormat"
+#~ msgstr "Slide {position}: the mixed formatting in the changed text of “{shape}” becomes one style."
 
 #. js-lingui-explicit-id
 #: src/powerpoint/utils/powerpointApprovalPreview.ts
-msgid "officeAddin.powerpoint.changes.warning.notesFormat"
-msgstr "Slide {position}: the mixed formatting of the speaker notes becomes one style."
+#~ msgid "officeAddin.powerpoint.changes.warning.notesFormat"
+#~ msgstr "Slide {position}: the mixed formatting of the speaker notes becomes one style."
 
 #. js-lingui-explicit-id
 #: src/powerpoint/utils/powerpointApprovalPreview.ts
-msgid "officeAddin.powerpoint.changes.warning.overlap"
-msgstr "Slide {position}: “{shape}” will overlap “{other}”."
+#~ msgid "officeAddin.powerpoint.changes.warning.overlap"
+#~ msgstr "Slide {position}: “{shape}” will overlap “{other}”."
 
 #. js-lingui-explicit-id
 #: src/powerpoint/utils/powerpointApprovalPreview.ts
-msgid "officeAddin.powerpoint.changes.warning.replaceLosses"
-msgstr "Slide {position}: the old slide's speaker notes, comments, animations, transitions and hidden state may go with it."
+#~ msgid "officeAddin.powerpoint.changes.warning.replaceLosses"
+#~ msgstr "Slide {position}: the old slide's speaker notes, comments, animations, transitions and hidden state may go with it."
 
 #. js-lingui-explicit-id
 #: src/powerpoint/utils/powerpointApprovalPreview.ts
-msgid "officeAddin.powerpoint.changes.warning.roundTripComments"
-msgstr "Slide {position} has comments, which a copy of the slide would not keep, so its notes, chart data or hidden state are not changed from here."
+#~ msgid "officeAddin.powerpoint.changes.warning.roundTripComments"
+#~ msgstr "Slide {position} has comments, which a copy of the slide would not keep, so its notes, chart data or hidden state are not changed from here."
 
 #. js-lingui-explicit-id
 #: src/powerpoint/utils/powerpointApprovalPreview.ts
-msgid "officeAddin.powerpoint.changes.warning.roundTripNotesUnknown"
-msgstr "Slide {position}: PowerPoint does not show whether it has speaker notes, which a copy of the slide could lose, so its notes, chart data or hidden state are not changed from here."
+#~ msgid "officeAddin.powerpoint.changes.warning.roundTripNotesUnknown"
+#~ msgstr "Slide {position}: PowerPoint does not show whether it has speaker notes, which a copy of the slide could lose, so its notes, chart data or hidden state are not changed from here."
 
 #. js-lingui-explicit-id
 #: src/powerpoint/utils/powerpointApprovalPreview.ts
-msgid "officeAddin.powerpoint.changes.warning.roundTripUnavailable"
-msgstr "Slide {position}: PowerPoint did not hand over the slide, so its notes, chart data or hidden state are not changed from here."
+#~ msgid "officeAddin.powerpoint.changes.warning.roundTripUnavailable"
+#~ msgstr "Slide {position}: PowerPoint did not hand over the slide, so its notes, chart data or hidden state are not changed from here."
 
 #. js-lingui-explicit-id
 #: src/powerpoint/components/powerpointPresentationChip.tsx
@@ -2527,7 +3059,7 @@ msgid "officeAddin.powerpoint.flags.onSlide"
 msgstr "Slide {slide}: {named}"
 
 #. js-lingui-explicit-id
-#: src/powerpoint/utils/powerpointApprovalPreview.ts
+#: src/powerpoint/utils/powerpointCardText.ts
 msgid "officeAddin.powerpoint.flags.paragraphOrder"
 msgstr "paragraphs in the order {list}"
 
@@ -2597,9 +3129,139 @@ msgid "officeAddin.powerpoint.flags.target.transition"
 msgstr "Transition or animation"
 
 #. js-lingui-explicit-id
-#: src/powerpoint/utils/powerpointApprovalPreview.ts
+#: src/powerpoint/components/PowerPointApprovalItemCard.tsx
+msgid "officeAddin.powerpoint.flags.targetShape"
+msgstr "{label}: {shape}"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointCardText.ts
 msgid "officeAddin.powerpoint.flags.unlink"
 msgstr "remove the link"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointShapeLabel.ts
+msgid "officeAddin.powerpoint.label.chart"
+msgstr "Chart"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointShapeLabel.ts
+msgid "officeAddin.powerpoint.label.chartNamed"
+msgstr "Chart “{text}”"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointShapeLabel.ts
+msgid "officeAddin.powerpoint.label.date"
+msgstr "Date"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointShapeLabel.ts
+msgid "officeAddin.powerpoint.label.footer"
+msgstr "Footer"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointShapeLabel.ts
+msgid "officeAddin.powerpoint.label.group"
+msgstr "Group"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointShapeLabel.ts
+msgid "officeAddin.powerpoint.label.groupNamed"
+msgstr "Group “{text}”"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointShapeLabel.ts
+msgid "officeAddin.powerpoint.label.header"
+msgstr "Header"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointShapeLabel.ts
+msgid "officeAddin.powerpoint.label.media"
+msgstr "Video or audio"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointShapeLabel.ts
+msgid "officeAddin.powerpoint.label.mediaNamed"
+msgstr "Video or audio “{text}”"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointShapeLabel.ts
+msgid "officeAddin.powerpoint.label.object"
+msgstr "Object"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointShapeLabel.ts
+msgid "officeAddin.powerpoint.label.objectNamed"
+msgstr "Object “{text}”"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointShapeLabel.ts
+msgid "officeAddin.powerpoint.label.picture"
+msgstr "Picture"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointShapeLabel.ts
+msgid "officeAddin.powerpoint.label.pictureNamed"
+msgstr "Picture “{text}”"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointShapeLabel.ts
+msgid "officeAddin.powerpoint.label.placeholder"
+msgstr "Empty placeholder"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointShapeLabel.ts
+msgid "officeAddin.powerpoint.label.shape"
+msgstr "Shape"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointShapeLabel.ts
+msgid "officeAddin.powerpoint.label.shapeNamed"
+msgstr "Shape “{text}”"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointShapeLabel.ts
+msgid "officeAddin.powerpoint.label.slideNumber"
+msgstr "Slide number"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointShapeLabel.ts
+msgid "officeAddin.powerpoint.label.smartArt"
+msgstr "SmartArt"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointShapeLabel.ts
+msgid "officeAddin.powerpoint.label.smartArtNamed"
+msgstr "SmartArt “{text}”"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointShapeLabel.ts
+msgid "officeAddin.powerpoint.label.subtitle"
+msgstr "Subtitle"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointShapeLabel.ts
+msgid "officeAddin.powerpoint.label.table"
+msgstr "Table"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointShapeLabel.ts
+msgid "officeAddin.powerpoint.label.tableNamed"
+msgstr "Table “{text}”"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointShapeLabel.ts
+msgid "officeAddin.powerpoint.label.text"
+msgstr "Text box"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointShapeLabel.ts
+msgid "officeAddin.powerpoint.label.textNamed"
+msgstr "Text “{text}”"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointShapeLabel.ts
+msgid "officeAddin.powerpoint.label.title"
+msgstr "Title"
 
 #. js-lingui-explicit-id
 #: src/powerpoint/components/PowerPointApprovalItemCard.tsx

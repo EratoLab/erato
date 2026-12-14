@@ -10,6 +10,7 @@ import {
   vi,
 } from "vitest";
 
+import { cardText } from "../../../test/helpers/powerpointCard";
 import { BOARD, boardDeck } from "../../../test/mocks/powerpoint/boardDeck";
 import {
   CHANGE_SUPPORT,
@@ -201,8 +202,16 @@ describe("set_notes through the slide round trip", () => {
     expect(receipt.approval_preview.actions).toEqual([
       "powerpoint.replace_slides",
     ]);
-    expect(receipt.approval_preview.summary).toBe(
-      "Tidy the board deck. Change 1 slide: give slide 2 the speaker notes “Close with the outlook.”. Slide 2: comments on it may not come along to the copy. Slide 2: links, zooms and custom shows that lead to it will no longer reach it once the copy replaces it. Slide 2 is replaced by an updated copy, as PowerPoint takes speaker notes, chart data and hidden slides only that way. To undo: click on the slide, then press Ctrl+Z 2 times.",
+    expect(cardText(receipt)).toBe(
+      [
+        "Tidy the board deck. 1 change on 1 slide.",
+        "Slide 2",
+        "Speaker notes: “Lead with the West.” → “Close with the outlook. / Ask for questions.”",
+        "Comments on this slide may not come along to the copy.",
+        "Links, zooms and custom shows that lead to this slide will no longer reach it once the copy replaces it.",
+        "Slide 2 is replaced by an updated copy, as PowerPoint takes speaker notes, chart data and hidden slides only that way.",
+        "To undo: click on the slide, then press Ctrl+Z 2 times.",
+      ].join("\n"),
     );
     expect(host.inserts.map((insert) => insert.options)).toEqual([
       { formatting: "UseDestinationTheme", targetSlideId: S2 },
@@ -259,8 +268,8 @@ describe("set_notes through the slide round trip", () => {
     const { answer } = await submitChange(deck, [
       { op: "unhide_slide", slideId: first },
     ]);
-    expect(receiptOf(answer).approval_preview.summary).toContain(
-      "show slide 2 in the slide show again",
+    expect(cardText(receiptOf(answer))).toContain(
+      "Slide 2\nShow in the slide show again",
     );
   });
 
@@ -473,8 +482,15 @@ describe("set_chart_data through the slide round trip", () => {
       },
     ]);
     expect(receipt.undo_steps).toBe(2);
-    expect(receipt.approval_preview.summary).toContain(
-      "on slide 2 change “Chart 3”: values of “2025”, “2026”, categories (3 → 4), axis titles; give slide 2 the speaker notes “East is new this year.”",
+    expect(cardText(receipt)).toContain(
+      [
+        "Chart “Pipeline by region”",
+        "  2025 · East: – → 7",
+        "  2026 · East: – → 9",
+        "  Categories: “North, South, West” → “North, South, West, East”",
+        "  Remove the value axis title",
+        "Speaker notes: “Lead with the West.” → “East is new this year.”",
+      ].join("\n"),
     );
     expect(host.inserts).toHaveLength(1);
     const copy = await exportedSlide(deck.slides[1].exported!);
@@ -502,14 +518,15 @@ describe("set_chart_data through the slide round trip", () => {
     const result = receiptOf(answer);
     expect(result).toMatchObject({ nothing_to_apply: true });
     expect(result.warnings).toContain(
-      "Slide 4: the data of “Chart 3” is flagged, not written: it comes from a workbook outside the presentation.",
+      "Slide 4: the data of the chart “Pipeline by region” is flagged, not written: it comes from a workbook outside the presentation.",
     );
     expect(result.flags).toEqual([
       expect.objectContaining({
         from: "/changes/0",
         slide: 4,
         kind: "chart",
-        shape: "Chart 3",
+        shape: "the chart “Pipeline by region”",
+        label: { kind: "chart", text: "Pipeline by region" },
         proposed: "title: Pipeline 2026",
       }),
     ]);
@@ -645,8 +662,8 @@ describe("links into a slide the round trip replaces", () => {
     expect(receipt.warnings).toContain(
       "Slide 2: links or zooms on slides 1, 4 and the custom shows “Short version” lead to it and will no longer reach it once its copy replaces it.",
     );
-    expect(receipt.approval_preview.summary).toContain(
-      "Slide 2: links or zooms on slides 1, 4 and the custom shows “Short version” will no longer reach it once the copy replaces it.",
+    expect(cardText(receipt)).toContain(
+      "Links or zooms on slides 1, 4 and the custom shows “Short version” will no longer reach this slide once the copy replaces it.",
     );
   });
 

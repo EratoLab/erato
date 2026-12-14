@@ -10,6 +10,7 @@ import {
   vi,
 } from "vitest";
 
+import { cardText } from "../../../test/helpers/powerpointCard";
 import {
   aurelisFile,
   CONTENT_LAYOUT_ID,
@@ -199,7 +200,7 @@ describe("fit before the apply", () => {
     const deck = deck32();
     const host = installFakePowerPoint(deck);
     const receipt = summaryOf(await submit([addWide("Next steps")]));
-    expect(receipt.approval_preview.summary).not.toMatch(/larger box/);
+    expect(cardText(receipt)).not.toMatch(/larger box/);
     const done = await apply();
     expect(host.fontSizeWrites).toEqual([]);
     expect(host.boxWrites).toEqual([]);
@@ -212,7 +213,7 @@ describe("fit before the apply", () => {
     const deck = deck32();
     const host = installFakePowerPoint(deck);
     const receipt = summaryOf(await submit([addWide(VERY_LONG_TITLE)]));
-    expect(receipt.approval_preview.summary).toContain(
+    expect(cardText(receipt)).toContain(
       "Text that would run past its box gets a larger box or a smaller size (1 placeholder).",
     );
     const done = await apply();
@@ -228,7 +229,7 @@ describe("fit before the apply", () => {
     expect(report?.title?.flags).toEqual(
       expect.arrayContaining(["title:shrunk", "outlier"]),
     );
-    expect(receipt.approval_preview.summary).not.toMatch(/evens out slide/);
+    expect(cardText(receipt)).not.toMatch(/evens out slide/);
     expect(done.undo_steps).toBe(receipt.undo_steps);
   });
 });
@@ -271,10 +272,10 @@ describe("evening-out with the apply", () => {
     });
     const host = installFakePowerPoint(deck);
     const receipt = summaryOf(await submit([addWide("Next steps")]));
-    expect(receipt.approval_preview.summary).toContain(
+    expect(cardText(receipt)).toContain(
       "Titles of the new slides take the size and place of the deck's titles on the same layouts (28 pt).",
     );
-    expect(receipt.approval_preview.summary).not.toMatch(/change to match/);
+    expect(cardText(receipt)).not.toMatch(/change to match/);
     const done = await apply();
     expect(deck.slides.map((slide) => titleOf(slide).fontSize)).toEqual([
       28, 28, 28, 24, 28,
@@ -303,7 +304,7 @@ describe("evening-out with the apply", () => {
         },
       ]),
     );
-    expect(receipt.approval_preview.summary).toContain(
+    expect(cardText(receipt)).toContain(
       "The titles of slides 1, 3, 4 change to match.",
     );
     const done = await apply();
@@ -373,7 +374,7 @@ describe("evening-out with the apply", () => {
         addWide("Fictive priorities for the coming year: growth in services"),
       ]),
     );
-    expect(receipt.approval_preview.summary).not.toMatch(
+    expect(cardText(receipt)).not.toMatch(
       /smaller size than the deck's titles|change to match/,
     );
     const done = await apply();
@@ -494,17 +495,17 @@ describe("evening-out with the apply", () => {
         { ...addWide("Next steps"), afterSlideId: S3 },
       ]),
     );
-    expect(receipt.approval_preview.summary).toMatch(
+    expect(cardText(receipt)).toMatch(
       /New slides on the same layouts share one title size \([\d.]+ pt\)\./,
     );
-    expect(receipt.approval_preview.summary).not.toMatch(/deck's titles/);
+    expect(cardText(receipt)).not.toMatch(/deck's titles/);
   });
 
   it("brings the deck's titles of the same group to the size the new title needs, as the card says", async () => {
     const deck = deck32();
     const host = installFakePowerPoint(deck);
     const receipt = summaryOf(await submit([addWide(LONG_TITLE)]));
-    const summary = receipt.approval_preview.summary;
+    const summary = cardText(receipt);
     expect(summary).toMatch(
       /Titles of the new slides need a smaller size than the deck's titles on the same layouts \(\d+(\.5)? pt\)\. The titles of slides 1, 2, 3, 4 change to match\./,
     );
@@ -551,7 +552,7 @@ describe("evening-out with the apply", () => {
         download: files.download,
       }),
     );
-    expect(receipt.approval_preview.summary).toMatch(/change to match/);
+    expect(cardText(receipt)).toMatch(/change to match/);
     deck.failWrite = "font";
     const done = await apply();
     expect(done.changed ?? []).not.toContainEqual(
@@ -620,7 +621,7 @@ describe("evening-out with the apply", () => {
         { download: files.download },
       ),
     );
-    expect(receipt.approval_preview.summary).toContain(
+    expect(cardText(receipt)).toContain(
       "Titles of the new slides take the size and place of the deck's titles on the same layouts (32 pt).",
     );
     const done = await apply();
@@ -662,10 +663,10 @@ describe("evening-out with the apply", () => {
     const receipt = summaryOf(
       await submit([insertFile], { download: files.download }),
     );
-    expect(receipt.approval_preview.summary).toContain(
+    expect(cardText(receipt)).toContain(
       "Titles of the new slides need a smaller size than the deck's titles on the same layouts (32 pt).",
     );
-    expect(receipt.approval_preview.summary).not.toMatch(
+    expect(cardText(receipt)).not.toMatch(
       /take the size and place|change to match/,
     );
     await apply();
@@ -715,7 +716,7 @@ describe("evening-out with the apply", () => {
     const deck = deck32();
     const host = installFakePowerPoint(deck);
     const receipt = summaryOf(await submit([addWide(LONG_TITLE)]));
-    expect(receipt.approval_preview.summary).not.toMatch(/evens out/);
+    expect(cardText(receipt)).not.toMatch(/evens out/);
     await apply();
     expect(
       deck.slides.slice(0, 4).map((slide) => slide.shapes[0].fontSize),

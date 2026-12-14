@@ -9,6 +9,7 @@ import {
   vi,
 } from "vitest";
 
+import { cardText } from "../../../test/helpers/powerpointCard";
 import { BOARD, editDeck } from "../../../test/mocks/powerpoint/boardDeck";
 import {
   CHANGE_SUPPORT,
@@ -103,8 +104,11 @@ describe("table cells", () => {
         ],
       },
     ]);
-    expect(receipt.approval_preview.summary).toContain(
-      "on slide 2 set a table cell to “Total all regions”",
+    expect(cardText(receipt)).toContain(
+      [
+        "Table “Region | Q3”",
+        "  row 4 · Region: “Total / all” → “Total / all regions”",
+      ].join("\n"),
     );
     expect(table(deck, "7").table?.[3][0]).toBe("Total\nall regions");
     expect(result).toMatchObject({ status: "applied", verified: true });
@@ -167,8 +171,8 @@ describe("edit_table_structure", () => {
         ],
       }),
     ]);
-    expect(receipt.approval_preview.summary).toContain(
-      "on slide 2 add 2 rows above row 3 of “Region table”",
+    expect(cardText(receipt)).toContain(
+      ["Table “Region | Q3”", "  Add 2 rows above row 3"].join("\n"),
     );
     expect(receipt.undo_steps).toBe(1);
     expect(host.writeSyncs).toEqual([
@@ -202,11 +206,17 @@ describe("edit_table_structure", () => {
         columnCount: 1,
       }),
     ]);
-    expect(removed.receipt.approval_preview.summary).toContain(
-      "on slide 2 delete column 2 of “Table Placeholder 5”; on slide 2 merge the cells of rows 2–3, columns 1 of “Region table”",
+    expect(cardText(removed.receipt)).toContain(
+      [
+        "Table “Plan | Actual”",
+        "  Delete column 2",
+        "Table “Region | Q3”",
+        "  Merge the cells of rows 2–3, columns 1",
+        "Table “Region | Q3”: several of the merged cells hold text, which PowerPoint may not all keep.",
+      ].join("\n"),
     );
     expect(removed.receipt.warnings).toContain(
-      "Slide 2: several of the cells merged in “Region table” hold text, which PowerPoint may not all keep.",
+      "Slide 2: several of the cells merged in the table “Region | Q3” hold text, which PowerPoint may not all keep.",
     );
     expect(removed.receipt.approval_preview.actions).toEqual([
       "powerpoint.change_slides",
@@ -236,8 +246,8 @@ describe("edit_table_structure", () => {
         columnCount: 2,
       }),
     ]);
-    expect(split.receipt.approval_preview.summary).toContain(
-      "on slide 2 split the cell in row 5, column 1 of “Region table” into 1 × 2 cells",
+    expect(cardText(split.receipt)).toContain(
+      "Table “Region | Q3”\n  Split the cell in row 5, column 1 into 1 × 2 cells",
     );
     expect(table(deck, "7").merged).toEqual(["2:0"]);
     expect(split.result).toMatchObject({ status: "applied", verified: true });
@@ -319,8 +329,8 @@ describe("add_table", () => {
         height: 60,
       },
     ]);
-    expect(receipt.approval_preview.summary).toContain(
-      "on slide 2 add a table of 2 × 2 cells (“Quarter”, …)",
+    expect(cardText(receipt)).toContain(
+      "Slide 2\nAdd a table of 2 × 2 cells: “Quarter | Orders”",
     );
     expect(receipt.undo_steps).toBe(1);
     expect(host.writeSyncs).toEqual([["addShape"]]);

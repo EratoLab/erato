@@ -9,6 +9,7 @@ import {
   vi,
 } from "vitest";
 
+import { cardText } from "../../../test/helpers/powerpointCard";
 import { BOARD, editDeck } from "../../../test/mocks/powerpoint/boardDeck";
 import {
   applyChange,
@@ -80,8 +81,12 @@ describe("set_format", () => {
     const { host, receipt, result } = await stageAndApply(deck, [
       format("2", { bold: true, size: 24, alignment: "center" }),
     ]);
-    expect(receipt.approval_preview.summary).toContain(
-      "on slide 2 format the text of “Title 1”: bold, 24 pt, centred",
+    expect(cardText(receipt)).toContain(
+      [
+        "Slide 2",
+        "Title",
+        "  Format the whole text: bold, 24 pt, centred",
+      ].join("\n"),
     );
     expect(receipt.undo_steps).toBe(1);
     expect(host.writeSyncs).toEqual([["font", "font", "paragraph"]]);
@@ -168,8 +173,12 @@ describe("indent level on set_paragraph", () => {
       paragraph("4", 2, "Asia flat", "Asia flat", 2),
       paragraph("4", 0, "Growth in all regions", "Growth everywhere", 9),
     ]);
-    expect(receipt.approval_preview.summary).toContain(
-      "on slide 2 put “Asia flat” at indent level 2; on slide 2 rewrite “Growth in all regions” as “Growth everywhere” at indent level 9",
+    expect(cardText(receipt)).toContain(
+      [
+        "Text “Growth in all regions / Europe up…”",
+        "  “Asia flat” to indent level 2",
+        "  “Growth in all regions” → “Growth everywhere” at indent level 9",
+      ].join("\n"),
     );
     expect(host.writeSyncs).toEqual([["paragraph", "paragraph", "text"]]);
     expect(host.textWrites).toEqual([

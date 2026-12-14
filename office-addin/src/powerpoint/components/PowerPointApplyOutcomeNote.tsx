@@ -6,7 +6,12 @@ import {
   resultDependents,
   resultOpenChecks,
 } from "./PowerPointApprovalItemCard";
+import { PowerPointChangeList } from "./PowerPointChangeList";
 import { toolUseOf } from "../../core/clientActions/chainedCall";
+import {
+  readCardReceipt,
+  receiptLanguage,
+} from "../utils/powerpointCardReceipt";
 import { POWERPOINT_APPLY_CHANGES_TOOL } from "../utils/powerpointClientTools";
 
 import type { ChainedApplyOutcomeNoteProps } from "@erato/frontend/library";
@@ -15,7 +20,8 @@ import type { ChainedApplyOutcomeNoteProps } from "@erato/frontend/library";
 const WRITTEN = new Set(["applied", "partial", "unconfirmed"]);
 
 /**
- * What a PowerPoint change left for the user to check by hand, under its outcome: its flags, the
+ * What a PowerPoint change made, by slide, and what it left for the user to check by hand, under
+ * its outcome: every change of its receipt, then its flags, the
  * agenda lines and slide references it left out of date, and what the slides it created or laid
  * out anew leave open (empty text placeholders, a missing footer line), which a clean apply asks
  * no model round about. Read from the stored answer, so it stays after the decision, under Always
@@ -33,21 +39,32 @@ export function PowerPointApplyOutcomeNote({
   )
     return null;
   const applied = toolUseOf(message?.content, outcome.callId)?.output;
+  const submitted = outcome.submissionCallId
+    ? toolUseOf(message?.content, outcome.submissionCallId)?.output
+    : undefined;
   const written = receiptFlags(applied);
   const flags =
     written.length > 0 || !outcome.submissionCallId
       ? written
-      : receiptFlags(
-          toolUseOf(message?.content, outcome.submissionCallId)?.output,
-        );
+      : receiptFlags(submitted);
   const dependents = resultDependents(applied);
   const openChecks = resultOpenChecks(applied);
-  if (flags.length === 0 && dependents.length === 0 && !openChecks) return null;
+  const receipt = readCardReceipt(submitted);
+  const checks = flags.length > 0 || dependents.length > 0 || !!openChecks;
+  if (!checks && !receipt) return null;
   return (
-    <PowerPointCheckThis
-      flags={flags}
-      dependents={dependents}
-      openChecks={openChecks}
-    />
+    <div className="space-y-2">
+      {receipt ? (
+        <PowerPointChangeList receipt={receipt} flagCount={flags.length} />
+      ) : null}
+      {checks ? (
+        <PowerPointCheckThis
+          flags={flags}
+          dependents={dependents}
+          openChecks={openChecks}
+          language={receiptLanguage(submitted)}
+        />
+      ) : null}
+    </div>
   );
 }
