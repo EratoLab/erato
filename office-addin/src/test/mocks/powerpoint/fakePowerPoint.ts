@@ -23,6 +23,19 @@ export interface FakeShape {
   children?: FakeShape[];
   /** One entry per paragraph of `text`. */
   paragraphs?: { level: number; bullet?: string; align?: string }[];
+  /**
+   * The paragraph whose format a text write across a paragraph break keeps for the merged one: the
+   * one the write starts in (assumed, the default) or the one it ends in. Not measured yet.
+   */
+  mergeKeeps?: "first" | "last";
+  /** A text write leaves the paragraph breaks of the range it replaces: a paragraph empties, stays. */
+  breaksStay?: boolean;
+  /** Writes of indentLevel and horizontalAlignment change nothing. */
+  paragraphFormatsStay?: boolean;
+  /** getSubstring of no characters fails its batch, as some hosts refuse an empty range. */
+  emptyRangesFail?: boolean;
+  /** Reading a paragraph's bulletFormat fails its batch. */
+  bulletsUnread?: boolean;
   z?: number;
   rotation?: number;
   visible?: boolean;
@@ -458,7 +471,27 @@ export function installFakePowerPoint(deck: FakeDeck): FakePowerPointHost {
       if (spec.writeFails) fail("text write refused");
       queueWrite("text", () => {
         const text = current();
-        const written = String(value);
+        const written = spec.breaksStay
+          ? `${String(value)}${(text.slice(start, start + length).match(/\r\n|\r|\n/g) ?? []).join("")}`
+          : String(value);
+        // The range's paragraphs become the written ones, in the look of the one the merge keeps.
+        if (spec.paragraphs) {
+          const first = paragraphAt(start);
+          const last = paragraphAt(start + length);
+          while (spec.paragraphs.length <= paragraphAt(text.length))
+            spec.paragraphs.push({ level: 1 });
+          const look = spec.paragraphs[
+            spec.mergeKeeps === "last" ? last : first
+          ] ?? { level: 1 };
+          spec.paragraphs.splice(
+            first,
+            last - first + 1,
+            ...Array.from(
+              { length: written.split(/\r\n|\r|\n/).length },
+              () => ({ ...look }),
+            ),
+          );
+        }
         spec.text = `${text.slice(0, start)}${written}${text.slice(start + length)}`;
         // Measured on Windows: written text takes the look of its range's start.
         if (spec.chars) {
@@ -527,6 +560,7 @@ export function installFakePowerPoint(deck: FakeDeck): FakePowerPointHost {
         (key: "level" | "align", name: string) => (value: unknown) => {
           host.paragraphWrites.push({ shapeId: spec.id, key: name, value });
           queueWrite("paragraph", () => {
+            if (spec.paragraphFormatsStay) return;
             spec.paragraphs ??= [];
             for (const index of paragraphsIn(start, length))
               spec.paragraphs[index] = {
@@ -596,6 +630,8 @@ export function installFakePowerPoint(deck: FakeDeck): FakePowerPointHost {
           getSubstring: (offset: number, count: number) => {
             if (offset < 0 || offset + count > length)
               fail("getSubstring out of range");
+            if (count === 0 && spec.emptyRangesFail)
+              fail("getSubstring of no characters");
             return range(start + offset, count);
           },
           paragraphFormat: fake(
@@ -606,24 +642,30 @@ export function installFakePowerPoint(deck: FakeDeck): FakePowerPointHost {
                 paragraphFormat(paragraphAt(start)).align ?? "Left",
             },
             {
-              bulletFormat: fake(
-                state,
-                {
-                  visible: () => !!paragraphFormat(paragraphAt(start)).bullet,
-                  type: () =>
-                    paragraphFormat(paragraphAt(start)).bullet
-                      ? "Unnumbered"
-                      : "None",
-                  style: () =>
-                    paragraphFormat(paragraphAt(start)).bullet ?? "Unsupported",
-                },
-                {},
-                {
-                  visible: () => {
-                    throw new Error("fake: bulletFormat.visible is never set");
+              get bulletFormat() {
+                if (spec.bulletsUnread) fail("bulletFormat not supported");
+                return fake(
+                  state,
+                  {
+                    visible: () => !!paragraphFormat(paragraphAt(start)).bullet,
+                    type: () =>
+                      paragraphFormat(paragraphAt(start)).bullet
+                        ? "Unnumbered"
+                        : "None",
+                    style: () =>
+                      paragraphFormat(paragraphAt(start)).bullet ??
+                      "Unsupported",
                   },
-                },
-              ),
+                  {},
+                  {
+                    visible: () => {
+                      throw new Error(
+                        "fake: bulletFormat.visible is never set",
+                      );
+                    },
+                  },
+                );
+              },
             },
             {
               indentLevel: setParagraph("level", "indentLevel"),

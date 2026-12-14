@@ -1724,12 +1724,13 @@ async function verify(
   const undoSteps = committed + (landed ? 1 : 0);
   const verified = leftOut.length === 0 && !writeError;
   // The card named the slides as they were; the result names them where they are now.
-  const flags = (draft.flags ?? []).map((flag) =>
+  const flags = [...(draft.flags ?? []), ...edited.flags].map((flag) =>
     flag.slideId && byId.has(flag.slideId)
       ? { ...flag, position: position(flag.slideId) }
       : flag,
   );
-  const flagged = flagWarning(flags);
+  // The check's own flags (a bullet a removal changed) carry their own warning line.
+  const flagged = flagWarning(flags.slice(0, draft.flags?.length ?? 0));
   if (flagged) warnings.unshift(flagged);
   const status: PowerPointApplyStatus = unsure
     ? "unconfirmed"
