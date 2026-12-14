@@ -18,11 +18,6 @@ export type CardNote =
   | "tidy"
   /** Slides whose notes, chart data or hidden state change: each is replaced by an updated copy. */
   | { kind: "copies"; slides: number[] }
-  /**
-   * Slides whose chart data changes where the deck read shows the presentation as last saved (Mac):
-   * the values may come from the saved file, and the copy replaces the chart as it is now.
-   */
-  | { kind: "chartsSaved"; slides: number[] }
   /** Placeholders of new slides that get a larger box or a smaller size for their text. */
   | { kind: "fitted"; count: number }
   /**
@@ -121,17 +116,6 @@ function evenedText(note: Extract<CardNote, { kind: "evened" }>): string {
 function noteText(note: CardNote): string {
   if (typeof note === "object") {
     if (note.kind === "evened") return evenedText(note);
-    if (note.kind === "chartsSaved") {
-      const count = note.slides.length;
-      const slides = slideList(note.slides);
-      return t({
-        id: "officeAddin.powerpoint.changes.note.chartsSaved",
-        message: plural(count, {
-          one: `Chart data on slide ${slides} may be as last saved; unsaved edits to it are replaced.`,
-          other: `Chart data on slides ${slides} may be as last saved; unsaved edits to it are replaced.`,
-        }),
-      });
-    }
     if (note.kind === "copies") {
       const count = note.slides.length;
       const slides = slideList(note.slides);
@@ -1089,6 +1073,16 @@ function phrase(
           message: `remove the speaker notes of slide ${position}`,
         });
       const text = quote(first.replace(/\s+/g, " ").trim());
+      // The notes are replaced whole: where they take several paragraphs, the card says how many,
+      // so a quote of the first is not taken for all of them.
+      const count = op.paragraphs.filter((paragraph) =>
+        paragraph.trim(),
+      ).length;
+      if (count > 1)
+        return t({
+          id: "officeAddin.powerpoint.changes.setNotesParagraphs",
+          message: `replace the speaker notes of slide ${position} with ${count} paragraphs, starting “${text}”`,
+        });
       return t({
         id: "officeAddin.powerpoint.changes.setNotes",
         message: `give slide ${position} the speaker notes “${text}”`,
@@ -1302,11 +1296,15 @@ export function powerpointApprovalPreview({
   const phrases = fits(compose(full, kept, shown)) ? full : short;
   while (!fits(compose(phrases, kept, shown)) && goes.length > 0)
     kept.delete(goes.pop()!);
-  for (let i = 0; i < ops.length; i++) {
+  // The shortest phrases first, so a long chart phrase does not hide the notes or the text change
+  // after it; they are listed in the change's order all the same.
+  const byLength = ops
+    .map((_, i) => i)
+    .sort((a, b) => phrases[a].length - phrases[b].length);
+  for (const i of byLength) {
     if (kept.has(i) || GOES.has(ops[i].op)) continue;
     const next = new Set([...kept, i]);
-    if (!fits(compose(phrases, next, shown))) break;
-    kept = next;
+    if (fits(compose(phrases, next, shown))) kept = next;
   }
   while (shown < ranked.length && fits(compose(phrases, kept, shown + 1)))
     shown += 1;

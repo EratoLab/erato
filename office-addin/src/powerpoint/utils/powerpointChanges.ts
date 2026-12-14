@@ -355,6 +355,8 @@ export type PowerPointChangeCode =
   | "text_ambiguous"
   | "paragraph_mismatch"
   | "notes_mismatch"
+  /** A chart's data changed since the read the change was computed from. */
+  | "chart_mismatch"
   | "paragraph_out_of_range"
   | "cell_mismatch"
   | "cell_out_of_range"
@@ -386,6 +388,7 @@ const READ_CODES: ReadonlySet<PowerPointChangeCode> = new Set([
   "text_ambiguous",
   "paragraph_mismatch",
   "notes_mismatch",
+  "chart_mismatch",
   "paragraph_out_of_range",
   "cell_mismatch",
   "cell_out_of_range",

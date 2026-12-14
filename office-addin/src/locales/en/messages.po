@@ -2096,11 +2096,6 @@ msgstr "on slide {position} mark “{name}” as not decorative"
 
 #. js-lingui-explicit-id
 #: src/powerpoint/utils/powerpointApprovalPreview.ts
-msgid "officeAddin.powerpoint.changes.note.chartsSaved"
-msgstr "{count, plural, one {Chart data on slide {slides} may be as last saved; unsaved edits to it are replaced.} other {Chart data on slides {slides} may be as last saved; unsaved edits to it are replaced.}}"
-
-#. js-lingui-explicit-id
-#: src/powerpoint/utils/powerpointApprovalPreview.ts
 msgid "officeAddin.powerpoint.changes.note.copies"
 msgstr "{count, plural, one {Slide {slides} is replaced by an updated copy, as PowerPoint takes speaker notes, chart data and hidden slides only that way.} other {Slides {slides} are replaced by updated copies, as PowerPoint takes speaker notes, chart data and hidden slides only that way.}}"
 
@@ -2244,6 +2239,11 @@ msgstr "send “{name}” on slide {position} to the back"
 #: src/powerpoint/utils/powerpointApprovalPreview.ts
 msgid "officeAddin.powerpoint.changes.setNotes"
 msgstr "give slide {position} the speaker notes “{text}”"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.setNotesParagraphs"
+msgstr "replace the speaker notes of slide {position} with {count} paragraphs, starting “{text}”"
 
 #. js-lingui-explicit-id
 #: src/powerpoint/utils/powerpointApprovalPreview.ts

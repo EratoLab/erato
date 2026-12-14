@@ -5,6 +5,7 @@ import {
   MAX_POWERPOINT_ISSUES,
   START,
 } from "./powerpointChanges";
+import { fromDeckRead } from "./powerpointDeckText";
 import { bytesToBase64, plainFileId } from "./powerpointGeneratedFile";
 import {
   placeholdersOf,
@@ -51,6 +52,8 @@ import type {
   PowerPointChangeCode,
   PowerPointChangeIssue,
 } from "./powerpointChanges";
+import type { ChartSnapshot } from "./powerpointChartPatch";
+import type { ChartShown } from "./powerpointChartsShown";
 import type { FileDownloader } from "./powerpointGeneratedFile";
 import type { Box, Size } from "./powerpointLayoutFrame";
 import type { LayoutAnalysis, LayoutPlaceholder } from "./powerpointLayouts";
@@ -582,12 +585,56 @@ const READ_OVERVIEW =
 const sentenceCase = (text: string) =>
   text.charAt(0).toUpperCase() + text.slice(1);
 
+/** The reads' cut mark anywhere in a text, not only at its end. */
+const CUT_MARK_ANYWHERE = /…\[cut: \d+ more characters\]/;
+
 /**
- * The notes a change gives as old match the slide's. A cut old never does: set_notes replaces the
- * whole notes, so notes a read showed cut are refused before this (notesCutInReads).
+ * The notes a change gives as old match the slide's, as any read shows them: the slide read's plain
+ * text or the deck read's escaped lines ("\{", "\}", <br>). A cut old never does: set_notes replaces
+ * the whole notes, so notes a read showed cut are refused before this (notesCutInReads).
  */
 function notesAsRead(old: string, current: string): boolean {
-  return !CUT_MARK.test(old) && sameNotes(old, current);
+  return (
+    !CUT_MARK_ANYWHERE.test(old) &&
+    (sameNotes(old, current) || sameNotes(fromDeckRead(old), current))
+  );
+}
+
+/** Notes the mismatch error quotes whole; longer ones are named, never cut (a cut quote copied back fails again). */
+const MAX_QUOTED_NOTES = 300;
+
+/** A chart's points whose data changed since the read the change came from, as the error names them. */
+function chartConflicts(
+  shown: ChartShown,
+  now: ChartSnapshot,
+  change: Extract<PowerPointChange, { op: "set_chart_data" }>,
+): string[] {
+  const same = (a: unknown, b: unknown) =>
+    (a ?? null) === (b ?? null) ||
+    (typeof a === "number" && typeof b === "number" && Math.abs(a - b) < 1e-9);
+  const out: string[] = [];
+  if (
+    change.categories &&
+    (shown.categories.length !== now.categories.length ||
+      shown.categories.some((label, i) => label !== now.categories[i]))
+  )
+    out.push(`the categories are now ${JSON.stringify(now.categories)}`);
+  for (const series of change.series ?? []) {
+    if (!series.values) continue;
+    const current = now.series[series.index]?.values ?? [];
+    const read = shown.series[series.index] ?? [];
+    const points: string[] = [];
+    for (let j = 0; j < Math.max(current.length, read.length); j++)
+      if (!same(read[j], current[j]) && !same(series.values[j], current[j]))
+        points.push(
+          `${now.categories[j] ?? `point ${j + 1}`} is ${JSON.stringify(current[j] ?? null)}, not ${JSON.stringify(read[j] ?? null)}`,
+        );
+    if (points.length > 0)
+      out.push(
+        `in “${now.series[series.index]?.name ?? `series ${series.index + 1}`}” ${points.join(", ")} (all values now ${JSON.stringify(current)})`,
+      );
+  }
+  return out;
 }
 
 const MAX_PROPOSAL_CHARACTERS = 2000;
@@ -669,6 +716,7 @@ export function validatePowerPointChanges({
   deckFile = new Map(),
   roundTrips = new Map(),
   roundTrip = { supported: false, exportKeepsNotes: false },
+  chartsShown,
 }: {
   changes: readonly PowerPointChange[];
   flags?: readonly PowerPointFlagInput[];
@@ -683,6 +731,14 @@ export function validatePowerPointChanges({
   /** The dry runs of the slides that take notes, chart data or a hidden state. */
   roundTrips?: ReadonlyMap<string, RoundTripSlideCheck>;
   roundTrip?: { supported: boolean; exportKeepsNotes: boolean };
+  /**
+   * The chart data this request's reads showed, and a way to note that an error showed the data as
+   * it is now: a chart whose data changed since that read is refused once, with its current values.
+   */
+  chartsShown?: {
+    get: (slideId: string, shapeId: string) => ChartShown | undefined;
+    note: (slideId: string, shapeId: string, now: ChartSnapshot) => void;
+  };
 }): ValidationResult {
   const issues: PowerPointChangeIssue[] = [];
   const add = (path: string, code: PowerPointChangeCode, message: string) => {
@@ -1031,8 +1087,6 @@ export function validatePowerPointChanges({
     warn: (warning: ValidationWarning) => warnings.push(warning),
     flag: (flag: PowerPointFlag) => flags.push(flag),
   };
-  const oneLine = (text: string) =>
-    capText(text.replace(/\s+/g, " ").trim(), MAX_TITLE_CHARACTERS);
   const validateRoundTrip = (
     change: Extract<
       PowerPointChange,
@@ -1117,7 +1171,10 @@ export function validatePowerPointChanges({
       case "set_notes": {
         // Every read cuts notes this long, so the new notes could only drop their end, or carry
         // the cut mark into the slide.
-        if (notesCutInReads(state.notes) || CUT_MARK.test(change.old)) {
+        if (
+          notesCutInReads(state.notes) ||
+          CUT_MARK_ANYWHERE.test(change.old)
+        ) {
           add(
             `${path}/old`,
             "invalid",
@@ -1126,13 +1183,13 @@ export function validatePowerPointChanges({
           return null;
         }
         const cutParagraph = change.paragraphs.findIndex((text) =>
-          CUT_MARK.test(text),
+          CUT_MARK_ANYWHERE.test(text),
         );
         if (cutParagraph >= 0) {
           add(
             `${path}/paragraphs/${cutParagraph}`,
             "invalid",
-            "This text ends in the read's cut mark: give the whole text.",
+            "This text holds the read's cut mark: give the whole text, without the mark.",
           );
           return null;
         }
@@ -1140,9 +1197,11 @@ export function validatePowerPointChanges({
           add(
             `${path}/old`,
             "notes_mismatch",
-            state.notes
-              ? `The speaker notes are now “${oneLine(state.notes)}”: give old as your latest read of the slide shows them.`
-              : `The slide has no speaker notes now: give old as "".`,
+            !state.notes
+              ? `The slide has no speaker notes now: give old as "".`
+              : state.notes.length <= MAX_QUOTED_NOTES
+                ? `The speaker notes are now “${state.notes.replace(/\s+/g, " ").trim()}”: give old as your latest read of the slide shows them.`
+                : "The speaker notes changed since your read: read the slide again with powerpoint_read_slide and give old as it shows them now.",
           );
           return null;
         }
@@ -1220,6 +1279,21 @@ export function validatePowerPointChanges({
             reason: CHART_NOT_WRITTEN[refusal?.code ?? ""] ?? "layout",
           });
           return flag(name || null);
+        }
+        // On Mac the deck read shows the chart as last saved, and the copy replaces the chart as it
+        // is now: points edited since that read would be overwritten unseen.
+        const shown = chartsShown?.get(slideId, change.shapeId);
+        const conflicts = shown
+          ? chartConflicts(shown, fact.snapshot, change)
+          : [];
+        if (conflicts.length > 0) {
+          add(
+            `${path}/series`,
+            "chart_mismatch",
+            `The data of “${name || `Chart ${change.shapeId}`}” changed since the read you took it from: ${conflicts.join("; ")}. Give the values from the chart as it is now, keeping what changed unless the user asked to change it.`,
+          );
+          chartsShown?.note(slideId, change.shapeId, fact.snapshot);
+          return null;
         }
         return {
           op: "set_chart_data",

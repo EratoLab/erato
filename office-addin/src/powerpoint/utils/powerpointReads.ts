@@ -2,7 +2,10 @@ import {
   powerpointCapabilities,
   powerpointNotWritable,
   powerpointWrittenBySlideCopy,
+  SLIDE_COPY_BLOCK_TEXT,
+  slideCopyBlock,
 } from "./powerpointCapabilities";
+import { noteChartShown } from "./powerpointChartsShown";
 import { quotedDeckText } from "./powerpointDeckText";
 import {
   POWERPOINT_FILE_LIMITS,
@@ -19,7 +22,7 @@ import {
 } from "./powerpointFileContent";
 import { deckDateOut, deckFooterOut, footerKey } from "./powerpointFooterRule";
 import { heldDeckFileValue } from "./powerpointHeldDeckFile";
-import { officeFileId } from "./powerpointPackage";
+import { officeFileId, readPptxCopyFacts } from "./powerpointPackage";
 import { SLIDE_NUMBER, slideToRead } from "./powerpointRoundTrip";
 import { powerpointErrorText, runPowerPoint } from "./powerpointRun";
 import {
@@ -128,8 +131,15 @@ function envelope(
 const DECK_FILE_NOTE =
   "The hidden flags, deckFooter and deckDate come from the presentation file as PowerPoint handed it over. That may be the last saved version: call them the version last saved.";
 
+type CopyFacts = Awaited<ReturnType<typeof readPptxCopyFacts>>;
+
 type DeckFile =
-  | { masters: Map<string, MasterFooter>; hidden: Set<string> }
+  | {
+      masters: Map<string, MasterFooter>;
+      hidden: Set<string>;
+      /** By sldId, where the overview read the file itself for the slide round trip. */
+      copy?: CopyFacts;
+    }
   | { unknown: string };
 
 /** The deck read's file reader for each master's footer and the hidden slides (`deckFootersReader`). */
@@ -149,6 +159,7 @@ const deckFileOf = (masters: Map<string, MasterFooter>): DeckFile => ({
 async function readDeckFile(
   support: PowerPointReadSupport,
   messageId: string | null,
+  copyFacts = false,
 ): Promise<DeckFile> {
   if (!support.templateFile)
     return {
@@ -158,12 +169,14 @@ async function readDeckFile(
   const held = heldDeckFileValue(support, messageId, DECK_FOOTERS_KEY);
   if (held instanceof Map) return deckFileOf(held as Map<string, MasterFooter>);
   try {
-    return deckFileOf(
-      await withPresentationFile(
-        Date.now() + POWERPOINT_FILE_LIMITS.fileDeadlineMs,
-        (zip) => readDeclaredFooters(zip, null),
-      ),
+    const read = await withPresentationFile(
+      Date.now() + POWERPOINT_FILE_LIMITS.fileDeadlineMs,
+      async (zip) => ({
+        masters: await readDeclaredFooters(zip, null),
+        copy: copyFacts ? await readPptxCopyFacts(zip) : undefined,
+      }),
     );
+    return { ...deckFileOf(read.masters), copy: read.copy };
   } catch (error) {
     return {
       unknown: `the presentation file was not read (${powerpointFileFailure(error)})`,
@@ -333,7 +346,23 @@ export function readPowerPointPresentation(
   const startSlide = optionalInteger(asInput(rawInput), "startSlide", 1);
   if (typeof startSlide !== "number") return Promise.resolve(startSlide);
   return guarded(async () => {
-    const file = await readDeckFile(support, toolContext?.messageId ?? null);
+    const caps = capabilities ?? powerpointCapabilities(support);
+    const file = await readDeckFile(
+      support,
+      toolContext?.messageId ?? null,
+      caps.notes === "slide_copy",
+    );
+    const copy = "copy" in file ? file.copy : undefined;
+    // Per slide, where the round trip would keep it as it is, as the deck read's kinds say.
+    const copyNote = (slideId: string) => {
+      const facts = copy?.get(officeFileId(slideId) ?? "");
+      const block = facts ? slideCopyBlock(caps, facts) : null;
+      return block
+        ? {
+            slideCopy: `notes, chart data and the hidden state stay flags: ${SLIDE_COPY_BLOCK_TEXT[block]}`,
+          }
+        : {};
+    };
     return runPowerPoint(async (context) => {
       const { presentation } = context;
       const slides = presentation.slides.load(
@@ -374,6 +403,7 @@ export function readPowerPointPresentation(
         master: slide.slideMaster.name,
         ...(hidden?.has(officeFileId(slide.id) ?? "") ? { hidden: true } : {}),
         ...(headings[i] ? { heading: headings[i] } : {}),
+        ...copyNote(slide.id),
       }));
 
       const selection =
@@ -494,6 +524,7 @@ async function readHeadings(
 export function readPowerPointSlide(
   support: PowerPointReadSupport,
   rawInput: unknown,
+  toolContext?: ClientToolCallContext,
 ): Promise<ClientToolExecutionResult> {
   const input = asInput(rawInput);
   const slideId = input.slideId;
@@ -536,6 +567,10 @@ export function readPowerPointSlide(
           startShape === 0,
         )
       : {};
+    // The chart data this read shows, for the change check (powerpointChartsShown.ts).
+    for (const shape of live.shapes)
+      if (shape.chart)
+        noteChartShown(toolContext?.messageId, live.id, shape.id, shape.chart);
     const result: Record<string, unknown> = {
       ...envelope(support),
       ...(live.byPosition

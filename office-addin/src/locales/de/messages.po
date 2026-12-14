@@ -2096,11 +2096,6 @@ msgstr "auf Folie {position} „{name}“ als nicht dekorativ markieren"
 
 #. js-lingui-explicit-id
 #: src/powerpoint/utils/powerpointApprovalPreview.ts
-msgid "officeAddin.powerpoint.changes.note.chartsSaved"
-msgstr "{count, plural, one {Diagrammdaten auf Folie {slides} entsprechen womöglich dem zuletzt gespeicherten Stand; ungespeicherte Änderungen daran werden ersetzt.} other {Diagrammdaten auf den Folien {slides} entsprechen womöglich dem zuletzt gespeicherten Stand; ungespeicherte Änderungen daran werden ersetzt.}}"
-
-#. js-lingui-explicit-id
-#: src/powerpoint/utils/powerpointApprovalPreview.ts
 msgid "officeAddin.powerpoint.changes.note.copies"
 msgstr "{count, plural, one {Folie {slides} wird durch eine aktualisierte Kopie ersetzt, da PowerPoint Sprechernotizen, Diagrammdaten und ausgeblendete Folien nur so übernimmt.} other {Die Folien {slides} werden durch aktualisierte Kopien ersetzt, da PowerPoint Sprechernotizen, Diagrammdaten und ausgeblendete Folien nur so übernimmt.}}"
 
@@ -2244,6 +2239,11 @@ msgstr "„{name}“ auf Folie {position} in den Hintergrund senden"
 #: src/powerpoint/utils/powerpointApprovalPreview.ts
 msgid "officeAddin.powerpoint.changes.setNotes"
 msgstr "die Sprechernotizen von Folie {position} auf „{text}“ setzen"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.setNotesParagraphs"
+msgstr "die Sprechernotizen von Folie {position} durch {count} Absätze ersetzen, beginnend mit „{text}“"
 
 #. js-lingui-explicit-id
 #: src/powerpoint/utils/powerpointApprovalPreview.ts

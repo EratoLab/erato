@@ -10,6 +10,7 @@ import {
   powerpointNotWritable,
   powerpointWriteSupportText,
   powerpointWrittenBySlideCopy,
+  slideCopyBlock,
   slideCopyable,
 } from "../powerpointCapabilities";
 import {
@@ -149,18 +150,41 @@ describe("the capability matrix", () => {
     });
   });
 
-  it("copies a slide on Mac only where its file shows a notes page, on Windows always", () => {
+  it("copies a slide as the check would: not with comments or links out; on Mac only with notes the file shows", () => {
     const mac = powerpointCapabilities(HOSTS.mac, { roundTripOffered: true });
     const windows = powerpointCapabilities(HOSTS.windows, {
       roundTripOffered: true,
     });
-    // Mac: an export without a notes page leaves the notes unknown, and the pane's check keeps
-    // every round-trip operation on that slide as a flag (notes_unknown).
-    expect(slideCopyable(mac, true)).toBe(true);
-    expect(slideCopyable(mac, false)).toBe(false);
-    expect(slideCopyable(mac, null)).toBe(false);
-    for (const page of [true, false, null])
-      expect(slideCopyable(windows, page)).toBe(true);
+    const plain = {
+      notesPage: true,
+      notes: "Lead with the West.",
+      comments: false,
+      linksOut: false,
+    };
+    expect(slideCopyBlock(mac, plain)).toBeNull();
+    expect(slideCopyBlock(windows, plain)).toBeNull();
+    // Mac: an export without a notes page, or with an empty one, leaves the notes unknown, and the
+    // check keeps every round-trip operation on that slide as a flag (notes_unknown).
+    for (const facts of [
+      { ...plain, notesPage: false, notes: "" },
+      { ...plain, notes: "" },
+      { ...plain, notes: "   " },
+      null,
+    ]) {
+      expect(slideCopyBlock(mac, facts)).toBe("notes_unseen");
+      expect(slideCopyBlock(windows, facts)).toBeNull();
+    }
+    // Comments and links out keep a slide as it is on every host.
+    for (const caps of [mac, windows]) {
+      expect(slideCopyBlock(caps, { ...plain, comments: true })).toBe(
+        "comments",
+      );
+      expect(slideCopyBlock(caps, { ...plain, linksOut: true })).toBe(
+        "links_out",
+      );
+    }
+    expect(slideCopyable(mac, plain)).toBe(true);
+    expect(slideCopyable(mac, { ...plain, notes: "" })).toBe(false);
   });
 
   it("lists what is not written and what goes through a copy, from the same matrix", () => {

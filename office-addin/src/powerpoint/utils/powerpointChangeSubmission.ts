@@ -19,6 +19,7 @@ import {
   powerpointChangeActions,
   powerpointRecovery,
 } from "./powerpointChanges";
+import { chartShown, noteChartShown } from "./powerpointChartsShown";
 import {
   footerPlan,
   noDeckFooters,
@@ -319,27 +320,6 @@ function copiesNote(
     ),
   ].sort((a, b) => a - b);
   return slides.length > 0 ? [{ kind: "copies", slides }] : [];
-}
-
-/**
- * Where the deck read shows the presentation as last saved (every host but the one measured to hand
- * over unsaved edits), chart values may come from the saved file: the card says so, as the copy
- * replaces the chart's data as it is now.
- */
-function chartsSavedNote(
-  ops: readonly DraftOp[],
-  positions: ReadonlyMap<string, number>,
-  fileIsCurrent: boolean,
-): CardNote[] {
-  if (fileIsCurrent) return [];
-  const slides = [
-    ...new Set(
-      ops.flatMap((op) =>
-        op.op === "set_chart_data" ? [positions.get(op.slideId) ?? 0] : [],
-      ),
-    ),
-  ].sort((a, b) => a - b);
-  return slides.length > 0 ? [{ kind: "chartsSaved", slides }] : [];
 }
 
 /** What the card says about created slides beyond their phrases: footers and the tidy-up. */
@@ -678,6 +658,12 @@ export function createPowerPointSubmissionExecutor({
         supported: support.roundTrip,
         exportKeepsNotes: support.exportKeepsNotes,
       },
+      chartsShown: {
+        get: (slideId, shapeId) =>
+          chartShown(context.messageId, slideId, shapeId),
+        note: (slideId, shapeId, now) =>
+          noteChartShown(context.messageId, slideId, shapeId, now),
+      },
     });
     if (!validated.ok) return reject(validated.issues);
     const { ops, warnings, editedSlides, flags } = validated;
@@ -773,7 +759,6 @@ export function createPowerPointSubmissionExecutor({
       mac: mac(),
       notes: [
         ...copiesNote(ops, positions),
-        ...chartsSavedNote(ops, positions, support.fileIsCurrent),
         ...cardNotes(createdSlidePlans(ops, before, analyses, footers)),
         ...fitNotes(ops, evenOut, positions),
       ],

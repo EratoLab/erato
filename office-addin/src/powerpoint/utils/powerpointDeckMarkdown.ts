@@ -4,7 +4,8 @@ import {
   notesAccess,
   powerpointNotWritable,
   powerpointWrittenBySlideCopy,
-  slideCopyable,
+  SLIDE_COPY_BLOCK_TEXT,
+  slideCopyBlock,
 } from "./powerpointCapabilities";
 import {
   escapeDeckText,
@@ -134,12 +135,23 @@ const notRead = (notes: readonly string[]) =>
 const sizeAt = ({ box }: PowerPointShapeOut) =>
   `${Math.round(box.width)}×${Math.round(box.height)} pt at ${Math.round(box.left)},${Math.round(box.top)}`;
 
-/** Whether the slide round trip can copy this slide, from what its file showed (slideCopyable). */
-const copyable = (slide: DeckSlide, caps: PowerPointCapabilities) =>
-  slideCopyable(
+/** Why the slide round trip keeps this slide as it is, from what its file showed; null: it copies it. */
+const copyBlock = (slide: DeckSlide, caps: PowerPointCapabilities) =>
+  slideCopyBlock(
     caps,
-    slide.file.state === "read" ? slide.file.notesPage : null,
+    slide.file.state === "read"
+      ? {
+          notesPage: slide.file.notesPage,
+          notes: slide.file.notes,
+          comments: !!slide.file.comments,
+          linksOut: !!slide.file.linksOut,
+        }
+      : null,
   );
+
+/** Whether the slide round trip can copy this slide (copyBlock). */
+const copyable = (slide: DeckSlide, caps: PowerPointCapabilities) =>
+  copyBlock(slide, caps) === null;
 
 /** Live notes the deck read states in its own words, or that only concern other reads' caps. */
 const HANDLED_NOTES = new Set<string>([
@@ -707,6 +719,16 @@ export function renderSlideBlock(
     if (footer) lines.push(footer);
   }
   lines.push(...notesLines(slide, ctx));
+  // Comments and links out keep a slide as it is on every host: said on the slide, as the kinds
+  // alone would not tell why. The notes page rule is in the header once.
+  const block =
+    ctx.capabilities.notes === "slide_copy"
+      ? copyBlock(slide, ctx.capabilities)
+      : null;
+  if (block === "comments" || block === "links_out")
+    lines.push(
+      `- (speaker notes, chart data and the hidden state of this slide stay flags: ${SLIDE_COPY_BLOCK_TEXT[block]})`,
+    );
   if (noText.length > 0) lines.push(`- no text: ${noText.join(" ")}`);
   return lines.join("\n");
 }
@@ -794,7 +816,7 @@ export function renderHeader(
         `Written by replacing the slide with an updated copy: ${copied.join("; ")}. Content marked "writable with" an operation takes that operation, also for a follow-on; the user approves it on the card with the other changes.${
           capabilities.exportShowsNotes
             ? ""
-            : " On a slide without a notes page this PowerPoint's copy could lose notes it cannot see, so there notes, charts and the hidden state keep their kinds and stay flags."
+            : " On a slide without speaker notes this PowerPoint's copy could lose notes it cannot see, so there notes, charts and the hidden state keep their kinds and stay flags."
         }`,
       );
   } else

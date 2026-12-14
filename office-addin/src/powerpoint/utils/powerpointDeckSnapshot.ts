@@ -3,6 +3,7 @@ import {
   powerpointCapabilities,
 } from "./powerpointCapabilities";
 import { currentPowerPointIdentity } from "./powerpointChangeSubmission";
+import { noteChartShown } from "./powerpointChartsShown";
 import {
   DECK_PAGE_BYTES,
   NOT_IN_SAVED_FILE,
@@ -92,6 +93,10 @@ export type DeckSlideFile =
       notes: string | null;
       /** The slide has a notes page (its notes may be empty). */
       notesPage: boolean;
+      /** The file shows comments on the slide; absent: none. */
+      comments?: boolean;
+      /** The slide leads to other slides (zooms, actions, links to a slide); absent: none. */
+      linksOut?: boolean;
       saved: Map<string, PptxShape>;
     }
   | {
@@ -366,6 +371,8 @@ const fileOf = (
   hidden: slide.hidden,
   notes: notesKnown ? slide.notes : null,
   notesPage: slide.hasNotesPage,
+  comments: slide.comments,
+  linksOut: slide.linksOut,
   saved: pptxShapesById(slide.shapes).byId,
 });
 
@@ -867,6 +874,7 @@ async function continueSnapshot(
   for (const slide of added)
     slide.block = renderSlideBlock(slide, snapshot.render);
   snapshot.slides.push(...added);
+  noteChartsShown(snapshot.messageId, added);
   snapshot.unreadFrom =
     fresh.length < refs.length
       ? (index.get(refs[fresh.length].id) ?? null)
@@ -960,8 +968,21 @@ export function forgetDeckSnapshotForTests(): void {
  * Keeps `snapshot` for the request's later calls; the write path resolves its short ids by it, and
  * the overview takes what its file readers gave.
  */
+/** The chart data a read of these slides shows, for the change check (powerpointChartsShown.ts). */
+function noteChartsShown(
+  messageId: string | null,
+  slides: readonly DeckSlide[],
+): void {
+  for (const slide of slides)
+    if (slide.file.state === "read")
+      for (const [shapeId, shape] of slide.file.saved)
+        if (shape.chart)
+          noteChartShown(messageId, slide.id, shapeId, shape.chart);
+}
+
 function hold(snapshot: DeckSnapshot): void {
   cached = snapshot;
+  noteChartsShown(snapshot.messageId, snapshot.slides);
   holdDeckFile({
     messageId: snapshot.messageId,
     support: snapshot.support,

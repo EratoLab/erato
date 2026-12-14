@@ -127,20 +127,50 @@ export type PowerPointAccess =
   | { writable: true; operation: string }
   | { writable: false; kind: PowerPointFlagTarget };
 
-/**
- * Whether the pane can replace this slide with an updated copy, per slide. Where an export without
- * a notes page says nothing (exportShowsNotes false: Mac), the pane's check keeps every round-trip
- * operation on a slide whose export has no notes page as a flag (notes_unknown), its charts and
- * hidden state included. The presentation file shows whether the slide has a notes page, and the
- * export of a slide with notes keeps it (Mac slide reads of 2026-12-13): `notesPage` is that, null
- * where no file was read.
- */
-export function slideCopyable(
-  caps: PowerPointCapabilities,
-  notesPage: boolean | null,
-): boolean {
-  return caps.exportShowsNotes || notesPage === true;
+/** What the presentation file shows of a slide that decides whether the round trip copies it. */
+export interface SlideCopyFileFacts {
+  notesPage: boolean;
+  /** null: unknown. */
+  notes: string | null;
+  comments: boolean;
+  linksOut: boolean;
 }
+
+/** Why the slide round trip keeps a slide as it is, as the pane's check would find it. */
+export type SlideCopyBlock = "comments" | "links_out" | "notes_unseen";
+
+/**
+ * Why the pane cannot replace this slide with an updated copy, or null where it can; the same
+ * refusals as the check's (round_trip_unavailable). A slide with comments (a copy keeps no thread)
+ * or links to other slides (a copy loses them) stays on every host. Where an export without a
+ * notes page says nothing (exportShowsNotes false: Mac), the check flags every round-trip operation
+ * on a slide whose export has no notes page (notes_unknown); the export of a slide with notes keeps
+ * them (Mac slide reads of 2026-12-13), one without notes or with an empty notes page may not, so
+ * there only a slide whose file shows notes is copied. `facts` null: no file was read.
+ */
+export function slideCopyBlock(
+  caps: PowerPointCapabilities,
+  facts: SlideCopyFileFacts | null,
+): SlideCopyBlock | null {
+  if (facts?.comments) return "comments";
+  if (facts?.linksOut) return "links_out";
+  if (caps.exportShowsNotes) return null;
+  return facts?.notesPage && facts.notes?.trim() ? null : "notes_unseen";
+}
+
+export const slideCopyable = (
+  caps: PowerPointCapabilities,
+  facts: SlideCopyFileFacts | null,
+): boolean => slideCopyBlock(caps, facts) === null;
+
+/** A slide copy block in the reads' words. */
+export const SLIDE_COPY_BLOCK_TEXT: Record<SlideCopyBlock, string> = {
+  comments: "it has comments, which a copy of the slide would not keep",
+  links_out:
+    "it leads to other slides through zooms, action buttons or links, which a copy of the slide would lose",
+  notes_unseen:
+    "it has no speaker notes, and this PowerPoint's copy of the slide could lose notes it cannot see",
+};
 
 /** What the read knows of one slide for the matrix: whether it can be copied, its notes. */
 export interface SlideCopyFacts {

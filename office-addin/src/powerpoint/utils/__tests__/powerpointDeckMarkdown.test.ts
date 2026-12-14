@@ -581,10 +581,18 @@ describe("the capability matrix in the deck read", () => {
     expect(renderSlideBlock(slide([], [], notes("One")), copy)).toContain(
       "Speaker notes, writable with set_notes {256/notes}:\n> One",
     );
+    // On Mac a slide is copied only where its file shows notes (an export may drop an empty page).
+    const withNotes: DeckSlideFile = {
+      ...read([["7", embedded]]),
+      notes: "Lead with the West.",
+    } as DeckSlideFile;
+    expect(
+      renderSlideBlock(slide([chartShape], [], withNotes), copy),
+    ).toContain("- chart, writable with set_chart_data {256/7}: column");
     expect(
       renderSlideBlock(slide([chartShape], [], read([["7", embedded]])), copy),
-    ).toContain("- chart, writable with set_chart_data {256/7}: column");
-    const hidden = { ...notes(""), hidden: true };
+    ).toContain("- chart [chart] {256/7}: column");
+    const hidden = { ...notes("Back-up slide."), hidden: true };
     expect(
       renderSlideBlock(slide([], [], hidden), copy).split("\n")[0],
     ).toContain(
@@ -679,6 +687,41 @@ describe("the capability matrix in the deck read", () => {
     ).toContain("- chart, writable with set_chart_data {256/7}: column");
   });
 
+  it("keeps a slide with comments or links to other slides as flags on every host, and says why on the slide", () => {
+    const windows = powerpointCapabilities(
+      powerpointReadSupport(requirementsUpTo("1.10"), {
+        fileApi: true,
+        platform: "PC",
+      }),
+      { roundTripOffered: true },
+    );
+    for (const [field, reason] of [
+      ["comments", "it has comments, which a copy of the slide would not keep"],
+      [
+        "linksOut",
+        "it leads to other slides through zooms, action buttons or links, which a copy of the slide would lose",
+      ],
+    ] as const)
+      for (const caps of [MAC_COPY, windows]) {
+        const file = {
+          ...read([["7", embedded]]),
+          notes: "Lead with the West.",
+          [field]: true,
+        } as DeckSlideFile;
+        const block = renderSlideBlock(
+          slide([chartShape], [], file),
+          ctx({ capabilities: caps }),
+        );
+        expect(block).toContain("- chart [chart] {256/7}: column");
+        expect(block).toContain(
+          "Speaker notes, as last saved, read-only [speaker_notes]",
+        );
+        expect(block).toContain(
+          `- (speaker notes, chart data and the hidden state of this slide stay flags: ${reason})`,
+        );
+      }
+  });
+
   it("names in the header what goes through a copy of the slide, and nothing fixed", () => {
     const header = (capabilities = MAC_COPY) =>
       renderHeader(
@@ -704,7 +747,7 @@ describe("the capability matrix in the deck read", () => {
     );
     // Mac: the per-slide rule is named once.
     expect(copy).toContain(
-      "On a slide without a notes page this PowerPoint's copy could lose notes it cannot see",
+      "On a slide without speaker notes this PowerPoint's copy could lose notes it cannot see",
     );
     const notWritten = copy
       .split("\n")

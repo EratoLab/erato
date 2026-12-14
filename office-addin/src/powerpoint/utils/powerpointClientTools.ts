@@ -102,7 +102,7 @@ export function registerPowerPointClientTools({
     [
       POWERPOINT_READ_SLIDE_TOOL,
       support.slides,
-      (input) => readPowerPointSlide(support, input),
+      (input, context) => readPowerPointSlide(support, input, context),
     ],
     [
       POWERPOINT_READ_SELECTION_TOOL,

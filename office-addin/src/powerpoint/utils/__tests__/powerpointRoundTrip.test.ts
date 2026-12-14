@@ -31,6 +31,10 @@ import { bytesSource, openOfficeZip } from "../../../utils/officeZipReader";
 import { forgetPowerPointChangesForTests } from "../powerpointAcceptedChanges";
 import { resetPowerPointApplyForTests } from "../powerpointApplyCall";
 import { createPowerPointSubmissionExecutor } from "../powerpointChangeSubmission";
+import {
+  forgetChartsShownForTests,
+  noteChartShown,
+} from "../powerpointChartsShown";
 import { capTextBytes } from "../powerpointFileContent";
 import { forgetLayoutAnalysesForTests } from "../powerpointLayouts";
 import { readPptxSlide } from "../powerpointPackage";
@@ -57,6 +61,7 @@ beforeEach(() => {
   forgetPowerPointChangesForTests();
   forgetLayoutAnalysesForTests();
   forgetReplacedSlidesForTests();
+  forgetChartsShownForTests();
   resetPowerPointApplyForTests();
   globalThis.localStorage.clear();
 });
@@ -204,7 +209,7 @@ describe("set_notes through the slide round trip", () => {
       "powerpoint.replace_slides",
     ]);
     expect(receipt.approval_preview.summary).toBe(
-      "Tidy the board deck. Change 1 slide: give slide 2 the speaker notes “Close with the outlook.”. Slide 2: comments on it may not come along to the copy. Slide 2: links, zooms and custom shows that lead to it will no longer reach it once the copy replaces it. Slide 2 is replaced by an updated copy, as PowerPoint takes speaker notes, chart data and hidden slides only that way. To undo: click on the slide, then press Ctrl+Z 2 times.",
+      "Tidy the board deck. Change 1 slide: replace the speaker notes of slide 2 with 2 paragraphs, starting “Close with the outlook.”. Slide 2: comments on it may not come along to the copy. Slide 2: links, zooms and custom shows that lead to it will no longer reach it once the copy replaces it. Slide 2 is replaced by an updated copy, as PowerPoint takes speaker notes, chart data and hidden slides only that way. To undo: click on the slide, then press Ctrl+Z 2 times.",
     );
     expect(host.inserts.map((insert) => insert.options)).toEqual([
       { formatting: "UseDestinationTheme", targetSlideId: S2 },
@@ -436,6 +441,79 @@ describe("set_notes through the slide round trip", () => {
     ]);
   });
 
+  it("takes old as the deck read shows it, escapes and all", async () => {
+    const deck = roundTripDeck();
+    deck.slideExports![S2] = buildSlideExport({
+      sldId: 257,
+      notes: ["Use the {region} figures from the appendix."],
+      charts: [PIPELINE],
+    });
+    const { answer } = await submitChange(deck, [
+      {
+        op: "set_notes",
+        slideId: S2,
+        // As the deck read writes the line: braces escaped.
+        old: "Use the \\{region\\} figures from the appendix.",
+        paragraphs: ["Use the regional figures."],
+      },
+    ]);
+    expect(receiptOf(answer).undo_steps).toBe(2);
+  });
+
+  it("refuses the cut mark anywhere in new notes, and never quotes cut notes in a mismatch", async () => {
+    for (const text of [
+      "Lead with the West…[cut: 120 more characters] and then the East.",
+      "Lead with the West…[cut: 120 more characters].",
+    ]) {
+      const { answer } = await submitChange(roundTripDeck(), [
+        {
+          op: "set_notes",
+          slideId: S2,
+          old: "Lead with the West.",
+          paragraphs: [text],
+        },
+      ]);
+      expect(issueCodes(answer)).toEqual([
+        ["/changes/0/paragraphs/0", "invalid"],
+      ]);
+    }
+    const long = `Use the {region} figures. ${"Pipeline grew in every quarter. ".repeat(10)}`;
+    const deck = roundTripDeck();
+    deck.slideExports![S2] = buildSlideExport({
+      sldId: 257,
+      notes: [long],
+      charts: [PIPELINE],
+    });
+    const { answer } = await submitChange(deck, [
+      {
+        op: "set_notes",
+        slideId: S2,
+        old: "Something older.",
+        paragraphs: ["X."],
+      },
+    ]);
+    expect(issueCodes(answer)).toEqual([["/changes/0/old", "notes_mismatch"]]);
+    const message = JSON.stringify(answer);
+    expect(message).not.toMatch(/\[cut: \d+ more characters\]/);
+    expect(message).toContain(
+      "The speaker notes changed since your read: read the slide again with powerpoint_read_slide",
+    );
+  });
+
+  it("says on the card that new notes of several paragraphs replace the notes whole", async () => {
+    const { receipt } = await stageAndApply(roundTripDeck(), [
+      {
+        op: "set_notes",
+        slideId: S2,
+        old: "Lead with the West.",
+        paragraphs: ["Lead with the East.", "", "Close with the outlook."],
+      },
+    ]);
+    expect(receipt.approval_preview.summary).toContain(
+      "replace the speaker notes of slide 2 with 2 paragraphs, starting “Lead with the East.”",
+    );
+  });
+
   it("stays a flag where the host has no round trip, accepted with nothing to apply when nothing else is written", async () => {
     const host = installFakePowerPoint(roundTripDeck());
     const executor = createPowerPointSubmissionExecutor({
@@ -520,13 +598,11 @@ describe("set_chart_data through the slide round trip", () => {
       },
     ]);
     expect(receipt.undo_steps).toBe(2);
+    // Every change the user approves is named: the chart and the notes alike.
     expect(receipt.approval_preview.summary).toContain(
-      "on slide 2 change “Chart 3”: values of “2025”, “2026”, categories (3 → 4), axis titles",
+      "on slide 2 change “Chart 3”: values of “2025”, “2026”, categories (3 → 4), axis titles; give slide 2 the speaker notes “East is new this year.”",
     );
-    // Mac reads the deck as last saved: the card says the chart's values may come from there.
-    expect(receipt.approval_preview.summary).toContain(
-      "Chart data on slide 2 may be as last saved; unsaved edits to it are replaced.",
-    );
+    expect(receipt.approval_preview.summary).not.toMatch(/and \d+ more/);
     expect(host.inserts).toHaveLength(1);
     const copy = await exportedSlide(deck.slides[1].exported!);
     expect(copy.notes).toBe("East is new this year.");
@@ -538,6 +614,51 @@ describe("set_chart_data through the slide round trip", () => {
       ],
     });
     expect(result.status).toBe("applied");
+  });
+
+  it("refuses chart points edited since the read the change came from, with their current values, once", async () => {
+    // The deck read showed the chart as last saved: West 2026 at 15, not the 18 it is now.
+    noteChartShown("m1", S2, "4", {
+      categories: ["North", "South", "West"],
+      series: [{ values: [12, 9, 15] }, { values: [14, 11, 15] }],
+    });
+    const change = (west: number) => [
+      {
+        op: "set_chart_data",
+        slideId: S2,
+        shapeId: "4",
+        title: null,
+        categoryAxisTitle: null,
+        valueAxisTitle: null,
+        categories: null,
+        series: [{ index: 1, name: null, values: [16, 11, west] }],
+        addSeries: null,
+        dataLabels: null,
+      },
+    ];
+    const stale = await submitChange(roundTripDeck(), change(15));
+    expect(issueCodes(stale.answer)).toEqual([
+      ["/changes/0/series", "chart_mismatch"],
+    ]);
+    expect(JSON.stringify(stale.answer)).toContain(
+      "in “2026” West is 18, not 15 (all values now [14,11,18])",
+    );
+    expect(stale.host.writeSyncs).toEqual([]);
+    // The error showed the data as it is now: the change built on it goes through.
+    const fixed = await submitChange(roundTripDeck(), change(18));
+    expect(receiptOf(fixed.answer).undo_steps).toBe(2);
+    // A point the read showed as it is now, or one the change leaves as it is now, is no conflict.
+    forgetChartsShownForTests();
+    noteChartShown("m1", S2, "4", {
+      categories: ["North", "South", "West"],
+      series: [{ values: [12, 9, 15] }, { values: [14, 11, 15] }],
+    });
+    const kept = await submitChange(roundTripDeck(), change(18));
+    expect(kept.answer.ok).toBe(true);
+    // No read in this request: nothing to compare with.
+    forgetChartsShownForTests();
+    const unread = await submitChange(roundTripDeck(), change(15));
+    expect(unread.answer.ok).toBe(true);
   });
 
   it("flags a linked chart and says why, accepted with nothing to apply when nothing else is written", async () => {

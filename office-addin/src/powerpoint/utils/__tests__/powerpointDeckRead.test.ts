@@ -32,6 +32,10 @@ import { forgetPowerPointChangesForTests } from "../powerpointAcceptedChanges";
 import { powerpointCapabilities } from "../powerpointCapabilities";
 import { parsePowerPointChanges } from "../powerpointChanges";
 import {
+  chartShown,
+  forgetChartsShownForTests,
+} from "../powerpointChartsShown";
+import {
   DECK_LINE_PREFIXES,
   parseDeckAnchors,
 } from "../powerpointDeckMarkdown";
@@ -49,7 +53,10 @@ import { POWERPOINT_FILE_LIMITS } from "../powerpointFile";
 import { forgetLayoutAnalysesForTests } from "../powerpointLayouts";
 import { readPptxSections } from "../powerpointPackage";
 import { powerpointReadSupport } from "../powerpointReadSupport";
-import { readPowerPointSlide } from "../powerpointReads";
+import {
+  readPowerPointPresentation,
+  readPowerPointSlide,
+} from "../powerpointReads";
 import {
   expandShortSlideIds,
   forgetReplacedSlidesForTests,
@@ -465,6 +472,46 @@ describe("powerpoint_read_deck: one anchored read of the whole deck", () => {
     expect(web).toContain(
       "This PowerPoint cannot change the presentation from the pane.",
     );
+  });
+
+  it("names in the overview, per slide, where the round trip keeps a Mac slide as it is", async () => {
+    install(buildDeck(SLIDES));
+    const caps = powerpointCapabilities(MAC, { roundTripOffered: true });
+    const overview = (await readPowerPointPresentation(
+      MAC,
+      { startSlide: null },
+      context(),
+      caps,
+    )) as { result: { slides: { id: string; slideCopy?: string }[] } };
+    const rows = new Map(
+      overview.result.slides.map((row) => [row.id.split("#")[0], row]),
+    );
+    // Slide 257 has no notes: this Mac's copy could lose notes it cannot see.
+    expect(rows.get("257")?.slideCopy).toBe(
+      "notes, chart data and the hidden state stay flags: it has no speaker notes, and this PowerPoint's copy of the slide could lose notes it cannot see",
+    );
+    // Slide 258 has notes: copied, no caveat.
+    expect(rows.get("258")).not.toHaveProperty("slideCopy");
+    // Windows: an export without a notes page means none, so no caveat at all.
+    install(buildDeck(SLIDES));
+    const pc = (await readPowerPointPresentation(
+      PC,
+      { startSlide: null },
+      context(),
+      powerpointCapabilities(PC, { roundTripOffered: true }),
+    )) as { result: { slides: Record<string, unknown>[] } };
+    expect(pc.result.slides.some((row) => "slideCopy" in row)).toBe(false);
+  });
+
+  it("notes the chart data it shows, for the change check", async () => {
+    forgetChartsShownForTests();
+    install(buildDeck(SLIDES));
+    ok(await readPowerPointDeck(MAC, {}, context("m7")));
+    expect(chartShown("m7", "258", "7")).toEqual({
+      categories: ["Q1", "Q2", "Q3"],
+      series: [expect.any(Array), [39, 40.4, 42]],
+    });
+    expect(chartShown("m8", "258", "7")).toBeUndefined();
   });
 
   it("does not serve a page built for another capability matrix", async () => {
