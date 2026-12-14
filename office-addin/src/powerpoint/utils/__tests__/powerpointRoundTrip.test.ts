@@ -204,7 +204,8 @@ describe("set_notes through the slide round trip", () => {
     ]);
     expect(cardText(receipt)).toBe(
       [
-        "Tidy the board deck. 1 change on 1 slide.",
+        "Tidy the board deck.",
+        "1 change on 1 slide.",
         "Slide 2",
         "Speaker notes: “Lead with the West.” → “Close with the outlook. / Ask for questions.”",
         "Comments on this slide may not come along to the copy.",

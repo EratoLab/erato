@@ -122,8 +122,9 @@ pub const USER_PICKS: &str = "user_picks";
 /// Largest `client_confirmation` a decision may carry, as JSON.
 pub const MAX_CLIENT_CONFIRMATION_BYTES: usize = 4096;
 const MAX_REASON_CHARS: usize = 64;
-/// The short summary over a card, counted from its items. The card lists the items themselves
-/// from the receipt the message stores, so this bound never cuts a change off the card.
+/// The short summary over a card: the model's sentence about the change. The card counts and
+/// lists the items itself, from the receipt the message stores, so this bound never cuts a change
+/// off the card.
 const MAX_SUMMARY_CHARS: usize = 500;
 const MAX_DRAFT_ID_CHARS: usize = 128;
 

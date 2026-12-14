@@ -1,6 +1,5 @@
 import { END, START } from "./powerpointChanges";
 import { firstWords, shapeLabel } from "./powerpointShapeLabel";
-import { newSlideKey } from "./powerpointSlideOrder";
 
 import type { DraftOp } from "./powerpointChangeValidation";
 import type {
@@ -14,14 +13,15 @@ import type { ShapeLabel } from "./powerpointShapeLabel";
 /**
  * The card's account of a change, one item per thing the user sees change: a text, a table cell,
  * a chart value, a slide that goes or moves. Stored with the receipt as data and rendered when
- * shown, in the conversation's language; the short summary is counted from these, never the other
- * way round. Slide numbers are positions before the change.
+ * shown, in the conversation's language; the count of changes is counted from these, never the
+ * other way round. Slide numbers are positions before the change.
  */
 export type CardItem = (
   | CardTextItem
   | CardShapeItem
   | CardSlideItem
   | CardDeckItem
+  | CardUnknownItem
 ) &
   CardItemMeta;
 
@@ -33,7 +33,20 @@ export interface CardItemMeta {
   ref?: string;
   /** Old and new differ only in spaces, line breaks or invisible characters. */
   spacing?: true;
+  /**
+   * Where another shape on the slide has the same label: this shape's place among them in reading
+   * order (top to bottom, then left to right), counted over all of the slide's shapes, changed or
+   * not, so both cards and every part of them number it alike.
+   */
+  nth?: number;
+  of?: number;
 }
+
+/**
+ * An item a stored receipt has but this pane cannot read (a later pane's kind, or one cut short):
+ * kept in its place, so the apply's lists of items by index still point at the right ones.
+ */
+export type CardUnknownItem = { kind: "unknown"; slide: number | null };
 
 /** A row or column of a table: its header text where the table has one, and its place from 0. */
 export interface CardSpan {
@@ -373,6 +386,7 @@ export function powerpointCardItems({
   after,
   titles,
   masters = new Map(),
+  shapesOn = () => null,
 }: {
   ops: readonly DraftOp[];
   before: readonly string[];
@@ -380,6 +394,8 @@ export function powerpointCardItems({
   titles: ReadonlyMap<string, string | null>;
   /** Master names by id: named on new slides' layouts where the deck has several. */
   masters?: ReadonlyMap<string, string>;
+  /** A slide's shapes, groups' included, as read for the change; null where not read. */
+  shapesOn?: (slideId: string) => readonly LiveShape[] | null;
 }): CardItem[] {
   const masterOf = (masterId: string | undefined) => {
     const name = masterId ? masters.get(masterId) : undefined;
@@ -411,12 +427,33 @@ export function powerpointCardItems({
         : op.op === "set_chart_data"
           ? op.chart.id
           : undefined;
+    const alike =
+      ref !== undefined && "slideId" in op
+        ? alikeOf(op.slideId, ref, items[first])
+        : null;
     for (const item of items.slice(first)) {
       item.ops ??= [op.index];
       if (ref !== undefined) item.ref = ref;
+      if (alike) Object.assign(item, alike);
     }
   }
   return items;
+
+  /** The shape's place among the slide's shapes with the same label, in reading order. */
+  function alikeOf(
+    slideId: string,
+    ref: string,
+    item: CardItem | undefined,
+  ): { nth: number; of: number } | null {
+    const shapes = shapesOn(slideId);
+    if (!shapes || !item || !("shape" in item)) return null;
+    const key = labelKey(item.shape);
+    const same = shapes
+      .filter((shape) => labelKey(shapeLabel(shape)) === key)
+      .sort((a, b) => a.box.top - b.box.top || a.box.left - b.box.left);
+    const nth = same.findIndex((shape) => shape.id === ref) + 1;
+    return nth > 0 && same.length > 1 ? { nth, of: same.length } : null;
+  }
 
   function itemsOf(op: DraftOp) {
     switch (op.op) {
@@ -632,34 +669,6 @@ export function powerpointCardItems({
   }
 }
 
-/**
- * Where each slide is meant to be after the change, by its position before it, for the slides
- * that move or go: a replaced slide, or one whose notes, chart data or hidden state change, is
- * where its replacement is.
- */
-export function intendedPositions(
-  before: readonly string[],
-  after: readonly string[],
-  ops: readonly DraftOp[],
-): Record<string, number | null> {
-  const positions: Record<string, number | null> = {};
-  before.forEach((slideId, i) => {
-    let at = after.indexOf(slideId);
-    if (at < 0)
-      for (const op of ops)
-        if (
-          "slideId" in op &&
-          op.slideId === slideId &&
-          op.op !== "move_slide"
-        ) {
-          const key = newSlideKey(op.index);
-          if (after.includes(key)) at = after.indexOf(key);
-        }
-    if (at + 1 !== i + 1) positions[String(i + 1)] = at >= 0 ? at + 1 : null;
-  });
-  return positions;
-}
-
 /** How many changes an item stands for: a run of moved slides or new slides counts each. */
 const changesIn = (item: CardItem) =>
   item.kind === "move" || item.kind === "new_slides" || item.kind === "more"
@@ -702,7 +711,9 @@ export function cardSlideCount(items: readonly CardItem[]): number {
       for (let k = 0; k < item.count; k++) existing.add(item.from + k);
     else if (item.kind === "new_slides") made += item.count;
     else if (item.kind === "more") continue;
-    else if (item.kind === "duplicate") made += 1;
+    else if (item.kind === "unknown") {
+      if (item.slide !== null) existing.add(item.slide);
+    } else if (item.kind === "duplicate") made += 1;
     else existing.add(item.slide);
   }
   return existing.size + made;
@@ -736,9 +747,9 @@ const entryKey = (item: CardItem) =>
 
 /**
  * The items by slide: the deck's own first, then slide by slide in order. Each shape's items stay
- * together under its label, and two shapes with the same label stay apart, numbered in the order
- * they come. `slideOf` numbers the slides; the result card numbers them as they are after the
- * change, and puts a slide that went with the deck's items.
+ * together under its label, and two shapes with the same label stay apart, numbered as the items
+ * say (`numberAlike`). `slideOf` numbers the slides; the result card numbers them as they are
+ * after the change, and puts a slide that went with the deck's items.
  */
 export function cardGroups(
   items: readonly CardItem[],
@@ -758,27 +769,39 @@ export function cardGroups(
     if (at >= 0) group.entries[at].items.push(item);
     else {
       group.keys.push(key);
-      group.entries.push({ shape, items: [item] });
+      group.entries.push({
+        shape,
+        items: [item],
+        ...(item.of ? { nth: item.nth ?? 1, of: item.of } : {}),
+      });
     }
-  }
-  for (const group of groups.values()) {
-    const named = new Map<string, CardEntry[]>();
-    for (const entry of group.entries)
-      if (entry.shape) {
-        const same = named.get(labelKey(entry.shape)) ?? [];
-        same.push(entry);
-        named.set(labelKey(entry.shape), same);
-      }
-    for (const same of named.values())
-      if (same.length > 1)
-        same.forEach((entry, i) => {
-          entry.nth = i + 1;
-          entry.of = same.length;
-        });
   }
   return [...groups.values()]
     .map(({ slide, entries }) => ({ slide, entries }))
     .sort((a, b) =>
       a.slide === null ? -1 : b.slide === null ? 1 : a.slide - b.slide,
     );
+}
+
+/**
+ * Numbers the shapes a receipt names alike where it does not say: a receipt from before the pane
+ * numbered them by their place on the slide. Counted over all of the receipt's items, not one
+ * card's part, so the approval card, the made and the open changes number a shape alike.
+ */
+export function numberAlike(items: readonly CardItem[]): CardItem[] {
+  const refs = new Map<string, string[]>();
+  for (const item of items)
+    if ("shape" in item && item.ref !== undefined && !item.of) {
+      const key = `${item.slide}|${labelKey(item.shape)}`;
+      const seen = refs.get(key) ?? [];
+      if (!seen.includes(item.ref)) seen.push(item.ref);
+      refs.set(key, seen);
+    }
+  return items.map((item) => {
+    if (!("shape" in item) || item.ref === undefined || item.of) return item;
+    const seen = refs.get(`${item.slide}|${labelKey(item.shape)}`) ?? [];
+    return seen.length > 1
+      ? { ...item, nth: seen.indexOf(item.ref) + 1, of: seen.length }
+      : item;
+  });
 }

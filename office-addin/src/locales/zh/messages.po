@@ -1756,6 +1756,11 @@ msgstr ""
 
 #. js-lingui-explicit-id
 #: src/powerpoint/utils/powerpointCardText.ts
+msgid "officeAddin.powerpoint.card.notMadeHeading"
+msgstr ""
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointCardText.ts
 msgid "officeAddin.powerpoint.card.nthLabel"
 msgstr ""
 
@@ -1867,6 +1872,11 @@ msgstr ""
 #. js-lingui-explicit-id
 #: src/powerpoint/utils/powerpointCardText.ts
 msgid "officeAddin.powerpoint.card.unhide"
+msgstr ""
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointCardText.ts
+msgid "officeAddin.powerpoint.card.unknown"
 msgstr ""
 
 #. js-lingui-explicit-id

@@ -399,6 +399,7 @@ export function PowerPointCheckThis({
  * A PowerPoint change in the decision place: the generic card with its buttons, and under its
  * summary every change by slide, then what the change does not write under "Check this". Both come
  * from the change's receipt in the stored answer, so they stay after the decision and a reload.
+ * The decisions stay disabled until the list is drawn.
  */
 export function PowerPointApprovalItemCard({
   item,
@@ -417,16 +418,21 @@ export function PowerPointApprovalItemCard({
     : undefined;
   const flags = receiptFlags(output);
   const receipt = readCardReceipt(output);
+  // Apply waits until the user can read every change: the list draws once the conversation's
+  // catalog is there, or the interface's after the timeout.
+  const chat = useChatLanguage(receipt?.language);
   if (flags.length === 0 && !receipt) return <>{renderDefault()}</>;
   return (
     <>
       {renderDefault({
+        busy: !chat.ready,
         note: (
           <div className="space-y-2">
             {receipt ? (
               <PowerPointChangeList
                 receipt={receipt}
                 flagCount={flags.length}
+                language={chat}
               />
             ) : null}
             {flags.length > 0 ? (

@@ -6,11 +6,7 @@ import {
   powerpointApprovalPreview,
   powerpointIsMac,
 } from "./powerpointApprovalPreview";
-import {
-  boundedCardItems,
-  intendedPositions,
-  powerpointCardItems,
-} from "./powerpointCardItems";
+import { boundedCardItems, powerpointCardItems } from "./powerpointCardItems";
 import {
   chatLanguage,
   interfaceLanguage,
@@ -784,12 +780,15 @@ export function createPowerPointSubmissionExecutor({
         after,
         titles,
         masters: deck.masters,
+        shapesOn: (slideId) => {
+          const read = targets.slides.get(slideId);
+          return read ? [...read.shapes, ...read.children] : null;
+        },
       }),
     );
     const preview = powerpointApprovalPreview({
       intent,
       items,
-      positionsAfter: intendedPositions(before, after, ops),
       warnings: warnings.map((warning) =>
         cardWarning(warning, positions.get(warning.slideId) ?? 0),
       ),
@@ -803,7 +802,6 @@ export function createPowerPointSubmissionExecutor({
         ...fitNotes(ops, evenOut, positions),
       ],
       language,
-      inChat: (compose) => inLocale(language, compose),
     });
     // The card names every warning, so each overlap it names counts as approved knowingly.
     for (const op of ops)

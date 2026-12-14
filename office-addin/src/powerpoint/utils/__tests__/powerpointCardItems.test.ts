@@ -7,15 +7,18 @@ import {
   cardLine,
   cardGroups,
   cardSlideCount,
+  numberAlike,
   powerpointCardItems,
   quotedChange,
 } from "../powerpointCardItems";
 import { withinTime } from "../powerpointCardLanguage";
 import { readCardItems, readCardReceipt } from "../powerpointCardReceipt";
 import { cardItemText } from "../powerpointCardText";
+import { mayCollapse, removesContent } from "../powerpointCardView";
 import { placementsOf } from "../powerpointChangeValidation";
 import { intendedOrder } from "../powerpointSlideOrder";
 
+import type { CardItem } from "../powerpointCardItems";
 import type { DraftOp } from "../powerpointChangeValidation";
 import type { LiveShape } from "../powerpointShapeChanges";
 
@@ -194,6 +197,74 @@ describe("spacing and invisible characters", () => {
   });
 });
 
+describe("what a long list keeps in view", () => {
+  const edit = (old: string, now: string): CardItem => ({
+    kind: "text",
+    slide: 2,
+    shape: { kind: "text" },
+    old,
+    new: now,
+  });
+
+  it("lets only edits that take nothing away go behind the button", () => {
+    expect(mayCollapse(edit("14,0 %", "16,4 %"))).toBe(true);
+    expect(mayCollapse(edit("Umsatz", "Umsatz Q3"))).toBe(true);
+    // Fewer words, fewer lines or list items, or nothing left: the user must see it.
+    expect(mayCollapse(edit("A / B / C", "B"))).toBe(false);
+    expect(mayCollapse(edit("a b c d", "a d"))).toBe(false);
+    expect(mayCollapse(edit("Erstens\nZweitens", "Erstens Zweitens"))).toBe(
+      false,
+    );
+    expect(mayCollapse(edit("a", ""))).toBe(false);
+    expect(
+      mayCollapse({
+        kind: "level",
+        slide: 2,
+        shape: { kind: "text" },
+        old: "x",
+        level: 1,
+      }),
+    ).toBe(false);
+    expect(removesContent("one two", "three four")).toBe(false);
+  });
+});
+
+describe("alike shapes", () => {
+  const picture = (ref: string, slide = 3): CardItem => ({
+    kind: "delete_shape",
+    slide,
+    shape: { kind: "picture" },
+    ref,
+  });
+
+  it("numbers alike shapes of an older receipt over the whole receipt, and keeps stored numbers", () => {
+    const numbered = numberAlike([
+      picture("21"),
+      picture("22"),
+      picture("21"),
+      picture("23", 4),
+      { ...picture("31", 5), nth: 2, of: 3 },
+    ]);
+    expect(numbered.map((item) => [item.nth, item.of])).toEqual([
+      [1, 2],
+      [2, 2],
+      [1, 2],
+      [undefined, undefined],
+      [2, 3],
+    ]);
+  });
+
+  it("reads stored numbers only as whole numbers from 1", () => {
+    expect(
+      readCardItems([
+        { ...picture("1"), nth: 1, of: 2 },
+        { ...picture("2"), nth: 0, of: 2 },
+        { ...picture("3"), nth: 1, of: "2" },
+      ]).map((item) => item.kind),
+    ).toEqual(["delete_shape", "unknown", "unknown"]);
+  });
+});
+
 describe("withinTime", () => {
   it("gives the fallback once the time is up, and the value before", async () => {
     vi.useFakeTimers();
@@ -232,7 +303,7 @@ describe("quotedChange", () => {
 });
 
 describe("stored items", () => {
-  it("keeps items of a known shape and leaves the rest out", () => {
+  it("keeps every item in its place, one it cannot read as a generic entry under its slide", () => {
     const stored = [
       { kind: "text", slide: 2, shape: { kind: "title" }, old: "a", new: "b" },
       { kind: "text", slide: 2, shape: "Title 1", old: "a", new: "b" },
@@ -259,11 +330,22 @@ describe("stored items", () => {
       { kind: "unknown", slide: 1 },
       "text",
     ];
-    expect(readCardItems(stored).map((item) => item.kind)).toEqual([
-      "text",
-      "cell",
-      "move",
+    // The apply's lists of items by index must still point at the right ones.
+    expect(
+      readCardItems(stored).map((item) => `${item.kind}@${item.slide}`),
+    ).toEqual([
+      "text@2",
+      "unknown@2",
+      "cell@3",
+      "unknown@3",
+      "move@null",
+      "unknown@25",
+      "unknown@1",
+      "unknown@null",
     ]);
+    expect(cardItemText({ kind: "unknown", slide: 1 })).toBe(
+      "Another change, which this version of the pane cannot describe",
+    );
   });
 
   it("reads a receipt without items as none, so an older answer keeps its old card", () => {
@@ -305,7 +387,6 @@ describe("stored items", () => {
       ],
       undoSteps: 2,
       mac: true,
-      positionsAfter: new Map(),
     });
   });
 });

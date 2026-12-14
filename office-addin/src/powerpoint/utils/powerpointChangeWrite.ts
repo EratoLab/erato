@@ -162,9 +162,14 @@ export interface PowerPointApplyResult {
    */
   changes_made?: number;
   changes_left_out?: number;
-  /** The card's items, by their index in the receipt, whose change the checks did not confirm. */
+  /** The card's items, by their index in the receipt, that the checks found not made. */
+  not_made_items?: number[];
+  /** The card's items, by their index in the receipt, whose change the checks could not confirm. */
   unconfirmed_items?: number[];
-  /** Where slides are now, by their position before the change, for those that moved or went. */
+  /**
+   * Where slides are now, by their position before the change, for those that moved or went;
+   * always there once the checks read the slides' order, empty where none moved.
+   */
   positions?: Record<string, number | null>;
   /**
    * What the slides the change created or laid out anew leave for the user to check, in short:
@@ -1723,22 +1728,24 @@ async function verify(
   );
   const flagged = flagWarning(flags);
   if (flagged) warnings.unshift(flagged);
-  // The card's items as the checks found them, counted as the card counts them.
+  // The card's items as the checks found them, counted as the card counts them: where the checks
+  // could not tell (unsure), none is confirmed; else an item they found not as intended is not made.
   const items = draft.items ?? [];
-  const unconfirmedItems = items.flatMap((item, index) => {
+  const missedItems = items.flatMap((item, index) => {
     const cell =
       item.kind === "cell" &&
       (item.ops ?? []).some((op) =>
         missedCells.has(`${op}:${item.row.index}:${item.column.index}`),
       );
-    return unsure ||
-      cell ||
+    return cell ||
       (item.ops ?? []).some((op) => uncertain.has(op)) ||
       (item.kind === "more" && uncertain.size > 0)
       ? [index]
       : [];
   });
-  const notConfirmed = new Set(unconfirmedItems);
+  const unconfirmedItems = unsure ? items.map((_, index) => index) : [];
+  const notMadeItems = unsure ? [] : missedItems;
+  const notConfirmed = new Set([...unconfirmedItems, ...notMadeItems]);
   // Where each slide the change was checked on is now, for those that moved, went or were
   // replaced by a copy or a new slide.
   const replacements = new Map(
@@ -1786,10 +1793,11 @@ async function verify(
           ),
         }
       : {}),
+    ...(notMadeItems.length > 0 ? { not_made_items: notMadeItems } : {}),
     ...(unconfirmedItems.length > 0
       ? { unconfirmed_items: unconfirmedItems }
       : {}),
-    ...(Object.keys(positions).length > 0 ? { positions } : {}),
+    positions,
     reason: writeError
       ? `host_error:${writeError.phase}`
       : verified

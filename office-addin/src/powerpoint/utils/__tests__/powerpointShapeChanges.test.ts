@@ -156,13 +156,15 @@ describe("powerpoint_submit_changes: text and shape operations", () => {
     ]);
     expect(cardText(result)).toBe(
       [
-        "Fix the revenue slide. 5 changes on 1 slide.",
+        "Fix the revenue slide.",
+        "5 changes on 1 slide.",
         "Slide 2",
         "Title",
         "  “Revnue” → “Revenue”",
         "Text “Growth in all regions / Europe up…”",
         "  “Asia flat” → “Asia up 2 %”",
-        "Empty placeholder",
+        // The slide's other empty placeholder looks alike: numbered by their place on the slide.
+        "Empty placeholder (1 of 2)",
         "  Fill in “In euros / unaudited”",
         "Text “Margins stable”",
         "  Move",

@@ -2030,6 +2030,11 @@ msgstr "Sprechernotizen: „{from}“ → „{to}“"
 
 #. js-lingui-explicit-id
 #: src/powerpoint/utils/powerpointCardText.ts
+msgid "officeAddin.powerpoint.card.notMadeHeading"
+msgstr "Nicht vorgenommen"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointCardText.ts
 msgid "officeAddin.powerpoint.card.nthLabel"
 msgstr "{label} ({nth} von {of})"
 
@@ -2142,6 +2147,11 @@ msgstr "Nicht bestätigt – bitte prüfen"
 #: src/powerpoint/utils/powerpointCardText.ts
 msgid "officeAddin.powerpoint.card.unhide"
 msgstr "In der Bildschirmpräsentation wieder zeigen"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointCardText.ts
+msgid "officeAddin.powerpoint.card.unknown"
+msgstr "Eine weitere Änderung, die diese Version des Bereichs nicht beschreiben kann"
 
 #. js-lingui-explicit-id
 #: src/powerpoint/utils/powerpointCardText.ts

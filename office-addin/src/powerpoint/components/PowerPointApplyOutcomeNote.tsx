@@ -23,9 +23,12 @@ const WRITTEN = new Set(["applied", "partial", "unconfirmed"]);
 const object = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null && !Array.isArray(value);
 
-/** The receipt items an apply's result says the checks did not confirm, by index. */
-function unconfirmedItems(result: Record<string, unknown> | null): Set<number> {
-  const listed = result?.unconfirmed_items;
+/** The receipt items an apply's result lists under `key`, by index. */
+function listedItems(
+  result: Record<string, unknown> | null,
+  key: "not_made_items" | "unconfirmed_items",
+): Set<number> {
+  const listed = result?.[key];
   return new Set(
     Array.isArray(listed)
       ? listed.filter((index): index is number => Number.isInteger(index))
@@ -38,11 +41,13 @@ function unconfirmedItems(result: Record<string, unknown> | null): Set<number> {
  * its outcome. Read from the stored answer, so it stays after the decision, under Always allow and
  * after a reload.
  *
- * The items come from the change's receipt, numbered as the slides are after the change: from
- * the apply's result, else as the change meant them. Only what the checks after the write
- * confirmed is listed as made; the rest goes under "Not confirmed – please check". An outcome that
- * is not certain (the pane closed, or the write could not be checked) lists everything there and
- * names no undo count; a made change names the undo steps the apply took, not the predicted ones.
+ * The items come from the change's receipt, numbered as the slides are after the change, as the
+ * apply's checks read them; never as the change meant them. Where the apply did not say (the pane
+ * closed before it heard back), slides keep the numbers the approval card showed. Only what the
+ * checks after the write confirmed is listed as made; what they found not as intended goes under
+ * "Not made", and an outcome that is not certain (the pane closed, or the write could not be
+ * checked) lists everything under "Not confirmed – please check" and names no undo count. A made
+ * change names the undo steps the apply took, not the predicted ones.
  * Then its flags, the agenda lines and slide references it left out of date, and what the slides
  * it created or laid out anew leave open.
  */
@@ -66,7 +71,7 @@ export function PowerPointApplyOutcomeNote({
   const positions =
     result && object(result.positions)
       ? readPositions(result.positions)
-      : (receipt?.positionsAfter ?? new Map<number, number | null>());
+      : new Map<number, number | null>();
   const renumber = (slide: number) =>
     positions.has(slide) ? (positions.get(slide) ?? null) : slide;
   const { state } = outcome;
@@ -76,7 +81,8 @@ export function PowerPointApplyOutcomeNote({
     (state.kind === "partial" &&
       result !== null &&
       typeof result.changes_made === "number");
-  const notConfirmed = unconfirmedItems(result);
+  const notMade = listedItems(result, "not_made_items");
+  const notConfirmed = listedItems(result, "unconfirmed_items");
   const written = receiptFlags(applied);
   // The receipt's flags name the slides as they were; the result's as they are.
   const flags =
@@ -99,7 +105,11 @@ export function PowerPointApplyOutcomeNote({
           flagCount={flags.length}
           outcome={{
             status: (index) =>
-              certain && !notConfirmed.has(index) ? "made" : "unconfirmed",
+              !certain || notConfirmed.has(index)
+                ? "unconfirmed"
+                : notMade.has(index)
+                  ? "not_made"
+                  : "made",
             renumber,
             undoSteps:
               state.kind === "applied" || state.kind === "partial"
