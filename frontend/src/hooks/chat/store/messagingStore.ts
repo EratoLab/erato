@@ -10,6 +10,19 @@ import type { ContentPart } from "@/lib/generated/v1betaApi/v1betaApiSchemas";
 import type { Message } from "@/types/chat";
 
 const logger = createLogger("STATE", "messagingStore");
+
+let closingDeliberately = false;
+function closeDeliberately(close: () => void) {
+  closingDeliberately = true;
+  try {
+    close();
+  } finally {
+    closingDeliberately = false;
+  }
+}
+/** True only while abortAllSSE/abortActiveSSE runs a close handler: the
+ * stream was closed on purpose, so the handler must not rejoin its answer. */
+export const isClosingDeliberately = () => closingDeliberately;
 export const NEW_CHAT_STREAM_KEY = "__new_chat__";
 const EMPTY_MESSAGES: Record<string, Message> = {};
 const NO_KEPT_ANSWERS: Record<string, KeptAnswer> = {};
@@ -987,7 +1000,7 @@ export const useMessagingStore = create<MessagingStore>()(
                 streamKey: resolvedKey,
               });
             }
-            callback();
+            closeDeliberately(callback);
             get().setSSEAbortCallback(null, resolvedKey);
           }
         },
@@ -1000,7 +1013,7 @@ export const useMessagingStore = create<MessagingStore>()(
                   streamKey,
                 });
               }
-              callback();
+              closeDeliberately(callback);
             },
           );
           set(

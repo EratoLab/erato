@@ -248,3 +248,25 @@ describe("messagingStore kept answers", () => {
     ).toEqual(["u1", "a-v2"]);
   });
 });
+
+describe("messagingStore abortAllSSE", () => {
+  beforeEach(() => {
+    useMessagingStore.setState({
+      sseAbortCallbacksByKey: {},
+      sseAbortCallback: null,
+    });
+  });
+
+  it("closes every connection it holds and forgets them", () => {
+    const first = vi.fn();
+    const second = vi.fn();
+    useMessagingStore.getState().setSSEAbortCallback(first, "chat-a");
+    useMessagingStore.getState().setSSEAbortCallback(second, "chat-b");
+
+    useMessagingStore.getState().abortAllSSE();
+
+    expect(first).toHaveBeenCalledOnce();
+    expect(second).toHaveBeenCalledOnce();
+    expect(useMessagingStore.getState().sseAbortCallbacksByKey).toEqual({});
+  });
+});
