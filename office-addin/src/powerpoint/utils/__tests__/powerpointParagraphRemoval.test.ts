@@ -9,6 +9,7 @@ import {
   vi,
 } from "vitest";
 
+import { cardText } from "../../../test/helpers/powerpointCard";
 import { BOARD, editDeck } from "../../../test/mocks/powerpoint/boardDeck";
 import {
   issueCodes,
@@ -112,8 +113,8 @@ describe("set_paragraph with empty text removes the paragraph", () => {
           );
           // One write, of nothing: the items after it are not retyped one place up.
           expect(host.textWrites).toEqual([{ shapeId: "21", text: "" }]);
-          expect(receipt.approval_preview.summary).toContain(
-            `on slide 2 remove the paragraph “${ITEMS[paragraph].text}”`,
+          expect(cardText(receipt)).toContain(
+            `Remove the paragraph “${ITEMS[paragraph].text}”`,
           );
           expect(result).toMatchObject({
             status: "applied",
@@ -134,9 +135,7 @@ describe("set_paragraph with empty text removes the paragraph", () => {
     // After the text, in the same write: one undo step.
     expect(first.host.writeSyncs).toEqual([["text", "paragraph"]]);
     expect(first.result.undo_steps).toBe(1);
-    expect(first.receipt.approval_preview.summary).toContain(
-      "press Ctrl+Z once",
-    );
+    expect(cardText(first.receipt)).toContain("press Ctrl+Z once");
     const same = listDeck("\r", {}, [
       { text: "Approve budget", level: 1 },
       { text: "Launch wave 2", level: 1 },
@@ -207,9 +206,9 @@ describe("set_paragraph with empty text removes the paragraph", () => {
       ]);
       const { receipt, result } = await stageAndApply(deck, [remove(1, blank)]);
       expect(list(deck).text).toBe("Approve budget\rNote risks");
-      expect(receipt.approval_preview.summary).toContain(
-        "on slide 2 remove a blank line in “Decisions”.",
-      );
+      // A blank line has no words to quote: no "“/”".
+      expect(cardText(receipt)).toContain("Remove a blank line");
+      expect(cardText(receipt)).not.toMatch(/“\s*\/?\s*”/);
       expect(result).toMatchObject({ verified: true, needs_follow_up: false });
     });
 
@@ -340,9 +339,8 @@ describe("set_paragraph with empty text removes the paragraph", () => {
     const deck = listDeck("\r", {}, [{ text: "Launch wave 2", level: 1 }]);
     const { receipt } = await stageAndApply(deck, [remove(0, "Launch wave 2")]);
     expect(list(deck).text).toBe("");
-    expect(receipt.approval_preview.summary).toContain(
-      "on slide 2 empty the paragraph “Launch wave 2”",
-    );
+    // The paragraph stays, empty: the card says so, not that it goes.
+    expect(cardText(receipt)).toContain("Empty the paragraph “Launch wave 2”");
   });
 
   it("refuses a level on a removed paragraph, and a rewrite of the paragraph it removes", async () => {
@@ -518,7 +516,7 @@ describe("the check after a removal", () => {
           from: "/changes/0",
           slide: 2,
           kind: "other",
-          shape: "Decisions",
+          shape: "the text “Approve budget / Capex of 24 m…”",
           proposed: "",
           check: "bullet_changed",
         },
@@ -543,7 +541,7 @@ describe("the check after a removal", () => {
       flags: [
         {
           kind: "other",
-          shape: "Decisions",
+          shape: "the text “Approve budget / Capex of 24 m…”",
           proposed: "",
           check: "bullet_changed",
         },

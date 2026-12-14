@@ -613,7 +613,12 @@ msgstr ""
         let value: Value = serde_json::from_slice(&compiled).unwrap();
 
         assert_eq!(value["messages"]["about.title"], json!(["Über uns"]));
-        assert!(value["messages"].get("navigation.page.new_chat").is_none());
+        // The German catalog translates every message the frontend uses (its coverage test);
+        // an empty msgstr staying out of the compiled catalog is the synthetic catalog's case.
+        assert_eq!(
+            value["messages"]["navigation.page.new_chat"],
+            json!(["Neuer Chat"])
+        );
         assert_eq!(
             value["messages"]["5FapVx"],
             json!(["Abtastrate: ", ["sampleRate"], " Hz"])

@@ -10,6 +10,7 @@ import {
   vi,
 } from "vitest";
 
+import { cardText } from "../../../test/helpers/powerpointCard";
 import {
   AGENDA_LAYOUT_ID,
   CONTENT_LAYOUT_ID,
@@ -46,9 +47,13 @@ import type { PowerPointChangeIssue } from "../powerpointChanges";
 import type { FileDownloader } from "../powerpointGeneratedFile";
 import type { ClientToolExecutionResult } from "@erato/frontend/library";
 
+const { checkForNewerBuild } = vi.hoisted(() => ({
+  checkForNewerBuild: vi.fn(async () => {}),
+}));
+
 vi.mock("@erato/frontend/library", async () => {
   const mock = await import("../../../test/helpers/eratoLibraryMock");
-  return mock.createEratoLibraryMock({});
+  return mock.createEratoLibraryMock({ checkForNewerBuild });
 });
 
 const MAC = powerpointReadSupport(requirementsUpTo("1.10"), {
@@ -169,8 +174,18 @@ describe("powerpoint_submit_changes", () => {
         decide_on_screen: false,
       },
     });
-    expect(result.approval_preview.summary).toBe(
-      "Tidy the board deck. Change 3 slides: insert “Order intake by region” after slide 2 (layout Title, subline and content); add “Next steps” after slide 3 (layout Title and wide text); move slide 4 to the start. New slides get no footer, as the deck's slides carry none. Placeholders the new slides leave empty are left off. Titles of the new slides take the size and place of the deck's titles on the same layouts (18 pt). To undo: click on the slide, then press ⌘Z 4 times.",
+    expect(cardText(result)).toBe(
+      [
+        "Tidy the board deck.",
+        "3 changes on 3 slides.",
+        "Slide 4 becomes slide 1",
+        "New slide “Order intake by region” after slide 2 (layout Title, subline and content)",
+        "New slide “Next steps” after slide 3 (layout Title and wide text)",
+        "New slides get no footer, as the deck's slides carry none.",
+        "Placeholders the new slides leave empty are left off.",
+        "Titles of the new slides take the size and place of the deck's titles on the same layouts (18 pt).",
+        "To undo: click on the slide, then press ⌘Z 4 times.",
+      ].join("\n"),
     );
     expect(files.calls).toEqual(["file-1"]);
     expect(host.writeSyncs).toEqual([]);
@@ -210,6 +225,19 @@ describe("powerpoint_submit_changes", () => {
       terminal: false,
       recovery: "repair_arguments",
     });
+  });
+
+  it("looks for a newer pane after refusing a field it does not know, and only then", async () => {
+    const { submit } = setup();
+    checkForNewerBuild.mockClear();
+    await submit(
+      { ...call([{ op: "delete_slide", slideId: S1 }]), language: "de", x: 1 },
+      context(),
+    );
+    expect(checkForNewerBuild).toHaveBeenCalledTimes(1);
+    checkForNewerBuild.mockClear();
+    await submit(call([{ op: "delete_slide", slideId: "nope" }]), context());
+    expect(checkForNewerBuild).not.toHaveBeenCalled();
   });
 
   it("refuses 51 changes, new text with a line break and an empty intent", async () => {
@@ -286,8 +314,8 @@ describe("powerpoint_submit_changes", () => {
         context(),
       ),
     );
-    expect(accepted.approval_preview.summary).toContain(
-      "add “Agenda” after slide 1 (layout Agenda)",
+    expect(cardText(accepted)).toContain(
+      "New slide “Agenda” after slide 1 (layout Agenda)",
     );
     const fill = powerpointAcceptedChange("call-1")!.ops[0];
     expect(fill).toMatchObject({
@@ -470,8 +498,8 @@ describe("powerpoint_submit_changes", () => {
         context("call-2"),
       ),
     );
-    expect(accepted.approval_preview.summary).toContain(
-      "insert 3 slides (“Order intake”, …) after slide 2",
+    expect(cardText(accepted)).toContain(
+      "3 new slides after slide 2 (layout Title, subline and content): “Order intake”, “Backlog”, “Margins”",
     );
     expect(accepted.undo_steps).toBe(3);
   });
@@ -502,8 +530,8 @@ describe("powerpoint_submit_changes", () => {
     expect(result.warnings).toEqual([
       "Slide 3: the old slide's speaker notes, comments, animations, transitions and hidden state may go with it.",
     ]);
-    expect(result.approval_preview.summary).toContain(
-      "replace slide 3 with “Margins by quarter”",
+    expect(cardText(result)).toContain(
+      "Slide 3\nReplace this slide with “Margins by quarter”\nThe old slide's speaker notes, comments, animations, transitions and hidden state may go with it.",
     );
     expect(powerpointAcceptedChange("call-1")!.ops[0]).toMatchObject({
       op: "replace_slide",
@@ -534,8 +562,8 @@ describe("powerpoint_submit_changes", () => {
     expect(result.approval_preview.actions).toEqual([
       POWERPOINT_CHANGE_ACTIONS.delete,
     ]);
-    expect(result.approval_preview.summary).toContain(
-      "delete slide 2 (“Revenue”)",
+    expect(cardText(result)).toContain(
+      "Slide 2\nDelete this slide (“Revenue”)",
     );
     expect(result.undo_steps).toBe(1);
     const all = await submit(
@@ -625,8 +653,15 @@ describe("powerpoint_submit_changes", () => {
         context("call-2"),
       ),
     );
-    expect(accepted.approval_preview.summary).toBe(
-      "Tidy the board deck. Change 1 slide: give slide 2 the layout Title and wide text. Slide 2: text in placeholders the new layout lacks stays where it is. To undo: click on the slide, then press ⌘Z once.",
+    expect(cardText(accepted)).toBe(
+      [
+        "Tidy the board deck.",
+        "1 change on 1 slide.",
+        "Slide 2",
+        "New layout: Title and wide text",
+        "Text in placeholders the new layout lacks stays where it is.",
+        "To undo: click on the slide, then press ⌘Z once.",
+      ].join("\n"),
     );
   });
 
@@ -642,7 +677,7 @@ describe("powerpoint_submit_changes", () => {
     );
   });
 
-  it("keeps the summary within 500 characters and says Ctrl+Z on Windows", async () => {
+  it("lists every change with no “and N more”, keeps the summary short and says Ctrl+Z on Windows", async () => {
     const { submit } = setup(undefined, { mac: false });
     const answer = receipt(
       await submit(
@@ -665,10 +700,15 @@ describe("powerpoint_submit_changes", () => {
         context(),
       ),
     );
-    const { summary } = answer.approval_preview;
-    expect(summary.length).toBeLessThanOrEqual(500);
-    expect(summary).toMatch(
-      /; and \d+ more\. .*To undo: click on the slide, then press Ctrl\+Z 2 times\.$/,
+    expect(answer.approval_preview.summary).toBe("Add the appendix.");
+    const card = cardText(answer);
+    for (let i = 1; i <= 30; i++)
+      expect(card).toContain(
+        `New slide “Appendix ${i}: regional detail for the quarter” at the end`,
+      );
+    expect(card).not.toMatch(/and \d+ more/);
+    expect(card).toMatch(
+      /To undo: click on the slide, then press Ctrl\+Z 2 times\.$/,
     );
   });
 

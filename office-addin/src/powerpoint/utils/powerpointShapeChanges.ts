@@ -2,11 +2,12 @@ import {
   formatList,
   paragraphOrderText,
   unlinkText,
-} from "./powerpointApprovalPreview";
+} from "./powerpointCardText";
 import { MAX_TABLE_COLUMNS, MAX_TABLE_ROWS } from "./powerpointChanges";
 import { decodeDeckText, fromDeckRead } from "./powerpointDeckText";
 import { FOOTER_KINDS, overlapArea } from "./powerpointLayoutFrame";
 import { runPowerPoint } from "./powerpointRun";
+import { shapeLabel } from "./powerpointShapeLabel";
 import {
   cellShownByReads,
   failed,
@@ -31,6 +32,7 @@ import type {
 } from "./powerpointChanges";
 import type { Box, Zone } from "./powerpointLayoutFrame";
 import type { LayoutAnalysis } from "./powerpointLayouts";
+import type { ShapeLabel } from "./powerpointShapeLabel";
 import type { PowerPointFlag } from "./powerpointWriteGuard";
 
 export const NO_TEXT_TYPES = new Set([
@@ -87,6 +89,8 @@ export interface LiveShape {
   raw: string | null;
   autoSize: string | null;
   table: LiveTable | null;
+  /** Its alt text (description, else title), read for shapes without text; null where none. */
+  alt?: string | null;
 }
 
 export interface LiveSlideShapes {
@@ -599,6 +603,16 @@ export async function readEditTargets(
     framed.forEach(({ shape }, i) => {
       const text = texts[i];
       if (!failed(text) && typeof text === "string") shape.raw = text;
+    });
+    // Pictures, charts, tables and groups are named on the card by their alt text.
+    const unframed = targeted.filter(({ shape }) => shape.autoSize === null);
+    const alts = await readEach(context, unframed, ({ proxy }) => {
+      proxy.load("altTextDescription,altTextTitle");
+      return () => proxy.altTextDescription || proxy.altTextTitle || null;
+    });
+    unframed.forEach(({ shape }, i) => {
+      const alt = alts[i];
+      if (!failed(alt) && typeof alt === "string") shape.alt = alt;
     });
 
     await readTables(context, targeted, shapeChanges);
@@ -1133,7 +1147,7 @@ export function validateShapeChange(
     ctx.deck.slides.findIndex((slide) => slide.id === change.slideId) + 1;
   const flagged = (
     target: PowerPointFlag["target"],
-    name: string,
+    label: ShapeLabel,
     raw: string | null = null,
   ): ShapeDraftOp | null => {
     const { old, text } = proposedOf(change, raw);
@@ -1142,7 +1156,7 @@ export function validateShapeChange(
       slideId: change.slideId,
       position,
       shapeId: change.shapeId,
-      shape: name,
+      shape: label,
       target,
       old,
       proposed: text,
@@ -1159,7 +1173,7 @@ export function validateShapeChange(
     live?.shapes.some((item) => item.id === change.shapeId);
   if (inherited !== undefined && !onSlide) {
     if (LAYOUT_TEXT_WRITES.has(change.op))
-      return flagged("layout_text", inherited);
+      return flagged("layout_text", shapeLabel({ name: inherited, type: "" }));
     add(
       `${path}/shapeId`,
       "shape_not_found",
@@ -1183,7 +1197,7 @@ export function validateShapeChange(
           change.op !== "set_paragraph" ||
             change.text !== normalizePowerPointText(change.old),
         );
-  if (guarded) return flagged(guarded, shape.name, shape.raw);
+  if (guarded) return flagged(guarded, shapeLabel(shape), shape.raw);
   const base = { index, slideId: change.slideId, shape };
   const warnRange = (start: number, length: number) => {
     const read = ctx.targets.ranges.get(
@@ -1193,13 +1207,13 @@ export function validateShapeChange(
       ctx.warn({
         kind: "mixed_format",
         slideId: change.slideId,
-        shape: shape.name,
+        shape: shapeLabel(shape),
       });
     if (read?.links)
       ctx.warn({
         kind: "link_removed",
         slideId: change.slideId,
-        shape: shape.name,
+        shape: shapeLabel(shape),
       });
   };
   const rangeChecks = (
@@ -1255,7 +1269,7 @@ export function validateShapeChange(
         ctx.warn({
           kind: "line_break_goes",
           slideId: change.slideId,
-          shape: shape.name,
+          shape: shapeLabel(shape),
         });
       return {
         ...base,
@@ -1398,7 +1412,7 @@ export function validateShapeChange(
         ctx.warn({
           kind: "line_break_goes",
           slideId: change.slideId,
-          shape: shape.name,
+          shape: shapeLabel(shape),
         });
       if (rewrite) warnRange(span.start, span.length);
       return {
@@ -1702,13 +1716,13 @@ function reorderParagraphs(
     ctx.warn({
       kind: "format_stays",
       slideId: change.slideId,
-      shape: shape.name,
+      shape: shapeLabel(shape),
     });
   if (moved.some((to) => look(to).links > 0))
     ctx.warn({
       kind: "link_removed",
       slideId: change.slideId,
-      shape: shape.name,
+      shape: shapeLabel(shape),
     });
   return {
     index,
@@ -1887,7 +1901,7 @@ function placeShape(
     ctx.warn({
       kind: "height_from_text",
       slideId: change.slideId,
-      shape: shape.name,
+      shape: shapeLabel(shape),
     });
   const width = change.width ?? shape.box.width;
   const height = grow ? shape.box.height : (change.height ?? shape.box.height);
@@ -1972,8 +1986,8 @@ function placeShape(
       ctx.warn({
         kind: "overlap",
         slideId: change.slideId,
-        shape: shape.name,
-        other: other.name,
+        shape: shapeLabel(shape),
+        other: shapeLabel(other),
         key: `${shape.id}|${other.id}`,
       });
   if (!isFooter(shape)) {
@@ -1990,7 +2004,7 @@ function placeShape(
         ctx.warn({
           kind: "keep_out",
           slideId: change.slideId,
-          shape: shape.name,
+          shape: shapeLabel(shape),
           zone: zone.kind,
           key: `${shape.id}|zone:${zone.kind}`,
         });
@@ -2049,7 +2063,7 @@ function editTable(
     warn({
       kind: "line_break_goes",
       slideId: change.slideId,
-      shape: shape.name,
+      shape: shapeLabel(shape),
     });
   };
   const path = `/changes/${index}`;
@@ -2270,7 +2284,7 @@ function tableStructure(
         warn({
           kind: "merge_joins_text",
           slideId: change.slideId,
-          shape: shape.name,
+          shape: shapeLabel(shape),
         });
     } else {
       if (area.row >= table.rows || area.column >= table.columns) {

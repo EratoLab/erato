@@ -9,6 +9,14 @@ import type { ActionFacetRequest } from "@erato/frontend/library";
 
 export const POWERPOINT_PRESENTATION_FACET_ID = "powerpoint_presentation";
 
+/**
+ * What this pane can do that an older one could not, as tokens separated by spaces: the
+ * configuration package's facet template shows a section only to panes that say they have it
+ * (`{{#language}}…{{/language}}`). Sent where the package's allowed_args lists `pane_features`.
+ * `language`: powerpoint_submit_changes takes the conversation's language.
+ */
+export const POWERPOINT_PANE_FEATURES = ["language"] as const;
+
 const SELECTION_SUMMARY_TIMEOUT_MS = 1500;
 const MAX_LISTED = 12;
 const MAX_NAME_CHARACTERS = 60;
@@ -109,6 +117,7 @@ export function resolvePowerPointFacet(input: {
         presentation_name: input.presentationName || "Untitled presentation",
         read_tier: powerpointTierText(input.support),
         selection_summary: input.selectionSummary,
+        pane_features: POWERPOINT_PANE_FEATURES.join(" "),
       },
       input.availableFacetArgs.get(POWERPOINT_PRESENTATION_FACET_ID),
     ),

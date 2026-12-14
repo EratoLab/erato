@@ -1,3 +1,4 @@
+/* eslint-disable lingui/no-unlocalized-strings -- a developer probe: its output goes to the console */
 import { useEffect } from "react";
 
 import { GRAPH_TEAMS_CHANNEL_SCOPES } from "./useTeamsChannelFetcher";

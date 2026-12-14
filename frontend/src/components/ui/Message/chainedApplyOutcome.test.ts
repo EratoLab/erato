@@ -219,6 +219,31 @@ describe("chainedApplyOutcomesOf", () => {
       },
       { kind: "partial", changed: 1, leftOut: 2, undoSteps: 2 },
     ],
+    // A host that counts its changes as its card does: the stated counts, not the lists.
+    [
+      {
+        status: "applied",
+        changed: ["slide 3: 2 cells", "slide 5: moved"],
+        changes_made: 7,
+        undo_steps: 1,
+      },
+      { kind: "applied", changed: 7, undoSteps: 1 },
+    ],
+    [
+      {
+        status: "partial",
+        changed: ["slide 3: 2 cells"],
+        left_out: ["slide 5: not moved"],
+        changes_made: 5,
+        changes_left_out: 2,
+        undo_steps: 1,
+      },
+      { kind: "partial", changed: 5, leftOut: 2, undoSteps: 1 },
+    ],
+    [
+      { status: "applied", changed: ["a"], changes_made: -1, undo_steps: 1 },
+      { kind: "applied", changed: 1, undoSteps: 1 },
+    ],
     [
       { status: "unconfirmed", undo_steps: 1 },
       { kind: "unconfirmed", undoSteps: 1 },

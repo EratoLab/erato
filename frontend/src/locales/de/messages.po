@@ -65,7 +65,7 @@ msgstr "Diese Aktion erlauben?"
 #. js-lingui-explicit-id
 #: src/components/ui/Message/ApprovalQueueCard.tsx
 msgid "approvalQueue.description"
-msgstr ""
+msgstr "{itemCount, plural, one {Die Antwort geht weiter, sobald Sie entschieden haben.} other {Sie werden einzeln gezeigt. Die Antwort geht weiter, sobald alle entschieden sind.}}"
 
 #. js-lingui-explicit-id
 #: src/components/ui/Message/ApprovalQueueCard.tsx
@@ -75,17 +75,17 @@ msgstr "{itemCount, plural, one {Die Aufgabe geht nach der Entscheidung weiter. 
 #. js-lingui-explicit-id
 #: src/components/ui/Message/ApprovalQueueCard.tsx
 msgid "approvalQueue.position"
-msgstr ""
+msgstr "Entscheidung {ordinal} von {itemCount}"
 
 #. js-lingui-explicit-id
 #: src/components/ui/Message/ApprovalQueueCard.tsx
 msgid "approvalQueue.remaining"
-msgstr ""
+msgstr "{remaining, plural, one {# weitere nach dieser} other {# weitere nach dieser}}"
 
 #. js-lingui-explicit-id
 #: src/components/ui/Message/ApprovalQueueCard.tsx
 msgid "approvalQueue.title"
-msgstr ""
+msgstr "{itemCount, plural, one {Diese Antwort wartet auf Ihre Entscheidung} other {Diese Antwort wartet auf # Entscheidungen}}"
 
 #. js-lingui-explicit-id
 #: src/components/ui/Message/ApprovalQueueCard.tsx
@@ -1113,12 +1113,12 @@ msgstr "Version akzeptiert."
 #. js-lingui-explicit-id
 #: src/pages/AssistantHubReviewPage.tsx
 msgid "assistantHub.review.audience"
-msgstr ""
+msgstr "Freigegeben für"
 
 #. js-lingui-explicit-id
 #: src/pages/AssistantHubReviewPage.tsx
 msgid "assistantHub.review.audienceHelp"
-msgstr ""
+msgstr "Dieser Assistent wurde für die folgenden Personen und Gruppen freigegeben."
 
 #. js-lingui-explicit-id
 #: src/pages/AssistantHubReviewPage.tsx
@@ -1453,7 +1453,7 @@ msgstr "Reviewer-Notiz"
 #. js-lingui-explicit-id
 #: src/pages/AssistantHubSubmitPage.tsx
 msgid "assistantHub.submit.reviewCommentHelp"
-msgstr ""
+msgstr "Geben Sie Kontext oder Details an, die der prüfenden Person helfen, diese Einreichung zu bewerten."
 
 #. js-lingui-explicit-id
 #: src/pages/AssistantHubSubmitPage.tsx
@@ -1513,7 +1513,7 @@ msgstr "Versionskommentar"
 #. js-lingui-explicit-id
 #: src/pages/AssistantHubSubmitPage.tsx
 msgid "assistantHub.submit.versionCommentHelp"
-msgstr ""
+msgstr "Erklären Sie, was sich in dieser Version geändert hat, für alle, die den Assistant Hub durchsuchen."
 
 #. js-lingui-explicit-id
 #: src/pages/AssistantHubSubmitPage.tsx
@@ -1783,7 +1783,7 @@ msgstr "Assistent"
 #: src/pages/ScheduledPage.tsx
 #: src/pages/SharedChatPage.tsx
 msgid "branding.page_title_suffix"
-msgstr ""
+msgstr "LLM Chat"
 
 #. js-lingui-explicit-id
 #: src/components/ui/Chat/ChatMessage.tsx
@@ -2055,7 +2055,7 @@ msgstr "Dieser Chat ist archiviert und nimmt keine Nachrichten mehr an."
 #. js-lingui-explicit-id
 #: src/utils/teams/teamsUploadName.ts
 msgid "chat.attachment.teamsImage"
-msgstr ""
+msgstr "Bild"
 
 #. js-lingui-explicit-id
 #: src/components/ui/FileUpload/AttachmentTile.tsx
@@ -2608,17 +2608,17 @@ msgstr "Lauf ausblenden"
 #. js-lingui-explicit-id
 #: src/components/ui/Chat/DelegatedRunsSection.tsx
 msgid "chat.history.delegatedRuns.retried"
-msgstr ""
+msgstr "Erneut versucht"
 
 #. js-lingui-explicit-id
 #: src/components/ui/Chat/DelegatedRunsSection.tsx
 msgid "chat.history.delegatedRuns.retry"
-msgstr ""
+msgstr "Aufgabe erneut versuchen"
 
 #. js-lingui-explicit-id
 #: src/components/ui/Chat/DelegatedRunsSection.tsx
 msgid "chat.history.delegatedRuns.retryFailed"
-msgstr ""
+msgstr "Diese Aufgabe kann nicht erneut versucht werden"
 
 #. js-lingui-explicit-id
 #: src/components/ui/Chat/DelegatedRunsSection.tsx
@@ -3200,13 +3200,13 @@ msgstr "Nachricht"
 #: src/components/ui/Message/MermaidBlock.tsx
 #: src/components/ui/Message/MessageContent.tsx
 msgid "chat.message.code.copied"
-msgstr ""
+msgstr "Kopiert"
 
 #. js-lingui-explicit-id
 #: src/components/ui/Message/MermaidBlock.tsx
 #: src/components/ui/Message/MessageContent.tsx
 msgid "chat.message.code.copy"
-msgstr ""
+msgstr "Code kopieren"
 
 #. js-lingui-explicit-id
 #: src/components/ui/Message/CollapsibleCodeBlock.tsx
@@ -3221,12 +3221,12 @@ msgstr ""
 #. js-lingui-explicit-id
 #: src/components/ui/Message/EratoEmailSuggestion.tsx
 msgid "chat.message.email.copied"
-msgstr ""
+msgstr "Kopiert!"
 
 #. js-lingui-explicit-id
 #: src/components/ui/Message/EratoEmailSuggestion.tsx
 msgid "chat.message.email.copy"
-msgstr ""
+msgstr "Kopieren"
 
 #. js-lingui-explicit-id
 #: src/hooks/ui/useFrontendErrorReport.ts
@@ -3361,12 +3361,12 @@ msgstr "Fußnoten"
 #. js-lingui-explicit-id
 #: src/components/ui/Message/MessageContent.tsx
 msgid "chat.message.image.fallback_alt"
-msgstr ""
+msgstr "Bild"
 
 #. js-lingui-explicit-id
 #: src/components/ui/Message/MessageContent.tsx
 msgid "chat.message.link.fallback"
-msgstr ""
+msgstr "Link"
 
 #. js-lingui-explicit-id
 #: src/components/ui/Message/LocalSearchCoverageNotice.tsx
@@ -3401,7 +3401,7 @@ msgstr "Auf diesem Gerät durchsucht: {source}"
 #. js-lingui-explicit-id
 #: src/components/ui/Message/LocalSearchCoverageNotice.tsx
 msgid "chat.message.localSearchCoverage.sourcePartial"
-msgstr ""
+msgstr "{source}: indizierte Einträge durchsucht; Bestand und Datumsabdeckung sind unvollständig"
 
 #. js-lingui-explicit-id
 #: src/components/ui/Message/LocalSearchCoverageNotice.tsx
@@ -3421,7 +3421,7 @@ msgstr "{source}: noch nicht durchsuchbar"
 #. js-lingui-explicit-id
 #: src/components/ui/Message/LocalSearchCoverageNotice.tsx
 msgid "chat.message.localSearchCoverage.sourceUndated"
-msgstr ""
+msgstr "{source}: indizierte Einträge durchsucht; Dokumentdaten sind nicht verfügbar"
 
 #. js-lingui-explicit-id
 #: src/components/ui/Message/LocalSearchCoverageNotice.tsx
@@ -3451,22 +3451,22 @@ msgstr "{serverCount, plural, one {{serverList} ist in diesem Chat verfügbar, a
 #. js-lingui-explicit-id
 #: src/components/ui/Message/MermaidBlock.tsx
 msgid "chat.message.mermaid.diagram"
-msgstr ""
+msgstr "Mermaid-Diagramm"
 
 #. js-lingui-explicit-id
 #: src/components/ui/Message/MermaidBlock.tsx
 msgid "chat.message.mermaid.renderError"
-msgstr ""
+msgstr "Dieses Diagramm konnte nicht dargestellt werden. Stattdessen wird der Code gezeigt."
 
 #. js-lingui-explicit-id
 #: src/components/ui/Message/MermaidBlock.tsx
 msgid "chat.message.mermaid.showCode"
-msgstr ""
+msgstr "Code zeigen"
 
 #. js-lingui-explicit-id
 #: src/components/ui/Message/MermaidBlock.tsx
 msgid "chat.message.mermaid.showDiagram"
-msgstr ""
+msgstr "Diagramm zeigen"
 
 #. js-lingui-explicit-id
 #: src/components/ui/Message/ModelSwitchMarker.tsx
@@ -4091,37 +4091,37 @@ msgstr "Dieses Tool auf deinem Gerät ausführen lassen?"
 #. js-lingui-explicit-id
 #: src/components/ui/CloudFilePicker/CloudDriveList.tsx
 msgid "cloudDriveList.driveKind.businessLibrary"
-msgstr ""
+msgstr "Geschäftsbibliothek"
 
 #. js-lingui-explicit-id
 #: src/components/ui/CloudFilePicker/CloudDriveList.tsx
 msgid "cloudDriveList.driveKind.microsoft365GroupLibrary"
-msgstr ""
+msgstr "Gruppenbibliothek"
 
 #. js-lingui-explicit-id
 #: src/components/ui/CloudFilePicker/CloudDriveList.tsx
 msgid "cloudDriveList.driveKind.other"
-msgstr ""
+msgstr "Andere"
 
 #. js-lingui-explicit-id
 #: src/components/ui/CloudFilePicker/CloudDriveList.tsx
 msgid "cloudDriveList.driveKind.personalOneDrive"
-msgstr ""
+msgstr "Persönliches OneDrive"
 
 #. js-lingui-explicit-id
 #: src/components/ui/CloudFilePicker/CloudDriveList.tsx
 msgid "cloudDriveList.driveKind.sharepointList"
-msgstr ""
+msgstr "SharePoint-Liste"
 
 #. js-lingui-explicit-id
 #: src/components/ui/CloudFilePicker/CloudDriveList.tsx
 msgid "cloudDriveList.driveKind.sharepointSiteLibrary"
-msgstr ""
+msgstr "SharePoint-Website"
 
 #. js-lingui-explicit-id
 #: src/components/ui/CloudFilePicker/CloudDriveList.tsx
 msgid "cloudDriveList.driveKind.teamsGroupLibrary"
-msgstr ""
+msgstr "Teams-Bibliothek"
 
 #. js-lingui-explicit-id
 #: src/components/ui/CloudFilePicker/CloudDriveList.tsx
@@ -4161,7 +4161,7 @@ msgstr "Laufwerk öffnen"
 #. js-lingui-explicit-id
 #: src/components/ui/CloudFilePicker/CloudDriveList.tsx
 msgid "cloudDriveList.ownerLabel"
-msgstr ""
+msgstr "Besitzer"
 
 #. js-lingui-explicit-id
 #: src/components/ui/CloudFilePicker/CloudDriveList.tsx
@@ -4176,12 +4176,12 @@ msgstr ""
 #. js-lingui-explicit-id
 #: src/components/ui/CloudFilePicker/CloudDriveList.tsx
 msgid "cloudDriveList.siteLabel"
-msgstr ""
+msgstr "Website"
 
 #. js-lingui-explicit-id
 #: src/components/ui/CloudFilePicker/CloudDriveList.tsx
 msgid "cloudDriveList.viewInSharepoint"
-msgstr ""
+msgstr "In SharePoint anzeigen"
 
 #. js-lingui-explicit-id
 #: src/components/ui/CloudFilePicker/CloudDriveList.tsx
@@ -4395,7 +4395,7 @@ msgstr "Wählen Sie ein Laufwerk zum Durchsuchen aus"
 #: src/components/ui/Assistant/TransferOwnershipDialog.tsx
 #: src/pages/AssistantHubSubmitPage.tsx
 msgid "common.cancel"
-msgstr ""
+msgstr "Abbrechen"
 
 #. js-lingui-explicit-id
 #: src/components/ui/Chat/ChatShareDialog.tsx
@@ -4414,19 +4414,19 @@ msgstr "Laden..."
 #: src/components/ui/Assistant/AssistantForm.tsx
 #: src/pages/AssistantHubSubmitPage.tsx
 msgid "common.markdown"
-msgstr ""
+msgstr "Markdown"
 
 #. js-lingui-explicit-id
 #: src/components/ui/Assistant/AssistantForm.tsx
 #: src/pages/AssistantHubSubmitPage.tsx
 msgid "common.markdownEditor"
-msgstr ""
+msgstr "Markdown-Editor"
 
 #. js-lingui-explicit-id
 #: src/components/ui/Assistant/AssistantForm.tsx
 #: src/pages/AssistantHubSubmitPage.tsx
 msgid "common.markdownPreviewEmpty"
-msgstr ""
+msgstr "Noch nichts für die Vorschau."
 
 #. js-lingui-explicit-id
 #: src/pages/assistantHubUtils.tsx
@@ -4447,7 +4447,7 @@ msgstr "Nicht festgelegt"
 #: src/components/ui/Assistant/AssistantForm.tsx
 #: src/pages/AssistantHubSubmitPage.tsx
 msgid "common.preview"
-msgstr ""
+msgstr "Vorschau"
 
 #. js-lingui-explicit-id
 #: src/components/ui/Chat/ComposerContext/composerContextStrings.ts
@@ -4630,7 +4630,7 @@ msgstr "Wird nicht gesendet."
 #. js-lingui-explicit-id
 #: src/components/ui/Message/ParkedChildItem.tsx
 msgid "delegatedTaskApproval.childMissing"
-msgstr ""
+msgstr "Der Lauf, für den diese Entscheidung gilt, wurde nicht aufgezeichnet."
 
 #. js-lingui-explicit-id
 #: src/components/ui/Message/DelegatedTaskApprovalCard.tsx
@@ -4640,7 +4640,7 @@ msgstr ""
 #. js-lingui-explicit-id
 #: src/components/ui/Message/ParkedChildItem.tsx
 msgid "delegatedTaskApproval.itemTitle"
-msgstr ""
+msgstr "Darf diese Aufgabe den Aufruf ausführen?"
 
 #. js-lingui-explicit-id
 #: src/components/ui/Message/DelegatedTaskApprovalCard.tsx
@@ -4652,7 +4652,7 @@ msgstr ""
 #: src/components/ui/Message/ParkedChildItem.tsx
 #: src/components/ui/Message/WaitingTaskItem.tsx
 msgid "delegatedTaskApproval.unnamedTask"
-msgstr ""
+msgstr "Eine Aufgabe, die diese Antwort gestartet hat"
 
 #. js-lingui-explicit-id
 #: src/lib/delegation/delegationLabels.ts
@@ -4712,7 +4712,7 @@ msgstr "Archiv"
 #. js-lingui-explicit-id
 #: src/pages/DesktopSidecarSetupPage.tsx
 msgid "desktopSidecar.setup.artifact.diskImage"
-msgstr ""
+msgstr "Disk-Image"
 
 #. js-lingui-explicit-id
 #: src/pages/DesktopSidecarSetupPage.tsx
@@ -4732,7 +4732,7 @@ msgstr "Microsoft-Intune-Paket"
 #. js-lingui-explicit-id
 #: src/pages/DesktopSidecarSetupPage.tsx
 msgid "desktopSidecar.setup.artifact.macosDeployment"
-msgstr ""
+msgstr "Bereitstellungspaket ohne Organisationseinstellungen. Beenden Sie die App, bevor Sie sie ersetzen. Ihre Administration muss die Organisationseinstellungen nach der Installation und nach jedem Upgrade bereitstellen. Für einen konfigurierten Download nutzen Sie das empfohlene Anwendungsarchiv."
 
 #. js-lingui-explicit-id
 #: src/pages/DesktopSidecarSetupPage.tsx
@@ -5191,7 +5191,7 @@ msgstr "Helles Tabellendesign verwenden"
 #. js-lingui-explicit-id
 #: src/components/ui/Modal/FilePreviewModal.tsx
 msgid "filePreviewModal.unavailableMissingPermissions"
-msgstr ""
+msgstr "Diese Datei ist nicht verfügbar, weil Sie keine Berechtigung für den Zugriff haben."
 
 #. js-lingui-explicit-id
 #: src/lib/shell/menus/addMenuTexts.ts
@@ -5244,7 +5244,7 @@ msgstr "Die Erinnerung konnte nicht ausgeblendet werden. Versuchen Sie es erneut
 #. js-lingui-explicit-id
 #: src/components/ui/Controls/InfoTooltip.tsx
 msgid "infotooltip.aria.label"
-msgstr ""
+msgstr "Weitere Informationen"
 
 #. js-lingui-explicit-id
 #: src/components/ui/Toast/ToastItem.tsx
@@ -5570,7 +5570,7 @@ msgstr "Zur Startseite"
 #. js-lingui-explicit-id
 #: src/pages/NewChatPage.tsx
 msgid "navigation.page.new_chat"
-msgstr ""
+msgstr "Neuer Chat"
 
 #. js-lingui-explicit-id
 #: src/components/ui/WordReview/wordPlanLabels.ts
@@ -6607,12 +6607,12 @@ msgstr "Diese Aufgabe wartet darauf, dass einer ihrer Aufrufe auf diesem Gerät 
 #. js-lingui-explicit-id
 #: src/components/ui/Message/ParkedTaskNotice.tsx
 msgid "parkedTaskNotice.open"
-msgstr ""
+msgstr "Aufgabe öffnen"
 
 #. js-lingui-explicit-id
 #: src/components/ui/Message/ParkedTaskNotice.tsx
 msgid "parkedTaskNotice.text"
-msgstr ""
+msgstr "Diese Aufgabe wartet in ihrem eigenen Chat auf Ihre Entscheidung."
 
 #. js-lingui-explicit-id
 #: src/components/ui/Settings/BudgetPane.tsx
@@ -7331,7 +7331,7 @@ msgstr "Verbindung"
 #. js-lingui-explicit-id
 #: src/components/ui/Settings/DesktopSidecarTabContent.tsx
 msgid "preferences.dialog.desktopSidecar.heading"
-msgstr ""
+msgstr "Desktop Sidecar"
 
 #. js-lingui-explicit-id
 #: src/components/ui/Settings/DesktopSidecarTabContent.tsx
@@ -7341,7 +7341,7 @@ msgstr "Verbinden Sie den Assistenten mit E-Mails, Dateien und Teams-Nachrichten
 #. js-lingui-explicit-id
 #: src/components/ui/Settings/DesktopSidecarTabContent.tsx
 msgid "preferences.dialog.desktopSidecar.launch"
-msgstr ""
+msgstr "Desktop Sidecar starten"
 
 #. js-lingui-explicit-id
 #: src/components/ui/Settings/DesktopSidecarTabContent.tsx
@@ -7366,27 +7366,27 @@ msgstr "Tool-Berechtigungen"
 #. js-lingui-explicit-id
 #: src/components/ui/Settings/DesktopSidecarTabContent.tsx
 msgid "preferences.dialog.desktopSidecar.retry"
-msgstr ""
+msgstr "Verbindung erneut versuchen"
 
 #. js-lingui-explicit-id
 #: src/components/ui/Settings/DesktopSidecarTabContent.tsx
 msgid "preferences.dialog.desktopSidecar.retry.connecting"
-msgstr ""
+msgstr "Verbindet..."
 
 #. js-lingui-explicit-id
 #: src/components/ui/Settings/DesktopSidecarTabContent.tsx
 msgid "preferences.dialog.desktopSidecar.status.connected"
-msgstr ""
+msgstr "Verbunden"
 
 #. js-lingui-explicit-id
 #: src/components/ui/Settings/DesktopSidecarTabContent.tsx
 msgid "preferences.dialog.desktopSidecar.status.connecting"
-msgstr ""
+msgstr "Verbindet..."
 
 #. js-lingui-explicit-id
 #: src/components/ui/Settings/DesktopSidecarTabContent.tsx
 msgid "preferences.dialog.desktopSidecar.status.unavailable"
-msgstr ""
+msgstr "Nicht verbunden"
 
 #. js-lingui-explicit-id
 #: src/components/ui/Settings/ClientToolFileApprovalSetting.tsx
@@ -7406,7 +7406,7 @@ msgstr "Diese Auswahl konnte nicht gespeichert werden. Bitte erneut versuchen."
 #. js-lingui-explicit-id
 #: src/components/ui/Settings/DesktopSidecarTabContent.tsx
 msgid "preferences.dialog.desktopSidecar.unavailable.description"
-msgstr ""
+msgstr "Starten Sie den Desktop Sidecar und versuchen Sie dann erneut, die Verbindung herzustellen."
 
 #. js-lingui-explicit-id
 #: src/components/ui/Settings/DisclaimersPane.tsx
@@ -9086,17 +9086,17 @@ msgstr "Teilen {resourceName}"
 #. js-lingui-explicit-id
 #: src/components/ui/Sharing/SubjectSelector.tsx
 msgid "sharing.empty.allGranted"
-msgstr ""
+msgstr "Alle Personen und Gruppen haben bereits Zugriff"
 
 #. js-lingui-explicit-id
 #: src/components/ui/Sharing/SubjectSelector.tsx
 msgid "sharing.empty.allGroupsGranted"
-msgstr ""
+msgstr "Alle Gruppen haben bereits Zugriff"
 
 #. js-lingui-explicit-id
 #: src/components/ui/Sharing/SubjectSelector.tsx
 msgid "sharing.empty.allUsersGranted"
-msgstr ""
+msgstr "Alle Personen haben bereits Zugriff"
 
 #. js-lingui-explicit-id
 #: src/components/ui/Sharing/SubjectSelector.tsx
@@ -9116,22 +9116,22 @@ msgstr "Benutzer und Gruppen konnten nicht geladen werden"
 #. js-lingui-explicit-id
 #: src/components/ui/Sharing/SharingErrorBoundary.tsx
 msgid "sharing.error.retry"
-msgstr ""
+msgstr "Erneut versuchen"
 
 #. js-lingui-explicit-id
 #: src/components/ui/Sharing/SharingErrorBoundary.tsx
 msgid "sharing.error.tryAgain"
-msgstr ""
+msgstr "Bitte versuchen Sie es erneut oder wenden Sie sich an den Support, wenn das Problem bleibt."
 
 #. js-lingui-explicit-id
 #: src/components/ui/Sharing/SharingErrorBoundary.tsx
 msgid "sharing.error.unexpected"
-msgstr ""
+msgstr "Der Freigabedialog konnte nicht geladen werden"
 
 #. js-lingui-explicit-id
 #: src/components/ui/Sharing/SharingDialog.tsx
 msgid "sharing.filter.ariaLabel"
-msgstr ""
+msgstr "Nach Personen oder Gruppen filtern"
 
 #. js-lingui-explicit-id
 #: src/components/ui/Assistant/TransferOwnershipDialog.tsx
@@ -9214,12 +9214,12 @@ msgstr "Nach Benutzername, E-Mail-Adresse oder Gruppenname suchen..."
 #. js-lingui-explicit-id
 #: src/components/ui/Sharing/SubjectSelector.tsx
 msgid "sharing.searchPlaceholder.groups"
-msgstr ""
+msgstr "Gruppen suchen..."
 
 #. js-lingui-explicit-id
 #: src/components/ui/Sharing/SubjectSelector.tsx
 msgid "sharing.searchPlaceholder.users"
-msgstr ""
+msgstr "Personen suchen..."
 
 #. js-lingui-explicit-id
 #: src/components/ui/Sharing/SubjectSelector.tsx
@@ -9476,7 +9476,7 @@ msgstr "Maximale Anzahl gleichzeitig verarbeiteter Dokumente."
 #. js-lingui-explicit-id
 #: src/components/ui/DesktopSidecar/IndexingSourceRow.tsx
 msgid "sidecar.indexing.partialInventory"
-msgstr ""
+msgstr "Der Bestand ist unvollständig. Indizierte Einträge bleiben durchsuchbar; die Datumsabdeckung ist unvollständig."
 
 #. js-lingui-explicit-id
 #: src/components/ui/DesktopSidecar/IndexingSourceRow.tsx
@@ -9651,7 +9651,7 @@ msgstr "Noch nicht gescannt"
 #. js-lingui-explicit-id
 #: src/components/ui/DesktopSidecar/IndexingSourceRow.tsx
 msgid "sidecar.indexing.status.partialCoverage"
-msgstr ""
+msgstr "Teilweise Abdeckung"
 
 #. js-lingui-explicit-id
 #: src/components/ui/DesktopSidecar/IndexingSourceRow.tsx
@@ -10458,27 +10458,27 @@ msgstr "Das Warten konnte nicht beendet werden. Versuche es erneut."
 #. js-lingui-explicit-id
 #: src/components/ui/Message/TaskPlanApprovalCard.tsx
 msgid "taskPlanApproval.description"
-msgstr ""
+msgstr "{itemCount, plural, one {Der Assistent hat diese Teilaufgabe geplant. Lehnen Sie sie ab, wird sie dem Assistenten verweigert, und die Antwort geht ohne sie weiter.} other {Der Assistent hat diese Teilaufgaben geplant. Entscheiden Sie jede einzeln; abgelehnte werden verweigert, und die Antwort geht ohne sie weiter.}}"
 
 #. js-lingui-explicit-id
 #: src/components/ui/Message/TaskPlanApprovalCard.tsx
 msgid "taskPlanApproval.itemTitle"
-msgstr ""
+msgstr "Diese Aufgabe ausführen?"
 
 #. js-lingui-explicit-id
 #: src/components/ui/Message/TaskPlanApprovalCard.tsx
 msgid "taskPlanApproval.runMode.async"
-msgstr ""
+msgstr "Antwortet separat, nach dieser Antwort"
 
 #. js-lingui-explicit-id
 #: src/components/ui/Message/TaskPlanApprovalCard.tsx
 msgid "taskPlanApproval.title"
-msgstr ""
+msgstr "{itemCount, plural, one {Diese Aufgabe ausführen?} other {Diese Aufgaben ausführen?}}"
 
 #. js-lingui-explicit-id
 #: src/components/ui/Message/TaskPlanApprovalCard.tsx
 msgid "taskPlanApproval.unnamedTask"
-msgstr ""
+msgstr "Aufgabe {position}"
 
 #. js-lingui-explicit-id
 #: src/components/ui/Teams/teamsTranscriptContextItem.tsx
@@ -10691,37 +10691,37 @@ msgstr "· Leerzeichen · ↵ Absatzumbruch · ⇥ Tabulator bei Änderungen"
 #. js-lingui-explicit-id
 #: src/components/ui/Message/ApprovalDecisionActions.tsx
 msgid "toolApproval.allowAll"
-msgstr ""
+msgstr "Alle erlauben"
 
 #. js-lingui-explicit-id
 #: src/components/ui/Message/OriginApprovalLink.tsx
 msgid "toolApproval.coveredByParent"
-msgstr ""
+msgstr "Entscheiden Sie das in dem Chat, der die Aufgabe gestartet hat"
 
 #. js-lingui-explicit-id
 #: src/components/ui/Message/ApprovalDecisionActions.tsx
 msgid "toolApproval.denyAll"
-msgstr ""
+msgstr "Alle ablehnen"
 
 #. js-lingui-explicit-id
 #: src/components/ui/Message/McpToolApprovalCard.tsx
 msgid "toolApproval.genericDescription"
-msgstr ""
+msgstr "{openItemCount, plural, one {Diese Antwort wartet auf Ihre Entscheidung, um weiterzumachen.} other {Diese Antwort wartet auf mehrere Entscheidungen. Erlauben oder Ablehnen gilt für alle.}}"
 
 #. js-lingui-explicit-id
 #: src/components/ui/Message/McpToolApprovalCard.tsx
 msgid "toolApproval.genericTitle"
-msgstr ""
+msgstr "In diesem Chat ist eine Entscheidung nötig"
 
 #. js-lingui-explicit-id
 #: src/components/ui/Message/ApprovalDecisionActions.tsx
 msgid "toolApproval.staged.allowed"
-msgstr ""
+msgstr "Erlaubt – wird gesendet, sobald jeder Eintrag entschieden ist"
 
 #. js-lingui-explicit-id
 #: src/components/ui/Message/ApprovalDecisionActions.tsx
 msgid "toolApproval.staged.denied"
-msgstr ""
+msgstr "Abgelehnt – wird gesendet, sobald jeder Eintrag entschieden ist"
 
 #. js-lingui-explicit-id
 #: src/components/ui/Message/McpToolApprovalCard.tsx
@@ -10731,12 +10731,12 @@ msgstr "Per Sprache: „{phrase}“"
 #. js-lingui-explicit-id
 #: src/components/ui/Message/ApprovalDecisionActions.tsx
 msgid "toolApproval.withdraw"
-msgstr ""
+msgstr "Zurückziehen"
 
 #. js-lingui-explicit-id
 #: src/components/ui/Message/ApprovalDecisionActions.tsx
 msgid "toolApproval.withdraw.hint"
-msgstr ""
+msgstr "Zurückziehen lehnt alles noch Offene ab; der Assistent antwortet mit dem, was er hat."
 
 #. js-lingui-explicit-id
 #: src/components/ui/ToolCall/ToolArgumentView.tsx
@@ -12188,7 +12188,7 @@ msgstr "Wartet darauf, dass einer ihrer Aufrufe auf diesem Gerät ausgeführt wi
 #. js-lingui-explicit-id
 #: src/lib/delegation/delegationLabels.ts
 msgid "trace.delegation.reason.interrupted"
-msgstr ""
+msgstr "Angehalten, weil der Server während des Laufs neu gestartet wurde"
 
 #. js-lingui-explicit-id
 #: src/lib/delegation/delegationLabels.ts
@@ -12281,7 +12281,7 @@ msgstr "Aufgabe ausgeführt"
 #. js-lingui-explicit-id
 #: src/lib/trace/delegationTitle.ts
 msgid "trace.delegation.task.queued"
-msgstr ""
+msgstr "Aufgabe in der Warteschlange"
 
 #. js-lingui-explicit-id
 #: src/lib/trace/delegationTitle.ts
@@ -12437,7 +12437,7 @@ msgstr "Denkt nach…"
 #. js-lingui-explicit-id
 #: src/components/ui/Trace/steps/ToolStatusPill.tsx
 msgid "trace.tool.approved"
-msgstr ""
+msgstr "Erlaubt"
 
 #. js-lingui-explicit-id
 #: src/components/ui/ToolCall/McpAppView.tsx
@@ -12542,7 +12542,7 @@ msgstr "Nicht ausgeführt: Sie erlauben dieses Tool nicht mehr"
 #. js-lingui-explicit-id
 #: src/components/ui/Trace/steps/ToolStatusPill.tsx
 msgid "trace.tool.denied"
-msgstr ""
+msgstr "Abgelehnt"
 
 #. js-lingui-explicit-id
 #: src/components/ui/Trace/NestedTraceView.tsx
@@ -12590,7 +12590,7 @@ msgstr "Laut Tool:"
 #. js-lingui-explicit-id
 #: src/components/ui/Trace/steps/ToolStatusPill.tsx
 msgid "trace.tool.interrupted"
-msgstr ""
+msgstr "Unterbrochen"
 
 #. js-lingui-explicit-id
 #: src/components/ui/Trace/steps/ToolUseStep.tsx
@@ -12900,7 +12900,7 @@ msgstr " Dateianhänge beanspruchen {fileTokensFormatted} Token."
 
 #: src/components/ui/FilePreview/EmlPreview.tsx
 msgid "(no body)"
-msgstr ""
+msgstr "(kein Inhalt)"
 
 #: src/components/ui/Chat/ChatHistoryList.tsx
 #~ msgid "{0, plural, =0 {No files} one {# file} other {# files}}"
@@ -12925,12 +12925,12 @@ msgstr "{0, plural, one {# Anhang bereit zum Senden} other {# Anhänge bereit zu
 
 #: src/components/ui/FileUpload/ThreadMessageCard.tsx
 msgid "{attachmentCount} files"
-msgstr ""
+msgstr "{attachmentCount} Dateien"
 
 #: src/components/ui/FilePreview/EmlPreview.tsx
 #: src/components/ui/FileUpload/AttachmentTileList.tsx
 msgid "{count} files"
-msgstr ""
+msgstr "{count} Dateien"
 
 #: src/components/ui/Assistant/AssistantForm.tsx
 msgid "{fileName}: {filePercentage}%"
@@ -12942,7 +12942,7 @@ msgstr "{fileName}: {filePercentage}%"
 
 #: src/utils/teams/teamsSentAttachmentGroups.ts
 msgid "{sharedCount} shared files"
-msgstr ""
+msgstr "{sharedCount} geteilte Dateien"
 
 #: src/components/ui/Teams/TeamsConversationView.tsx
 #~ msgid "{skipped} messages could not be loaded."
@@ -13012,7 +13012,7 @@ msgstr "1 Datei"
 
 #: src/utils/teams/teamsSentAttachmentGroups.ts
 msgid "1 shared file"
-msgstr ""
+msgstr "1 geteilte Datei"
 
 #: src/components/ui/Trace/SidecarLocalTraceView.tsx
 #~ msgid "1 step"
@@ -13110,7 +13110,7 @@ msgstr "Datei anhängen"
 
 #: src/components/ui/FilePreview/EmlPreview.tsx
 msgid "attachment"
-msgstr ""
+msgstr "Anhang"
 
 #: src/components/ui/Teams/TeamsConversationView.tsx
 msgid "Attachment"
@@ -13248,11 +13248,11 @@ msgstr "Zurück zur Unterhaltung"
 
 #: src/components/ui/FilePreview/EmlPreview.tsx
 msgid "Back to email"
-msgstr ""
+msgstr "Zurück zur E-Mail"
 
 #: src/components/ui/FilePreview/EmlPreview.tsx
 msgid "Back to thread"
-msgstr ""
+msgstr "Zurück zur Unterhaltung"
 
 #: src/components/ui/Message/ConversationIndicator.tsx
 msgid "Beginning of conversation"
@@ -13323,7 +13323,7 @@ msgstr "Senden nicht möglich: Token-Limit überschritten"
 
 #: src/components/ui/FilePreview/EmlPreview.tsx
 msgid "Cc"
-msgstr ""
+msgstr "Cc"
 
 #: src/hooks/audio/useAudioTranscriptionRecorder.ts
 #~ msgid "channels: {0}"
@@ -13347,7 +13347,7 @@ msgstr "Chat-Nachrichten"
 
 #: src/components/ui/Chat/ModelSelector.tsx
 msgid "chat_models.<chat-provider-id>.description"
-msgstr ""
+msgstr "chat_models.<chat-provider-id>.description"
 
 #: src/lib/shell/composer/composerTexts.ts
 msgid "Choose audio mode"
@@ -13371,11 +13371,11 @@ msgstr "Dialog-Overlay schließen"
 
 #: src/components/ui/Controls/ExpandMediaButton.tsx
 msgid "Collapse"
-msgstr ""
+msgstr "Einklappen"
 
 #: src/components/ui/Chat/SidebarCollapsibleSection.tsx
 msgid "Collapse {title}"
-msgstr ""
+msgstr "{title} einklappen"
 
 #: src/components/ui/Chat/ChatHistorySidebar.tsx
 msgid "collapse sidebar"
@@ -13506,7 +13506,7 @@ msgstr "Mikrofontest konnte nicht gestartet werden."
 
 #: src/components/ui/Settings/GuidedMicCheck.tsx
 msgid "Could not transcribe the clip."
-msgstr ""
+msgstr "Die Aufnahme konnte nicht transkribiert werden."
 
 #: src/pages/AssistantsListPage.tsx
 #~ msgid "Create and manage custom assistants with specific instructions and capabilities"
@@ -13530,7 +13530,7 @@ msgstr "Assistent erstellen"
 
 #: src/components/ui/FilePreview/EmlPreview.tsx
 msgid "Date"
-msgstr ""
+msgstr "Datum"
 
 #: src/components/ui/Assistant/AssistantForm.tsx
 msgid "Default Files"
@@ -13639,7 +13639,7 @@ msgstr "Bearbeitet"
 
 #: src/components/ui/FilePreview/EmlPreview.tsx
 msgid "Email"
-msgstr ""
+msgstr "E-Mail"
 
 #: src/components/ui/FilePreview/OutlookSourceAction.tsx
 msgid "Email {number}"
@@ -13647,7 +13647,7 @@ msgstr "E-Mail {number}"
 
 #: src/components/ui/FilePreview/EmlPreview.tsx
 msgid "Email preview"
-msgstr ""
+msgstr "E-Mail-Vorschau"
 
 #: src/components/ui/Message/ConversationIndicator.tsx
 msgid "End of conversation"
@@ -13683,11 +13683,11 @@ msgstr "Tokennutzung wird geschätzt..."
 
 #: src/components/ui/Controls/ExpandMediaButton.tsx
 msgid "Expand"
-msgstr ""
+msgstr "Ausklappen"
 
 #: src/components/ui/Chat/SidebarCollapsibleSection.tsx
 msgid "Expand {title}"
-msgstr ""
+msgstr "{title} ausklappen"
 
 #: src/components/ui/Settings/ToolCallSettings.tsx
 msgid "Expand by default"
@@ -13764,7 +13764,7 @@ msgstr "{resultsCount} Ergebnisse gefunden"
 
 #: src/components/ui/FilePreview/EmlPreview.tsx
 msgid "From"
-msgstr ""
+msgstr "Von"
 
 #: src/components/ui/Trace/NestedTraceView.tsx
 msgid "from cache"
@@ -13899,7 +13899,7 @@ msgstr "Laden..."
 
 #: src/components/ui/Settings/LocaleDetectionTest.tsx
 msgid "Locale Detection Test"
-msgstr ""
+msgstr "Test der Spracherkennung"
 
 #: src/components/ui/Chat/ChatHistorySidebar.tsx
 #: src/components/ui/Logo.tsx
@@ -13952,11 +13952,11 @@ msgstr "Mikrofonzugriff verweigert. Erlauben Sie den Mikrofonzugriff und versuch
 
 #: src/components/ui/Assistant/AssistantForm.tsx
 msgid "My Assistant"
-msgstr ""
+msgstr "Mein Assistent"
 
 #: src/components/ui/Assistant/AssistantForm.tsx
 msgid "Name"
-msgstr ""
+msgstr "Name"
 
 #: src/lib/shell/panel/panelTexts.ts
 msgid "New Chat"
@@ -14078,7 +14078,7 @@ msgstr "Outlook konnte diese E-Mail nicht öffnen. Sie wurde möglicherweise ver
 
 #: src/components/ui/FileUpload/FilePreviewLoading.tsx
 msgid "Please wait"
-msgstr ""
+msgstr "Bitte warten"
 
 #: src/components/ui/Chat/ChatInput.tsx
 #~ msgid "Please wait for audio transcription to finish before sending this message."
@@ -14101,11 +14101,11 @@ msgstr "Vorschau ist für diesen Dateityp nicht verfügbar."
 
 #: src/components/ui/FilePreview/FilePreviewContent.tsx
 msgid "Preview of {filename}"
-msgstr ""
+msgstr "Vorschau von {filename}"
 
 #: src/components/ui/FilePreview/EmlPreview.tsx
 msgid "Preview unavailable: this email could not be parsed."
-msgstr ""
+msgstr "Vorschau nicht verfügbar: Diese E-Mail konnte nicht gelesen werden."
 
 #: src/components/ui/Message/ClientToolFileApproval.tsx
 #: src/components/ui/Modal/FilePreviewModal.tsx
@@ -14226,11 +14226,11 @@ msgstr "Wartende Nachricht ersetzen?"
 
 #: src/components/ui/Settings/LocaleDetectionTest.tsx
 msgid "Reset to Browser Detection"
-msgstr ""
+msgstr "Auf Browsererkennung zurücksetzen"
 
 #: src/components/ui/Chat/SidebarResizeHandle.tsx
 msgid "Resize sidebar"
-msgstr ""
+msgstr "Seitenleiste in der Größe ändern"
 
 #: src/components/ui/Settings/DesktopSidecarTabContent.tsx
 msgid "Results with content from this device are reviewed in the Erato desktop app before the assistant receives them."
@@ -14270,7 +14270,7 @@ msgstr "Abtastrate: {sampleRate} Hz"
 
 #: src/components/ui/Assistant/AssistantForm.tsx
 msgid "Saving..."
-msgstr ""
+msgstr "Speichert..."
 
 #: src/lib/shell/panel/panelTexts.ts
 msgid "Search"
@@ -14302,7 +14302,7 @@ msgstr "Nachricht senden"
 
 #: src/pages/SharedChatPage.tsx
 msgid "Shared Chat - {effectiveSharedChatTitle}"
-msgstr ""
+msgstr "Geteilter Chat – {effectiveSharedChatTitle}"
 
 #: src/pages/SharedChatPage.tsx
 #~ msgid "Shared Chat - {sharedChatTitle}"
@@ -14326,7 +14326,7 @@ msgstr "Anzeigen"
 
 #: src/components/ui/Message/CollapsibleCodeBlock.tsx
 msgid "Show all {lineCount} lines"
-msgstr ""
+msgstr "Alle {lineCount} Zeilen zeigen"
 
 #: src/components/ui/ToolCall/ToolCallItem.tsx
 msgid "Show details"
@@ -14397,12 +14397,12 @@ msgstr "Audiodiktat starten"
 #: src/components/ui/Chat/StarterPromptsSection.tsx
 #: src/hooks/chat/useStarterPrompts.ts
 msgid "starter_prompts.<starter-prompt-id>.subtitle"
-msgstr ""
+msgstr "starter_prompts.<starter-prompt-id>.subtitle"
 
 #: src/components/ui/Chat/StarterPromptsSection.tsx
 #: src/hooks/chat/useStarterPrompts.ts
 msgid "starter_prompts.<starter-prompt-id>.title"
-msgstr ""
+msgstr "starter_prompts.<starter-prompt-id>.title"
 
 #: src/lib/shell/composer/composerTexts.ts
 msgid "Starting audio transcript recording"
@@ -14446,7 +14446,7 @@ msgstr "Audiodiktat stoppen"
 
 #: src/components/ui/FilePreview/EmlPreview.tsx
 msgid "Subject"
-msgstr ""
+msgstr "Betreff"
 
 #: src/components/ui/ToolCall/ToolCallItem.tsx
 msgid "Success"
@@ -14462,11 +14462,11 @@ msgstr "Auf dem Gerät zusammenfassen"
 
 #: src/components/ui/Settings/LocaleDetectionTest.tsx
 msgid "Supported Locales:"
-msgstr ""
+msgstr "Unterstützte Sprachen:"
 
 #: src/components/ui/Assistant/AssistantForm.tsx
 msgid "System Prompt"
-msgstr ""
+msgstr "Systemprompt"
 
 #: src/components/ui/Assistant/AssistantForm.tsx
 msgid "System prompt must be less than {maxSystemPromptLength} characters"
@@ -14478,11 +14478,11 @@ msgstr "System-Prompt muss weniger als {maxSystemPromptLength} Zeichen lang sein
 
 #: src/utils/teams/teamsSentAttachmentGroups.ts
 msgid "Teams conversation"
-msgstr ""
+msgstr "Teams-Unterhaltung"
 
 #: src/components/ui/Settings/LocaleDetectionTest.tsx
 msgid "Test Locale Changes:"
-msgstr ""
+msgstr "Sprachwechsel testen:"
 
 #: src/hooks/audio/audioTranscriptionErrors.ts
 msgid "The AI provider could not transcribe a passage. Please try again."
@@ -14617,7 +14617,7 @@ msgstr "Diese Antwort wartet auf eine verbundene App. Du kannst diesen Chat verl
 
 #: src/components/ui/FilePreview/EmlPreview.tsx
 msgid "To"
-msgstr ""
+msgstr "An"
 
 #: src/components/ui/FileUpload/ThreadMessageCard.tsx
 #~ msgid "Toggle attachments"
@@ -14653,7 +14653,7 @@ msgstr "Tool-Aufrufe zeigen, wie der Assistent externe Tools zur Antwortgenerier
 
 #: src/components/ui/Chat/FacetSelector.tsx
 msgid "Tools"
-msgstr ""
+msgstr "Tools"
 
 #: src/components/ui/ToolCall/ToolCallDisplay.tsx
 #~ msgid "total"
@@ -14690,7 +14690,7 @@ msgstr "Unbekanntes Datum"
 
 #: src/components/ui/FilePreview/EmlPreview.tsx
 msgid "Unknown sender"
-msgstr ""
+msgstr "Unbekannter Absender"
 
 #: src/pages/AssistantEditPage.tsx
 #~ msgid "Update your assistant's configuration and settings"
@@ -14782,7 +14782,7 @@ msgstr "Warte auf die Verbindung…"
 
 #: src/components/ui/Feedback/ChatWarnings/BudgetWarning.tsx
 msgid "You are using {percentUsed}% of your budget ({formattedSpending} of {formattedLimit})."
-msgstr ""
+msgstr "Sie nutzen {percentUsed} % Ihres Budgets ({formattedSpending} von {formattedLimit})."
 
 #: src/components/ui/DesktopSidecar/SidecarLocalAnswerPanel.tsx
 msgid "You asked: {query}"

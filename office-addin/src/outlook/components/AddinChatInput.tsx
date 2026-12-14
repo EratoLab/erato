@@ -1393,6 +1393,7 @@ export const AddinChatInput = forwardRef<
             queryParams: chatId ? { chat_id: chatId } : {},
             body: formData as never,
             headers: {
+              // eslint-disable-next-line lingui/no-unlocalized-strings -- an auth header
               ...(idToken ? { Authorization: `Bearer ${idToken}` } : {}),
             },
           });

@@ -59,6 +59,16 @@ export interface ChainedApplyOutcome {
 const lengthOf = (value: unknown): number =>
   Array.isArray(value) ? value.length : 0;
 
+/**
+ * How many changes a result says were made, or left out: the count the host states where it
+ * states one (`changes_made`, `changes_left_out`), so the outcome counts as its card does, else
+ * the length of its list.
+ */
+const changesOf = (stated: unknown, listed: unknown): number =>
+  typeof stated === "number" && Number.isInteger(stated) && stated >= 0
+    ? stated
+    : lengthOf(listed);
+
 const textOf = (value: unknown, max: number): string | undefined => {
   const { text, truncated } = cleanServerText(value, max);
   return text ? (truncated ? `${text}…` : text) : undefined;
@@ -117,12 +127,16 @@ const fromHostResult = (
   const undoSteps = countOf(result.undo_steps);
   switch (result.status) {
     case "applied":
-      return { kind: "applied", changed: lengthOf(result.changed), undoSteps };
+      return {
+        kind: "applied",
+        changed: changesOf(result.changes_made, result.changed),
+        undoSteps,
+      };
     case "partial":
       return {
         kind: "partial",
-        changed: lengthOf(result.changed),
-        leftOut: lengthOf(result.left_out),
+        changed: changesOf(result.changes_made, result.changed),
+        leftOut: changesOf(result.changes_left_out, result.left_out),
         undoSteps,
       };
     case "unconfirmed":

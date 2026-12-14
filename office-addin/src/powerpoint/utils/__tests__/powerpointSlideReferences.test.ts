@@ -172,7 +172,9 @@ describe("slide references the change renumbered itself", () => {
     expect(result.dependents).toEqual([
       {
         slide: 3,
-        shape: "Note",
+        // Named by its label, as the card names shapes; the model reads it in words.
+        shape: "the text “Details: see slide 4”",
+        label: { kind: "text", text: "Details: see slide 4" },
         shapeId: "21",
         kind: "reference",
         text: "slide 4",

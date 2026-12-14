@@ -34,6 +34,7 @@ import {
   shapeConflicts,
   validateShapeChange,
 } from "./powerpointShapeChanges";
+import { shapeLabel } from "./powerpointShapeLabel";
 import {
   capText,
   CUT_MARK,
@@ -63,6 +64,7 @@ import type {
   EditTargets,
   ShapeDraftOp,
 } from "./powerpointShapeChanges";
+import type { ShapeLabel } from "./powerpointShapeLabel";
 import type { SlidePlacement } from "./powerpointSlideOrder";
 import type { TemplateCopy } from "./powerpointTemplateTool";
 import type { FitOutcome } from "./powerpointTextFit";
@@ -501,20 +503,20 @@ export type ValidationWarning =
         /** More than one cell of a merged area holds text. */
         | "merge_joins_text";
       slideId: string;
-      shape: string;
+      shape: ShapeLabel;
     }
   /** `key`: "<shapeId>|<otherId>" or "<shapeId>|zone:<kind>", as the checks after the write name it. */
   | {
       kind: "overlap";
       slideId: string;
-      shape: string;
-      other: string;
+      shape: ShapeLabel;
+      other: ShapeLabel;
       key: string;
     }
   | {
       kind: "keep_out";
       slideId: string;
-      shape: string;
+      shape: ShapeLabel;
       zone: string;
       key: string;
     }
@@ -539,7 +541,7 @@ export type ValidationWarning =
   | {
       kind: "chart_not_written";
       slideId: string;
-      shape: string;
+      shape: ShapeLabel;
       reason: ChartNotWritten;
     };
 
@@ -1059,7 +1061,7 @@ export function validatePowerPointChanges({
     }
     const { slideId } = change;
     const position = slides.get(slideId)!.position;
-    const flag = (shape: string | null) => {
+    const flag = (shape: ShapeLabel | null) => {
       flags.push({
         path,
         slideId,
@@ -1183,13 +1185,18 @@ export function validatePowerPointChanges({
         }
         const name = fact?.ok ? fact.name : "";
         if (!fact?.ok || !tried?.ok) {
+          const label = shapeLabel({
+            name,
+            type: "Chart",
+            chartTitle: fact?.ok ? fact.snapshot.title : null,
+          });
           warnings.push({
             kind: "chart_not_written",
             slideId,
-            shape: name || `Chart ${change.shapeId}`,
+            shape: label,
             reason: CHART_NOT_WRITTEN[refusal?.code ?? ""] ?? "layout",
           });
-          return flag(name || null);
+          return flag(label);
         }
         return {
           op: "set_chart_data",
@@ -1584,16 +1591,18 @@ export function validatePowerPointChanges({
       );
       return;
     }
-    let shape: string | null = null;
+    let shape: ShapeLabel | null = null;
     if (input.slideId !== null && input.shapeId !== null) {
       const slide = targets.slides.get(input.slideId);
-      const found =
-        [...(slide?.shapes ?? []), ...(slide?.children ?? [])].find(
-          (item) => item.id === input.shapeId,
-        )?.name ??
-        slide?.inherited.get(input.shapeId) ??
-        (slide?.nested.has(input.shapeId) ? "" : undefined);
-      if (found === undefined) {
+      const live = [...(slide?.shapes ?? []), ...(slide?.children ?? [])].find(
+        (item) => item.id === input.shapeId,
+      );
+      const inherited = slide?.inherited.get(input.shapeId);
+      if (
+        !live &&
+        inherited === undefined &&
+        !slide?.nested.has(input.shapeId)
+      ) {
         add(
           `${path}/shapeId`,
           "shape_not_found",
@@ -1601,7 +1610,12 @@ export function validatePowerPointChanges({
         );
         return;
       }
-      shape = found || null;
+      // The card names the shape by what it is or says, never by PowerPoint's name for it.
+      shape = live
+        ? shapeLabel(live)
+        : inherited !== undefined
+          ? shapeLabel({ name: inherited, type: "" })
+          : null;
     }
     flags.push({
       path,

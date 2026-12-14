@@ -9,6 +9,7 @@ import {
   vi,
 } from "vitest";
 
+import { cardText } from "../../../test/helpers/powerpointCard";
 import { titleShape } from "../../../test/mocks/powerpoint/boardDeck";
 import {
   installFakePowerPoint,
@@ -232,8 +233,8 @@ describe("insert_slides with applyLayoutId null", () => {
 
     const staged = receipt(await submit(download));
     expect(staged.undo_steps).toBe(1);
-    expect((staged.approval_preview as { summary: string }).summary).toContain(
-      "insert 4 slides (“Fictive revenue plan 2027 1”, …) after slide 1, each on its own layout: Title Slide, Title and Content, Section Header, Closing",
+    expect(cardText(staged)).toContain(
+      "4 new slides after slide 1, each on its own layout: “Fictive revenue plan 2027 1” (Title Slide), “Fictive revenue plan 2027 2” (Title and Content), “Fictive revenue plan 2027 3” (Section Header), “Fictive revenue plan 2027 4” (Closing)",
     );
 
     const done = applied(await apply());
@@ -424,8 +425,8 @@ describe("insert_slides with applyLayoutId null", () => {
     withAurora(deck);
     installFakePowerPoint(deck);
     const staged = receipt(await submit(download, "another-chat"));
-    expect((staged.approval_preview as { summary: string }).summary).toContain(
-      "each on its own layout: Title Slide, Title and Content, Section Header, Closing (master Fictive Nordwind)",
+    expect(cardText(staged)).toContain(
+      "“Fictive revenue plan 2027 4” (Closing) (master Fictive Nordwind)",
     );
   });
 
