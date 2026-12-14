@@ -143,8 +143,8 @@ export interface WrittenText {
   raw: string;
   /** reorder_paragraphs' order: for each new place, the paragraph as checked that goes there. */
   order?: readonly number[];
-  /** Paragraphs the change empties, which may be gone after the write. */
-  emptied?: readonly number[];
+  /** Paragraphs the change removes, as checked. */
+  removed?: readonly number[];
 }
 
 /**
@@ -152,7 +152,7 @@ export interface WrittenText {
  * it continues where that is clear, and the slides that references as checked covered and nothing
  * continues.
  * A paragraph with references continues one as checked with the same words but for its numbers,
- * the one at its place first, else the one at its place (or where reorder_paragraphs or an emptied
+ * the one at its place first, else the one at its place (or where reorder_paragraphs or a removed
  * paragraph puts it). In it, a reference continues the one with the same words around it, else the
  * only one left on either side, unless the paragraphs were re-sorted and it stands at its place
  * only.
@@ -166,7 +166,7 @@ export function continuedReferences(
   const is = paragraphsOf(raw);
   const wasReferences = was.map(referencesIn);
   const isReferences = is.map(referencesIn);
-  const kept = was.flatMap((_, j) => (written.emptied?.includes(j) ? [] : [j]));
+  const kept = was.flatMap((_, j) => (written.removed?.includes(j) ? [] : [j]));
   const place: (number | undefined)[] =
     is.length === was.length
       ? is.map((_, i) =>

@@ -353,22 +353,84 @@ const setParagraph = (paragraph: number, old: string, text: string) => ({
   level: null,
 });
 
-describe("paragraphs the change emptied, reworded or merged", () => {
+describe("paragraphs the change removed, reworded or merged", () => {
   it.each([
-    ["empties", ""],
-    ["rewords", "Order intake: covered in the appendix"],
+    ["removes", "", "Details: see slide 3"],
+    [
+      "rewords",
+      "Order intake: covered in the appendix",
+      "Order intake: covered in the appendix\rDetails: see slide 3",
+    ],
   ])(
     "pairs paragraphs by place: the change %s the one for the deleted slide and renumbers its twin right",
-    async (_, text) => {
+    async (_, text, after) => {
       const deck = titleNoteDeck("Details: see slide 3\rDetails: see slide 4");
       const { result } = await stageAndApply(deck, [
         { op: "delete_slide", slideId: S3 },
         setParagraph(0, "Details: see slide 3", text),
         replace(S1, "21", "see slide 4", "see slide 3"),
       ]);
-      expect(noteText(deck)).toBe(`${text}\rDetails: see slide 3`);
+      expect(noteText(deck)).toBe(after);
       expect(deck.slides[2].id).toBe(S4);
       expect(result.dependents).toBeUndefined();
+    },
+  );
+
+  // Three lines worded alike: the middle one is removed and its slide moves to the end.
+  it.each([
+    ["renumbered", "see slide 3", []],
+    [
+      "left",
+      "see slide 4",
+      [["slide 4", "names slide 4, which is now slide 3"]],
+    ],
+  ])(
+    "pairs the lines after a removed middle line by place: the last one %s",
+    async (_, last, listedWhys) => {
+      const deck = titleNoteDeck(
+        "Details: see slide 2\rDetails: see slide 3\rDetails: see slide 4",
+      );
+      const { result } = await stageAndApply(deck, [
+        { op: "move_slide", slideId: S3, afterSlideId: S4 },
+        setParagraph(1, "Details: see slide 3", ""),
+        ...(last === "see slide 4"
+          ? []
+          : [replace(S1, "21", "see slide 4", last)]),
+      ]);
+      expect(deck.slides.map((slide) => slide.id)).toEqual([S1, S2, S4, S3]);
+      expect(noteText(deck)).toBe(`Details: see slide 2\rDetails: ${last}`);
+      expect(
+        (result.dependents ?? []).map(({ text, why }) => [text, why]),
+      ).toEqual(listedWhys);
+    },
+  );
+
+  // The outlook line goes with its deleted slide; the orders slide moves before the revenue one.
+  it.each([
+    ["renumbered", "Revenue is on slide 3", []],
+    [
+      "left",
+      "Revenue is on slide 2",
+      [["slide 2", "names slide 2, which is now slide 3"]],
+    ],
+  ])(
+    "pairs reworded lines before a removed last line by place: the revenue line %s",
+    async (_, revenue, listedWhys) => {
+      const deck = titleNoteDeck(
+        "Revenue: see slide 2\rOrders: see slide 3\rOutlook: see slide 4",
+      );
+      const { result } = await stageAndApply(deck, [
+        { op: "delete_slide", slideId: S4 },
+        { op: "move_slide", slideId: S3, afterSlideId: S1 },
+        setParagraph(0, "Revenue: see slide 2", revenue),
+        setParagraph(1, "Orders: see slide 3", "Orders are on slide 2"),
+        setParagraph(2, "Outlook: see slide 4", ""),
+      ]);
+      expect(deck.slides.map((slide) => slide.id)).toEqual([S1, S3, S2]);
+      expect(noteText(deck)).toBe(`${revenue}\rOrders are on slide 2`);
+      expect(
+        (result.dependents ?? []).map(({ text, why }) => [text, why]),
+      ).toEqual(listedWhys);
     },
   );
 
@@ -777,12 +839,12 @@ describe("continuedReferences", () => {
   const continuing = (written: dependentsModule.WrittenText, raw: string) =>
     continuedReferences(written, raw, BEFORE).reads.map(({ was }) => was);
 
-  it("takes a paragraph the change emptied as gone when the text has one paragraph fewer", () => {
+  it("takes a paragraph the change removed as gone", () => {
     expect(
-      continuing({ raw: twins, emptied: [0] }, "Details: see slide 3"),
+      continuing({ raw: twins, removed: [0] }, "Details: see slide 3"),
     ).toEqual([[4]]);
     expect([
-      ...continuedReferences({ raw: twins, emptied: [0] }, "x", BEFORE).left,
+      ...continuedReferences({ raw: twins, removed: [0] }, "x", BEFORE).left,
     ]).toEqual(["s3", "s4"]);
   });
 

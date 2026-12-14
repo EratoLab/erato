@@ -44,7 +44,6 @@ import {
 import {
   failed,
   normalizePowerPointText,
-  powerpointParagraphSpans,
   readEach,
 } from "./powerpointShapeRead";
 import {
@@ -220,7 +219,7 @@ function writtenTexts(
 ): ReadonlyMap<string, WrittenText> {
   const texts = new Map<
     string,
-    { raw: string; order?: number[]; emptied?: number[] }
+    { raw: string; order?: number[]; removed?: number[] }
   >();
   for (const op of ops) {
     if (!isShapeDraftOp(op) || op.shape.raw === null) continue;
@@ -228,13 +227,8 @@ function writtenTexts(
     const text = texts.get(key) ?? { raw: op.shape.raw };
     texts.set(key, text);
     if (op.op === "reorder_paragraphs") text.order = op.order;
-    if (op.op === "set_paragraph" && op.text === "")
-      text.emptied = [
-        ...(text.emptied ?? []),
-        powerpointParagraphSpans(op.shape.raw).findIndex(
-          (span) => span.start === op.start,
-        ),
-      ];
+    if (op.op === "set_paragraph" && op.removal)
+      text.removed = [...(text.removed ?? []), op.removal.paragraph];
   }
   for (const shape of added) {
     const slideId = order[shape.slide - 1];
