@@ -11,7 +11,7 @@ import type {
 import type { Icon, ItemId, Items, Text } from "./systemMenus.v1.generated";
 
 /**
- * What the page sends to a host app that offers `chatListPanel` from version 1 (what needs a later version says so), and what the app sends back. The app draws the page's chat list as its own side panel beside the page, and takes the platform's gesture for a side panel, from the first accepted `set` until `hide`. The page keeps its web panel when the capability is missing or the app answers `unsupported`. Menus in the panel have the systemMenus shape; a confirmation the page asks before a pick takes effect is `systemMenus.confirm`, so the app offers this capability only together with `systemMenus`. A document is either a request from the page or a message from the app.
+ * What the page sends to a host app that offers `chatListPanel` from version 1 (what needs a later version says so), and what the app sends back. The app draws the page's chat list as its own side panel beside the page (from version 3, for a page laid out wide, as a column that stays open beside it), and takes the platform's gesture for a side panel, from the first accepted `set` until `hide`. The page keeps its web panel when the capability is missing or the app answers `unsupported`. Menus in the panel have the systemMenus shape; a confirmation the page asks before a pick takes effect is `systemMenus.confirm`, so the app offers this capability only together with `systemMenus`. A document is either a request from the page or a message from the app.
  */
 export type ChatListPanel1 = Request | AppMessage;
 /**
@@ -45,7 +45,8 @@ export type AppMessage =
   | FoldedEventMessage
   | LoadMoreEventMessage
   | OpenedEventMessage
-  | ClosedEventMessage;
+  | ClosedEventMessage
+  | ColumnEventMessage;
 
 /**
  * Draws the panel, closed, or changes the one drawn. Each `set` replaces the last; the app changes on screen only what differs, and while a row's menu is open the next description waits until it closes.
@@ -82,9 +83,13 @@ export interface Panel {
    */
   rowIcon?: Icon;
   /**
-   * The page shows something over itself (a dialog, a sheet, a settings page): the panel closes, and a swipe from the edge opens nothing until a `set` without it.
+   * The page shows something over itself (a dialog, a sheet, a settings page): the panel closes (the column beside a wide page is dimmed instead and takes no touches), and a swipe from the edge opens nothing until a `set` without it.
    */
   covered?: true;
+  /**
+   * The page lays itself out wide (from version 3): the app draws the panel as a column at the window's left, over the page's left edge, instead of a panel the page is pushed aside for. It opens and closes by `open`, `close` and the swipe from the left edge, never by a tap on the page, and stays open after a pick; while open it tells its width with `chatListPanel.column`. With `covered` the column is dimmed and takes no touches instead of closing. Switching between the arrangements closes the panel.
+   */
+  beside?: true;
 }
 /**
  * The theme's colours for the panel.
@@ -291,7 +296,7 @@ export interface SelectedEventMessage {
   payload: SelectedEvent;
 }
 /**
- * The person picked a row or a header row; the app closes the panel.
+ * The person picked a row or a header row; the app closes the panel, unless it is the column beside a wide page (`beside`).
  */
 export interface SelectedEvent {
   /**
@@ -301,14 +306,14 @@ export interface SelectedEvent {
   id: Id;
 }
 /**
- * The person tapped New Chat; the app closes the panel.
+ * The person tapped New Chat; the app closes the panel, unless it is the column beside a wide page (`beside`).
  */
 export interface NewChatEventMessage {
   event: "chatListPanel.newChat";
   payload: Empty;
 }
 /**
- * The person tapped the account, which has no menu (from version 2); the app closes the panel.
+ * The person tapped the account, which has no menu (from version 2); the app closes the panel, unless it is the column beside a wide page (`beside`).
  */
 export interface AccountEventMessage {
   event: "chatListPanel.account";
@@ -362,4 +367,17 @@ export interface OpenedEventMessage {
 export interface ClosedEventMessage {
   event: "chatListPanel.closed";
   payload: Empty;
+}
+/**
+ * How much of the page's left the column covers (from version 3): sent as it changes, with the width as the column starts to come in and 0 once it has gone, or when it goes to the other arrangement or `hide`. The page keeps its content clear of it.
+ */
+export interface ColumnEventMessage {
+  event: "chatListPanel.column";
+  payload: ColumnEvent;
+}
+export interface ColumnEvent {
+  /**
+   * CSS pixels from the viewport's left edge; 0 while it covers none.
+   */
+  width: number;
 }

@@ -332,6 +332,9 @@ vi.mock("@/hooks/useResponsive", () => ({
   useIsMobile: () => mockUseIsMobile(),
   useIsNarrowTouchScreen: () => mockUseIsNarrowTouchScreen(),
   useIsTouchPointer: () => mockUseIsTouchPointer(),
+  // useIsNarrowScreen (the web drawer pushes the page) reads `sm` here.
+  useIsBelow: (breakpoint: string) =>
+    breakpoint === "sm" ? mockUseIsNarrowTouchScreen() : mockUseIsMobile(),
 }));
 
 // The "+" menu's own rendering of the section is covered against the real
