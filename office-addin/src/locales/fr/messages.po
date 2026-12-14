@@ -3079,6 +3079,11 @@ msgid "officeAddin.powerpoint.dependents.reference"
 msgstr ""
 
 #. js-lingui-explicit-id
+#: src/powerpoint/components/PowerPointApprovalItemCard.tsx
+msgid "officeAddin.powerpoint.dependents.unchecked"
+msgstr ""
+
+#. js-lingui-explicit-id
 #: src/powerpoint/components/PowerPointChatAddMenuExtraContent.tsx
 msgid "officeAddin.powerpoint.fileSource.heading"
 msgstr "Présentation"
@@ -3092,6 +3097,11 @@ msgstr "Image de la diapositive sélectionnée"
 #: src/powerpoint/components/PowerPointChatAddMenuExtraContent.tsx
 msgid "officeAddin.powerpoint.fileSource.slidePictureHint"
 msgstr "Pour qu’Erato voie la mise en page, les graphiques et les images"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/components/PowerPointApprovalItemCard.tsx
+msgid "officeAddin.powerpoint.flags.bulletChanged"
+msgstr ""
 
 #. js-lingui-explicit-id
 #: src/powerpoint/components/PowerPointApprovalItemCard.tsx

@@ -34,6 +34,8 @@ interface ShownFlag {
   excerpt?: string;
   proposed: string;
   reason?: string;
+  /** A check after the write found it; the card words it. */
+  check?: "bullet_changed";
 }
 
 /**
@@ -79,6 +81,9 @@ export function receiptFlags(output: unknown): ShownFlag[] {
         ...(text(flag.excerpt) ? { excerpt: text(flag.excerpt) } : {}),
         proposed: flag.proposed,
         ...(text(flag.reason) ? { reason: text(flag.reason) } : {}),
+        ...(flag.check === "bullet_changed"
+          ? { check: "bullet_changed" as const }
+          : {}),
       },
     ];
   });
@@ -115,6 +120,12 @@ export function resultDependents(output: unknown): ShownDependent[] {
       },
     ];
   });
+}
+
+/** Whether an apply's result says its agendas and slide references were not checked. */
+export function resultDependentsUnchecked(output: unknown): boolean {
+  const result = object(output) && object(output.result) ? output.result : null;
+  return result?.dependentsUnchecked === true;
 }
 
 interface ShownOpenChecks {
@@ -208,6 +219,13 @@ function dependentHint(kind: ShownDependent["kind"]): string {
         message: "This slide number may no longer lead to the right slide.",
       });
 }
+
+const dependentsUnchecked = () =>
+  t({
+    id: "officeAddin.powerpoint.dependents.unchecked",
+    message:
+      "Agendas and slide references were not checked against the new slide order.",
+  });
 
 function targetLabel(target: PowerPointFlagTarget): string {
   switch (target) {
@@ -323,11 +341,14 @@ function where(flag: ShownFlag): string {
 export function PowerPointCheckThis({
   flags,
   dependents = [],
+  unchecked = false,
   openChecks = null,
   language = null,
 }: {
   flags: readonly ShownFlag[];
   dependents?: readonly ShownDependent[];
+  /** The agenda and slide-reference check did not run. */
+  unchecked?: boolean;
   openChecks?: ShownOpenChecks | null;
   language?: string | null;
 }) {
@@ -336,6 +357,15 @@ export function PowerPointCheckThis({
   const lines = chat.compose(() => ({
     flags: flags.map((flag) => ({
       where: where(flag),
+      // A check after the write found it: the card words it, about the shape the flag names.
+      check:
+        flag.check === "bullet_changed"
+          ? `: ${t({
+              id: "officeAddin.powerpoint.flags.bulletChanged",
+              message:
+                "removing a paragraph changed the bullet of the line next to it. Set it back by hand (Home > Bullets).",
+            })}`
+          : null,
       excerpt: flag.excerpt ? ` ${cardQuote(shorten(flag.excerpt))} →` : null,
       proposed: flag.proposed ? ` ${cardQuote(shorten(flag.proposed))}` : null,
       reason: flag.reason ? shorten(flag.reason) : null,
@@ -348,6 +378,8 @@ export function PowerPointCheckThis({
       text: item.shape ? ` ${cardQuote(shorten(item.text))}` : "",
       hint: dependentHint(item.kind),
     })),
+    // The pane's own line about the change: in the conversation's language like the rest.
+    unchecked: unchecked ? dependentsUnchecked() : null,
     open: openCheckLines(openChecks),
   }));
   return (
@@ -365,6 +397,7 @@ export function PowerPointCheckThis({
         {lines.flags.map((flag, i) => (
           <li key={i} dir="auto" className="[overflow-wrap:anywhere]">
             <span className="text-theme-fg-primary">{flag.where}</span>
+            {flag.check ? <span>{flag.check}</span> : null}
             {flag.excerpt ? <span>{flag.excerpt}</span> : null}
             {flag.proposed ? (
               <span className="whitespace-pre-wrap">{flag.proposed}</span>
@@ -385,6 +418,11 @@ export function PowerPointCheckThis({
             <span className="block text-xs">{item.hint}</span>
           </li>
         ))}
+        {lines.unchecked ? (
+          <li dir="auto" className="[overflow-wrap:anywhere]">
+            {lines.unchecked}
+          </li>
+        ) : null}
         {lines.open.map((line, i) => (
           <li key={`open-${i}`} dir="auto" className="[overflow-wrap:anywhere]">
             {line}

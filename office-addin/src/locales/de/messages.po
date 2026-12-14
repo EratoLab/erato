@@ -3079,6 +3079,11 @@ msgid "officeAddin.powerpoint.dependents.reference"
 msgstr "Diese Foliennummer führt womöglich nicht mehr zur richtigen Folie."
 
 #. js-lingui-explicit-id
+#: src/powerpoint/components/PowerPointApprovalItemCard.tsx
+msgid "officeAddin.powerpoint.dependents.unchecked"
+msgstr "Agenden und Folienverweise wurden nicht mit der neuen Folienreihenfolge abgeglichen."
+
+#. js-lingui-explicit-id
 #: src/powerpoint/components/PowerPointChatAddMenuExtraContent.tsx
 msgid "officeAddin.powerpoint.fileSource.heading"
 msgstr "Präsentation"
@@ -3092,6 +3097,11 @@ msgstr "Bild der ausgewählten Folie"
 #: src/powerpoint/components/PowerPointChatAddMenuExtraContent.tsx
 msgid "officeAddin.powerpoint.fileSource.slidePictureHint"
 msgstr "Damit Erato Layout, Diagramme und Bilder sieht"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/components/PowerPointApprovalItemCard.tsx
+msgid "officeAddin.powerpoint.flags.bulletChanged"
+msgstr "das Entfernen eines Absatzes hat das Aufzählungszeichen der Zeile daneben geändert. Bitte von Hand zurücksetzen (Start > Aufzählungszeichen)."
 
 #. js-lingui-explicit-id
 #: src/powerpoint/components/PowerPointApprovalItemCard.tsx

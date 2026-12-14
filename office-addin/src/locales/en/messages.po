@@ -3079,6 +3079,11 @@ msgid "officeAddin.powerpoint.dependents.reference"
 msgstr "This slide number may no longer lead to the right slide."
 
 #. js-lingui-explicit-id
+#: src/powerpoint/components/PowerPointApprovalItemCard.tsx
+msgid "officeAddin.powerpoint.dependents.unchecked"
+msgstr "Agendas and slide references were not checked against the new slide order."
+
+#. js-lingui-explicit-id
 #: src/powerpoint/components/PowerPointChatAddMenuExtraContent.tsx
 msgid "officeAddin.powerpoint.fileSource.heading"
 msgstr "Presentation"
@@ -3092,6 +3097,11 @@ msgstr "Picture of the selected slide"
 #: src/powerpoint/components/PowerPointChatAddMenuExtraContent.tsx
 msgid "officeAddin.powerpoint.fileSource.slidePictureHint"
 msgstr "Lets Erato see the layout, charts and pictures"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/components/PowerPointApprovalItemCard.tsx
+msgid "officeAddin.powerpoint.flags.bulletChanged"
+msgstr "removing a paragraph changed the bullet of the line next to it. Set it back by hand (Home > Bullets)."
 
 #. js-lingui-explicit-id
 #: src/powerpoint/components/PowerPointApprovalItemCard.tsx

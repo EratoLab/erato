@@ -2805,6 +2805,11 @@ msgid "officeAddin.powerpoint.dependents.reference"
 msgstr "此幻灯片编号可能已不再指向正确的幻灯片。"
 
 #. js-lingui-explicit-id
+#: src/powerpoint/components/PowerPointApprovalItemCard.tsx
+msgid "officeAddin.powerpoint.dependents.unchecked"
+msgstr "议程和幻灯片引用未按新的幻灯片顺序进行检查。"
+
+#. js-lingui-explicit-id
 #: src/powerpoint/components/PowerPointChatAddMenuExtraContent.tsx
 msgid "officeAddin.powerpoint.fileSource.heading"
 msgstr "演示文稿"
@@ -2818,6 +2823,11 @@ msgstr "所选幻灯片的图片"
 #: src/powerpoint/components/PowerPointChatAddMenuExtraContent.tsx
 msgid "officeAddin.powerpoint.fileSource.slidePictureHint"
 msgstr "让 Erato 查看布局、图表和图片"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/components/PowerPointApprovalItemCard.tsx
+msgid "officeAddin.powerpoint.flags.bulletChanged"
+msgstr "删除段落后，旁边一行的项目符号发生了变化。请手动恢复（开始 > 项目符号）。"
 
 #. js-lingui-explicit-id
 #: src/powerpoint/components/PowerPointApprovalItemCard.tsx

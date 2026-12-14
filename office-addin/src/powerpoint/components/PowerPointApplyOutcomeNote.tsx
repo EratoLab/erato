@@ -4,6 +4,7 @@ import {
   PowerPointCheckThis,
   receiptFlags,
   resultDependents,
+  resultDependentsUnchecked,
   resultOpenChecks,
 } from "./PowerPointApprovalItemCard";
 import { PowerPointChangeList } from "./PowerPointChangeList";
@@ -48,8 +49,8 @@ function listedItems(
  * "Not made", and an outcome that is not certain (the pane closed, or the write could not be
  * checked) lists everything under "Not confirmed – please check" and names no undo count. A made
  * change names the undo steps the apply took, not the predicted ones.
- * Then its flags, the agenda lines and slide references it left out of date, and what the slides
- * it created or laid out anew leave open.
+ * Then its flags, the agenda lines and slide references it left out of date (or that they went
+ * unchecked), and what the slides it created or laid out anew leave open.
  */
 export function PowerPointApplyOutcomeNote({
   messageId,
@@ -94,8 +95,10 @@ export function PowerPointApplyOutcomeNote({
             : { ...flag, slide: renumber(flag.slide) ?? flag.slide },
         );
   const dependents = resultDependents(applied);
+  const unchecked = resultDependentsUnchecked(applied);
   const openChecks = resultOpenChecks(applied);
-  const checks = flags.length > 0 || dependents.length > 0 || !!openChecks;
+  const checks =
+    flags.length > 0 || dependents.length > 0 || unchecked || !!openChecks;
   if (!checks && !receipt) return null;
   return (
     <div className="space-y-2">
@@ -122,6 +125,7 @@ export function PowerPointApplyOutcomeNote({
         <PowerPointCheckThis
           flags={flags}
           dependents={dependents}
+          unchecked={unchecked}
           openChecks={openChecks}
           language={receiptLanguage(submitted)}
         />
