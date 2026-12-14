@@ -273,13 +273,63 @@ const DEFAULT_BASES = [
 
 const escaped = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
-/** A base name and a number, with a kind after a colon and a copy's mark where PowerPoint adds them. */
-const DEFAULT_NAME = new RegExp(
-  `^(?:${DEFAULT_BASES.map(escaped)
+/**
+ * Autoshapes, whose newer default names give a kind after a colon: "Rectangle: Rounded Corners 3",
+ * French with a space before it ("Flèche : droite 5"). Charts, tables and text have no such names,
+ * so "Chart: Revenue 2025" is an author's.
+ */
+const COLON_BASES = [
+  ...[
+    "Rectangle",
+    "Rounded Rectangle",
+    "Oval",
+    "Arrow",
+    "Freeform",
+    "Flowchart",
+  ],
+  ...["Callout", "Star", "Speech Bubble", "Connector", "Isosceles Triangle"],
+  ...["Right Triangle", "Rechteck", "Ellipse", "Pfeil", "Freihandform"],
+  ...[
+    "Flussdiagramm",
+    "Legende",
+    "Stern",
+    "Sprechblase",
+    "Verbinder",
+    "Flèche",
+  ],
+  ...[
+    "Forme libre",
+    "Organigramme",
+    "Légende",
+    "Étoile",
+    "Bulle",
+    "Connecteur",
+  ],
+  ...["Rectángulo", "Flecha", "Forma libre", "Diagrama de flujo", "Llamada"],
+  ...["Estrella", "Bocadillo", "Conector", "Elipse", "Prostokąt", "Strzałka"],
+  ...[
+    "Dowolny kształt",
+    "Schemat blokowy",
+    "Gwiazda",
+    "Dymek",
+    "Łącznik",
+    "Elipsa",
+  ],
+];
+
+const alternatives = (bases: readonly string[]) =>
+  bases
+    .map(escaped)
     .sort((a, b) => b.length - a.length)
-    .join(
-      "|",
-    )})(?::[^:\\d][^:]*?)?\\s*\\d+(?:\\s*\\(\\d+\\))?(?:\\s+(?:Copy|Kopie|copie|copia|kopia))?$`,
+    .join("|");
+
+/**
+ * A base name and a number, with a kind after a colon and a copy's mark where PowerPoint adds them.
+ * A year ("Tabelle 2025") is the author's number, not PowerPoint's count.
+ */
+const DEFAULT_NAME = new RegExp(
+  `^(?:${alternatives(DEFAULT_BASES)}|(?:${alternatives(COLON_BASES)})\\s?:\\s*[^:\\d][^:]*?)` +
+    `\\s*(?!(?:19|20)\\d\\d(?!\\d))\\d+(?:\\s*\\(\\d+\\))?(?:\\s+(?:Copy|Kopie|copie|copia|kopia))?$`,
   "iu",
 );
 

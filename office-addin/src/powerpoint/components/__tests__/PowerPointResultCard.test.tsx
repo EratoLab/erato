@@ -24,6 +24,7 @@ import { forgetLayoutAnalysesForTests } from "../../utils/powerpointLayouts";
 import { PowerPointApplyOutcomeNote } from "../PowerPointApplyOutcomeNote";
 import { PowerPointApprovalItemCard } from "../PowerPointApprovalItemCard";
 
+import type { FakeDeck } from "../../../test/mocks/powerpoint/fakePowerPoint";
 import type { CardItem } from "../../utils/powerpointCardItems";
 import type {
   ApprovalItemCardProps,
@@ -47,7 +48,7 @@ vi.mock("@erato/frontend/library", async () => {
   });
 });
 
-const [, , S3, S4, S5, S6, S7] = DEFAULT_NAMES_DECK;
+const [, S2, S3, S4, S5, S6, S7, S8] = DEFAULT_NAMES_DECK;
 
 beforeAll(() => activateEnglish());
 afterEach(() => {
@@ -84,6 +85,14 @@ const replace = (
 const MOVES = [
   { op: "move_slide", slideId: S6, afterSlideId: S4 },
   { op: "move_slide", slideId: S7, afterSlideId: S4 },
+];
+// Cells, a text, two slides that move before slide 5, slide 5's text and a deleted slide 8.
+const MIX = [
+  CELLS,
+  replace(S3, "6", "14,0 %", "16,4 %"),
+  ...MOVES,
+  replace(S5, "3", "siehe Folie 6", "siehe Folie 5"),
+  { op: "delete_slide", slideId: S8 },
 ];
 
 type Receipt = Record<string, unknown> & {
@@ -157,6 +166,8 @@ function outcomeOf(
 function lines(root: Element): string[] {
   const out: string[] = [];
   const walk = (element: Element) => {
+    // The generic card's own buttons are not the change list's.
+    if (element.hasAttribute("data-decision")) return;
     if (element.tagName === "LI") {
       out.push(
         [...element.childNodes]
@@ -182,18 +193,24 @@ function lines(root: Element): string[] {
 async function run(
   changes: unknown[],
   deck = defaultNamesDeck(),
+  between: (deck: FakeDeck) => void = () => {},
 ): Promise<{ receipt: Receipt; result: Record<string, unknown> }> {
   const { answer, callId } = await submitChange(deck, changes, {
     language: "de",
   });
   expect(answer).toMatchObject({ ok: true });
   const receipt = (answer as unknown as { result: Receipt }).result;
+  // What the user does in the deck between the card and Apply.
+  between(deck);
   const result = (await applyChange(callId)) as unknown as Record<
     string,
     unknown
   >;
   return { receipt, result };
 }
+
+const undoLine = (steps: unknown) =>
+  `Zum Rückgängigmachen: auf die Folie klicken, dann ${steps === 1 ? "einmal" : `${String(steps)}-mal`} Ctrl+Z drücken.`;
 
 async function showResult(
   receipt: Receipt,
@@ -208,35 +225,46 @@ async function showResult(
 }
 
 describe("the result card", () => {
-  it("lists as made only what the checks confirmed, the rest as not confirmed, with the undo steps the apply took", async () => {
-    // The cell writes fail after the text writes landed: partly applied.
-    const { receipt, result } = await run(
-      [CELLS, replace(S3, "6", "14,0 %", "16,4 %")],
-      { ...defaultNamesDeck(), failWrite: "cell" },
-    );
+  it("lists as made what the checks confirmed, as not made, worded as planned, what they found not as intended, and numbers slides as the deck has them", async () => {
+    // The cell writes fail after the texts landed; the moves and the delete then are not made.
+    const { receipt, result } = await run(MIX, {
+      ...defaultNamesDeck(),
+      failWrite: "cell",
+    });
     expect(result).toMatchObject({
       status: "partial",
-      changes_made: 1,
-      changes_left_out: 2,
-      unconfirmed_items: [0, 1],
+      changes_made: 2,
+      changes_left_out: 5,
+      not_made_items: [0, 1, 2, 5],
+      // No slide moved: the apply says so, and the card does not number by the plan.
+      positions: {},
     });
+    expect(result).not.toHaveProperty("unconfirmed_items");
     expect(await showResult(receipt, result)).toEqual([
       "Folie 3",
       "Text „Nordamerika wächst um 14,0 %, APAC…“",
       "„14,0 %“ → „16,4 %“",
-      "Not confirmed – please check",
+      "Folie 5",
+      "Text „Risiken: siehe Folie 6 / Budget 2027:…“",
+      "„siehe Folie 6“ → „siehe Folie 5“",
+      "Not made",
+      "Folien 6–7 werden Folien 5–6, in dieser Reihenfolge",
       "Folie 3",
       "Tabelle „Region | GJ2025 | GJ2026“",
       "Nordamerika · GJ2026: „172,4“ → „176,0“",
       "APAC · GJ2026: „87,7“ → „84,1“",
-      `Zum Rückgängigmachen: auf die Folie klicken, dann ${result.undo_steps === 1 ? "einmal" : `${String(result.undo_steps)}-mal`} Ctrl+Z drücken.`,
+      "Folie 8",
+      "Diese Folie löschen („Anhang“)",
+      undoLine(result.undo_steps),
     ]);
   });
 
-  it("lists nothing as made and names no undo count where the pane closed or could not check", async () => {
-    const { answer } = await submitChange(defaultNamesDeck(), [CELLS], {
-      language: "de",
-    });
+  it("lists nothing as made, names no undo count and keeps the card's slide numbers where the pane closed or could not check", async () => {
+    const { answer } = await submitChange(
+      defaultNamesDeck(),
+      [CELLS, ...MOVES, replace(S5, "3", "siehe Folie 6", "siehe Folie 5")],
+      { language: "de" },
+    );
     const receipt = (answer as unknown as { result: Receipt }).result;
     // The pane closed before it heard back; the write ran, but reading it back failed.
     for (const result of [
@@ -246,10 +274,15 @@ describe("the result card", () => {
       const shown = await showResult(receipt, result);
       expect(shown).toEqual([
         "Not confirmed – please check",
+        "Folien 6–7 werden Folien 5–6, in dieser Reihenfolge",
         "Folie 3",
         "Tabelle „Region | GJ2025 | GJ2026“",
         "Nordamerika · GJ2026: „172,4“ → „176,0“",
         "APAC · GJ2026: „87,7“ → „84,1“",
+        // Where the slides are is not known: the number the card showed, not the plan's 7.
+        "Folie 5",
+        "Text „Risiken: siehe Folie 6 / Budget 2027:…“",
+        "„siehe Folie 6“ → „siehe Folie 5“",
       ]);
       expect(shown.join("\n")).not.toMatch(/Rückgängig|undo/i);
       cleanup();
@@ -278,7 +311,23 @@ describe("the result card", () => {
     );
   });
 
-  it("counts the changes made as the summary counts them", async () => {
+  it("says where the slides are where the user moved one between the card and Apply", async () => {
+    // Slide 2 goes to the end before Apply: everything after it is one place further up.
+    const { receipt, result } = await run(MIX, defaultNamesDeck(), (deck) => {
+      const at = deck.slides.findIndex((slide) => slide.id === S2);
+      deck.slides.push(...deck.slides.splice(at, 1));
+    });
+    expect(result).toMatchObject({ status: "applied" });
+    const shown = await showResult(receipt, result);
+    expect(shown.slice(0, 2)).toEqual([
+      "Folien 6–7 werden Folien 4–5, in dieser Reihenfolge",
+      "Bisherige Folie 8 („Anhang“) gelöscht",
+    ]);
+    expect(shown).toEqual(expect.arrayContaining(["Folie 2", "Folie 6"]));
+    expect(shown).not.toContain("Folie 3");
+  });
+
+  it("counts the changes in a line of its own, as the outcome counts the changes made", async () => {
     const { receipt, result } = await run([
       CELLS,
       replace(S3, "6", "14,0 %", "16,4 %"),
@@ -288,7 +337,13 @@ describe("the result card", () => {
     ]);
     const count = cardChangeCount(receipt.approval_preview.items);
     expect(count).toBe(7);
-    expect(receipt.approval_preview.summary).toContain("7 Änderungen");
+    // The summary is the model's sentence; the pane's count is not in it.
+    expect(receipt.approval_preview.summary).toBe("Tidy the board deck.");
+    stored(receipt);
+    render(<PowerPointApprovalItemCard {...approvalProps()} />);
+    expect(
+      (await screen.findByTestId("powerpoint-change-count")).textContent,
+    ).toBe("7 Änderungen auf 4 Folien.");
     // The outcome row's "N changes made" reads this, not the length of the model's list.
     expect(result).toMatchObject({
       status: "applied",
@@ -296,6 +351,69 @@ describe("the result card", () => {
       changes_left_out: 0,
     });
     expect((result.changed as unknown[]).length).not.toBe(7);
+  });
+
+  it("keeps every item in its place where the receipt has one it cannot read", async () => {
+    const receipt = receiptWith([
+      text(2, 0),
+      { kind: "a_later_kind", slide: 3, what: "?" },
+      text(4, 2),
+    ]);
+    const result = {
+      status: "partial",
+      changes_made: 2,
+      changes_left_out: 1,
+      not_made_items: [2],
+      positions: {},
+      undo_steps: 1,
+    };
+    expect(await showResult(receipt as unknown as Receipt, result)).toEqual([
+      "Slide 2",
+      "Text “Agenda”",
+      "“old 0” → “new 0”",
+      "Slide 3",
+      "Another change, which this version of the pane cannot describe",
+      "Not made",
+      "Slide 4",
+      "Text “Agenda”",
+      "“old 2” → “new 2”",
+      "To undo: click on the slide, then press Ctrl+Z once.",
+    ]);
+  });
+
+  it("numbers alike shapes the same in every part of the card", async () => {
+    const chart = (ref: string, nth: number, to: number) => ({
+      kind: "chart",
+      slide: 5,
+      shape: { kind: "chart", text: "Umsatz" },
+      ref,
+      nth,
+      of: 2,
+      what: "value",
+      name: "Umsatz",
+      at: "Q1",
+      from: 1,
+      to,
+    });
+    const receipt = receiptWith([chart("12", 2, 3), chart("11", 1, 2)]);
+    const result = {
+      status: "partial",
+      changes_made: 1,
+      changes_left_out: 1,
+      not_made_items: [1],
+      positions: {},
+      undo_steps: 1,
+    };
+    expect(await showResult(receipt as unknown as Receipt, result)).toEqual([
+      "Slide 5",
+      "Chart “Umsatz” (2 of 2)",
+      "Umsatz · Q1: 1 → 3",
+      "Not made",
+      "Slide 5",
+      "Chart “Umsatz” (1 of 2)",
+      "Umsatz · Q1: 1 → 2",
+      "To undo: click on the slide, then press Ctrl+Z once.",
+    ]);
   });
 });
 
@@ -318,8 +436,13 @@ function approvalProps(): ApprovalItemCardProps {
     resolvedLabel: undefined,
     isBusy: false,
     onDecide: vi.fn(),
-    renderDefault: (options?: { note?: ReactNode }) => (
-      <div data-testid="generic-card">{options?.note}</div>
+    renderDefault: (options?: { note?: ReactNode; busy?: boolean }) => (
+      <div data-testid="generic-card">
+        <button type="button" data-decision disabled={options?.busy === true}>
+          Allow once
+        </button>
+        {options?.note}
+      </div>
     ),
   } as unknown as ApprovalItemCardProps;
 }
@@ -391,6 +514,22 @@ describe("the approval card's list", () => {
       { kind: "delete_slide", slide: 9, title: "Anhang" },
       { kind: "replace_slide", slide: 10, new: "Neu" },
       { kind: "delete_shape", slide: 11, shape: { kind: "picture" }, ref: "p" },
+      {
+        kind: "text",
+        slide: 12,
+        shape: { kind: "text", text: "Punkte" },
+        ref: "q",
+        old: "Alpha / Beta / Gamma",
+        new: "Beta",
+      },
+      {
+        kind: "level",
+        slide: 12,
+        shape: { kind: "text", text: "Punkte" },
+        ref: "q",
+        old: "Beta",
+        level: 1,
+      },
     ];
     const ordinary = Array.from({ length: 10 }, (_, n) => text(2, n));
     stored(receiptWith([...ordinary, ...mustStay]));
@@ -410,13 +549,15 @@ describe("the approval card's list", () => {
       "Delete this slide (“Anhang”)",
       "Replace this slide with “Neu”",
       "Delete from the slide",
+      "“Alpha / Beta / Gamma” → “Beta”",
+      "“Beta” to indent level 1",
     ])
       expect(shown).toContain(line);
     // Only ordinary text edits went behind the button.
     expect(shown).toContain("“old 4” → “new 4”");
     expect(shown).not.toContain("“old 5” → “new 5”");
     fireEvent.click(
-      screen.getByRole("button", { name: "Show all 20 changes" }),
+      screen.getByRole("button", { name: "Show all 22 changes" }),
     );
     expect(lines(container).join("\n")).toContain("“old 9” → “new 9”");
   });
@@ -465,6 +606,7 @@ describe("the approval card's list", () => {
     );
     await screen.findByTestId("powerpoint-change-list");
     expect(lines(container)).toEqual([
+      "4 changes on 1 slide.",
       "Slide 5",
       "Chart (1 of 2)",
       "Umsatz · Q1: 1 → 2",
@@ -476,6 +618,36 @@ describe("the approval card's list", () => {
       "Delete from the slide",
       "To undo: click on the slide, then press Ctrl+Z once.",
     ]);
+  });
+
+  it("numbers a shape by its place among the slide's alike shapes, also where only it changes, on both cards", async () => {
+    const deck = defaultNamesDeck();
+    const box = (id: string, name: string, top: number) => ({
+      id,
+      name,
+      type: "GeometricShape",
+      left: 60,
+      top,
+      width: 100,
+      height: 40,
+    });
+    // Two rectangles without text: the lower one goes, the upper one stays.
+    deck.slides[2].shapes.push(
+      box("9", "Rectangle 4", 400),
+      box("10", "Rectangle : coins arrondis 7", 120),
+    );
+    const { receipt, result } = await run(
+      [{ op: "delete_shape", slideId: S3, shapeId: "9" }],
+      deck,
+    );
+    stored(receipt);
+    const { container } = render(
+      <PowerPointApprovalItemCard {...approvalProps()} />,
+    );
+    await screen.findByTestId("powerpoint-change-list");
+    expect(lines(container)).toContain("Form (2 von 2)");
+    cleanup();
+    expect(await showResult(receipt, result)).toContain("Form (2 von 2)");
   });
 
   it("shows deck text as text: no markup, no links, nothing reordered", async () => {
@@ -511,6 +683,36 @@ describe("the approval card's list", () => {
 });
 
 describe("the card's language", () => {
+  it("keeps the decisions disabled until the list is drawn, also while the catalog does not come", async () => {
+    catalogControl.loaded.clear();
+    catalogControl.hang = true;
+    stored(receiptWith([text(2, 1)], "de"));
+    render(<PowerPointApprovalItemCard {...approvalProps()} />);
+    const allow = screen.getByRole("button", { name: "Allow once" });
+    expect(allow).toBeDisabled();
+    expect(screen.queryByTestId("powerpoint-change-list")).toBeNull();
+    // After the timeout the list draws in the interface's language, and then Apply opens.
+    await screen.findByTestId("powerpoint-change-list", {}, { timeout: 4000 });
+    expect(allow).toBeEnabled();
+  }, 10_000);
+
+  it("keeps the pane's count apart from the model's sentence where the conversation's language falls back", async () => {
+    i18n.load("de", deMessages as unknown as Messages);
+    i18n.activate("de");
+    const { answer } = await submitChange(
+      defaultNamesDeck(),
+      [replace(S3, "6", "14,0 %", "16,4 %")],
+      { language: "fr", intent: "Corriger la croissance" },
+    );
+    const receipt = (answer as unknown as { result: Receipt }).result;
+    expect(receipt.approval_preview.summary).toBe("Corriger la croissance.");
+    stored(receipt);
+    render(<PowerPointApprovalItemCard {...approvalProps()} />);
+    const count = await screen.findByTestId("powerpoint-change-count");
+    expect(count.tagName).toBe("P");
+    expect(count.textContent).toBe("1 Änderung auf 1 Folie.");
+  });
+
   it("falls back to the interface's language, not to English, where the conversation's has no complete catalog", async () => {
     i18n.load("de", deMessages as unknown as Messages);
     i18n.activate("de");
@@ -520,6 +722,7 @@ describe("the card's language", () => {
     );
     await screen.findByTestId("powerpoint-change-list");
     expect(lines(container)).toEqual([
+      "1 Änderung auf 1 Folie.",
       "Folie 2",
       "Text „Agenda“",
       "„old 1“ → „new 1“",
@@ -545,7 +748,7 @@ describe("the card's language", () => {
     const receipt = (answer as unknown as { result: Receipt }).result;
     expect(receipt.approval_preview).toMatchObject({
       language: "en",
-      summary: "Tidy the board deck. 2 changes on 1 slide.",
+      summary: "Tidy the board deck.",
     });
   }, 10_000);
 });

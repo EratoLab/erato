@@ -1,6 +1,6 @@
 import { plural, t } from "@lingui/core/macro";
 
-import { cardCountText, cardQuote } from "./powerpointCardText";
+import { cardQuote } from "./powerpointCardText";
 import { shapeLabelText } from "./powerpointShapeLabel";
 
 import type { CardItem } from "./powerpointCardItems";
@@ -208,7 +208,11 @@ export type CardWarning =
 export interface PowerPointApprovalPreview {
   /** In the interface's language: the card's heading. */
   title: string;
-  /** In the conversation's language, counted from `items`: the intent and what it adds up to. */
+  /**
+   * The model's sentence about the change, in the conversation's language; empty where it gave
+   * none. The pane's own count of the changes is not in it: the card shows that in a line of its
+   * own, in the language the card's text is in, so the two never mix within a sentence.
+   */
   summary: string;
   actions: string[];
   decide_on_screen: boolean;
@@ -221,11 +225,6 @@ export interface PowerPointApprovalPreview {
   warnings: CardWarning[];
   undo_steps: number;
   mac: boolean;
-  /**
-   * Where the slides the change names are meant to be after it, by their position before it, for
-   * those that move or go: the result card numbers slides as they are after the change.
-   */
-  positions_after?: Record<string, number | null>;
 }
 
 const MAX_TITLE_CHARACTERS = 200;
@@ -498,16 +497,14 @@ const sentence = (text: string) => (/[.!?…]$/.test(text) ? text : `${text}.`);
 export const intentSentence = (intent: string) =>
   sentence(cap(intent.replace(/\s+/g, " ").trim(), MAX_INTENT_CHARACTERS));
 
-/** The short summary, counted from the items, in the active language. */
-export const powerpointSummaryText = (
-  intent: string,
-  items: readonly CardItem[],
-) => `${intentSentence(intent)} ${cardCountText(items)}`;
+/** The summary over the card: the model's sentence, without anything the pane adds. */
+export const powerpointSummaryText = (intent: string) =>
+  intent.trim() ? intentSentence(intent) : "";
 
 /**
  * What the decision place shows for a change. The title is in the interface's language; the
- * summary in the conversation's, which `inChat` runs it in. Every item, warning and note goes
- * along as data, so the card shows them all, in that language, when it is drawn.
+ * summary is the model's sentence. Every item, warning and note goes along as data, so the card
+ * shows them all, with their count, in the conversation's language when it is drawn.
  */
 export function powerpointApprovalPreview({
   intent,
@@ -519,8 +516,6 @@ export function powerpointApprovalPreview({
   mac,
   notes = [],
   language,
-  positionsAfter = {},
-  inChat = (compose) => compose(),
 }: {
   intent: string;
   items: CardItem[];
@@ -531,12 +526,10 @@ export function powerpointApprovalPreview({
   mac: boolean;
   notes?: CardNote[];
   language: string;
-  positionsAfter?: Record<string, number | null>;
-  inChat?: (compose: () => string) => string;
 }): PowerPointApprovalPreview {
   return {
     title: powerpointChangeTitle(presentationName),
-    summary: inChat(() => powerpointSummaryText(intent, items)),
+    summary: powerpointSummaryText(intent),
     actions,
     decide_on_screen: false,
     language,
@@ -546,8 +539,5 @@ export function powerpointApprovalPreview({
     warnings,
     undo_steps: undoSteps,
     mac,
-    ...(Object.keys(positionsAfter).length > 0
-      ? { positions_after: positionsAfter }
-      : {}),
   };
 }

@@ -9,6 +9,8 @@ import { useEffect, useState } from "react";
 import { cardChangeCount } from "../utils/powerpointCardItems";
 import { CARD_LANGUAGES, withinTime } from "../utils/powerpointCardLanguage";
 import {
+  cardCountText,
+  cardNotMadeHeading,
   cardShowAllText,
   cardShowFewerText,
   cardUnconfirmedHeading,
@@ -25,11 +27,15 @@ import type { CardView } from "../utils/powerpointCardView";
  * the card has no complete catalog for it, or it does not come, the text is in the interface's
  * language and `lang` says so.
  */
-export function useChatLanguage(language: string | null | undefined): {
+export interface ChatLanguage {
   ready: boolean;
   lang: string | undefined;
   compose: <T>(compose: () => T) => T;
-} {
+}
+
+export function useChatLanguage(
+  language: string | null | undefined,
+): ChatLanguage {
   const chat = getSupportedLocale(language);
   const supported = chat && CARD_LANGUAGES.has(chat) ? chat : null;
   const [settled, setSettled] = useState<string | null>(null);
@@ -57,7 +63,7 @@ export function useChatLanguage(language: string | null | undefined): {
 }
 
 /** Whether the checks after the write confirmed an item's change. */
-export type CardItemStatus = "made" | "unconfirmed";
+export type CardItemStatus = "made" | "not_made" | "unconfirmed";
 
 /** What the result card knows beyond the receipt: what was confirmed, where slides are now. */
 export interface CardOutcome {
@@ -119,36 +125,58 @@ function CardGroups({ view, lang }: { view: CardView; lang?: string }) {
   );
 }
 
+/** One part of the result card under its heading: changes not made, or not confirmed. */
+function OpenPart({
+  heading,
+  view,
+  lang,
+  testId,
+}: {
+  heading: string;
+  view: CardView;
+  lang?: string;
+  testId: string;
+}) {
+  return (
+    <div className="space-y-1" data-testid={testId}>
+      <p className="font-medium text-theme-fg-primary">{heading}</p>
+      <CardGroups view={view} lang={lang} />
+    </div>
+  );
+}
+
 /**
  * Every change of a PowerPoint change, by slide, from its receipt: each shape's changes under
  * what the card calls it, old → new, the warnings under their slide, then how to undo it. The
  * change's own text is in the conversation's language; buttons and headings are in the
- * interface's. The approval card numbers slides as they are while it asks; the result card
- * (`outcome`) numbers them as they are after the change, lists as made only what the checks
- * confirmed, and the rest apart, without an undo count where nothing is certain.
+ * interface's. The approval card numbers slides as they are while it asks, and counts the
+ * changes in a line of its own, apart from the model's sentence over the card. The result card
+ * (`outcome`) numbers them as the apply found them, lists as made only what the checks confirmed,
+ * worded as done, and apart, worded as planned, what they found not made and what they could not
+ * confirm, without an undo count where nothing is certain.
  */
 export function PowerPointChangeList({
   receipt,
   flagCount = 0,
   outcome,
+  language,
 }: {
   receipt: CardReceipt;
   /** How many changes the user makes by hand, which the list counts and "Check this" names. */
   flagCount?: number;
   outcome?: CardOutcome;
+  /** The card's language as its card already loads it, so both draw at the same moment. */
+  language?: ChatLanguage;
 }) {
-  const chat = useChatLanguage(receipt.language);
+  const own = useChatLanguage(language ? null : receipt.language);
+  const chat = language ?? own;
   const [all, setAll] = useState(false);
   if (!chat.ready) return null;
-  const indexed = receipt.items.map((item, index) => ({ item, index }));
-  const confirmed = (index: number) =>
-    !outcome || outcome.status(index) === "made";
-  const made: CardItem[] = indexed.flatMap(({ item, index }) =>
-    confirmed(index) ? [item] : [],
-  );
-  const open: CardItem[] = indexed.flatMap(({ item, index }) =>
-    confirmed(index) ? [] : [item],
-  );
+  const statusOf = (index: number): CardItemStatus =>
+    outcome ? outcome.status(index) : "made";
+  const part = (status: CardItemStatus) =>
+    receipt.items.filter((_, index) => statusOf(index) === status);
+  const made = part("made");
   const shown = shownItems(made, all);
   const shortens = shownItems(made, false).length < made.length;
   const view = chat.compose(() =>
@@ -159,22 +187,38 @@ export function PowerPointChangeList({
       notes: made.length > 0,
     }),
   );
-  const unconfirmed =
-    open.length > 0
+  const open = (items: CardItem[]) =>
+    items.length > 0
       ? chat.compose(() =>
-          powerpointCardView(receipt, open, 0, {
+          powerpointCardView(receipt, items, 0, {
             ...(outcome ? { renumber: outcome.renumber } : {}),
+            done: false,
             undoSteps: null,
             notes: false,
             warnings: false,
           }),
         )
       : null;
+  const notMade = open(part("not_made"));
+  const unconfirmed = open(part("unconfirmed"));
+  const count = outcome
+    ? null
+    : chat.compose(() => cardCountText(receipt.items));
   return (
     <div
       className="space-y-2 text-sm text-theme-fg-secondary"
       data-testid="powerpoint-change-list"
     >
+      {count ? (
+        <p
+          dir="auto"
+          lang={chat.lang}
+          className="text-theme-fg-primary"
+          data-testid="powerpoint-change-count"
+        >
+          {count}
+        </p>
+      ) : null}
       <CardGroups view={view} lang={chat.lang} />
       {shortens || all ? (
         <button
@@ -186,16 +230,21 @@ export function PowerPointChangeList({
           {all ? cardShowFewerText() : cardShowAllText(cardChangeCount(made))}
         </button>
       ) : null}
+      {notMade ? (
+        <OpenPart
+          heading={cardNotMadeHeading()}
+          view={notMade}
+          lang={chat.lang}
+          testId="powerpoint-change-list-not-made"
+        />
+      ) : null}
       {unconfirmed ? (
-        <div
-          className="space-y-1"
-          data-testid="powerpoint-change-list-unconfirmed"
-        >
-          <p className="font-medium text-theme-fg-primary">
-            {cardUnconfirmedHeading()}
-          </p>
-          <CardGroups view={unconfirmed} lang={chat.lang} />
-        </div>
+        <OpenPart
+          heading={cardUnconfirmedHeading()}
+          view={unconfirmed}
+          lang={chat.lang}
+          testId="powerpoint-change-list-unconfirmed"
+        />
       ) : null}
       {view.tail.length > 0 ? (
         <p dir="auto" lang={chat.lang} className="[overflow-wrap:anywhere]">

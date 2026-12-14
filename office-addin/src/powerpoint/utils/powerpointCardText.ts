@@ -173,6 +173,12 @@ function columnText(column: CardSpan): string {
 const spanOf = (from: number, count: number) =>
   count === 1 ? `${from + 1}` : `${from + 1}–${from + count}`;
 
+/** Slide numbers as a run ("5–6") where they follow each other, else listed ("4, 9"). */
+const placesText = (places: readonly number[]) =>
+  places.every((place, k) => place === places[0] + k)
+    ? spanOf(places[0] - 1, places.length)
+    : places.join(", ");
+
 /** A number in the active language's way of writing it. */
 function numberText(value: number | null | undefined): string {
   if (value === null || value === undefined) return "–";
@@ -719,6 +725,12 @@ export function cardItemText(
         message: `Replace this slide with “${title}”`,
       });
     }
+    case "unknown":
+      return t({
+        id: "officeAddin.powerpoint.card.unknown",
+        message:
+          "Another change, which this version of the pane cannot describe",
+      });
     case "duplicate": {
       const title = item.title ?? "";
       if (item.after === item.slide && !renumber)
@@ -745,7 +757,16 @@ export function cardItemText(
     case "move": {
       const count = item.count;
       const from = spanOf(item.from - 1, count);
-      const to = spanOf(item.to - 1, count);
+      // Done, the slides are where the checks found them, which is the plan unless the deck
+      // changed between the card and Apply.
+      const now = renumber
+        ? Array.from({ length: count }, (_, k) => renumber(item.from + k))
+        : [];
+      const to = now.every((place): place is number => place !== null)
+        ? now.length > 0 && now.some((place, k) => place !== item.to + k)
+          ? placesText(now)
+          : spanOf(item.to - 1, count)
+        : spanOf(item.to - 1, count);
       // One slide by the exact count, so a language with one plural form says it right too.
       return t({
         id: "officeAddin.powerpoint.card.move",
@@ -814,6 +835,13 @@ export const cardUnconfirmedHeading = () =>
   t({
     id: "officeAddin.powerpoint.card.unconfirmedHeading",
     message: "Not confirmed – please check",
+  });
+
+/** The result card's heading over changes the checks found not made, in the interface's language. */
+export const cardNotMadeHeading = () =>
+  t({
+    id: "officeAddin.powerpoint.card.notMadeHeading",
+    message: "Not made",
   });
 
 /** "Show all N changes", the button that opens a long list. */

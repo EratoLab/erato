@@ -15,8 +15,11 @@ const CATALOGS: Record<string, Messages> = {
 
 type SwappableI18n = { _locale: string; _locales: unknown };
 
-/** Set `hang` to have every catalog load wait forever, as a lost request does. */
-export const catalogControl = { hang: false };
+/**
+ * Set `hang` to have every catalog load wait forever, as a lost request does; `loaded` holds the
+ * catalogs loaded so far, which a test can clear to start as a fresh pane.
+ */
+export const catalogControl = { hang: false, loaded: new Set<string>() };
 
 /**
  * The library's catalog helpers as the pane uses them, on the add-in's compiled catalogs: the
@@ -25,7 +28,7 @@ export const catalogControl = { hang: false };
  * mock's stubs; `activateEnglish` sets the interface's language.
  */
 export function chatCatalogStubs() {
-  const loaded = new Set<string>();
+  const loaded = catalogControl.loaded;
   // The pane's languages, as the library's getSupportedLocale knows them.
   const supported = (locale: string | null | undefined) => {
     const [language] = (locale ?? "").toLowerCase().split(/[-_]/);

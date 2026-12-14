@@ -46,6 +46,14 @@ describe("isDefaultShapeName", () => {
       "CuadroTexto 3",
       "Marcador de contenido 2",
       "Pole tekstowe 3",
+      // French puts a space before the colon; Spanish and Polish name the kind as English does.
+      "Rectangle : coins arrondis 3",
+      "Flèche : droite 5",
+      "Forme libre : forme 6",
+      "Rectángulo: esquinas redondeadas 4",
+      "Flecha: a la derecha 5",
+      "Prostokąt: zaokrąglone rogi 3",
+      "Strzałka: w prawo 5",
       // Google Slides object ids.
       "Google Shape;87;g2a1b3c4d5e6_0_12",
       "g2a1b3c4d5e6_0_12",
@@ -63,6 +71,10 @@ describe("isDefaultShapeName", () => {
       "Q3",
       "KPI 1",
       "Phase 2",
+      // Charts and tables have no names with a kind after a colon; a year is the author's.
+      "Chart: Revenue 2025",
+      "Tabelle 2025",
+      "Diagramm: Umsatz 2026",
     ])
       expect(isDefaultShapeName(name), name).toBe(false);
   });

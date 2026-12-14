@@ -1,3 +1,4 @@
+import { numberAlike } from "./powerpointCardItems";
 import { readShapeLabel } from "./powerpointShapeLabel";
 
 import type { CardNote, CardWarning } from "./powerpointApprovalPreview";
@@ -5,8 +6,9 @@ import type { CardItem } from "./powerpointCardItems";
 
 /**
  * What a PowerPoint card shows of a change, read from its receipt in the stored answer: the items,
- * warnings and notes as data, and the language they are shown in. Anything a stored receipt has
- * that does not have the expected shape is left out rather than shown half.
+ * warnings and notes as data, and the language they are shown in. An item that does not have the
+ * expected shape is kept as a generic entry in its place rather than shown half; warnings and
+ * notes that do not are left out.
  */
 export interface CardReceipt {
   language: string | null;
@@ -15,8 +17,6 @@ export interface CardReceipt {
   warnings: CardWarning[];
   undoSteps: number;
   mac: boolean;
-  /** Where slides are meant to be after the change, by their position before it. */
-  positionsAfter: Map<number, number | null>;
 }
 
 const object = (value: unknown): value is Record<string, unknown> =>
@@ -35,7 +35,7 @@ type Field =
 
 /** The fields each kind needs; optional ones are checked only where present. */
 const ITEM_FIELDS: Record<
-  CardItem["kind"],
+  Exclude<CardItem["kind"], "unknown">,
   {
     slide: "number" | "null";
     needs: [string, Field][];
@@ -243,35 +243,56 @@ function fits(value: unknown, field: Field): boolean {
   }
 }
 
-/** The items of a stored receipt that have their kind's shape; the rest are left out. */
+const whole = (value: unknown) =>
+  value === undefined || (Number.isInteger(value) && (value as number) > 0);
+
+/** An item this pane cannot read, kept in its place under its slide where it names one. */
+const unknownAt = (item: unknown): CardItem => ({
+  kind: "unknown",
+  slide:
+    object(item) && Number.isInteger(item.slide) && (item.slide as number) > 0
+      ? (item.slide as number)
+      : null,
+});
+
+/**
+ * The items of a stored receipt, each in its place: one that does not have its kind's shape, or a
+ * kind this pane does not know, is a generic entry, so the apply's lists of items by index still
+ * point at the right ones.
+ */
 export function readCardItems(value: unknown): CardItem[] {
   if (!Array.isArray(value)) return [];
-  return value.flatMap((item): CardItem[] => {
-    if (!object(item) || typeof item.kind !== "string") return [];
-    const spec = ITEM_FIELDS[item.kind as CardItem["kind"]];
-    if (!spec) return [];
+  return value.map((item): CardItem => {
+    if (!object(item) || typeof item.kind !== "string") return unknownAt(item);
+    const spec = Object.hasOwn(ITEM_FIELDS, item.kind)
+      ? ITEM_FIELDS[item.kind as keyof typeof ITEM_FIELDS]
+      : undefined;
+    if (!spec) return unknownAt(item);
     const slideOk =
       spec.slide === "null"
         ? item.slide === null
         : typeof item.slide === "number" && Number.isInteger(item.slide);
-    if (!slideOk) return [];
-    if (!spec.needs.every(([key, field]) => fits(item[key], field))) return [];
+    if (!slideOk) return unknownAt(item);
+    if (!spec.needs.every(([key, field]) => fits(item[key], field)))
+      return unknownAt(item);
     if (
       !(spec.may ?? []).every(
         ([key, field]) => item[key] === undefined || fits(item[key], field),
       )
     )
-      return [];
-    if (item.kind === "format" && !object(item.font)) return [];
+      return unknownAt(item);
+    if (item.kind === "format" && !object(item.font)) return unknownAt(item);
     if (
       (item.ops !== undefined &&
         !(Array.isArray(item.ops) && item.ops.every(Number.isInteger))) ||
       (item.ref !== undefined && typeof item.ref !== "string") ||
-      (item.spacing !== undefined && item.spacing !== true)
+      (item.spacing !== undefined && item.spacing !== true) ||
+      !whole(item.nth) ||
+      !whole(item.of)
     )
-      return [];
+      return unknownAt(item);
     const shape = readShapeLabel(item.shape);
-    return [(shape ? { ...item, shape } : item) as unknown as CardItem];
+    return (shape ? { ...item, shape } : item) as unknown as CardItem;
   });
 }
 
@@ -350,7 +371,7 @@ export function readCardReceipt(output: unknown): CardReceipt | null {
   if (!preview || !Array.isArray(preview.items)) return null;
   return {
     language: typeof preview.language === "string" ? preview.language : null,
-    items: readCardItems(preview.items),
+    items: numberAlike(readCardItems(preview.items)),
     notes: readNotes(preview.notes),
     warnings: readWarnings(preview.warnings),
     undoSteps:
@@ -358,7 +379,6 @@ export function readCardReceipt(output: unknown): CardReceipt | null {
         ? preview.undo_steps
         : 0,
     mac: preview.mac === true,
-    positionsAfter: readPositions(preview.positions_after),
   };
 }
 

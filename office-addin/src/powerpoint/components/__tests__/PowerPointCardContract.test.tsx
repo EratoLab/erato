@@ -290,15 +290,15 @@ describe("the card in the conversation's language, the interface in Office's", (
     // The heading is the interface's; the summary is about the change, so the conversation's.
     expect(result.approval_preview).toMatchObject({
       title: "Change “Vorstand Q3”",
-      summary:
-        "Umsatz Nordamerika und APAC 2026 korrigieren. 4 Änderungen auf 1 Folie.",
+      summary: "Umsatz Nordamerika und APAC 2026 korrigieren.",
       language: "de",
     });
     showCard(result);
     const lines = cardLines();
     expect(lines).toMatchInlineSnapshot(`
       [
-        "Umsatz Nordamerika und APAC 2026 korrigieren. 4 Änderungen auf 1 Folie.",
+        "Umsatz Nordamerika und APAC 2026 korrigieren.",
+        "4 Änderungen auf 1 Folie.",
         "Folie 3",
         "Tabelle „Region | GJ2025 | GJ2026“",
         "Nordamerika · GJ2026: „172,4“ → „176,0“",
@@ -334,7 +334,8 @@ describe("the card in the conversation's language, the interface in Office's", (
     const lines = cardLines();
     expect(lines).toMatchInlineSnapshot(`
       [
-        "Risiken vor das Budget 2027 ziehen. 4 Änderungen auf 4 Folien.",
+        "Risiken vor das Budget 2027 ziehen.",
+        "4 Änderungen auf 4 Folien.",
         "Folien 6–7 werden Folien 5–6, in dieser Reihenfolge",
         "Folie 1",
         "Text „Ergebnis Q3 / Regionen / Programm Eisvo…“",
@@ -369,7 +370,8 @@ describe("the card in the conversation's language, the interface in Office's", (
     const lines = cardLines();
     expect(lines).toMatchInlineSnapshot(`
       [
-        "Programm Eisvogel in Silberreiher umbenennen. 6 Änderungen auf 3 Folien.",
+        "Programm Eisvogel in Silberreiher umbenennen.",
+        "6 Änderungen auf 3 Folien.",
         "Folie 1",
         "Text „Ergebnis Q3 / Regionen / Programm Eisvo…“",
         "„Eisvogel“ → „Silberreiher“",

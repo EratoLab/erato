@@ -172,7 +172,8 @@ describe("powerpoint_submit_changes", () => {
     });
     expect(cardText(result)).toBe(
       [
-        "Tidy the board deck. 3 changes on 3 slides.",
+        "Tidy the board deck.",
+        "3 changes on 3 slides.",
         "Slide 4 becomes slide 1",
         "New slide “Order intake by region” after slide 2 (layout Title, subline and content)",
         "New slide “Next steps” after slide 3 (layout Title and wide text)",
@@ -637,7 +638,8 @@ describe("powerpoint_submit_changes", () => {
     );
     expect(cardText(accepted)).toBe(
       [
-        "Tidy the board deck. 1 change on 1 slide.",
+        "Tidy the board deck.",
+        "1 change on 1 slide.",
         "Slide 2",
         "New layout: Title and wide text",
         "Text in placeholders the new layout lacks stays where it is.",
@@ -681,9 +683,7 @@ describe("powerpoint_submit_changes", () => {
         context(),
       ),
     );
-    expect(answer.approval_preview.summary).toBe(
-      "Add the appendix. 30 changes on 30 slides.",
-    );
+    expect(answer.approval_preview.summary).toBe("Add the appendix.");
     const card = cardText(answer);
     for (let i = 1; i <= 30; i++)
       expect(card).toContain(

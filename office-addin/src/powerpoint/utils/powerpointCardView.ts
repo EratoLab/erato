@@ -19,19 +19,31 @@ import type { CardReceipt } from "./powerpointCardReceipt";
 export const COLLAPSE_OVER = 8;
 const SHOWN_COLLAPSED = 5;
 
+const words = (text: string) => text.split(/\s+/).filter(Boolean).length;
+const lines = (text: string) =>
+  text.split(/\n/).filter((line) => line.trim()).length;
+
+/**
+ * Whether an edit takes anything away: fewer words or fewer lines (paragraphs, list items) than
+ * before, as "A / B / C" → "B" does. A text replaced by one as long does not.
+ */
+export function removesContent(old: string, now: string): boolean {
+  return words(now) < words(old) || lines(now) < lines(old);
+}
+
 /**
  * Whether a list may keep an item behind "Show all N changes": only an ordinary edit of a text or
- * a cell. Notes, chart data, hidden slides, layouts, links, anything a change removes or deletes,
- * and slides that go or are replaced stay in view, as do flags, which "Check this" lists apart.
+ * a cell that takes nothing away, and filling an empty placeholder. Notes, chart data, hidden
+ * slides, layouts, links, indent levels, anything a change removes, shortens or deletes, and
+ * slides that go or are replaced stay in view, as do flags, which "Check this" lists apart.
  */
 export function mayCollapse(item: CardItem): boolean {
   switch (item.kind) {
     case "text":
     case "paragraph":
     case "cell":
-      return !!item.new;
+      return !!item.new && !removesContent(item.old, item.new);
     case "fill":
-    case "level":
       return true;
     default:
       return false;
@@ -69,6 +81,12 @@ export interface CardViewOptions {
    * approval card numbers them as they are while it asks, before the change.
    */
   renumber?: (slide: number) => number | null;
+  /**
+   * Whether the items are worded as done (the result card's made changes: "Former slide 8
+   * deleted", moves to where the slides are now) or as planned (the approval card, and changes not
+   * made or not confirmed). Default: done where `renumber` is given.
+   */
+  done?: boolean;
   /** The undo steps to name; null names none. Default: the receipt's prediction. */
   undoSteps?: number | null;
   /** Whether the notes about created slides and the warnings show. Default: yes. */
@@ -86,13 +104,22 @@ export function powerpointCardView(
   flagCount: number,
   {
     renumber,
+    done = !!renumber,
     undoSteps = receipt.undoSteps,
     notes = true,
     warnings = true,
   }: CardViewOptions = {},
 ): CardView {
+  // A slide that went is named with the deck's items where the change is done; where it is only
+  // planned, by the number it had.
   const slideOf = (item: CardItem) =>
-    item.slide === null ? null : renumber ? renumber(item.slide) : item.slide;
+    item.slide === null
+      ? null
+      : !renumber
+        ? item.slide
+        : done
+          ? renumber(item.slide)
+          : (renumber(item.slide) ?? item.slide);
   const groups: CardViewGroup[] = cardGroups(items, slideOf).map((group) => ({
     slide: group.slide,
     heading: group.slide === null ? null : cardSlideHeading(group.slide),
@@ -102,7 +129,9 @@ export function powerpointCardView(
           ? cardNthLabel(shapeLabelText(entry.shape), entry.nth ?? 1, entry.of)
           : shapeLabelText(entry.shape)
         : null,
-      lines: entry.items.map((item) => cardItemText(item, { renumber })),
+      lines: entry.items.map((item) =>
+        cardItemText(item, done ? { renumber } : {}),
+      ),
     })),
     warnings: [],
   }));

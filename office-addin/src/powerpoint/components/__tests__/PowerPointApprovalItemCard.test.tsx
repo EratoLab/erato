@@ -192,6 +192,8 @@ describe("PowerPointApprovalItemCard", () => {
           .join(""),
       ),
     ).toEqual([
+      // The card's count, in a line of its own.
+      "3 changes on 3 slides.",
       "Slides 25–26 become slides 21–22, in that order",
       "Slide 3",
       "Table “Region | FY2026”",

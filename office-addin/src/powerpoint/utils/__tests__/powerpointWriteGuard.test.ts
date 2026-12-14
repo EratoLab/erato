@@ -207,7 +207,8 @@ describe("PowerPoint write guard", () => {
     );
     expect(cardText(result)).toBe(
       [
-        "Update the Q3 figures. 1 change on 1 slide.",
+        "Update the Q3 figures.",
+        "1 change on 1 slide.",
         "Slide 2",
         "Title",
         "  “Revnue” → “Revenue”",
