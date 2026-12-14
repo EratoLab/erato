@@ -21,6 +21,8 @@ interface ShownFlag {
   excerpt?: string;
   proposed: string;
   reason?: string;
+  /** A check after the write found it; the card words it. */
+  check?: "bullet_changed";
 }
 
 const object = (value: unknown): value is Record<string, unknown> =>
@@ -47,6 +49,9 @@ export function receiptFlags(output: unknown): ShownFlag[] {
         ...(text(flag.excerpt) ? { excerpt: text(flag.excerpt) } : {}),
         proposed: flag.proposed,
         ...(text(flag.reason) ? { reason: text(flag.reason) } : {}),
+        ...(flag.check === "bullet_changed"
+          ? { check: "bullet_changed" as const }
+          : {}),
       },
     ];
   });
@@ -298,6 +303,15 @@ export function PowerPointCheckThis({
         {flags.map((flag, i) => (
           <li key={i} dir="auto" className="[overflow-wrap:anywhere]">
             <span className="text-theme-fg-primary">{where(flag)}</span>
+            {flag.check === "bullet_changed" ? (
+              <span>
+                {`: ${t({
+                  id: "officeAddin.powerpoint.flags.bulletChanged",
+                  message:
+                    "removing a paragraph changed the bullet of the line next to it. Set it back by hand (Home > Bullets).",
+                })}`}
+              </span>
+            ) : null}
             {flag.excerpt ? (
               <span>{` “${shorten(flag.excerpt)}” →`}</span>
             ) : null}

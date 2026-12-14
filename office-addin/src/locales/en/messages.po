@@ -2533,6 +2533,11 @@ msgstr "Lets Erato see the layout, charts and pictures"
 
 #. js-lingui-explicit-id
 #: src/powerpoint/components/PowerPointApprovalItemCard.tsx
+msgid "officeAddin.powerpoint.flags.bulletChanged"
+msgstr "removing a paragraph changed the bullet of the line next to it. Set it back by hand (Home > Bullets)."
+
+#. js-lingui-explicit-id
+#: src/powerpoint/components/PowerPointApprovalItemCard.tsx
 msgid "officeAddin.powerpoint.flags.heading"
 msgstr "Check this"
 

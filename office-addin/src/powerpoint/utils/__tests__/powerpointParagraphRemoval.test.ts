@@ -473,10 +473,8 @@ describe("the check after a removal", () => {
           slide: 2,
           kind: "other",
           shape: "Decisions",
-          excerpt: "Capex of 24 m",
-          proposed: "Turn the bullet of this line back on (Home > Bullets).",
-          reason:
-            "Removing the paragraph next to it changed its bullet, and the pane cannot set bullets.",
+          proposed: "",
+          check: "bullet_changed",
         },
       ],
     });
@@ -499,9 +497,9 @@ describe("the check after a removal", () => {
       flags: [
         {
           kind: "other",
-          excerpt: "Capex of 24 m",
-          proposed:
-            "Give this line back the bullet it had before, like its list (Home > Bullets).",
+          shape: "Decisions",
+          proposed: "",
+          check: "bullet_changed",
         },
       ],
     });
@@ -545,10 +543,35 @@ describe("the check after a removal", () => {
       level: 1,
       align: "Center",
     });
+    // The removal counts as not made, with the reason: one left out, none made.
     expect(result).toMatchObject({
+      status: "partial",
       verified: false,
+      changed: [],
       left_out: [
-        "slide 2: indent level and alignment of “Capex of 24 m” in “Decisions” not kept",
+        "slide 2: removal of “Approve budget” from “Decisions” not as intended: indent level and alignment of “Capex of 24 m” not kept",
+      ],
+    });
+  });
+
+  it("still counts another text change of the same shape as made", async () => {
+    const deck = listDeck("\r", { paragraphFormatsStay: true });
+    const { result } = await stageAndApply(deck, [
+      remove(0),
+      {
+        op: "replace_text",
+        slideId: S2,
+        shapeId: "21",
+        find: "risks",
+        replace: "the risks",
+        occurrence: null,
+      },
+    ]);
+    expect(result).toMatchObject({
+      status: "partial",
+      changed: ["slide 2: text of “Decisions”"],
+      left_out: [
+        "slide 2: removal of “Approve budget” from “Decisions” not as intended: indent level of “Capex of 24 m” not kept",
       ],
     });
   });
@@ -558,10 +581,12 @@ describe("the check after a removal", () => {
     const { result } = await stageAndApply(deck, [remove(2)]);
     expect(list(deck).text).toBe("Approve budget\rCapex of 24 m\rNote risks");
     expect(result).toMatchObject({
+      status: "partial",
       verified: false,
       needs_follow_up: true,
+      changed: [],
       left_out: [
-        "slide 2: level, alignment and bullet of the lines next to the removed “Launch wave 2” in “Decisions” not checked: PowerPoint did not hand them over",
+        "slide 2: removal of “Launch wave 2” from “Decisions” not confirmed: PowerPoint did not hand over the level, alignment and bullet of the lines next to it",
       ],
     });
   });
