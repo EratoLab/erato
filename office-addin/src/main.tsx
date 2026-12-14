@@ -13,6 +13,7 @@ import {
   applyComponentKitRegistrations,
   installChunkLoadRecovery,
   installComposeDraftReloadKeeper,
+  installUpdateCheck,
   showUpdateAvailableNotice,
 } from "@erato/frontend/library";
 import React, { Suspense, lazy } from "react";
@@ -30,6 +31,9 @@ const WordApp = lazy(() => import("./word/WordApp"));
 
 injectFrontendEnv();
 installChunkLoadRecovery({ updateWaiting: showUpdateAvailableNotice });
+// A pane stays open for days: it looks for a newer version on focus, every 30 minutes and after
+// it refused a field a newer server sent, and offers the reload.
+installUpdateCheck({ updateAvailable: showUpdateAvailableNotice });
 // Before the first render, so the composer mounts with the kept draft.
 installComposeDraftReloadKeeper();
 

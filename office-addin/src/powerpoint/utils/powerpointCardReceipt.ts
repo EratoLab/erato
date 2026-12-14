@@ -50,6 +50,13 @@ const ITEM_FIELDS: Record<
       ["new", "string"],
     ],
   },
+  remove_paragraph: {
+    slide: "number",
+    needs: [
+      ["shape", "label"],
+      ["old", "string"],
+    ],
+  },
   paragraph: {
     slide: "number",
     needs: [

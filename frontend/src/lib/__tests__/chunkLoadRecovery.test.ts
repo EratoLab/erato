@@ -6,9 +6,11 @@ import {
 } from "@/lib/connectivity/connectivity";
 
 import {
+  checkForNewerBuild,
   claimReloadInto,
   findNewerBuild,
   installChunkLoadRecovery,
+  installUpdateCheck,
   isChunkLoadError,
   recoverFromChunkLoadFailure,
   registerWorkInProgress,
@@ -162,5 +164,48 @@ describe("update recovery after a code file failed to load", () => {
     }
     expect(isChunkLoadError(new Error("Chat exploded"))).toBe(false);
     expect(isChunkLoadError("Importing a module script failed.")).toBe(false);
+  });
+});
+
+describe("looking for a newer build while the page stays open", () => {
+  it("says a newer build is there once, on focus, on a timer and when asked", async () => {
+    vi.useFakeTimers();
+    try {
+      const { win, reload } = fakeWindow();
+      const fetchImpl = servesPage(NEWER);
+      const updateAvailable = vi.fn();
+      unregister.push(
+        installUpdateCheck({
+          win,
+          updateAvailable,
+          intervalMs: 1000,
+          fetchImpl,
+        }),
+      );
+      win.dispatchEvent(new Event("focus"));
+      await vi.waitFor(() => expect(updateAvailable).toHaveBeenCalledTimes(1));
+      // The same build is announced once, however often the page looks.
+      await vi.advanceTimersByTimeAsync(1000);
+      await checkForNewerBuild();
+      expect(fetchImpl).toHaveBeenCalledTimes(3);
+      expect(updateAvailable).toHaveBeenCalledTimes(1);
+      expect(reload).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("says nothing while the server runs the same build, and stops when removed", async () => {
+    const { win } = fakeWindow();
+    const fetchImpl = servesPage(RUNNING);
+    const updateAvailable = vi.fn();
+    const stop = installUpdateCheck({ win, updateAvailable, fetchImpl });
+    await checkForNewerBuild();
+    expect(fetchImpl).toHaveBeenCalledTimes(1);
+    expect(updateAvailable).not.toHaveBeenCalled();
+    stop();
+    await checkForNewerBuild();
+    win.dispatchEvent(new Event("focus"));
+    expect(fetchImpl).toHaveBeenCalledTimes(1);
   });
 });

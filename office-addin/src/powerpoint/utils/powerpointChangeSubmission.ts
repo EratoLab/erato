@@ -1,4 +1,8 @@
-import { inLocale, loadCatalog } from "@erato/frontend/library";
+import {
+  checkForNewerBuild,
+  inLocale,
+  loadCatalog,
+} from "@erato/frontend/library";
 
 import { rememberPowerPointChange } from "./powerpointAcceptedChanges";
 import {
@@ -193,15 +197,18 @@ function withCurrentIds<T extends object>(
   });
 }
 
-const reject = (
-  issues: PowerPointChangeIssue[],
-): ClientToolExecutionResult => ({
-  ok: false,
-  error:
-    "The change was rejected and nothing was changed: fix what the errors name and send the whole call again.",
-  validationErrors: issues,
-  submissionFeedback: powerpointRecovery(issues),
-});
+function reject(issues: PowerPointChangeIssue[]): ClientToolExecutionResult {
+  // A field this pane does not know comes from a newer server: a newer pane may be there.
+  if (issues.some((issue) => issue.code === "unknown_field"))
+    void checkForNewerBuild();
+  return {
+    ok: false,
+    error:
+      "The change was rejected and nothing was changed: fix what the errors name and send the whole call again.",
+    validationErrors: issues,
+    submissionFeedback: powerpointRecovery(issues),
+  };
+}
 
 const terminal = (code: PowerPointChangeCode, message: string) =>
   reject([{ path: "", code, message }]);

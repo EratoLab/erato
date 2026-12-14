@@ -66,6 +66,11 @@ export interface PowerPointFlag {
   proposed: string;
   /** Why the change is needed, as the model gave it; null for an operation turned into a flag. */
   reason: string | null;
+  /**
+   * What a check after the write found for the user to fix by hand, which the card words itself:
+   * proposed and reason then stay empty.
+   */
+  check?: "bullet_changed";
 }
 
 export const MAX_POWERPOINT_FLAGS = 16;
@@ -149,6 +154,8 @@ export function flagOut(flag: PowerPointFlag) {
     ...(flag.old !== null ? { excerpt: flag.old } : {}),
     proposed: flag.proposed,
     ...(flag.reason ? { reason: flag.reason } : {}),
+    ...(flag.check ? { check: flag.check } : {}),
+    ...(flag.shapeId ? { shapeId: flag.shapeId } : {}),
   };
 }
 

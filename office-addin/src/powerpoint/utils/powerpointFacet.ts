@@ -14,6 +14,33 @@ import type { ActionFacetRequest } from "@erato/frontend/library";
 
 export const POWERPOINT_PRESENTATION_FACET_ID = "powerpoint_presentation";
 
+/**
+ * What this pane can do that an older one could not, as tokens separated by spaces: the
+ * configuration package's facet template shows a section only to panes that say they have it
+ * (`{{#language}}…{{/language}}`). Sent where the package's allowed_args lists `pane_features`.
+ * `language`: powerpoint_submit_changes takes the conversation's language.
+ */
+export const POWERPOINT_PANE_FEATURES = ["language"] as const;
+
+/**
+ * `write_support`: this pane writes speaker notes, chart data and the hidden state by replacing
+ * the slide with an updated copy (set_notes, set_chart_data, hide_slide, unhide_slide), and the
+ * host lets it. Only then may the package show the rules for those operations.
+ */
+export const POWERPOINT_WRITE_SUPPORT_FEATURE = "write_support";
+
+/** The pane_features tokens for this host: the fixed ones, and write_support where it applies. */
+export function powerpointPaneFeatures(
+  support: Pick<PowerPointReadSupport, "writes" | "roundTrip">,
+): string[] {
+  return [
+    ...POWERPOINT_PANE_FEATURES,
+    ...(support.writes && support.roundTrip
+      ? [POWERPOINT_WRITE_SUPPORT_FEATURE]
+      : []),
+  ];
+}
+
 const SELECTION_SUMMARY_TIMEOUT_MS = 1500;
 const MAX_LISTED = 12;
 const MAX_NAME_CHARACTERS = 60;
@@ -130,6 +157,7 @@ export function resolvePowerPointFacet(input: {
         selection_summary: input.selectionSummary,
         [POWERPOINT_WRITE_SUPPORT_ARG]:
           powerpointWriteSupportText(capabilities),
+        pane_features: powerpointPaneFeatures(input.support).join(" "),
       },
       input.availableFacetArgs.get(POWERPOINT_PRESENTATION_FACET_ID),
     ),

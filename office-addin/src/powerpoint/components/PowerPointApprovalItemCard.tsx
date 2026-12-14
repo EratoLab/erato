@@ -34,6 +34,10 @@ interface ShownFlag {
   excerpt?: string;
   proposed: string;
   reason?: string;
+  /** A check after the write found it; the card words it. */
+  check?: "bullet_changed";
+  /** The shape's id, so a card names it as it names the shape's changes. */
+  shapeId?: string;
 }
 
 /**
@@ -79,6 +83,10 @@ export function receiptFlags(output: unknown): ShownFlag[] {
         ...(text(flag.excerpt) ? { excerpt: text(flag.excerpt) } : {}),
         proposed: flag.proposed,
         ...(text(flag.reason) ? { reason: text(flag.reason) } : {}),
+        ...(flag.check === "bullet_changed"
+          ? { check: "bullet_changed" as const }
+          : {}),
+        ...(text(flag.shapeId) ? { shapeId: text(flag.shapeId) } : {}),
       },
     ];
   });
@@ -89,6 +97,24 @@ interface ShownDependent {
   shape?: ShapeLabel | string;
   kind: "agenda" | "reference";
   text: string;
+  shapeId?: string;
+}
+
+/**
+ * One label per shape on a card: a flag or dependent on a shape whose changes the card lists is
+ * named as those are (the label from before the change), not by its text after it. `labelOf` maps
+ * "<slide>|<shape id>" to that label, slides numbered as the flags and dependents number them.
+ */
+export function sameLabels<
+  T extends { slide?: number; shape?: ShapeLabel | string; shapeId?: string },
+>(shown: readonly T[], labelOf: ReadonlyMap<string, ShapeLabel>): T[] {
+  return shown.map((item) => {
+    const label =
+      item.slide !== undefined && item.shapeId !== undefined
+        ? labelOf.get(`${item.slide}|${item.shapeId}`)
+        : undefined;
+    return label ? { ...item, shape: label } : item;
+  });
 }
 
 /** The agenda lines and slide references an apply's result says it left out of date. */
@@ -112,9 +138,16 @@ export function resultDependents(output: unknown): ShownDependent[] {
         ...(shape ? { shape } : {}),
         kind: item.kind,
         text: item.text,
+        ...(text(item.shapeId) ? { shapeId: text(item.shapeId) } : {}),
       },
     ];
   });
+}
+
+/** Whether an apply's result says its agendas and slide references were not checked. */
+export function resultDependentsUnchecked(output: unknown): boolean {
+  const result = object(output) && object(output.result) ? output.result : null;
+  return result?.dependentsUnchecked === true;
 }
 
 interface ShownOpenChecks {
@@ -209,6 +242,13 @@ function dependentHint(kind: ShownDependent["kind"]): string {
       });
 }
 
+const dependentsUnchecked = () =>
+  t({
+    id: "officeAddin.powerpoint.dependents.unchecked",
+    message:
+      "Agendas and slide references were not checked against the new slide order.",
+  });
+
 function targetLabel(target: PowerPointFlagTarget): string {
   switch (target) {
     case "speaker_notes":
@@ -295,10 +335,11 @@ const SAME_KIND: Partial<Record<PowerPointFlagTarget, string>> = {
 
 function where(flag: ShownFlag): string {
   const label = targetLabel(flag.kind);
+  // A check's own flag (a bullet a removal changed) and a chart or SmartArt one name the shape alone.
   if (
     flag.shape &&
     typeof flag.shape !== "string" &&
-    SAME_KIND[flag.kind] === flag.shape.kind
+    (flag.check !== undefined || SAME_KIND[flag.kind] === flag.shape.kind)
   ) {
     const named = shapeLabelText(flag.shape);
     return flag.slide === undefined ? named : onSlide(flag.slide, named);
@@ -323,11 +364,14 @@ function where(flag: ShownFlag): string {
 export function PowerPointCheckThis({
   flags,
   dependents = [],
+  unchecked = false,
   openChecks = null,
   language = null,
 }: {
   flags: readonly ShownFlag[];
   dependents?: readonly ShownDependent[];
+  /** The agenda and slide-reference check did not run. */
+  unchecked?: boolean;
   openChecks?: ShownOpenChecks | null;
   language?: string | null;
 }) {
@@ -336,6 +380,15 @@ export function PowerPointCheckThis({
   const lines = chat.compose(() => ({
     flags: flags.map((flag) => ({
       where: where(flag),
+      // A check after the write found it: the card words it, about the shape the flag names.
+      check:
+        flag.check === "bullet_changed"
+          ? `: ${t({
+              id: "officeAddin.powerpoint.flags.bulletChanged",
+              message:
+                "removing a paragraph changed the bullet of the line next to it. Set it back by hand (Home > Bullets).",
+            })}`
+          : null,
       excerpt: flag.excerpt ? ` ${cardQuote(shorten(flag.excerpt))} →` : null,
       proposed: flag.proposed ? ` ${cardQuote(shorten(flag.proposed))}` : null,
       reason: flag.reason ? shorten(flag.reason) : null,
@@ -348,6 +401,8 @@ export function PowerPointCheckThis({
       text: item.shape ? ` ${cardQuote(shorten(item.text))}` : "",
       hint: dependentHint(item.kind),
     })),
+    // The pane's own line about the change: in the conversation's language like the rest.
+    unchecked: unchecked ? dependentsUnchecked() : null,
     open: openCheckLines(openChecks),
   }));
   return (
@@ -365,6 +420,7 @@ export function PowerPointCheckThis({
         {lines.flags.map((flag, i) => (
           <li key={i} dir="auto" className="[overflow-wrap:anywhere]">
             <span className="text-theme-fg-primary">{flag.where}</span>
+            {flag.check ? <span>{flag.check}</span> : null}
             {flag.excerpt ? <span>{flag.excerpt}</span> : null}
             {flag.proposed ? (
               <span className="whitespace-pre-wrap">{flag.proposed}</span>
@@ -385,6 +441,11 @@ export function PowerPointCheckThis({
             <span className="block text-xs">{item.hint}</span>
           </li>
         ))}
+        {lines.unchecked ? (
+          <li dir="auto" className="[overflow-wrap:anywhere]">
+            {lines.unchecked}
+          </li>
+        ) : null}
         {lines.open.map((line, i) => (
           <li key={`open-${i}`} dir="auto" className="[overflow-wrap:anywhere]">
             {line}

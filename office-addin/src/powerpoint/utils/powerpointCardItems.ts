@@ -63,6 +63,8 @@ export type CardTextItem = OnShape &
   (
     | { kind: "text"; old: string; new: string }
     | { kind: "paragraph"; old: string; new: string; level?: number }
+    /** A paragraph that goes, with its break; `old` is "" for a blank line. */
+    | { kind: "remove_paragraph"; old: string }
     | { kind: "level"; old: string; level: number }
     | { kind: "fill"; new: string }
     | {
@@ -600,7 +602,13 @@ export function powerpointCardItems({
             });
             break;
           case "set_paragraph":
-            if (!op.rewrite)
+            if (op.removal)
+              items.push({
+                kind: "remove_paragraph",
+                ...on,
+                old: op.removal.text.trim() ? quoted(op.removal.text) : "",
+              });
+            else if (!op.rewrite)
               items.push({
                 kind: "level",
                 ...on,

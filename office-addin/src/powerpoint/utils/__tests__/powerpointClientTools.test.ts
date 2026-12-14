@@ -27,6 +27,7 @@ import {
 } from "../powerpointFacet";
 import { powerpointReadSupport } from "../powerpointReadSupport";
 
+import type { PowerPointReadSupport } from "../powerpointReadSupport";
 import type { ClientToolExecutor } from "@erato/frontend/library";
 
 const mocks = vi.hoisted(() => ({
@@ -316,6 +317,52 @@ describe("PowerPoint facet", () => {
         availableFacetArgs: args,
       }),
     ).toBeUndefined();
+  });
+
+  it("says what this pane can do where the package asks, so a template shows newer parts only to it", () => {
+    const facet = (allowed: string[]) =>
+      resolvePowerPointFacet({
+        support: FULL,
+        presentationName: "Q3",
+        selectionSummary: "",
+        availableFacetIds: available,
+        availableFacetArgs: new Map([
+          [POWERPOINT_PRESENTATION_FACET_ID, new Set(allowed)],
+        ]),
+      });
+    expect(facet(["presentation_name", "pane_features"])?.args).toEqual({
+      presentation_name: "Q3",
+      pane_features:
+        FULL.writes && FULL.roundTrip ? "language write_support" : "language",
+    });
+    // A package that does not list it gets none: an unlisted argument fails the whole request.
+    expect(facet(["presentation_name"])?.args).not.toHaveProperty(
+      "pane_features",
+    );
+  });
+
+  it("adds write_support to pane_features only where this pane writes notes, chart data and the hidden state", () => {
+    const features = (support: PowerPointReadSupport) =>
+      resolvePowerPointFacet({
+        support,
+        presentationName: "Q3",
+        selectionSummary: "",
+        availableFacetIds: available,
+        availableFacetArgs: new Map([
+          [POWERPOINT_PRESENTATION_FACET_ID, new Set(["pane_features"])],
+        ]),
+      })?.args?.pane_features;
+    // Windows and Mac: the slide round trip is there.
+    expect(features({ ...FULL, writes: true, roundTrip: true })).toBe(
+      "language write_support",
+    );
+    // No round trip (the web, LTSC 2024, iPad), or no writes at all: no token.
+    expect(features({ ...FULL, writes: true, roundTrip: false })).toBe(
+      "language",
+    );
+    expect(features({ ...FULL, writes: false, roundTrip: true })).toBe(
+      "language",
+    );
   });
 
   it("summarises the selection by position, id and shape name", async () => {

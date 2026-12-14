@@ -37,7 +37,11 @@ import {
   readShapeIdsBefore,
   verifyShapeAdds,
 } from "./powerpointShapeAdds";
-import { isShapeDraftOp, NO_TEXT_TYPES } from "./powerpointShapeChanges";
+import {
+  isShapeDraftOp,
+  NO_TEXT_TYPES,
+  shapeKey,
+} from "./powerpointShapeChanges";
 import {
   failed,
   normalizePowerPointText,
@@ -64,7 +68,7 @@ import { flagOut, flagWarning } from "./powerpointWriteGuard";
 import type { PowerPointAcceptedChange } from "./powerpointAcceptedChanges";
 import type { DraftOp, LayoutRef } from "./powerpointChangeValidation";
 import type { DeckFooters, FooterPlan } from "./powerpointDeckFooters";
-import type { PowerPointDependent } from "./powerpointDependents";
+import type { PowerPointDependent, WrittenText } from "./powerpointDependents";
 import type { EvenGroup, TitleReport } from "./powerpointEvenOut";
 import type { Size } from "./powerpointLayoutFrame";
 import type {
@@ -154,6 +158,8 @@ export interface PowerPointApplyResult {
   newShapes?: PowerPointNewShape[];
   /** Agenda lines and slide references a move, delete or new slide left pointing elsewhere. */
   dependents?: PowerPointDependent[];
+  /** The check for `dependents` failed: the list is missing, not empty. */
+  dependentsUnchecked?: true;
   /** Slides replaced by an updated copy: old id → the copy's id. */
   replacedSlideIds?: Record<string, string>;
   /**
@@ -219,6 +225,45 @@ function movers(ops: readonly DraftOp[], id: (key: string) => string) {
       return newSlideKeys(placement).map(id);
     }),
   );
+}
+
+/**
+ * The text as checked of the shapes the change writes, and of the ones it adds (""), by key. A
+ * shape whose operations the check found not made is not written text; a removal not made still
+ * says where its paragraph may have gone.
+ */
+function writtenTexts(
+  ops: readonly DraftOp[],
+  notMade: ReadonlySet<number>,
+  added: readonly PowerPointNewShape[],
+  order: readonly string[],
+): ReadonlyMap<string, WrittenText> {
+  const texts = new Map<
+    string,
+    { raw: string; order?: number[]; removed?: number[] }
+  >();
+  const shapeOps = ops.flatMap((op) =>
+    isShapeDraftOp(op) && op.shape.raw !== null ? [op] : [],
+  );
+  const made = new Set(
+    shapeOps.flatMap((op) =>
+      notMade.has(op.index) ? [] : [shapeKey(op.slideId, op.shape.id)],
+    ),
+  );
+  for (const op of shapeOps) {
+    const key = shapeKey(op.slideId, op.shape.id);
+    if (!made.has(key)) continue;
+    const text = texts.get(key) ?? { raw: op.shape.raw ?? "" };
+    texts.set(key, text);
+    if (op.op === "reorder_paragraphs") text.order = op.order;
+    if (op.op === "set_paragraph" && op.removal)
+      text.removed = [...(text.removed ?? []), op.removal.paragraph];
+  }
+  for (const shape of added) {
+    const slideId = order[shape.slide - 1];
+    if (slideId) texts.set(shapeKey(slideId, shape.id), { raw: "" });
+  }
+  return texts;
 }
 
 /**
@@ -1447,6 +1492,9 @@ async function verify(
   changed.push(...edited.changed);
   leftOut.push(...edited.leftOut);
   for (const index of edited.missed) uncertain.add(index);
+  // Written, but the check could not read them back (a removal whose neighbours' looks PowerPoint
+  // did not hand over): not confirmed, rather than made or not made.
+  const unconfirmedOps = new Set(edited.unconfirmed);
   const missedCells = new Set(edited.missedCells);
   warnings.push(...edited.warnings);
   if (edited.changed.length > 0) finalLanded = true;
@@ -1675,6 +1723,7 @@ async function verify(
   }
 
   let dependents: PowerPointDependent[] = [];
+  let dependentsUnchecked = false;
   try {
     const copies = new Set(Object.values(replacedSlideIds));
     dependents = await findDependents(context, {
@@ -1694,9 +1743,20 @@ async function verify(
             : [];
         }),
       ),
+      written: writtenTexts(
+        ops,
+        new Set([...edited.missed, ...edited.unconfirmed]),
+        added.newShapes,
+        order,
+      ),
     });
-  } catch {
-    // The change stands without the list of places it may have left out of date.
+  } catch (error) {
+    // The change stands; its result says the list of what it left out of date is missing.
+    console.warn("[PowerPoint] checking agendas and slide references", error);
+    dependentsUnchecked = true;
+    warnings.push(
+      "Agenda lines and slide references were not checked against the new slide order.",
+    );
   }
 
   // A failed write sync that ran some of its commands made an undo step too.
@@ -1721,12 +1781,13 @@ async function verify(
   const undoSteps = committed + (landed ? 1 : 0);
   const verified = leftOut.length === 0 && !writeError;
   // The card named the slides as they were; the result names them where they are now.
-  const flags = (draft.flags ?? []).map((flag) =>
+  const flags = [...(draft.flags ?? []), ...edited.flags].map((flag) =>
     flag.slideId && byId.has(flag.slideId)
       ? { ...flag, position: position(flag.slideId) }
       : flag,
   );
-  const flagged = flagWarning(flags);
+  // The check's own flags (a bullet a removal changed) carry their own warning line.
+  const flagged = flagWarning(flags.slice(0, draft.flags?.length ?? 0));
   if (flagged) warnings.unshift(flagged);
   // The card's items as the checks found them, counted as the card counts them: where the checks
   // could not tell (unsure), none is confirmed; else an item they found not as intended is not made.
@@ -1743,9 +1804,18 @@ async function verify(
       ? [index]
       : [];
   });
-  const unconfirmedItems = unsure ? items.map((_, index) => index) : [];
-  const notMadeItems = unsure ? [] : missedItems;
+  const unconfirmedItems = items.flatMap((item, index) =>
+    unsure || (item.ops ?? []).some((op) => unconfirmedOps.has(op))
+      ? [index]
+      : [],
+  );
+  const notMadeItems = unsure
+    ? []
+    : missedItems.filter((index) => !unconfirmedItems.includes(index));
   const notConfirmed = new Set([...unconfirmedItems, ...notMadeItems]);
+  // A check that left something out names the items it concerns; where it names none (a check
+  // not tied to an item), the counts are left out, so no outcome reads "0 left out".
+  const counted = verified || unsure || notConfirmed.size > 0;
   // Where each slide the change was checked on is now, for those that moved, went or were
   // replaced by a copy or a new slide.
   const replacements = new Map(
@@ -1782,8 +1852,9 @@ async function verify(
       ? { newShapes: listed(added.newShapes) }
       : {}),
     ...(dependents.length > 0 ? { dependents } : {}),
+    ...(dependentsUnchecked ? { dependentsUnchecked: true as const } : {}),
     ...(Object.keys(replacedSlideIds).length > 0 ? { replacedSlideIds } : {}),
-    ...(items.length > 0
+    ...(items.length > 0 && counted
       ? {
           changes_made: cardChangeCount(
             items.filter((_, index) => !notConfirmed.has(index)),
