@@ -1,4 +1,3 @@
- 
 import { paintedOver, themeColor } from "@/lib/shell/colors";
 
 import type { Divider } from "@/lib/shell/contract/chatListPanel.v1.generated";
