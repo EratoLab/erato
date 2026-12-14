@@ -1,0 +1,764 @@
+{
+  "f0-plain": {
+    "about": "A plain 3x3 table (control).",
+    "table": "<w:tbl><w:tblPr><w:tblStyle w:val=\"TableGrid\"/><w:tblW w:w=\"0\" w:type=\"auto\"/><w:tblLook w:val=\"04A0\" w:firstRow=\"1\" w:lastRow=\"0\" w:firstColumn=\"1\" w:lastColumn=\"0\" w:noHBand=\"0\" w:noVBand=\"1\"/></w:tblPr><w:tblGrid><w:gridCol w:w=\"2000\"/><w:gridCol w:w=\"2000\"/><w:gridCol w:w=\"2000\"/></w:tblGrid><w:tr><w:tc><w:tcPr><w:tcW w:w=\"2000\" w:type=\"dxa\"/></w:tcPr><w:p><w:r><w:t xml:space=\"preserve\">Region</w:t></w:r></w:p></w:tc><w:tc><w:tcPr><w:tcW w:w=\"2000\" w:type=\"dxa\"/></w:tcPr><w:p><w:r><w:t xml:space=\"preserve\">Q1</w:t></w:r></w:p></w:tc><w:tc><w:tcPr><w:tcW w:w=\"2000\" w:type=\"dxa\"/></w:tcPr><w:p><w:r><w:t xml:space=\"preserve\">Q2</w:t></w:r></w:p></w:tc></w:tr><w:tr><w:tc><w:tcPr><w:tcW w:w=\"2000\" w:type=\"dxa\"/></w:tcPr><w:p><w:r><w:t xml:space=\"preserve\">North</w:t></w:r></w:p></w:tc><w:tc><w:tcPr><w:tcW w:w=\"2000\" w:type=\"dxa\"/></w:tcPr><w:p><w:r><w:t xml:space=\"preserve\">10</w:t></w:r></w:p></w:tc><w:tc><w:tcPr><w:tcW w:w=\"2000\" w:type=\"dxa\"/></w:tcPr><w:p><w:r><w:t xml:space=\"preserve\">12</w:t></w:r></w:p></w:tc></w:tr><w:tr><w:tc><w:tcPr><w:tcW w:w=\"2000\" w:type=\"dxa\"/></w:tcPr><w:p><w:r><w:t xml:space=\"preserve\">South</w:t></w:r></w:p></w:tc><w:tc><w:tcPr><w:tcW w:w=\"2000\" w:type=\"dxa\"/></w:tcPr><w:p><w:r><w:t xml:space=\"preserve\">7</w:t></w:r></w:p></w:tc><w:tc><w:tcPr><w:tcW w:w=\"2000\" w:type=\"dxa\"/></w:tcPr><w:p><w:r><w:t xml:space=\"preserve\">9</w:t></w:r></w:p></w:tc></w:tr></w:tbl>",
+    "truth": {
+      "rows": 3,
+      "gridCols": 3,
+      "origins": [
+        {
+          "row": 0,
+          "physical": 0,
+          "gridCol": 0,
+          "colSpan": 1,
+          "rowSpan": 1,
+          "text": "Region"
+        },
+        {
+          "row": 0,
+          "physical": 1,
+          "gridCol": 1,
+          "colSpan": 1,
+          "rowSpan": 1,
+          "text": "Q1"
+        },
+        {
+          "row": 0,
+          "physical": 2,
+          "gridCol": 2,
+          "colSpan": 1,
+          "rowSpan": 1,
+          "text": "Q2"
+        },
+        {
+          "row": 1,
+          "physical": 0,
+          "gridCol": 0,
+          "colSpan": 1,
+          "rowSpan": 1,
+          "text": "North"
+        },
+        {
+          "row": 1,
+          "physical": 1,
+          "gridCol": 1,
+          "colSpan": 1,
+          "rowSpan": 1,
+          "text": "10"
+        },
+        {
+          "row": 1,
+          "physical": 2,
+          "gridCol": 2,
+          "colSpan": 1,
+          "rowSpan": 1,
+          "text": "12"
+        },
+        {
+          "row": 2,
+          "physical": 0,
+          "gridCol": 0,
+          "colSpan": 1,
+          "rowSpan": 1,
+          "text": "South"
+        },
+        {
+          "row": 2,
+          "physical": 1,
+          "gridCol": 1,
+          "colSpan": 1,
+          "rowSpan": 1,
+          "text": "7"
+        },
+        {
+          "row": 2,
+          "physical": 2,
+          "gridCol": 2,
+          "colSpan": 1,
+          "rowSpan": 1,
+          "text": "9"
+        }
+      ]
+    }
+  },
+  "f1-hmerge": {
+    "about": "A horizontal merge in a body row, with a cell after it.",
+    "table": "<w:tbl><w:tblPr><w:tblStyle w:val=\"TableGrid\"/><w:tblW w:w=\"0\" w:type=\"auto\"/><w:tblLook w:val=\"04A0\" w:firstRow=\"1\" w:lastRow=\"0\" w:firstColumn=\"1\" w:lastColumn=\"0\" w:noHBand=\"0\" w:noVBand=\"1\"/></w:tblPr><w:tblGrid><w:gridCol w:w=\"2000\"/><w:gridCol w:w=\"2000\"/><w:gridCol w:w=\"2000\"/></w:tblGrid><w:tr><w:tc><w:tcPr><w:tcW w:w=\"2000\" w:type=\"dxa\"/></w:tcPr><w:p><w:r><w:t xml:space=\"preserve\">Region</w:t></w:r></w:p></w:tc><w:tc><w:tcPr><w:tcW w:w=\"2000\" w:type=\"dxa\"/></w:tcPr><w:p><w:r><w:t xml:space=\"preserve\">Q1</w:t></w:r></w:p></w:tc><w:tc><w:tcPr><w:tcW w:w=\"2000\" w:type=\"dxa\"/></w:tcPr><w:p><w:r><w:t xml:space=\"preserve\">Q2</w:t></w:r></w:p></w:tc></w:tr><w:tr><w:tc><w:tcPr><w:tcW w:w=\"2000\" w:type=\"dxa\"/></w:tcPr><w:p><w:r><w:t xml:space=\"preserve\">North</w:t></w:r></w:p></w:tc><w:tc><w:tcPr><w:tcW w:w=\"2000\" w:type=\"dxa\"/></w:tcPr><w:p><w:r><w:t xml:space=\"preserve\">10</w:t></w:r></w:p></w:tc><w:tc><w:tcPr><w:tcW w:w=\"2000\" w:type=\"dxa\"/></w:tcPr><w:p><w:r><w:t xml:space=\"preserve\">12</w:t></w:r></w:p></w:tc></w:tr><w:tr><w:tc><w:tcPr><w:tcW w:w=\"4000\" w:type=\"dxa\"/><w:gridSpan w:val=\"2\"/></w:tcPr><w:p><w:r><w:t xml:space=\"preserve\">Subtotal</w:t></w:r></w:p></w:tc><w:tc><w:tcPr><w:tcW w:w=\"2000\" w:type=\"dxa\"/></w:tcPr><w:p><w:r><w:t xml:space=\"preserve\">22</w:t></w:r></w:p></w:tc></w:tr><w:tr><w:tc><w:tcPr><w:tcW w:w=\"2000\" w:type=\"dxa\"/></w:tcPr><w:p><w:r><w:t xml:space=\"preserve\">South</w:t></w:r></w:p></w:tc><w:tc><w:tcPr><w:tcW w:w=\"2000\" w:type=\"dxa\"/></w:tcPr><w:p><w:r><w:t xml:space=\"preserve\">7</w:t></w:r></w:p></w:tc><w:tc><w:tcPr><w:tcW w:w=\"2000\" w:type=\"dxa\"/></w:tcPr><w:p><w:r><w:t xml:space=\"preserve\">9</w:t></w:r></w:p></w:tc></w:tr></w:tbl>",
+    "truth": {
+      "rows": 4,
+      "gridCols": 3,
+      "origins": [
+        {
+          "row": 0,
+          "physical": 0,
+          "gridCol": 0,
+          "colSpan": 1,
+          "rowSpan": 1,
+          "text": "Region"
+        },
+        {
+          "row": 0,
+          "physical": 1,
+          "gridCol": 1,
+          "colSpan": 1,
+          "rowSpan": 1,
+          "text": "Q1"
+        },
+        {
+          "row": 0,
+          "physical": 2,
+          "gridCol": 2,
+          "colSpan": 1,
+          "rowSpan": 1,
+          "text": "Q2"
+        },
+        {
+          "row": 1,
+          "physical": 0,
+          "gridCol": 0,
+          "colSpan": 1,
+          "rowSpan": 1,
+          "text": "North"
+        },
+        {
+          "row": 1,
+          "physical": 1,
+          "gridCol": 1,
+          "colSpan": 1,
+          "rowSpan": 1,
+          "text": "10"
+        },
+        {
+          "row": 1,
+          "physical": 2,
+          "gridCol": 2,
+          "colSpan": 1,
+          "rowSpan": 1,
+          "text": "12"
+        },
+        {
+          "row": 2,
+          "physical": 0,
+          "gridCol": 0,
+          "colSpan": 2,
+          "rowSpan": 1,
+          "text": "Subtotal"
+        },
+        {
+          "row": 2,
+          "physical": 1,
+          "gridCol": 2,
+          "colSpan": 1,
+          "rowSpan": 1,
+          "text": "22"
+        },
+        {
+          "row": 3,
+          "physical": 0,
+          "gridCol": 0,
+          "colSpan": 1,
+          "rowSpan": 1,
+          "text": "South"
+        },
+        {
+          "row": 3,
+          "physical": 1,
+          "gridCol": 1,
+          "colSpan": 1,
+          "rowSpan": 1,
+          "text": "7"
+        },
+        {
+          "row": 3,
+          "physical": 2,
+          "gridCol": 2,
+          "colSpan": 1,
+          "rowSpan": 1,
+          "text": "9"
+        }
+      ]
+    }
+  },
+  "f2-vmerge": {
+    "about": "A vertical merge: restart in row 1, continue in row 2.",
+    "table": "<w:tbl><w:tblPr><w:tblStyle w:val=\"TableGrid\"/><w:tblW w:w=\"0\" w:type=\"auto\"/><w:tblLook w:val=\"04A0\" w:firstRow=\"1\" w:lastRow=\"0\" w:firstColumn=\"1\" w:lastColumn=\"0\" w:noHBand=\"0\" w:noVBand=\"1\"/></w:tblPr><w:tblGrid><w:gridCol w:w=\"2000\"/><w:gridCol w:w=\"2000\"/><w:gridCol w:w=\"2000\"/></w:tblGrid><w:tr><w:tc><w:tcPr><w:tcW w:w=\"2000\" w:type=\"dxa\"/></w:tcPr><w:p><w:r><w:t xml:space=\"preserve\">Region</w:t></w:r></w:p></w:tc><w:tc><w:tcPr><w:tcW w:w=\"2000\" w:type=\"dxa\"/></w:tcPr><w:p><w:r><w:t xml:space=\"preserve\">Product</w:t></w:r></w:p></w:tc><w:tc><w:tcPr><w:tcW w:w=\"2000\" w:type=\"dxa\"/></w:tcPr><w:p><w:r><w:t xml:space=\"preserve\">Units</w:t></w:r></w:p></w:tc></w:tr><w:tr><w:tc><w:tcPr><w:tcW w:w=\"2000\" w:type=\"dxa\"/><w:vMerge w:val=\"restart\"/></w:tcPr><w:p><w:r><w:t xml:space=\"preserve\">North</w:t></w:r></w:p></w:tc><w:tc><w:tcPr><w:tcW w:w=\"2000\" w:type=\"dxa\"/></w:tcPr><w:p><w:r><w:t xml:space=\"preserve\">Pens</w:t></w:r></w:p></w:tc><w:tc><w:tcPr><w:tcW w:w=\"2000\" w:type=\"dxa\"/></w:tcPr><w:p><w:r><w:t xml:space=\"preserve\">40</w:t></w:r></w:p></w:tc></w:tr><w:tr><w:tc><w:tcPr><w:tcW w:w=\"2000\" w:type=\"dxa\"/><w:vMerge/></w:tcPr><w:p/></w:tc><w:tc><w:tcPr><w:tcW w:w=\"2000\" w:type=\"dxa\"/></w:tcPr><w:p><w:r><w:t xml:space=\"preserve\">Ink</w:t></w:r></w:p></w:tc><w:tc><w:tcPr><w:tcW w:w=\"2000\" w:type=\"dxa\"/></w:tcPr><w:p><w:r><w:t xml:space=\"preserve\">15</w:t></w:r></w:p></w:tc></w:tr><w:tr><w:tc><w:tcPr><w:tcW w:w=\"2000\" w:type=\"dxa\"/></w:tcPr><w:p><w:r><w:t xml:space=\"preserve\">South</w:t></w:r></w:p></w:tc><w:tc><w:tcPr><w:tcW w:w=\"2000\" w:type=\"dxa\"/></w:tcPr><w:p><w:r><w:t xml:space=\"preserve\">Pens</w:t></w:r></w:p></w:tc><w:tc><w:tcPr><w:tcW w:w=\"2000\" w:type=\"dxa\"/></w:tcPr><w:p><w:r><w:t xml:space=\"preserve\">30</w:t></w:r></w:p></w:tc></w:tr></w:tbl>",
+    "truth": {
+      "rows": 4,
+      "gridCols": 3,
+      "origins": [
+        {
+          "row": 0,
+          "physical": 0,
+          "gridCol": 0,
+          "colSpan": 1,
+          "rowSpan": 1,
+          "text": "Region"
+        },
+        {
+          "row": 0,
+          "physical": 1,
+          "gridCol": 1,
+          "colSpan": 1,
+          "rowSpan": 1,
+          "text": "Product"
+        },
+        {
+          "row": 0,
+          "physical": 2,
+          "gridCol": 2,
+          "colSpan": 1,
+          "rowSpan": 1,
+          "text": "Units"
+        },
+        {
+          "row": 1,
+          "physical": 0,
+          "gridCol": 0,
+          "colSpan": 1,
+          "rowSpan": 2,
+          "text": "North"
+        },
+        {
+          "row": 1,
+          "physical": 1,
+          "gridCol": 1,
+          "colSpan": 1,
+          "rowSpan": 1,
+          "text": "Pens"
+        },
+        {
+          "row": 1,
+          "physical": 2,
+          "gridCol": 2,
+          "colSpan": 1,
+          "rowSpan": 1,
+          "text": "40"
+        },
+        {
+          "row": 2,
+          "physical": 1,
+          "gridCol": 1,
+          "colSpan": 1,
+          "rowSpan": 1,
+          "text": "Ink"
+        },
+        {
+          "row": 2,
+          "physical": 2,
+          "gridCol": 2,
+          "colSpan": 1,
+          "rowSpan": 1,
+          "text": "15"
+        },
+        {
+          "row": 3,
+          "physical": 0,
+          "gridCol": 0,
+          "colSpan": 1,
+          "rowSpan": 1,
+          "text": "South"
+        },
+        {
+          "row": 3,
+          "physical": 1,
+          "gridCol": 1,
+          "colSpan": 1,
+          "rowSpan": 1,
+          "text": "Pens"
+        },
+        {
+          "row": 3,
+          "physical": 2,
+          "gridCol": 2,
+          "colSpan": 1,
+          "rowSpan": 1,
+          "text": "30"
+        }
+      ]
+    }
+  },
+  "f3-mergedheader": {
+    "about": "A two-level merged header: Region spans two rows, each year two columns.",
+    "table": "<w:tbl><w:tblPr><w:tblStyle w:val=\"TableGrid\"/><w:tblW w:w=\"0\" w:type=\"auto\"/><w:tblLook w:val=\"04A0\" w:firstRow=\"1\" w:lastRow=\"0\" w:firstColumn=\"1\" w:lastColumn=\"0\" w:noHBand=\"0\" w:noVBand=\"1\"/></w:tblPr><w:tblGrid><w:gridCol w:w=\"2000\"/><w:gridCol w:w=\"2000\"/><w:gridCol w:w=\"2000\"/><w:gridCol w:w=\"2000\"/><w:gridCol w:w=\"2000\"/></w:tblGrid><w:tr><w:tc><w:tcPr><w:tcW w:w=\"2000\" w:type=\"dxa\"/><w:vMerge w:val=\"restart\"/></w:tcPr><w:p><w:r><w:t xml:space=\"preserve\">Region</w:t></w:r></w:p></w:tc><w:tc><w:tcPr><w:tcW w:w=\"4000\" w:type=\"dxa\"/><w:gridSpan w:val=\"2\"/></w:tcPr><w:p><w:r><w:t xml:space=\"preserve\">2026</w:t></w:r></w:p></w:tc><w:tc><w:tcPr><w:tcW w:w=\"4000\" w:type=\"dxa\"/><w:gridSpan w:val=\"2\"/></w:tcPr><w:p><w:r><w:t xml:space=\"preserve\">2025</w:t></w:r></w:p></w:tc></w:tr><w:tr><w:tc><w:tcPr><w:tcW w:w=\"2000\" w:type=\"dxa\"/><w:vMerge/></w:tcPr><w:p/></w:tc><w:tc><w:tcPr><w:tcW w:w=\"2000\" w:type=\"dxa\"/></w:tcPr><w:p><w:r><w:t xml:space=\"preserve\">H1</w:t></w:r></w:p></w:tc><w:tc><w:tcPr><w:tcW w:w=\"2000\" w:type=\"dxa\"/></w:tcPr><w:p><w:r><w:t xml:space=\"preserve\">H2</w:t></w:r></w:p></w:tc><w:tc><w:tcPr><w:tcW w:w=\"2000\" w:type=\"dxa\"/></w:tcPr><w:p><w:r><w:t xml:space=\"preserve\">H1</w:t></w:r></w:p></w:tc><w:tc><w:tcPr><w:tcW w:w=\"2000\" w:type=\"dxa\"/></w:tcPr><w:p><w:r><w:t xml:space=\"preserve\">H2</w:t></w:r></w:p></w:tc></w:tr><w:tr><w:tc><w:tcPr><w:tcW w:w=\"2000\" w:type=\"dxa\"/></w:tcPr><w:p><w:r><w:t xml:space=\"preserve\">North</w:t></w:r></w:p></w:tc><w:tc><w:tcPr><w:tcW w:w=\"2000\" w:type=\"dxa\"/></w:tcPr><w:p><w:r><w:t xml:space=\"preserve\">10</w:t></w:r></w:p></w:tc><w:tc><w:tcPr><w:tcW w:w=\"2000\" w:type=\"dxa\"/></w:tcPr><w:p><w:r><w:t xml:space=\"preserve\">11</w:t></w:r></w:p></w:tc><w:tc><w:tcPr><w:tcW w:w=\"2000\" w:type=\"dxa\"/></w:tcPr><w:p><w:r><w:t xml:space=\"preserve\">8</w:t></w:r></w:p></w:tc><w:tc><w:tcPr><w:tcW w:w=\"2000\" w:type=\"dxa\"/></w:tcPr><w:p><w:r><w:t xml:space=\"preserve\">9</w:t></w:r></w:p></w:tc></w:tr><w:tr><w:tc><w:tcPr><w:tcW w:w=\"2000\" w:type=\"dxa\"/></w:tcPr><w:p><w:r><w:t xml:space=\"preserve\">South</w:t></w:r></w:p></w:tc><w:tc><w:tcPr><w:tcW w:w=\"2000\" w:type=\"dxa\"/></w:tcPr><w:p><w:r><w:t xml:space=\"preserve\">20</w:t></w:r></w:p></w:tc><w:tc><w:tcPr><w:tcW w:w=\"2000\" w:type=\"dxa\"/></w:tcPr><w:p><w:r><w:t xml:space=\"preserve\">21</w:t></w:r></w:p></w:tc><w:tc><w:tcPr><w:tcW w:w=\"2000\" w:type=\"dxa\"/></w:tcPr><w:p><w:r><w:t xml:space=\"preserve\">18</w:t></w:r></w:p></w:tc><w:tc><w:tcPr><w:tcW w:w=\"2000\" w:type=\"dxa\"/></w:tcPr><w:p><w:r><w:t xml:space=\"preserve\">19</w:t></w:r></w:p></w:tc></w:tr></w:tbl>",
+    "truth": {
+      "rows": 4,
+      "gridCols": 5,
+      "origins": [
+        {
+          "row": 0,
+          "physical": 0,
+          "gridCol": 0,
+          "colSpan": 1,
+          "rowSpan": 2,
+          "text": "Region"
+        },
+        {
+          "row": 0,
+          "physical": 1,
+          "gridCol": 1,
+          "colSpan": 2,
+          "rowSpan": 1,
+          "text": "2026"
+        },
+        {
+          "row": 0,
+          "physical": 2,
+          "gridCol": 3,
+          "colSpan": 2,
+          "rowSpan": 1,
+          "text": "2025"
+        },
+        {
+          "row": 1,
+          "physical": 1,
+          "gridCol": 1,
+          "colSpan": 1,
+          "rowSpan": 1,
+          "text": "H1"
+        },
+        {
+          "row": 1,
+          "physical": 2,
+          "gridCol": 2,
+          "colSpan": 1,
+          "rowSpan": 1,
+          "text": "H2"
+        },
+        {
+          "row": 1,
+          "physical": 3,
+          "gridCol": 3,
+          "colSpan": 1,
+          "rowSpan": 1,
+          "text": "H1"
+        },
+        {
+          "row": 1,
+          "physical": 4,
+          "gridCol": 4,
+          "colSpan": 1,
+          "rowSpan": 1,
+          "text": "H2"
+        },
+        {
+          "row": 2,
+          "physical": 0,
+          "gridCol": 0,
+          "colSpan": 1,
+          "rowSpan": 1,
+          "text": "North"
+        },
+        {
+          "row": 2,
+          "physical": 1,
+          "gridCol": 1,
+          "colSpan": 1,
+          "rowSpan": 1,
+          "text": "10"
+        },
+        {
+          "row": 2,
+          "physical": 2,
+          "gridCol": 2,
+          "colSpan": 1,
+          "rowSpan": 1,
+          "text": "11"
+        },
+        {
+          "row": 2,
+          "physical": 3,
+          "gridCol": 3,
+          "colSpan": 1,
+          "rowSpan": 1,
+          "text": "8"
+        },
+        {
+          "row": 2,
+          "physical": 4,
+          "gridCol": 4,
+          "colSpan": 1,
+          "rowSpan": 1,
+          "text": "9"
+        },
+        {
+          "row": 3,
+          "physical": 0,
+          "gridCol": 0,
+          "colSpan": 1,
+          "rowSpan": 1,
+          "text": "South"
+        },
+        {
+          "row": 3,
+          "physical": 1,
+          "gridCol": 1,
+          "colSpan": 1,
+          "rowSpan": 1,
+          "text": "20"
+        },
+        {
+          "row": 3,
+          "physical": 2,
+          "gridCol": 2,
+          "colSpan": 1,
+          "rowSpan": 1,
+          "text": "21"
+        },
+        {
+          "row": 3,
+          "physical": 3,
+          "gridCol": 3,
+          "colSpan": 1,
+          "rowSpan": 1,
+          "text": "18"
+        },
+        {
+          "row": 3,
+          "physical": 4,
+          "gridCol": 4,
+          "colSpan": 1,
+          "rowSpan": 1,
+          "text": "19"
+        }
+      ]
+    }
+  },
+  "f4-nested": {
+    "about": "A nested table inside a cell.",
+    "table": "<w:tbl><w:tblPr><w:tblStyle w:val=\"TableGrid\"/><w:tblW w:w=\"0\" w:type=\"auto\"/><w:tblLook w:val=\"04A0\" w:firstRow=\"1\" w:lastRow=\"0\" w:firstColumn=\"1\" w:lastColumn=\"0\" w:noHBand=\"0\" w:noVBand=\"1\"/></w:tblPr><w:tblGrid><w:gridCol w:w=\"2000\"/><w:gridCol w:w=\"4000\"/></w:tblGrid><w:tr><w:tc><w:tcPr><w:tcW w:w=\"2000\" w:type=\"dxa\"/></w:tcPr><w:p><w:r><w:t xml:space=\"preserve\">Item</w:t></w:r></w:p></w:tc><w:tc><w:tcPr><w:tcW w:w=\"4000\" w:type=\"dxa\"/></w:tcPr><w:p><w:r><w:t xml:space=\"preserve\">Detail</w:t></w:r></w:p></w:tc></w:tr><w:tr><w:tc><w:tcPr><w:tcW w:w=\"2000\" w:type=\"dxa\"/></w:tcPr><w:p><w:r><w:t xml:space=\"preserve\">Plan</w:t></w:r></w:p></w:tc><w:tc><w:tcPr><w:tcW w:w=\"4000\" w:type=\"dxa\"/></w:tcPr><w:p><w:r><w:t xml:space=\"preserve\">Phases</w:t></w:r></w:p><w:tbl><w:tblPr><w:tblStyle w:val=\"TableGrid\"/><w:tblW w:w=\"0\" w:type=\"auto\"/><w:tblLook w:val=\"04A0\" w:firstRow=\"1\" w:lastRow=\"0\" w:firstColumn=\"1\" w:lastColumn=\"0\" w:noHBand=\"0\" w:noVBand=\"1\"/></w:tblPr><w:tblGrid><w:gridCol w:w=\"2000\"/><w:gridCol w:w=\"2000\"/></w:tblGrid><w:tr><w:tc><w:tcPr><w:tcW w:w=\"2000\" w:type=\"dxa\"/></w:tcPr><w:p><w:r><w:t xml:space=\"preserve\">Phase</w:t></w:r></w:p></w:tc><w:tc><w:tcPr><w:tcW w:w=\"2000\" w:type=\"dxa\"/></w:tcPr><w:p><w:r><w:t xml:space=\"preserve\">Weeks</w:t></w:r></w:p></w:tc></w:tr><w:tr><w:tc><w:tcPr><w:tcW w:w=\"2000\" w:type=\"dxa\"/></w:tcPr><w:p><w:r><w:t xml:space=\"preserve\">Build</w:t></w:r></w:p></w:tc><w:tc><w:tcPr><w:tcW w:w=\"2000\" w:type=\"dxa\"/></w:tcPr><w:p><w:r><w:t xml:space=\"preserve\">6</w:t></w:r></w:p></w:tc></w:tr><w:tr><w:tc><w:tcPr><w:tcW w:w=\"2000\" w:type=\"dxa\"/></w:tcPr><w:p><w:r><w:t xml:space=\"preserve\">Test</w:t></w:r></w:p></w:tc><w:tc><w:tcPr><w:tcW w:w=\"2000\" w:type=\"dxa\"/></w:tcPr><w:p><w:r><w:t xml:space=\"preserve\">2</w:t></w:r></w:p></w:tc></w:tr></w:tbl><w:p/></w:tc></w:tr><w:tr><w:tc><w:tcPr><w:tcW w:w=\"2000\" w:type=\"dxa\"/></w:tcPr><w:p><w:r><w:t xml:space=\"preserve\">Budget</w:t></w:r></w:p></w:tc><w:tc><w:tcPr><w:tcW w:w=\"4000\" w:type=\"dxa\"/></w:tcPr><w:p><w:r><w:t xml:space=\"preserve\">40</w:t></w:r></w:p></w:tc></w:tr></w:tbl>",
+    "truth": {
+      "rows": 3,
+      "gridCols": 2,
+      "origins": [
+        {
+          "row": 0,
+          "physical": 0,
+          "gridCol": 0,
+          "colSpan": 1,
+          "rowSpan": 1,
+          "text": "Item"
+        },
+        {
+          "row": 0,
+          "physical": 1,
+          "gridCol": 1,
+          "colSpan": 1,
+          "rowSpan": 1,
+          "text": "Detail"
+        },
+        {
+          "row": 1,
+          "physical": 0,
+          "gridCol": 0,
+          "colSpan": 1,
+          "rowSpan": 1,
+          "text": "Plan"
+        },
+        {
+          "row": 1,
+          "physical": 1,
+          "gridCol": 1,
+          "colSpan": 1,
+          "rowSpan": 1,
+          "text": "Phases\nPhase\tWeeks\nBuild\t6\nTest\t2\n"
+        },
+        {
+          "row": 2,
+          "physical": 0,
+          "gridCol": 0,
+          "colSpan": 1,
+          "rowSpan": 1,
+          "text": "Budget"
+        },
+        {
+          "row": 2,
+          "physical": 1,
+          "gridCol": 1,
+          "colSpan": 1,
+          "rowSpan": 1,
+          "text": "40"
+        }
+      ]
+    }
+  },
+  "f5-block": {
+    "about": "A 2x2 block: gridSpan and vMerge together.",
+    "table": "<w:tbl><w:tblPr><w:tblStyle w:val=\"TableGrid\"/><w:tblW w:w=\"0\" w:type=\"auto\"/><w:tblLook w:val=\"04A0\" w:firstRow=\"1\" w:lastRow=\"0\" w:firstColumn=\"1\" w:lastColumn=\"0\" w:noHBand=\"0\" w:noVBand=\"1\"/></w:tblPr><w:tblGrid><w:gridCol w:w=\"2000\"/><w:gridCol w:w=\"2000\"/><w:gridCol w:w=\"2000\"/></w:tblGrid><w:tr><w:tc><w:tcPr><w:tcW w:w=\"4000\" w:type=\"dxa\"/><w:gridSpan w:val=\"2\"/><w:vMerge w:val=\"restart\"/></w:tcPr><w:p><w:r><w:t xml:space=\"preserve\">Summary</w:t></w:r></w:p></w:tc><w:tc><w:tcPr><w:tcW w:w=\"2000\" w:type=\"dxa\"/></w:tcPr><w:p><w:r><w:t xml:space=\"preserve\">Note A</w:t></w:r></w:p></w:tc></w:tr><w:tr><w:tc><w:tcPr><w:tcW w:w=\"4000\" w:type=\"dxa\"/><w:gridSpan w:val=\"2\"/><w:vMerge/></w:tcPr><w:p/></w:tc><w:tc><w:tcPr><w:tcW w:w=\"2000\" w:type=\"dxa\"/></w:tcPr><w:p><w:r><w:t xml:space=\"preserve\">Note B</w:t></w:r></w:p></w:tc></w:tr><w:tr><w:tc><w:tcPr><w:tcW w:w=\"2000\" w:type=\"dxa\"/></w:tcPr><w:p><w:r><w:t xml:space=\"preserve\">x</w:t></w:r></w:p></w:tc><w:tc><w:tcPr><w:tcW w:w=\"2000\" w:type=\"dxa\"/></w:tcPr><w:p><w:r><w:t xml:space=\"preserve\">y</w:t></w:r></w:p></w:tc><w:tc><w:tcPr><w:tcW w:w=\"2000\" w:type=\"dxa\"/></w:tcPr><w:p><w:r><w:t xml:space=\"preserve\">z</w:t></w:r></w:p></w:tc></w:tr></w:tbl>",
+    "truth": {
+      "rows": 3,
+      "gridCols": 3,
+      "origins": [
+        {
+          "row": 0,
+          "physical": 0,
+          "gridCol": 0,
+          "colSpan": 2,
+          "rowSpan": 2,
+          "text": "Summary"
+        },
+        {
+          "row": 0,
+          "physical": 1,
+          "gridCol": 2,
+          "colSpan": 1,
+          "rowSpan": 1,
+          "text": "Note A"
+        },
+        {
+          "row": 1,
+          "physical": 1,
+          "gridCol": 2,
+          "colSpan": 1,
+          "rowSpan": 1,
+          "text": "Note B"
+        },
+        {
+          "row": 2,
+          "physical": 0,
+          "gridCol": 0,
+          "colSpan": 1,
+          "rowSpan": 1,
+          "text": "x"
+        },
+        {
+          "row": 2,
+          "physical": 1,
+          "gridCol": 1,
+          "colSpan": 1,
+          "rowSpan": 1,
+          "text": "y"
+        },
+        {
+          "row": 2,
+          "physical": 2,
+          "gridCol": 2,
+          "colSpan": 1,
+          "rowSpan": 1,
+          "text": "z"
+        }
+      ]
+    }
+  },
+  "f6-jagged": {
+    "about": "A jagged grid: visually 3 columns, but one row boundary is 20 twips off, so the grid has 4 and ordinary cells span 2 grid columns.",
+    "table": "<w:tbl><w:tblPr><w:tblStyle w:val=\"TableGrid\"/><w:tblW w:w=\"0\" w:type=\"auto\"/><w:tblLook w:val=\"04A0\" w:firstRow=\"1\" w:lastRow=\"0\" w:firstColumn=\"1\" w:lastColumn=\"0\" w:noHBand=\"0\" w:noVBand=\"1\"/></w:tblPr><w:tblGrid><w:gridCol w:w=\"2000\"/><w:gridCol w:w=\"20\"/><w:gridCol w:w=\"1980\"/><w:gridCol w:w=\"2000\"/></w:tblGrid><w:tr><w:tc><w:tcPr><w:tcW w:w=\"2000\" w:type=\"dxa\"/></w:tcPr><w:p><w:r><w:t xml:space=\"preserve\">A1</w:t></w:r></w:p></w:tc><w:tc><w:tcPr><w:tcW w:w=\"2000\" w:type=\"dxa\"/><w:gridSpan w:val=\"2\"/></w:tcPr><w:p><w:r><w:t xml:space=\"preserve\">B1</w:t></w:r></w:p></w:tc><w:tc><w:tcPr><w:tcW w:w=\"2000\" w:type=\"dxa\"/></w:tcPr><w:p><w:r><w:t xml:space=\"preserve\">C1</w:t></w:r></w:p></w:tc></w:tr><w:tr><w:tc><w:tcPr><w:tcW w:w=\"2020\" w:type=\"dxa\"/><w:gridSpan w:val=\"2\"/></w:tcPr><w:p><w:r><w:t xml:space=\"preserve\">A2</w:t></w:r></w:p></w:tc><w:tc><w:tcPr><w:tcW w:w=\"1980\" w:type=\"dxa\"/></w:tcPr><w:p><w:r><w:t xml:space=\"preserve\">B2</w:t></w:r></w:p></w:tc><w:tc><w:tcPr><w:tcW w:w=\"2000\" w:type=\"dxa\"/></w:tcPr><w:p><w:r><w:t xml:space=\"preserve\">C2</w:t></w:r></w:p></w:tc></w:tr><w:tr><w:tc><w:tcPr><w:tcW w:w=\"2000\" w:type=\"dxa\"/></w:tcPr><w:p><w:r><w:t xml:space=\"preserve\">A3</w:t></w:r></w:p></w:tc><w:tc><w:tcPr><w:tcW w:w=\"2000\" w:type=\"dxa\"/><w:gridSpan w:val=\"2\"/></w:tcPr><w:p><w:r><w:t xml:space=\"preserve\">B3</w:t></w:r></w:p></w:tc><w:tc><w:tcPr><w:tcW w:w=\"2000\" w:type=\"dxa\"/></w:tcPr><w:p><w:r><w:t xml:space=\"preserve\">C3</w:t></w:r></w:p></w:tc></w:tr></w:tbl>",
+    "truth": {
+      "rows": 3,
+      "gridCols": 4,
+      "origins": [
+        {
+          "row": 0,
+          "physical": 0,
+          "gridCol": 0,
+          "colSpan": 1,
+          "rowSpan": 1,
+          "text": "A1"
+        },
+        {
+          "row": 0,
+          "physical": 1,
+          "gridCol": 1,
+          "colSpan": 2,
+          "rowSpan": 1,
+          "text": "B1"
+        },
+        {
+          "row": 0,
+          "physical": 2,
+          "gridCol": 3,
+          "colSpan": 1,
+          "rowSpan": 1,
+          "text": "C1"
+        },
+        {
+          "row": 1,
+          "physical": 0,
+          "gridCol": 0,
+          "colSpan": 2,
+          "rowSpan": 1,
+          "text": "A2"
+        },
+        {
+          "row": 1,
+          "physical": 1,
+          "gridCol": 2,
+          "colSpan": 1,
+          "rowSpan": 1,
+          "text": "B2"
+        },
+        {
+          "row": 1,
+          "physical": 2,
+          "gridCol": 3,
+          "colSpan": 1,
+          "rowSpan": 1,
+          "text": "C2"
+        },
+        {
+          "row": 2,
+          "physical": 0,
+          "gridCol": 0,
+          "colSpan": 1,
+          "rowSpan": 1,
+          "text": "A3"
+        },
+        {
+          "row": 2,
+          "physical": 1,
+          "gridCol": 1,
+          "colSpan": 2,
+          "rowSpan": 1,
+          "text": "B3"
+        },
+        {
+          "row": 2,
+          "physical": 2,
+          "gridCol": 3,
+          "colSpan": 1,
+          "rowSpan": 1,
+          "text": "C3"
+        }
+      ]
+    }
+  },
+  "f7-gridbefore": {
+    "about": "gridBefore rows: a row that starts in grid column 1, and a vertical merge continued from such a row.",
+    "table": "<w:tbl><w:tblPr><w:tblStyle w:val=\"TableGrid\"/><w:tblW w:w=\"0\" w:type=\"auto\"/><w:tblLook w:val=\"04A0\" w:firstRow=\"1\" w:lastRow=\"0\" w:firstColumn=\"1\" w:lastColumn=\"0\" w:noHBand=\"0\" w:noVBand=\"1\"/></w:tblPr><w:tblGrid><w:gridCol w:w=\"2000\"/><w:gridCol w:w=\"2000\"/><w:gridCol w:w=\"2000\"/></w:tblGrid><w:tr><w:tc><w:tcPr><w:tcW w:w=\"2000\" w:type=\"dxa\"/></w:tcPr><w:p><w:r><w:t xml:space=\"preserve\">Region</w:t></w:r></w:p></w:tc><w:tc><w:tcPr><w:tcW w:w=\"2000\" w:type=\"dxa\"/></w:tcPr><w:p><w:r><w:t xml:space=\"preserve\">Q1</w:t></w:r></w:p></w:tc><w:tc><w:tcPr><w:tcW w:w=\"2000\" w:type=\"dxa\"/></w:tcPr><w:p><w:r><w:t xml:space=\"preserve\">Q2</w:t></w:r></w:p></w:tc></w:tr><w:tr><w:trPr><w:gridBefore w:val=\"1\"/></w:trPr><w:tc><w:tcPr><w:tcW w:w=\"2000\" w:type=\"dxa\"/></w:tcPr><w:p><w:r><w:t xml:space=\"preserve\">10</w:t></w:r></w:p></w:tc><w:tc><w:tcPr><w:tcW w:w=\"2000\" w:type=\"dxa\"/></w:tcPr><w:p><w:r><w:t xml:space=\"preserve\">12</w:t></w:r></w:p></w:tc></w:tr><w:tr><w:tc><w:tcPr><w:tcW w:w=\"2000\" w:type=\"dxa\"/></w:tcPr><w:p><w:r><w:t xml:space=\"preserve\">South</w:t></w:r></w:p></w:tc><w:tc><w:tcPr><w:tcW w:w=\"2000\" w:type=\"dxa\"/><w:vMerge w:val=\"restart\"/></w:tcPr><w:p><w:r><w:t xml:space=\"preserve\">5</w:t></w:r></w:p></w:tc><w:tc><w:tcPr><w:tcW w:w=\"2000\" w:type=\"dxa\"/></w:tcPr><w:p><w:r><w:t xml:space=\"preserve\">6</w:t></w:r></w:p></w:tc></w:tr><w:tr><w:trPr><w:gridBefore w:val=\"1\"/></w:trPr><w:tc><w:tcPr><w:tcW w:w=\"2000\" w:type=\"dxa\"/><w:vMerge/></w:tcPr><w:p/></w:tc><w:tc><w:tcPr><w:tcW w:w=\"2000\" w:type=\"dxa\"/></w:tcPr><w:p><w:r><w:t xml:space=\"preserve\">7</w:t></w:r></w:p></w:tc></w:tr></w:tbl>",
+    "truth": {
+      "rows": 4,
+      "gridCols": 3,
+      "origins": [
+        {
+          "row": 0,
+          "physical": 0,
+          "gridCol": 0,
+          "colSpan": 1,
+          "rowSpan": 1,
+          "text": "Region"
+        },
+        {
+          "row": 0,
+          "physical": 1,
+          "gridCol": 1,
+          "colSpan": 1,
+          "rowSpan": 1,
+          "text": "Q1"
+        },
+        {
+          "row": 0,
+          "physical": 2,
+          "gridCol": 2,
+          "colSpan": 1,
+          "rowSpan": 1,
+          "text": "Q2"
+        },
+        {
+          "row": 1,
+          "physical": 0,
+          "gridCol": 1,
+          "colSpan": 1,
+          "rowSpan": 1,
+          "text": "10"
+        },
+        {
+          "row": 1,
+          "physical": 1,
+          "gridCol": 2,
+          "colSpan": 1,
+          "rowSpan": 1,
+          "text": "12"
+        },
+        {
+          "row": 2,
+          "physical": 0,
+          "gridCol": 0,
+          "colSpan": 1,
+          "rowSpan": 1,
+          "text": "South"
+        },
+        {
+          "row": 2,
+          "physical": 1,
+          "gridCol": 1,
+          "colSpan": 1,
+          "rowSpan": 2,
+          "text": "5"
+        },
+        {
+          "row": 2,
+          "physical": 2,
+          "gridCol": 2,
+          "colSpan": 1,
+          "rowSpan": 1,
+          "text": "6"
+        },
+        {
+          "row": 3,
+          "physical": 1,
+          "gridCol": 2,
+          "colSpan": 1,
+          "rowSpan": 1,
+          "text": "7"
+        }
+      ]
+    }
+  },
+  "f8-sdtrow": {
+    "about": "A row wrapped in a content control (a repeating section).",
+    "table": "<w:tbl><w:tblPr><w:tblStyle w:val=\"TableGrid\"/><w:tblW w:w=\"0\" w:type=\"auto\"/><w:tblLook w:val=\"04A0\" w:firstRow=\"1\" w:lastRow=\"0\" w:firstColumn=\"1\" w:lastColumn=\"0\" w:noHBand=\"0\" w:noVBand=\"1\"/></w:tblPr><w:tblGrid><w:gridCol w:w=\"3000\"/><w:gridCol w:w=\"3000\"/></w:tblGrid><w:tr><w:tc><w:tcPr><w:tcW w:w=\"3000\" w:type=\"dxa\"/></w:tcPr><w:p><w:r><w:t xml:space=\"preserve\">Name</w:t></w:r></w:p></w:tc><w:tc><w:tcPr><w:tcW w:w=\"3000\" w:type=\"dxa\"/></w:tcPr><w:p><w:r><w:t xml:space=\"preserve\">Role</w:t></w:r></w:p></w:tc></w:tr><w:sdt><w:sdtPr><w:alias w:val=\"Member\"/></w:sdtPr><w:sdtContent><w:tr><w:tc><w:tcPr><w:tcW w:w=\"3000\" w:type=\"dxa\"/></w:tcPr><w:p><w:r><w:t xml:space=\"preserve\">Ada</w:t></w:r></w:p></w:tc><w:tc><w:tcPr><w:tcW w:w=\"3000\" w:type=\"dxa\"/></w:tcPr><w:p><w:r><w:t xml:space=\"preserve\">Lead</w:t></w:r></w:p></w:tc></w:tr></w:sdtContent></w:sdt><w:tr><w:tc><w:tcPr><w:tcW w:w=\"3000\" w:type=\"dxa\"/></w:tcPr><w:p><w:r><w:t xml:space=\"preserve\">Ben</w:t></w:r></w:p></w:tc><w:tc><w:tcPr><w:tcW w:w=\"3000\" w:type=\"dxa\"/></w:tcPr><w:p><w:r><w:t xml:space=\"preserve\">Dev</w:t></w:r></w:p></w:tc></w:tr></w:tbl>",
+    "truth": {
+      "rows": 3,
+      "gridCols": 2,
+      "origins": [
+        {
+          "row": 0,
+          "physical": 0,
+          "gridCol": 0,
+          "colSpan": 1,
+          "rowSpan": 1,
+          "text": "Name"
+        },
+        {
+          "row": 0,
+          "physical": 1,
+          "gridCol": 1,
+          "colSpan": 1,
+          "rowSpan": 1,
+          "text": "Role"
+        },
+        {
+          "row": 1,
+          "physical": 0,
+          "gridCol": 0,
+          "colSpan": 1,
+          "rowSpan": 1,
+          "text": "Ada"
+        },
+        {
+          "row": 1,
+          "physical": 1,
+          "gridCol": 1,
+          "colSpan": 1,
+          "rowSpan": 1,
+          "text": "Lead"
+        },
+        {
+          "row": 2,
+          "physical": 0,
+          "gridCol": 0,
+          "colSpan": 1,
+          "rowSpan": 1,
+          "text": "Ben"
+        },
+        {
+          "row": 2,
+          "physical": 1,
+          "gridCol": 1,
+          "colSpan": 1,
+          "rowSpan": 1,
+          "text": "Dev"
+        }
+      ]
+    }
+  }
+}

@@ -1,8 +1,10 @@
+import { StaticFeatureConfigProvider } from "@/providers/FeatureConfigProvider";
+
 import { MessageContent } from "../../components/ui/Message/MessageContent";
 import { FileTypeUtil } from "../../utils/fileTypes";
 
 import type { ContentPart } from "@/lib/generated/v1betaApi/v1betaApiSchemas";
-import type { Meta, StoryObj } from "@storybook/react";
+import type { Decorator, Meta, StoryObj } from "@storybook/react";
 
 // Helper to convert string to ContentPart[]
 const textContent = (text: string): ContentPart[] => [
@@ -288,6 +290,69 @@ Second sentence with text-named footnote.[^footnote]
 
 Another sentence without footnotes.
 `),
+  },
+};
+
+const withCitationChips: Decorator = (Story) => (
+  <StaticFeatureConfigProvider
+    config={{ citations: { style: "inline_chips" } }}
+  >
+    <Story />
+  </StaticFeatureConfigProvider>
+);
+
+export const InlineCitationChips: Story = {
+  decorators: [withCitationChips],
+  args: {
+    content: textContent(
+      [
+        "Yes. Trips longer than four hours each way may be booked in first class.[^1]",
+        "",
+        "Many companies draw the line at a similar trip length, and some tie it to whether you work during the trip instead.[^2][^3][^4]",
+        "",
+        "- Seat reservations count as part of the fare.[^5][^6]",
+        "- Submit the report within 30 days of your return.[^7]",
+        "",
+        "[^1]: [Travel policy](erato-file://file_policy#page=4)",
+        "[^2]: [When first class on the train pays off](https://travel-weekly.example/first-class)",
+        "[^3]: [Rail class rules in travel policies](https://hr-journal.example/rail)",
+        "[^4]: [Working on the train](https://www.worklaw.example/working-time)",
+        "[^5]: [Expense guide](erato-file://file_expenses)",
+        "[^6]: [Are rail discount cards tax-free?](https://tax-guide.example/rail-cards)",
+        "[^7]: https://expense-deadlines.example/deadlines",
+      ].join("\n"),
+    ),
+    filesById: {
+      file_policy: {
+        id: "file_policy",
+        filename: "Travel policy 2026.pdf",
+        download_url: "https://files.example.com/travel-policy.pdf",
+        preview_url: "https://files.example.com/preview/travel-policy.pdf",
+        file_contents_unavailable_missing_permissions: false,
+        is_sharepoint_file: false,
+        file_capability: FileTypeUtil.createMockFileCapability(
+          "Travel policy 2026.pdf",
+        ),
+      },
+      file_expenses: {
+        id: "file_expenses",
+        filename: "Expense guide.docx",
+        download_url: "https://files.example.com/expense-guide.docx",
+        preview_url: "https://files.example.com/preview/expense-guide.docx",
+        file_contents_unavailable_missing_permissions: false,
+        is_sharepoint_file: false,
+        file_capability:
+          FileTypeUtil.createMockFileCapability("Expense guide.docx"),
+      },
+    },
+  },
+  parameters: {
+    docs: {
+      description: {
+        story:
+          '`frontend.citation_style = "inline_chips"`: sources show as chips where the answer cites them. Hover or tap a chip for its sources.',
+      },
+    },
   },
 };
 

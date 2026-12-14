@@ -1,6 +1,9 @@
 /// <reference types="vite/client" />
 /// <reference types="office-js" />
 
+/** `office-js/<snapshot version>`, defined by vite.config.ts and vitest.config.ts. */
+declare const __OFFICE_JS_RUNTIME_PATH__: string;
+
 declare module "*.po" {
   import type { Messages } from "@lingui/core";
 

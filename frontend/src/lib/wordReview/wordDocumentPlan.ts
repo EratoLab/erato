@@ -730,6 +730,38 @@ export function validateWordDocumentPlan(
             "table-source",
             "sourceRef must identify a captured table.",
           );
+        if (block.type === "table") {
+          // A kept source cell with a span above 1 must restate it: the compile reads a missing span as
+          // 1, which splits the cell, and on a jagged grid that re-grids the table without any error.
+          const object = source.objects?.filter((o) => o.kind === "table")[
+            source.index ?? 0
+          ] as { table?: WordTableContent<unknown> } | undefined;
+          const original = object?.table ?? source.content;
+          for (const [r, row] of block.rows.entries()) {
+            const sourceRow =
+              row.sourceIndex === undefined
+                ? undefined
+                : original?.rows.find((o) => o.sourceIndex === row.sourceIndex);
+            for (const [c, cell] of row.cells.entries()) {
+              const kept =
+                sourceRow && cell.sourceIndex !== undefined
+                  ? sourceRow.cells.find(
+                      (o) => o.sourceIndex === cell.sourceIndex,
+                    )
+                  : undefined;
+              if (
+                kept &&
+                ((cell.colSpan === undefined && (kept.colSpan ?? 1) !== 1) ||
+                  (cell.rowSpan === undefined && (kept.rowSpan ?? 1) !== 1))
+              )
+                return reject(
+                  `${blockPath}/rows/${r}/cells/${c}`,
+                  "table-span-omitted",
+                  `This source cell has colSpan ${kept.colSpan ?? 1} and rowSpan ${kept.rowSpan ?? 1}. Restate them to keep it as it is, or set 1 to split it.`,
+                );
+            }
+          }
+        }
       }
       if (block.type === "image" && !mediaSource(block.image, "image"))
         return reject(

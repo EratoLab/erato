@@ -33,7 +33,7 @@ describe("AddinSetupRoute host boundary", () => {
     }
   });
 
-  it("loads without Office.js or appending its CDN script", async () => {
+  it("loads without Office.js or appending its runtime scripts", async () => {
     const appendChild = vi.spyOn(document.head, "appendChild");
     render(<AddinSetupRoute />);
 
@@ -48,7 +48,7 @@ describe("AddinSetupRoute host boundary", () => {
         ([node]) =>
           node instanceof HTMLScriptElement &&
           URL.canParse(node.src) &&
-          new URL(node.src).hostname === "appsforoffice.microsoft.com",
+          /\/(?:office|microsoftajax)\.js$/i.test(new URL(node.src).pathname),
       ),
     ).toBe(false);
   });

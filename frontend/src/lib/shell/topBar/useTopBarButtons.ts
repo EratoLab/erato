@@ -43,7 +43,8 @@ const drawnKinds = createValueStore<ReadonlySet<TopBarButtonKind>>(new Set());
 /** Left to right, as the row stands. */
 const ORDER = Object.values(TOP_BAR_BUTTON_KIND);
 
-const offered = () =>
+/** The host app draws the page's round top buttons (`topBarButtons`). */
+export const topBarButtonsOffered = () =>
   hostShellWithCapability(
     TOP_BAR_BUTTONS_CAPABILITY,
     TOP_BAR_BUTTONS_VERSION,
@@ -59,7 +60,7 @@ export function useTopBarButton(
   element: RefObject<HTMLElement | null>,
   button: TopBarButtonOptions | null,
 ): boolean {
-  const [isOffered] = useState(offered);
+  const [isOffered] = useState(topBarButtonsOffered);
   // Under a dialog, a sheet or the pushed page of the web drawer, the app's
   // button would float on top: the page's own shows there.
   const covered = usePageCovered(isOffered && button !== null, element);
@@ -103,7 +104,7 @@ export function useTopBarButton(
  * the page's.
  */
 export function useNativeTopBarButtons({ kitRow }: { kitRow: boolean }) {
-  const [isOffered] = useState(offered);
+  const [isOffered] = useState(topBarButtonsOffered);
   const buttons = useValueStore(shownButtons);
   const colors = useAccentColors(isOffered);
 

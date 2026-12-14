@@ -2280,6 +2280,41 @@ msgid "chat.audio.voiceActivity.hint"
 msgstr "您可以从锁定屏幕控制对话。"
 
 #. js-lingui-explicit-id
+#: src/components/ui/Message/citations/CitationChip.tsx
+msgid "chat.citations.count"
+msgstr "{count, plural, other {# 个来源}}"
+
+#. js-lingui-explicit-id
+#: src/components/ui/Message/citations/CitationChip.tsx
+msgid "chat.citations.list"
+msgstr "来源"
+
+#. js-lingui-explicit-id
+#: src/components/ui/Message/citations/CitationChip.tsx
+msgid "chat.citations.message"
+msgstr "消息 {message}"
+
+#. js-lingui-explicit-id
+#: src/components/ui/Message/citations/CitationChip.tsx
+msgid "chat.citations.more"
+msgstr "+{more}"
+
+#. js-lingui-explicit-id
+#: src/components/ui/Message/citations/CitationChip.tsx
+msgid "chat.citations.page"
+msgstr "第 {page} 页"
+
+#. js-lingui-explicit-id
+#: src/components/ui/Message/citations/CitationChip.tsx
+msgid "chat.citations.source"
+msgstr "来源：{title}"
+
+#. js-lingui-explicit-id
+#: src/components/ui/Message/citations/CitationChip.tsx
+msgid "chat.citations.sources"
+msgstr "{more, plural, other {来源：{title} 等 # 个}}"
+
+#. js-lingui-explicit-id
 #: src/lib/shell/menus/addMenuTexts.ts
 msgid "chat.compaction.action"
 msgstr "压缩聊天记录"
@@ -8524,6 +8559,31 @@ msgid "sharing.type.user"
 msgstr "用户"
 
 #. js-lingui-explicit-id
+#: src/lib/shell/spotlightActions/describeSpotlightActions.ts
+msgid "shell.spotlight.dictate.subtitle"
+msgstr "口述消息，检查后发送"
+
+#. js-lingui-explicit-id
+#: src/lib/shell/spotlightActions/describeSpotlightActions.ts
+msgid "shell.spotlight.transcribe.subtitle"
+msgstr "录制音频并附加其转录文本"
+
+#. js-lingui-explicit-id
+#: src/lib/shell/spotlightActions/describeSpotlightActions.ts
+msgid "shell.spotlight.transcribe.title"
+msgstr "录制音频转录"
+
+#. js-lingui-explicit-id
+#: src/lib/shell/spotlightActions/describeSpotlightActions.ts
+msgid "shell.spotlight.voice.subtitle"
+msgstr "说话，每次停顿都会发送你说的内容"
+
+#. js-lingui-explicit-id
+#: src/lib/shell/spotlightActions/describeSpotlightActions.ts
+msgid "shell.spotlight.voice.title"
+msgstr "开始对话"
+
+#. js-lingui-explicit-id
 #: src/components/ui/DesktopSidecar/IndexingSourceRow.tsx
 msgid "sidecar.indexing.cachedOnly"
 msgstr "仅可索引缓存在此设备上的项目"
@@ -12883,6 +12943,7 @@ msgid "Start audio mode"
 msgstr "启动音频模式"
 
 #: src/lib/shell/composer/composerTexts.ts
+#: src/lib/shell/spotlightActions/describeSpotlightActions.ts
 msgid "Start dictation"
 msgstr "启动听写"
 
