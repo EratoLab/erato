@@ -1,3 +1,4 @@
+import { cardChangeCount } from "./powerpointCardItems";
 import {
   isAddShapeOp,
   opLayouts,
@@ -155,6 +156,16 @@ export interface PowerPointApplyResult {
   dependents?: PowerPointDependent[];
   /** Slides replaced by an updated copy: old id → the copy's id. */
   replacedSlideIds?: Record<string, string>;
+  /**
+   * The card's changes the checks found as intended, and the rest, counted as the card counts
+   * them: the outcome says "N changes made", the same N as the card's summary where all are made.
+   */
+  changes_made?: number;
+  changes_left_out?: number;
+  /** The card's items, by their index in the receipt, whose change the checks did not confirm. */
+  unconfirmed_items?: number[];
+  /** Where slides are now, by their position before the change, for those that moved or went. */
+  positions?: Record<string, number | null>;
   /**
    * What the slides the change created or laid out anew leave for the user to check, in short:
    * listed under the change and kept in later turns, which see no `slides`.
@@ -1182,158 +1193,178 @@ async function verify(
       slideId,
     );
 
+  // Operations whose result the checks did not confirm: the card lists them apart.
+  const uncertain = new Set<number>();
   for (const op of ops) {
     const done = ran.has(op.index);
-    switch (op.op) {
-      case "insert_slides":
-      case "replace_slide":
-      case "add_slide": {
-        const keys = Array.from(
-          { length: op.op === "insert_slides" ? op.file.slideCount : 1 },
-          (_, k) => newSlideKey(op.index, k),
-        );
-        const targets: LayoutRef[] =
-          op.op === "insert_slides" ? op.layouts : [op.layout];
-        const made = keys.flatMap((key, k) => {
-          const slideId = ids.get(key);
-          return slideId && byId.has(slideId)
-            ? [{ slideId, layout: targets[Math.min(k, targets.length - 1)] }]
-            : [];
-        });
-        if (made.length < keys.length && strangers.length > 0) {
-          unsure = true;
-          const at = strangers.map(position).join(", ");
-          leftOut.push(
-            op.op === "replace_slide"
-              ? `slide ${oldPosition(op.slideId)}: replacement not confirmed, and the presentation has new slides at ${at}: read the slides before you replace it again`
-              : `${keys.length - made.length} of ${plural(keys.length, "new slide")}: not confirmed, and the presentation has new slides at ${at}: read the slides before you add them again`,
+    const lost = leftOut.length;
+    const verifyOp = () => {
+      switch (op.op) {
+        case "insert_slides":
+        case "replace_slide":
+        case "add_slide": {
+          const keys = Array.from(
+            { length: op.op === "insert_slides" ? op.file.slideCount : 1 },
+            (_, k) => newSlideKey(op.index, k),
           );
-        } else if (made.length < keys.length) {
-          const what =
-            op.op === "add_slide"
-              ? "the new slide was not added"
-              : "the file was not inserted";
-          leftOut.push(
-            op.op === "replace_slide"
-              ? `slide ${oldPosition(op.slideId)}: not replaced`
-              : `${keys.length - made.length} of ${plural(keys.length, "new slide")}: ${what}`,
-          );
-        }
-        if (op.op === "replace_slide" && done && !byId.has(op.slideId))
-          finalLanded = true;
-        if (
-          op.op === "replace_slide" &&
-          made.length > 0 &&
-          byId.has(op.slideId)
-        )
-          leftOut.push(
-            `slide ${oldPosition(op.slideId)}: the old slide is still there`,
-          );
-        const change =
-          op.op === "insert_slides"
-            ? "inserted"
-            : op.op === "add_slide"
-              ? "added"
-              : "replaced";
-        for (const { slideId, layout } of made) {
-          const layoutOk = byId.get(slideId)?.layout.id === layout.id;
-          if (!layoutOk) {
-            layoutMissed = true;
+          const targets: LayoutRef[] =
+            op.op === "insert_slides" ? op.layouts : [op.layout];
+          const made = keys.flatMap((key, k) => {
+            const slideId = ids.get(key);
+            return slideId && byId.has(slideId)
+              ? [{ slideId, layout: targets[Math.min(k, targets.length - 1)] }]
+              : [];
+          });
+          if (made.length < keys.length && strangers.length > 0) {
+            unsure = true;
+            const at = strangers.map(position).join(", ");
             leftOut.push(
-              `slide ${position(slideId)}: layout ${layout.name} not applied`,
+              op.op === "replace_slide"
+                ? `slide ${oldPosition(op.slideId)}: replacement not confirmed, and the presentation has new slides at ${at}: read the slides before you replace it again`
+                : `${keys.length - made.length} of ${plural(keys.length, "new slide")}: not confirmed, and the presentation has new slides at ${at}: read the slides before you add them again`,
+            );
+          } else if (made.length < keys.length) {
+            const what =
+              op.op === "add_slide"
+                ? "the new slide was not added"
+                : "the file was not inserted";
+            leftOut.push(
+              op.op === "replace_slide"
+                ? `slide ${oldPosition(op.slideId)}: not replaced`
+                : `${keys.length - made.length} of ${plural(keys.length, "new slide")}: ${what}`,
             );
           }
-          changed.push(
-            change === "replaced"
-              ? `slide ${position(slideId)}: replaced, layout ${layoutName(slideId)}`
-              : `slide ${position(slideId)} (new): ${change}, layout ${layoutName(slideId)}`,
-          );
-          reports.push({
-            id: slideId,
-            position: position(slideId),
-            change,
-            layout: layoutName(slideId),
-          });
-          checked.push({ slideId, layoutId: layout.id });
-          if (op.op === "add_slide") fills.push({ slideId, fill: op });
-        }
-        break;
-      }
-      case "duplicate_slide": {
-        const slideId = ids.get(newSlideKey(op.index));
-        if (slideId && byId.has(slideId)) {
-          if (byId.get(slideId)?.layout.id !== op.layout.id) {
-            layoutMissed = true;
+          if (op.op === "replace_slide" && done && !byId.has(op.slideId))
+            finalLanded = true;
+          if (
+            op.op === "replace_slide" &&
+            made.length > 0 &&
+            byId.has(op.slideId)
+          )
             leftOut.push(
-              `slide ${position(slideId)}: layout ${op.layout.name} not kept`,
+              `slide ${oldPosition(op.slideId)}: the old slide is still there`,
             );
+          const change =
+            op.op === "insert_slides"
+              ? "inserted"
+              : op.op === "add_slide"
+                ? "added"
+                : "replaced";
+          for (const { slideId, layout } of made) {
+            const layoutOk = byId.get(slideId)?.layout.id === layout.id;
+            if (!layoutOk) {
+              layoutMissed = true;
+              leftOut.push(
+                `slide ${position(slideId)}: layout ${layout.name} not applied`,
+              );
+            }
+            changed.push(
+              change === "replaced"
+                ? `slide ${position(slideId)}: replaced, layout ${layoutName(slideId)}`
+                : `slide ${position(slideId)} (new): ${change}, layout ${layoutName(slideId)}`,
+            );
+            reports.push({
+              id: slideId,
+              position: position(slideId),
+              change,
+              layout: layoutName(slideId),
+            });
+            checked.push({ slideId, layoutId: layout.id });
+            if (op.op === "add_slide") fills.push({ slideId, fill: op });
           }
-          changed.push(
-            `slide ${position(slideId)} (new): copy of slide ${oldPosition(op.slideId)}`,
-          );
-          reports.push({
-            id: slideId,
-            position: position(slideId),
-            change: "duplicated",
-            layout: layoutName(slideId),
-          });
-        } else if (strangers.length > 0) {
-          unsure = true;
-          leftOut.push(
-            `copy of slide ${oldPosition(op.slideId)}: not confirmed, and the presentation has new slides at ${strangers.map(position).join(", ")}: read the slides before you copy it again`,
-          );
-        } else leftOut.push(`slide ${oldPosition(op.slideId)}: not copied`);
-        break;
-      }
-      case "delete_slide":
-        if (byId.has(op.slideId))
-          leftOut.push(`slide ${oldPosition(op.slideId)}: not deleted`);
-        else {
-          changed.push(`slide ${oldPosition(op.slideId)}: deleted`);
-          finalLanded = true;
+          break;
         }
-        break;
-      case "move_slide":
-        if (
-          byId.has(op.slideId) &&
-          (done ||
-            (writeError?.phase === "final" && sitsAsIntended(op.slideId)))
-        ) {
-          finalLanded = true;
-          changed.push(
-            `slide ${position(op.slideId)}: moved from ${oldPosition(op.slideId)}`,
-          );
-          reports.push({
-            id: op.slideId,
-            position: position(op.slideId),
-            change: "moved",
-            layout: layoutName(op.slideId),
-          });
-        } else leftOut.push(`slide ${oldPosition(op.slideId)}: not moved`);
-        break;
-      case "change_layout":
-        if (byId.get(op.slideId)?.layout.id === op.layout.id) {
-          finalLanded = true;
-          changed.push(
-            `slide ${position(op.slideId)}: layout ${op.layout.name}`,
-          );
-          reports.push({
-            id: op.slideId,
-            position: position(op.slideId),
-            change: "layout",
-            layout: op.layout.name,
-          });
-          checked.push({ slideId: op.slideId, layoutId: op.layout.id });
-        } else
-          leftOut.push(
-            `slide ${oldPosition(op.slideId)}: layout ${op.layout.name} not applied`,
-          );
-        break;
-    }
+        case "duplicate_slide": {
+          const slideId = ids.get(newSlideKey(op.index));
+          if (slideId && byId.has(slideId)) {
+            if (byId.get(slideId)?.layout.id !== op.layout.id) {
+              layoutMissed = true;
+              leftOut.push(
+                `slide ${position(slideId)}: layout ${op.layout.name} not kept`,
+              );
+            }
+            changed.push(
+              `slide ${position(slideId)} (new): copy of slide ${oldPosition(op.slideId)}`,
+            );
+            reports.push({
+              id: slideId,
+              position: position(slideId),
+              change: "duplicated",
+              layout: layoutName(slideId),
+            });
+          } else if (strangers.length > 0) {
+            unsure = true;
+            leftOut.push(
+              `copy of slide ${oldPosition(op.slideId)}: not confirmed, and the presentation has new slides at ${strangers.map(position).join(", ")}: read the slides before you copy it again`,
+            );
+          } else leftOut.push(`slide ${oldPosition(op.slideId)}: not copied`);
+          break;
+        }
+        case "delete_slide":
+          if (byId.has(op.slideId))
+            leftOut.push(`slide ${oldPosition(op.slideId)}: not deleted`);
+          else {
+            changed.push(`slide ${oldPosition(op.slideId)}: deleted`);
+            finalLanded = true;
+          }
+          break;
+        case "move_slide":
+          if (
+            byId.has(op.slideId) &&
+            (done ||
+              (writeError?.phase === "final" && sitsAsIntended(op.slideId)))
+          ) {
+            finalLanded = true;
+            changed.push(
+              `slide ${position(op.slideId)}: moved from ${oldPosition(op.slideId)}`,
+            );
+            reports.push({
+              id: op.slideId,
+              position: position(op.slideId),
+              change: "moved",
+              layout: layoutName(op.slideId),
+            });
+          } else leftOut.push(`slide ${oldPosition(op.slideId)}: not moved`);
+          break;
+        case "change_layout":
+          if (byId.get(op.slideId)?.layout.id === op.layout.id) {
+            finalLanded = true;
+            changed.push(
+              `slide ${position(op.slideId)}: layout ${op.layout.name}`,
+            );
+            reports.push({
+              id: op.slideId,
+              position: position(op.slideId),
+              change: "layout",
+              layout: op.layout.name,
+            });
+            checked.push({ slideId: op.slideId, layoutId: op.layout.id });
+          } else
+            leftOut.push(
+              `slide ${oldPosition(op.slideId)}: layout ${op.layout.name} not applied`,
+            );
+          break;
+      }
+    };
+    verifyOp();
+    if (leftOut.length > lost) uncertain.add(op.index);
   }
 
   const replacedSlideIds: Record<string, string> = {};
   for (const trip of trips) {
+    const lost = leftOut.length;
+    try {
+      verifyTrip(trip);
+    } finally {
+      // The slide's notes, chart data or hidden state go in its copy together.
+      if (leftOut.length > lost)
+        for (const op of ops)
+          if (isRoundTripDraft(op) && op.slideId === trip.slideId)
+            uncertain.add(op.index);
+    }
+  }
+
+  function verifyTrip(trip: RoundTrip) {
     const at = `slide ${oldPosition(trip.slideId)}`;
     const what = tripWhat(trip);
     if (trip.added > 1) {
@@ -1341,20 +1372,20 @@ async function verify(
       leftOut.push(
         `${at}: not confirmed, as inserting its updated copy added ${trip.added} slides: read the slides before you change it again`,
       );
-      continue;
+      return;
     }
     if (!trip.copyId && strangers.length > 0) {
       unsure = true;
       leftOut.push(
         `${at}: not confirmed, and the presentation has new slides at ${strangers.map(position).join(", ")}: read the slides before you change it again`,
       );
-      continue;
+      return;
     }
     if (!trip.copyId) {
       leftOut.push(
         `${at}: ${what} not changed, as PowerPoint did not insert the updated copy`,
       );
-      continue;
+      return;
     }
     if (!tripApplied(trip)) {
       leftOut.push(
@@ -1366,7 +1397,7 @@ async function verify(
         leftOut.push(
           `slide ${position(trip.copyId)}: the copy that was not used is still there`,
         );
-      continue;
+      return;
     }
     // Replaced only where the original is gone; else both stand, and the result says which is which.
     if (byId.has(trip.slideId)) {
@@ -1375,14 +1406,14 @@ async function verify(
           ? `${at}: ${what} written to its updated copy at slide ${position(trip.copyId)}, but the old slide is still there at slide ${position(trip.slideId)}`
           : `${at}: ${what} not changed; the slide stays as it was`,
       );
-      continue;
+      return;
     }
     if (!byId.has(trip.copyId)) {
       unsure = true;
       leftOut.push(
         `${at}: not confirmed, as neither the slide nor its updated copy is in the presentation: read the slides before you change it again`,
       );
-      continue;
+      return;
     }
     changed.push(
       `slide ${position(trip.copyId)}: ${what} changed; the slide was replaced by an updated copy`,
@@ -1410,6 +1441,8 @@ async function verify(
   });
   changed.push(...edited.changed);
   leftOut.push(...edited.leftOut);
+  for (const index of edited.missed) uncertain.add(index);
+  const missedCells = new Set(edited.missedCells);
   warnings.push(...edited.warnings);
   if (edited.changed.length > 0) finalLanded = true;
   for (const report of edited.reports) {
@@ -1424,6 +1457,7 @@ async function verify(
   });
   changed.push(...added.changed);
   leftOut.push(...added.leftOut);
+  for (const index of added.missed) uncertain.add(index);
   if (added.newShapes.length > 0) finalLanded = true;
   followUpFromAdds = added.followUp;
   for (const report of added.reports) {
@@ -1443,6 +1477,9 @@ async function verify(
     intended.every((slideId, i) => order[i] === slideId);
   if (!orderOk && leftOut.length === 0)
     leftOut.push("the slide order differs from the one intended");
+  // Where the order is not the intended one, no move of the change is confirmed.
+  if (!orderOk)
+    for (const op of ops) if (op.op === "move_slide") uncertain.add(op.index);
 
   const reads = await readSlides(
     context,
@@ -1686,6 +1723,37 @@ async function verify(
   );
   const flagged = flagWarning(flags);
   if (flagged) warnings.unshift(flagged);
+  // The card's items as the checks found them, counted as the card counts them.
+  const items = draft.items ?? [];
+  const unconfirmedItems = items.flatMap((item, index) => {
+    const cell =
+      item.kind === "cell" &&
+      (item.ops ?? []).some((op) =>
+        missedCells.has(`${op}:${item.row.index}:${item.column.index}`),
+      );
+    return unsure ||
+      cell ||
+      (item.ops ?? []).some((op) => uncertain.has(op)) ||
+      (item.kind === "more" && uncertain.size > 0)
+      ? [index]
+      : [];
+  });
+  const notConfirmed = new Set(unconfirmedItems);
+  // Where each slide the change was checked on is now, for those that moved, went or were
+  // replaced by a copy or a new slide.
+  const replacements = new Map(
+    ops.flatMap((op) => {
+      const by = ids.get(newSlideKey(op.index));
+      return op.op === "replace_slide" && by ? [[op.slideId, by] as const] : [];
+    }),
+  );
+  const positions: Record<string, number | null> = {};
+  draft.before.forEach((slideId, i) => {
+    const now =
+      replacedSlideIds[slideId] ?? replacements.get(slideId) ?? slideId;
+    const at = order.indexOf(now) + 1;
+    if (at !== i + 1) positions[String(i + 1)] = at > 0 ? at : null;
+  });
   const status: PowerPointApplyStatus = unsure
     ? "unconfirmed"
     : verified
@@ -1708,6 +1776,20 @@ async function verify(
       : {}),
     ...(dependents.length > 0 ? { dependents } : {}),
     ...(Object.keys(replacedSlideIds).length > 0 ? { replacedSlideIds } : {}),
+    ...(items.length > 0
+      ? {
+          changes_made: cardChangeCount(
+            items.filter((_, index) => !notConfirmed.has(index)),
+          ),
+          changes_left_out: cardChangeCount(
+            items.filter((_, index) => notConfirmed.has(index)),
+          ),
+        }
+      : {}),
+    ...(unconfirmedItems.length > 0
+      ? { unconfirmed_items: unconfirmedItems }
+      : {}),
+    ...(Object.keys(positions).length > 0 ? { positions } : {}),
     reason: writeError
       ? `host_error:${writeError.phase}`
       : verified

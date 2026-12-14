@@ -33,6 +33,7 @@ const renderDefault = (options?: { note?: ReactNode }) => (
 function props(
   flags: unknown[] | undefined,
   toolName = "powerpoint_apply_changes",
+  preview?: Record<string, unknown>,
 ): ApprovalItemCardProps {
   mockUseChatContext.mockReturnValue({
     messages: {
@@ -48,7 +49,11 @@ function props(
             input: {},
             output: {
               status: "success",
-              result: { status: "awaiting_user", ...(flags ? { flags } : {}) },
+              result: {
+                status: "awaiting_user",
+                ...(flags ? { flags } : {}),
+                ...(preview ? { approval_preview: preview } : {}),
+              },
             },
           },
         ],
@@ -108,6 +113,92 @@ describe("PowerPointApprovalItemCard", () => {
         "The notes still name the old figure.",
     );
     expect(screen.getByTestId("generic-card")).toContainElement(list);
+  });
+
+  it("names the shape a flag is on by what it is, never by PowerPoint's name for it", () => {
+    render(
+      <PowerPointApprovalItemCard
+        {...props([
+          {
+            slide: 13,
+            kind: "chart",
+            shape: "the chart “Revenue by region”",
+            label: { kind: "chart", text: "Revenue by region" },
+            proposed: "North America 176.0",
+          },
+          {
+            slide: 11,
+            kind: "other",
+            shape: "the table “Region | Q3”",
+            label: { kind: "table", text: "Region | Q3" },
+            proposed: "Split the extra revenue by region.",
+          },
+          // A receipt from before labels: PowerPoint's own name is left out, an author's kept.
+          { slide: 6, kind: "chart", shape: "Chart 0", proposed: "163.4" },
+          { slide: 7, kind: "chart", shape: "Pipeline chart", proposed: "9" },
+        ])}
+      />,
+    );
+    expect(
+      screen.getAllByRole("listitem").map((item) => item.textContent),
+    ).toEqual([
+      "Slide 13: Chart “Revenue by region” “North America 176.0”",
+      "Slide 11: Other: Table “Region | Q3” “Split the extra revenue by region.”",
+      "Slide 6: Chart “163.4”",
+      "Slide 7: Chart “Pipeline chart” “9”",
+    ]);
+    expect(screen.getByTestId("powerpoint-check-this").textContent).not.toMatch(
+      /Chart 0/,
+    );
+  });
+
+  it("lists every item of a receipt by slide under the summary, with its warnings and how to undo it", () => {
+    render(
+      <PowerPointApprovalItemCard
+        {...props(undefined, "powerpoint_apply_changes", {
+          language: "en",
+          intent: "Fix the table",
+          items: [
+            {
+              kind: "cell",
+              slide: 3,
+              shape: { kind: "table", text: "Region | FY2026" },
+              row: { index: 1, header: "North America" },
+              column: { index: 1, header: "FY2026" },
+              old: "172.4",
+              new: "176.0",
+            },
+            { kind: "move", slide: null, from: 25, to: 21, count: 2 },
+          ],
+          notes: [],
+          warnings: [
+            {
+              kind: "merge_joins_text",
+              slide: 3,
+              shape: { kind: "table", text: "Region | FY2026" },
+            },
+          ],
+          undo_steps: 1,
+          mac: false,
+        })}
+      />,
+    );
+    const list = screen.getByTestId("powerpoint-change-list");
+    expect(
+      [...list.querySelectorAll("p, li")].map((item) =>
+        [...item.childNodes]
+          .filter((node) => !(node instanceof Element && node.tagName === "UL"))
+          .map((node) => node.textContent)
+          .join(""),
+      ),
+    ).toEqual([
+      "Slides 25–26 become slides 21–22, in that order",
+      "Slide 3",
+      "Table “Region | FY2026”",
+      "North America · FY2026: “172.4” → “176.0”",
+      "Table “Region | FY2026”: several of the merged cells hold text, which PowerPoint may not all keep.",
+      "To undo: click on the slide, then press Ctrl+Z once.",
+    ]);
   });
 
   it("draws the generic card alone without flags or for other tools", () => {
@@ -206,6 +297,24 @@ describe("PowerPointApplyOutcomeNote", () => {
           text: "slide 4",
           why: "names slide 4, which is now slide 2",
         },
+        {
+          slide: 5,
+          shape: "the text “Details: see slide 6”",
+          label: { kind: "text", text: "Details: see slide 6" },
+          shapeId: "22",
+          kind: "reference",
+          text: "slide 6",
+          why: "names slide 6, which is now slide 4",
+        },
+        // A result from before labels names PowerPoint's own shape: the card leaves it out.
+        {
+          slide: 27,
+          shape: "Content 3",
+          shapeId: "23",
+          kind: "reference",
+          text: "slide 24",
+          why: "names slide 24, which is now slide 22",
+        },
       ],
     });
     render(
@@ -221,6 +330,8 @@ describe("PowerPointApplyOutcomeNote", () => {
       "Slide 3: Chart “Revenue chart” “236.1” → “238.6”",
       "Slide 1: “Agenda” “Revenue | Order intake | Outlook”This list may no longer match the order of the slides.",
       "Slide 4: “Note” “slide 4”This slide number may no longer lead to the right slide.",
+      "Slide 5: Text “Details: see slide 6” “slide 6”This slide number may no longer lead to the right slide.",
+      "Slide 27: “slide 24”This slide number may no longer lead to the right slide.",
     ]);
   });
 
@@ -249,6 +360,74 @@ describe("PowerPointApplyOutcomeNote", () => {
         messageId="answer"
         outcome={outcome("applied", "word_apply_document_plan")}
       />,
+    );
+    expect(screen.queryByTestId("powerpoint-check-this")).toBeNull();
+  });
+});
+
+describe("PowerPointApplyOutcomeNote: the result card", () => {
+  it("lists what the change made by slide under its outcome, from the receipt", () => {
+    mockUseChatContext.mockReturnValue({
+      messages: {
+        answer: {
+          id: "answer",
+          role: "assistant",
+          content: [
+            {
+              content_type: "tool_use",
+              tool_call_id: "call-submit",
+              tool_name: "powerpoint_submit_changes",
+              status: "success",
+              input: {},
+              output: {
+                status: "success",
+                result: {
+                  status: "awaiting_user",
+                  approval_preview: {
+                    language: "en",
+                    items: [
+                      {
+                        kind: "text",
+                        slide: 2,
+                        shape: { kind: "title" },
+                        old: "Revnue",
+                        new: "Revenue",
+                      },
+                    ],
+                    notes: [],
+                    warnings: [],
+                    undo_steps: 1,
+                    mac: true,
+                  },
+                },
+              },
+            },
+            {
+              content_type: "tool_use",
+              tool_call_id: "call-submit.apply",
+              tool_name: "powerpoint_apply_changes",
+              status: "success",
+              input: {},
+              output: { status: "success", result: { status: "applied" } },
+            },
+          ],
+        },
+      },
+    });
+    render(
+      <PowerPointApplyOutcomeNote
+        messageId="answer"
+        outcome={{
+          callId: "call-submit.apply",
+          toolName: "powerpoint_apply_changes",
+          submissionCallId: "call-submit",
+          title: "Change “Board review”",
+          state: { kind: "applied", changed: 1, undoSteps: 1 },
+        }}
+      />,
+    );
+    expect(screen.getByTestId("powerpoint-change-list").textContent).toBe(
+      "Slide 2Title“Revnue” → “Revenue”To undo: click on the slide, then press ⌘Z once.",
     );
     expect(screen.queryByTestId("powerpoint-check-this")).toBeNull();
   });

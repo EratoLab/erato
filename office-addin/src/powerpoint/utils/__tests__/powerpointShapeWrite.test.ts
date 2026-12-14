@@ -9,6 +9,7 @@ import {
   vi,
 } from "vitest";
 
+import { cardText } from "../../../test/helpers/powerpointCard";
 import { CONTENT_LAYOUT_ID } from "../../../test/mocks/powerpoint/aurelisMaster";
 import {
   BOARD,
@@ -383,7 +384,7 @@ describe("powerpoint_apply_changes: text and shape operations", () => {
     });
   });
 
-  it("asks for a follow-up for an overlap the card's summary had no room for", async () => {
+  it("names every overlap on the card, so the user approved each knowingly and none asks for a follow-up", async () => {
     const long = "a much longer wording that runs on and on";
     const { receipt, result } = await stageAndApply(editDeck(), [
       {
@@ -417,11 +418,15 @@ describe("powerpoint_apply_changes: text and shape operations", () => {
       replace("4", "all regions", long),
       replace("6", "Margins stable", long),
     ]);
-    const { summary } = receipt.approval_preview;
-    expect(summary).toContain("“Callout” will reach into an area");
-    expect(summary).not.toContain("will overlap “Region table”");
-    expect(summary).toContain("There is 1 more warning.");
-    expect(result).toMatchObject({ status: "applied", needs_follow_up: true });
+    const card = cardText(receipt);
+    expect(card).toContain(
+      "Text “Margins stable”: will reach into an area the layout keeps clear.",
+    );
+    expect(card).toContain(
+      "Empty placeholder: will overlap Table “Region table”.",
+    );
+    expect(card).not.toMatch(/more warnings?/);
+    expect(result).toMatchObject({ status: "applied", needs_follow_up: false });
     expect(result.slides?.[0].checks).toMatchObject({
       collisions: [{ shape: "Callout", kind: "picture" }],
       overlaps: [{ shape: "Picture Placeholder 4", with: "Region table" }],

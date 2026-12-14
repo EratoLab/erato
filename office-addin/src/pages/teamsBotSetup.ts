@@ -1,3 +1,4 @@
+/* eslint-disable lingui/no-unlocalized-strings -- PowerShell commands and Teams bot settings */
 import release from "../../../site/public/setup/teams/1.1.2/release.json";
 export { default as teamsHelperSource } from "../../../site/public/setup/teams/1.1.2/EratoTeamsSetup.ps1?raw";
 

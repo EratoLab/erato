@@ -2,6 +2,7 @@ import {
   PowerPointCheckThis,
   receiptFlags,
 } from "./PowerPointApprovalItemCard";
+import { receiptLanguage } from "../utils/powerpointCardReceipt";
 import { POWERPOINT_SUBMIT_CHANGES_TOOL } from "../utils/powerpointClientTools";
 
 import type { NothingToApplyNoteProps } from "@erato/frontend/library";
@@ -19,7 +20,7 @@ export function PowerPointNothingToApplyNote({
   if (flags.length === 0) return null;
   return (
     <div className="my-3" data-testid="powerpoint-nothing-to-apply">
-      <PowerPointCheckThis flags={flags} />
+      <PowerPointCheckThis flags={flags} language={receiptLanguage(output)} />
     </div>
   );
 }

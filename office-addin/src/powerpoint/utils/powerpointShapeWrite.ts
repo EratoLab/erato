@@ -537,6 +537,10 @@ export interface ShapeVerification {
   warnings: string[];
   reports: PowerPointSlideReport[];
   followUp: boolean;
+  /** Operations, by their index, that the checks did not find as intended. */
+  missed: number[];
+  /** Cells not as intended, as "<operation index>:<row>:<column>". */
+  missedCells: string[];
 }
 
 /**
@@ -566,6 +570,8 @@ export async function verifyShapes(
     warnings: [],
     reports: [],
     followUp: false,
+    missed: [],
+    missedCells: [],
   };
   if (ops.length === 0) return out;
   const slideIds = [...new Set(ops.map((op) => op.slideId))];
@@ -645,10 +651,15 @@ export async function verifyShapes(
     ) {
       textAfter.set(key, normalizePowerPointText(text));
       out.changed.push(`${where(item.slideId)}: text of “${item.shape.name}”`);
-    } else
+    } else {
       out.leftOut.push(
         `${where(item.slideId)}: text of “${item.shape.name}” not as intended`,
       );
+      // The shape's text is written as one: none of its text operations is confirmed.
+      for (const op of ops)
+        if (shapeKey(op.slideId, op.shape.id) === key)
+          out.missed.push(op.index);
+    }
   });
   await verifyInPlace(context, ops, planned, after, where, out);
 
@@ -675,18 +686,22 @@ export async function verifyShapes(
       near(shape.box, op.box, op.shape.autoSize !== GROW_TO_FIT)
     )
       out.changed.push(`${where(op.slideId)}: “${op.shape.name}” placed`);
-    else
+    else {
       out.leftOut.push(
         `${where(op.slideId)}: “${op.shape.name}” not where intended`,
       );
+      out.missed.push(op.index);
+    }
   }
   for (const op of ops)
     if (op.op === "delete_shape")
-      if (after.has(opKey(op)))
+      if (after.has(opKey(op))) {
         out.leftOut.push(
           `${where(op.slideId)}: “${op.shape.name}” not deleted`,
         );
-      else out.changed.push(`${where(op.slideId)}: “${op.shape.name}” deleted`);
+        out.missed.push(op.index);
+      } else
+        out.changed.push(`${where(op.slideId)}: “${op.shape.name}” deleted`);
   await verifyZOrder(context, ops, where, out);
 
   const cells = ops.flatMap((op) =>
@@ -716,10 +731,12 @@ export async function verifyShapes(
       }),
     );
     const wrong = op.cells.filter((cell) => !right.has(cell));
-    for (const cell of wrong)
+    for (const cell of wrong) {
       out.leftOut.push(
         `${where(op.slideId)}: cell (${cell.row}, ${cell.column}) of “${op.shape.name}” not as intended`,
       );
+      out.missedCells.push(`${op.index}:${cell.row}:${cell.column}`);
+    }
     if (wrong.length < op.cells.length)
       out.changed.push(
         `${where(op.slideId)}: ${plural(op.cells.length - wrong.length, "cell")} of “${op.shape.name}”`,
@@ -789,7 +806,10 @@ async function verifyZOrder(
             : below(z, "now") < below(op.shape.z ?? 0, "before"));
     const what = `${where(op.slideId)}: “${op.shape.name}” moved ${op.position === "front" || op.position === "back" ? "to the " : ""}${op.position}`;
     if (right) out.changed.push(what);
-    else out.leftOut.push(`${what} not as intended`);
+    else {
+      out.leftOut.push(`${what} not as intended`);
+      out.missed.push(op.index);
+    }
   }
 }
 
@@ -833,8 +853,10 @@ async function verifyTables(
   const missing = ops.filter(
     (op) => op.op === "edit_table_structure" && !after.has(opKey(op)),
   );
-  for (const op of missing)
+  for (const op of missing) {
     out.leftOut.push(`${where(op.slideId)}: “${op.shape.name}” is gone`);
+    out.missed.push(op.index);
+  }
   tables.forEach((op, i) => {
     const read = reads[i];
     let right = false;
@@ -884,7 +906,10 @@ async function verifyTables(
     }
     const what = `${where(op.slideId)}: ${op.action.replace("_", " ")} in “${op.shape.name}”`;
     if (right) out.changed.push(what);
-    else out.leftOut.push(`${what} not as intended`);
+    else {
+      out.leftOut.push(`${what} not as intended`);
+      out.missed.push(op.index);
+    }
   });
 }
 
@@ -1021,7 +1046,10 @@ async function verifyInPlace(
               ? `link ${op.address === null ? "removed from" : "on"} “${op.range?.old ?? op.shape.name}”`
               : `format of “${op.shape.name}”`;
     if (reads[i] === true) out.changed.push(`${where(op.slideId)}: ${what}`);
-    else out.leftOut.push(`${where(op.slideId)}: ${what} not as intended`);
+    else {
+      out.leftOut.push(`${where(op.slideId)}: ${what} not as intended`);
+      out.missed.push(op.index);
+    }
   });
 }
 

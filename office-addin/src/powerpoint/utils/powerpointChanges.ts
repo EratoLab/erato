@@ -437,6 +437,11 @@ export interface ParsedPowerPointChanges {
   intent: string;
   changes: PowerPointChange[];
   flags: PowerPointFlagInput[];
+  /**
+   * The conversation's language as the model names it (a BCP 47 tag such as "de" or "en-GB"),
+   * which the card shows the change's own text in; null where the call gives none.
+   */
+  language: string | null;
 }
 
 export type PowerPointParseResult =
@@ -1409,7 +1414,7 @@ export function parsePowerPointChanges(input: unknown): PowerPointParseResult {
   }
   issues.unknownFields(
     input,
-    ["intent", "changes", "flags", "more_changes"],
+    ["intent", "changes", "flags", "more_changes", "language"],
     "",
   );
   const flags = parseFlags(input.flags, issues);
@@ -1445,7 +1450,20 @@ export function parsePowerPointChanges(input: unknown): PowerPointParseResult {
       if (change) changes.push(change);
     });
   if (issues.list.length > 0) return { ok: false, issues: issues.list };
-  return { ok: true, intent: (intent as string).trim(), changes, flags };
+  return {
+    ok: true,
+    intent: (intent as string).trim(),
+    changes,
+    flags,
+    language: languageOf(input.language),
+  };
+}
+
+/** A language tag as a call gives it: letters, digits and hyphens; anything else counts as none. */
+function languageOf(value: unknown): string | null {
+  if (typeof value !== "string") return null;
+  const tag = value.trim().replace(/_/g, "-");
+  return /^[A-Za-z]{2,3}(?:-[A-Za-z0-9]{1,8})*$/.test(tag) ? tag : null;
 }
 
 /** The action ids of a change: facts about its operations, never a decision. */

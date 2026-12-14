@@ -30,6 +30,7 @@ const LOGIN_COMPLETE_MESSAGE = "erato-oauth2-login-complete";
  */
 const COMPLETION_GRACE_MS = 12_000;
 /** Set by auth-complete.html with `SameSite=None`, next to the proxy cookie. */
+// eslint-disable-next-line lingui/no-unlocalized-strings -- a cookie
 const LOGIN_MARKER_COOKIE = "erato_oauth2_login_marker=1";
 
 function probeFailedMessage(): string {

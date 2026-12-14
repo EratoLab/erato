@@ -93,8 +93,9 @@ export async function dynamicActivate(locale: string) {
 
 /**
  * Loads `locale`'s catalog beside the active one without switching the
- * interface, for text said in another language than the one shown. Resolves
- * whether the catalog is there.
+ * interface, for text in another language than the interface's: text that is
+ * said, or a change's own text on a host's card, which follows the
+ * conversation. Resolves whether the catalog is there.
  */
 export async function loadCatalog(locale: string): Promise<boolean> {
   const supported = getSupportedLocale(locale);
@@ -166,9 +167,11 @@ const canSwapLocale = (): boolean => {
 };
 
 /**
- * Runs `compose` with `locale`'s catalog, for text that is said, never shown:
- * the interface keeps its language, and nothing re-renders. `compose` must
- * be synchronous.
+ * Runs `compose` with `locale`'s catalog, for text in another language than
+ * the interface's: text that is said, or a change's own text that a host's
+ * card shows in the conversation's language. The interface keeps its
+ * language, and nothing re-renders. `compose` must be synchronous and only
+ * compose text: a host draws what it returns.
  */
 export function inLocale<T>(locale: string, compose: () => T): T {
   const supported = getSupportedLocale(locale);

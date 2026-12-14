@@ -76,6 +76,8 @@ export interface ShapeAddVerification {
   reports: PowerPointSlideReport[];
   followUp: boolean;
   newShapes: PowerPointNewShape[];
+  /** Operations, by their index, that the checks did not find as intended. */
+  missed: number[];
 }
 
 /**
@@ -102,6 +104,7 @@ export async function verifyShapeAdds(
     reports: [],
     followUp: false,
     newShapes: [],
+    missed: [],
   };
   const ops = addOps(draft);
   if (ops.length === 0) return out;
@@ -158,6 +161,7 @@ export async function verifyShapeAdds(
     const what = op.op === "add_table" ? "new table" : "new text box";
     if (!shape) {
       out.leftOut.push(`${where(op.slideId)}: ${what} not found`);
+      out.missed.push(op.index);
       return;
     }
     out.newShapes.push({
@@ -168,10 +172,12 @@ export async function verifyShapeAdds(
     });
     if (right)
       out.changed.push(`${where(op.slideId)}: ${what} “${shape.name}”`);
-    else
+    else {
       out.leftOut.push(
         `${where(op.slideId)}: ${what} “${shape.name}” not as intended`,
       );
+      out.missed.push(op.index);
+    }
   });
   slideIds.forEach((slideId, i) => {
     const list = lists[i];
