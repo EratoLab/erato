@@ -28,8 +28,6 @@ export interface ElicitationPageView {
   subdomain: string;
   /** A final dot of a fully qualified host (`example.com.`), shown as written. */
   trailingDot: boolean;
-  /** The URL goes on past its origin; the card shows an ellipsis. */
-  more: boolean;
   /** The host is an IP address or a single label such as `localhost`. */
   isAddress: boolean;
   /** The host has a punycode label, which may hide a look-alike name. */
@@ -81,7 +79,6 @@ export function describeElicitationPage(
     registrableDomain,
     subdomain,
     trailingDot,
-    more: page.more,
     isAddress: isAddressHost(name),
     usesPunycode: name.split(".").some((label) => label.startsWith("xn--")),
     unencrypted: page.scheme === "http" && !isLoopback(name),
@@ -105,7 +102,8 @@ export function describeOrigin(
     host: url.hostname,
     port: url.port ? Number(url.port) : undefined,
     origin: url.origin,
-    more: false,
+    display_url: `${url.origin}/`,
+    masked: false,
   });
 }
 

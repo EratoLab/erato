@@ -9405,6 +9405,18 @@
           }
         }
       },
+      "CompletionOutcome": {
+        "type": "string",
+        "description": "How the page ended, as the server reported it with its completion.",
+        "enum": [
+          "done",
+          "taken_over",
+          "cancelled",
+          "timed_out",
+          "failed",
+          "unreported"
+        ]
+      },
       "ConsentPolicy": {
         "type": "string",
         "enum": [
@@ -11260,16 +11272,28 @@
           "scheme",
           "host",
           "origin",
-          "more"
+          "display_url",
+          "masked"
         ],
         "properties": {
+          "display_url": {
+            "type": "string",
+            "description": "The whole URL as the card shows it: query values decoded, and every\npath segment, query value or fragment that looks like a token (20\nor more base64url or hex characters with a digit or mixed case)\nreplaced with `••••`. A query value that is itself a URL stays\nreadable, its own tokens masked."
+          },
+          "forwards_to": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The origins of URLs in the query (a redirect such as\n`google.com/url?q=https://evil.example/`): where the link forwards."
+          },
           "host": {
             "type": "string",
             "description": "The host as the URL parser reads it: lowercase, punycode (`xn--`) for\na non-ASCII name, IPv6 addresses in brackets."
           },
-          "more": {
+          "masked": {
             "type": "boolean",
-            "description": "Whether the URL goes on past its origin (a path or a query), which the\ncard shows only as an ellipsis."
+            "description": "Whether anything was masked."
           },
           "origin": {
             "type": "string",
@@ -12331,6 +12355,10 @@
           "status"
         ],
         "properties": {
+          "outcome": {
+            "$ref": "#/components/schemas/CompletionOutcome",
+            "description": "How the page ended, for a `completed` request: `done` only when the\nserver said so. `unreported` is neither success nor failure."
+          },
           "status": {
             "$ref": "#/components/schemas/ElicitationStatus"
           }

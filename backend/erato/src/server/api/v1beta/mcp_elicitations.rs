@@ -11,7 +11,7 @@ use crate::models::chat::{ChatCreatedVia, get_or_create_chat};
 use crate::policy::engine::PolicyEngine;
 use crate::server::api::v1beta::me_profile_middleware::MeProfile;
 use crate::services::mcp_elicitation::{
-    AnswerRefused, ElicitationAnswer, ElicitationStatus, registry,
+    AnswerRefused, CompletionOutcome, ElicitationAnswer, ElicitationStatus, registry,
 };
 use crate::state::AppState;
 use axum::extract::{Path, Query, State};
@@ -50,6 +50,21 @@ pub struct McpElicitationAnswerResponse {
 #[derive(Debug, Serialize, ToSchema)]
 pub struct McpElicitationStatusResponse {
     pub status: ElicitationStatus,
+    /// How the page ended, for a `completed` request: `done` only when the
+    /// server said so. `unreported` is neither success nor failure.
+    #[schema(nullable = false)]
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub outcome: Option<CompletionOutcome>,
+}
+
+/// The answer's response. It may hold the page's URL, the owner's alone, so
+/// nothing on the way may keep it.
+fn answer_response(answer: McpElicitationAnswerResponse) -> Response {
+    let mut response = Json(answer).into_response();
+    response
+        .headers_mut()
+        .insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
+    response
 }
 
 #[derive(Debug, Deserialize, IntoParams)]
@@ -127,12 +142,7 @@ pub async fn answer_mcp_elicitation(
                 ));
             }
         };
-    let mut response = Json(response).into_response();
-    // The URL is the owner's alone: never kept by a cache on the way.
-    response
-        .headers_mut()
-        .insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
-    Ok(response)
+    Ok(answer_response(response))
 }
 
 /// The state of a URL elicitation the user was shown. With `wait_while`, the
@@ -168,9 +178,31 @@ pub async fn get_mcp_elicitation(
         let _ = tokio::time::timeout(STATUS_WAIT, status.wait_for(|status| *status != wait_while))
             .await;
         let status = *status.borrow();
-        return Ok(Json(McpElicitationStatusResponse { status }));
+        let outcome = registry()
+            .get(elicitation_id, &me_user.id)
+            .and_then(|ticket| ticket.completion());
+        return Ok(Json(McpElicitationStatusResponse { status, outcome }));
     }
     Ok(Json(McpElicitationStatusResponse {
         status: ticket.status(),
+        outcome: ticket.completion(),
     }))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_answer_that_hands_over_the_url_is_never_cached() {
+        let response = answer_response(McpElicitationAnswerResponse {
+            taken: true,
+            status: ElicitationStatus::Accepted,
+            url: Some("https://login.example.net/view/k3J9xQ2mZ8vR4tY7wP1nB6cH".into()),
+        });
+        assert_eq!(
+            response.headers().get(header::CACHE_CONTROL).unwrap(),
+            "no-store"
+        );
+    }
 }

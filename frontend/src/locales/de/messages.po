@@ -3052,19 +3052,39 @@ msgid "chat.mcpElicitation.decline"
 msgstr "Ablehnen"
 
 #. js-lingui-explicit-id
+#: src/components/ui/Message/McpElicitationDock.tsx
+msgid "chat.mcpElicitation.dismiss"
+msgstr "Ausblenden"
+
+#. js-lingui-explicit-id
+#: src/components/ui/Message/McpElicitationDock.tsx
+msgid "chat.mcpElicitation.dock.waiting"
+msgstr "Anfragen zum Öffnen einer Seite, die auf Ihre Antwort warten: {waiting}"
+
+#. js-lingui-explicit-id
 #: src/components/ui/Message/McpElicitationCard.tsx
 msgid "chat.mcpElicitation.domain"
 msgstr "Die Seite liegt auf"
 
 #. js-lingui-explicit-id
 #: src/components/ui/Message/McpElicitationCard.tsx
-#~ msgid "chat.mcpElicitation.fullAddress"
-#~ msgstr "Vollständige Adresse:"
+msgid "chat.mcpElicitation.explainHere"
+msgstr "Hier öffnen: Die Seite erscheint in diesem Bereich, unter Eratos Leiste mit ihrer Domain."
 
 #. js-lingui-explicit-id
 #: src/components/ui/Message/McpElicitationCard.tsx
-msgid "chat.mcpElicitation.hiddenRest"
-msgstr "Der Rest der Adresse ist ein Einmal-Link und wird nicht angezeigt."
+msgid "chat.mcpElicitation.explainTab"
+msgstr "Neuer Tab: Die Seite öffnet sich als normaler Browser-Tab mit eigener Adressleiste."
+
+#. js-lingui-explicit-id
+#: src/components/ui/Message/McpElicitationCard.tsx
+msgid "chat.mcpElicitation.fullAddress"
+msgstr "Vollständige Adresse:"
+
+#. js-lingui-explicit-id
+#: src/components/ui/Message/McpElicitationCard.tsx
+#~ msgid "chat.mcpElicitation.hiddenRest"
+#~ msgstr "Der Rest der Adresse ist ein Einmal-Link und wird nicht angezeigt."
 
 #. js-lingui-explicit-id
 #: src/components/ui/Message/McpElicitationCard.tsx
@@ -3073,11 +3093,31 @@ msgstr "Der Rest der Adresse ist ein Einmal-Link und wird nicht angezeigt."
 
 #. js-lingui-explicit-id
 #: src/components/ui/Message/McpElicitationCard.tsx
-msgid "chat.mcpElicitation.messageFrom"
-msgstr "Nachricht von {server}:"
+msgid "chat.mcpElicitation.lead"
+msgstr "{server} möchte, dass Sie auf einer eigenen Seite etwas erledigen, zum Beispiel sich anmelden. Prüfen Sie, wo die Seite liegt, bevor Sie sie öffnen."
 
 #. js-lingui-explicit-id
 #: src/components/ui/Message/McpElicitationCard.tsx
+msgid "chat.mcpElicitation.masked"
+msgstr "Teile, die wie Einmal-Codes aussehen, sind als •••• verborgen."
+
+#. js-lingui-explicit-id
+#: src/components/ui/Message/McpElicitationCard.tsx
+msgid "chat.mcpElicitation.messageFrom"
+msgstr "Nachricht von {server}, in eigenen Worten:"
+
+#. js-lingui-explicit-id
+#: src/components/ui/Message/McpElicitationCard.tsx
+msgid "chat.mcpElicitation.notice"
+msgstr "{server} hat Sie gebeten, eine Seite auf {domain} zu öffnen."
+
+#. js-lingui-explicit-id
+#: src/components/ui/Message/McpElicitationCard.tsx
+msgid "chat.mcpElicitation.notice.answer"
+msgstr "Antworten Sie in Eratos Feld unten im Fenster"
+
+#. js-lingui-explicit-id
+#: src/components/ui/Message/McpElicitationDock.tsx
 msgid "chat.mcpElicitation.openBlockedTab"
 msgstr "Der Browser hat den Tab blockiert. Seite öffnen"
 
@@ -3092,9 +3132,39 @@ msgid "chat.mcpElicitation.openInNewTab"
 msgstr "In neuem Tab öffnen"
 
 #. js-lingui-explicit-id
+#: src/components/ui/Message/McpElicitationCard.tsx
+msgid "chat.mcpElicitation.outcome.cancelled"
+msgstr "Gestoppt: Die Seite wurde abgebrochen. Dort passiert nichts mehr."
+
+#. js-lingui-explicit-id
+#: src/components/ui/Message/McpElicitationCard.tsx
+msgid "chat.mcpElicitation.outcome.done"
+msgstr "Auf {domain} abgeschlossen."
+
+#. js-lingui-explicit-id
+#: src/components/ui/Message/McpElicitationCard.tsx
+msgid "chat.mcpElicitation.outcome.failed"
+msgstr "Gestoppt: Die Seite hat einen Fehler gemeldet. Bitten Sie den Assistenten, neu zu beginnen."
+
+#. js-lingui-explicit-id
+#: src/components/ui/Message/McpElicitationCard.tsx
+msgid "chat.mcpElicitation.outcome.takenOver"
+msgstr "Gestoppt: Der Link wurde an anderer Stelle geöffnet und deshalb zu Ihrer Sicherheit gestoppt. Bitten Sie den Assistenten, neu zu beginnen."
+
+#. js-lingui-explicit-id
+#: src/components/ui/Message/McpElicitationCard.tsx
+msgid "chat.mcpElicitation.outcome.timedOut"
+msgstr "Gestoppt: Die Seite hat zu lange gewartet. Bitten Sie den Assistenten, neu zu beginnen."
+
+#. js-lingui-explicit-id
+#: src/components/ui/Message/McpElicitationCard.tsx
+msgid "chat.mcpElicitation.outcome.unreported"
+msgstr "Die Seite hat gemeldet, dass sie beendet ist. Fragen Sie den Assistenten, ob es geklappt hat."
+
+#. js-lingui-explicit-id
 #: src/components/ui/Message/McpElicitationDock.tsx
 msgid "chat.mcpElicitation.panel.close"
-msgstr "Seite schließen"
+msgstr "Die Seite von {domain} schließen"
 
 #. js-lingui-explicit-id
 #: src/components/ui/Message/McpElicitationDock.tsx
@@ -3108,8 +3178,13 @@ msgstr "Seite von {domain}"
 
 #. js-lingui-explicit-id
 #: src/components/ui/Message/McpElicitationDock.tsx
+msgid "chat.mcpElicitation.panel.loading"
+msgstr "Die Seite von {domain} wird geladen…"
+
+#. js-lingui-explicit-id
+#: src/components/ui/Message/McpElicitationDock.tsx
 msgid "chat.mcpElicitation.panel.note"
-msgstr "Von Erato im Chat angezeigt. Der Assistent sieht weder diese Seite noch, was Sie darin eingeben."
+msgstr "Von Erato angezeigt. Der Assistent sieht weder diese Seite noch, was Sie darin eingeben."
 
 #. js-lingui-explicit-id
 #: src/components/ui/Message/McpElicitationDock.tsx
@@ -3117,9 +3192,14 @@ msgid "chat.mcpElicitation.panel.show"
 msgstr "Anzeigen"
 
 #. js-lingui-explicit-id
+#: src/components/ui/Message/McpElicitationDock.tsx
+msgid "chat.mcpElicitation.panel.waiting"
+msgstr "Warten, bis {server} die Seite öffnet…"
+
+#. js-lingui-explicit-id
 #: src/components/ui/Message/McpElicitationCard.tsx
 msgid "chat.mcpElicitation.privacy"
-msgstr "Der Assistent sieht weder diese Seite noch, was Sie dort eingeben."
+msgstr "Was Sie auf dieser Seite eingeben, geht nur an die Seite. Erato und der Assistent sehen es nicht; der Assistent erfährt nur, ob Sie die Seite geöffnet haben."
 
 #. js-lingui-explicit-id
 #: src/components/ui/Message/McpElicitationCard.tsx
@@ -3154,7 +3234,7 @@ msgstr "Erato konnte diese Anfrage gerade nicht erreichen. Versuchen Sie es erne
 #. js-lingui-explicit-id
 #: src/components/ui/Message/McpElicitationCard.tsx
 msgid "chat.mcpElicitation.status.cancelled"
-msgstr "Diese Anfrage endete, bevor Sie geantwortet haben."
+msgstr "Diese Anfrage endete, bevor Sie geantwortet haben. Es wurde nichts geöffnet."
 
 #. js-lingui-explicit-id
 #: src/components/ui/Message/McpElicitationCard.tsx
@@ -3163,13 +3243,13 @@ msgstr "Sie haben die Seite geschlossen. Sie lässt sich nicht erneut öffnen; b
 
 #. js-lingui-explicit-id
 #: src/components/ui/Message/McpElicitationCard.tsx
-msgid "chat.mcpElicitation.status.completed"
-msgstr "Auf {domain} abgeschlossen."
+#~ msgid "chat.mcpElicitation.status.completed"
+#~ msgstr "Auf {domain} abgeschlossen."
 
 #. js-lingui-explicit-id
 #: src/components/ui/Message/McpElicitationCard.tsx
 msgid "chat.mcpElicitation.status.declined"
-msgstr "Sie haben abgelehnt. Es wurde nichts geöffnet."
+msgstr "Sie haben abgelehnt. Es wurde nichts geöffnet, und der Assistent weiß Bescheid."
 
 #. js-lingui-explicit-id
 #: src/components/ui/Message/McpElicitationCard.tsx
@@ -3184,7 +3264,7 @@ msgstr "In einem neuen Tab geöffnet. {server} meldet, wenn die Seite fertig ist
 #. js-lingui-explicit-id
 #: src/components/ui/Message/McpElicitationCard.tsx
 msgid "chat.mcpElicitation.status.timedOut"
-msgstr "Die Zeit für diese Anfrage ist abgelaufen. Es wurde nichts geöffnet."
+msgstr "Keine Antwort in der Zeit. Es wurde nichts geöffnet, und der Assistent weiß Bescheid."
 
 #. js-lingui-explicit-id
 #: src/components/ui/Message/McpElicitationCard.tsx
@@ -3192,9 +3272,14 @@ msgid "chat.mcpElicitation.status.unavailable"
 msgstr "Diese Anfrage ist nicht mehr offen."
 
 #. js-lingui-explicit-id
-#: src/components/ui/Message/McpElicitationCard.tsx
+#: src/components/ui/Message/McpElicitationDock.tsx
 msgid "chat.mcpElicitation.title"
-msgstr "{server} bittet Sie, eine Seite zu öffnen"
+msgstr "Erato · {server} bittet Sie, eine Seite zu öffnen"
+
+#. js-lingui-explicit-id
+#: src/components/ui/Message/McpElicitationCard.tsx
+msgid "chat.mcpElicitation.warning.forwards"
+msgstr "Dieser Link leitet weiter nach {target}. Prüfen Sie, ob Sie dort landen wollen."
 
 #. js-lingui-explicit-id
 #: src/components/ui/Message/McpElicitationCard.tsx
@@ -12588,6 +12673,11 @@ msgstr "{fileName} speichern?"
 #: src/components/ui/ToolCall/McpAppView.tsx
 msgid "trace.tool.appView.label"
 msgstr "App von {serverName}"
+
+#. js-lingui-explicit-id
+#: src/components/ui/ToolCall/McpAppView.tsx
+msgid "trace.tool.appView.notErato"
+msgstr "Der Inhalt stammt von dieser App, nicht von Erato."
 
 #. js-lingui-explicit-id
 #: src/components/ui/ToolCall/McpAppView.tsx

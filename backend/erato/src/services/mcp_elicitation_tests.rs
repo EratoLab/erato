@@ -157,13 +157,18 @@ async fn respond(message: Value, tx: Events, state: Fixture) {
 }
 
 impl Fixture {
-    /// Sends `notifications/elicitation/complete` on the standalone stream.
-    async fn complete(&self, elicitation_id: &str) {
+    /// Sends `notifications/elicitation/complete` on the standalone stream,
+    /// with binary-runner-mcp's outcome in `_meta` when given.
+    async fn complete(&self, elicitation_id: &str, outcome: Option<&str>) {
+        let mut params = json!({"elicitationId": elicitation_id});
+        if let Some(outcome) = outcome {
+            params["_meta"] = json!({"io.binary-runner/outcome": outcome});
+        }
         let stream = self.standalone.lock().await.clone().unwrap();
         stream
             .send(event(json!({"jsonrpc": "2.0",
                 "method": "notifications/elicitation/complete",
-                "params": {"elicitationId": elicitation_id}})))
+                "params": params})))
             .unwrap();
     }
 
@@ -418,6 +423,11 @@ async fn completion_is_relayed_during_and_after_the_call() {
     .await
     .unwrap()
     .unwrap();
+    // The server said nothing of how it ended: neither success nor failure.
+    assert_eq!(
+        ticket.completion(),
+        Some(crate::services::mcp_elicitation::CompletionOutcome::Unreported)
+    );
 
     // Completed later, on the standalone stream, after the call returned:
     // the person signs in after the agent has been told to wait.
@@ -436,9 +446,10 @@ async fn completion_is_relayed_during_and_after_the_call() {
     assert_eq!(ticket.status(), ElicitationStatus::Accepted);
     fixture.wait_for_standalone_stream().await;
     // Ids the connection does not wait for are ignored.
-    fixture.complete("unknown").await;
-    fixture.complete("accept").await;
-    fixture.complete("later").await;
+    fixture.complete("unknown", Some("done")).await;
+    fixture.complete("accept", Some("done")).await;
+    // Someone else opened the link: the server stopped, and says so.
+    fixture.complete("later", Some("taken_over")).await;
     tokio::time::timeout(
         Duration::from_secs(5),
         ticket
@@ -448,6 +459,10 @@ async fn completion_is_relayed_during_and_after_the_call() {
     .await
     .unwrap()
     .unwrap();
+    assert_eq!(
+        ticket.completion(),
+        Some(crate::services::mcp_elicitation::CompletionOutcome::TakenOver)
+    );
     server.abort();
 }
 

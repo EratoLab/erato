@@ -28844,13 +28844,13 @@ mod mcp_progress_event_tests {
         tokio::sync::oneshot::Receiver<rmcp::model::ElicitationAction>,
     ) {
         let (answer, answered) = tokio::sync::oneshot::channel();
-        let (_completed, completed) = tokio::sync::watch::channel(false);
+        let (_completed, completed) = tokio::sync::watch::channel(None);
         (
             ElicitationPrompt {
                 request: crate::services::mcp_elicitation::UrlElicitationRequest::parse(
                     "srv-1",
                     "Sign in to example.com for the assistant.",
-                    "http://127.0.0.1:8765/view/SECRET-ONE-TIME-TOKEN",
+                    "http://127.0.0.1:8765/view/SECRETk3J9xQ2mZ8vR4tY7wP1nB6cH",
                 )
                 .unwrap(),
                 answer,
@@ -28965,7 +28965,8 @@ mod mcp_progress_event_tests {
             assert_eq!(card.page.origin, "http://127.0.0.1:8765");
             assert_eq!(card.page.host, "127.0.0.1");
             assert_eq!(card.page.port, Some(8765));
-            assert!(card.page.more);
+            assert!(card.page.masked);
+            assert_eq!(card.page.display_url, "http://127.0.0.1:8765/view/••••");
             assert_eq!(card.message, "Sign in to example.com for the assistant.");
             assert_eq!(card.server_name, "Browser");
             assert_eq!(card.tool_call_id, "call-sign-in");
@@ -28975,13 +28976,16 @@ mod mcp_progress_event_tests {
             // anything written to the database carries the token.
             let live = format!("{:?}", sse_rx.try_recv().unwrap().unwrap());
             assert!(live.contains("mcp_elicitation"), "{live}");
-            assert!(!live.contains("SECRET-ONE-TIME-TOKEN"), "{live}");
+            assert!(!live.contains("SECRETk3J9xQ2mZ8vR4tY7wP1nB6cH"), "{live}");
             let replayed = format!("{:?}", streaming_event_to_sse(&event).unwrap());
             assert!(replayed.contains("mcp_elicitation"), "{replayed}");
-            assert!(!replayed.contains("SECRET-ONE-TIME-TOKEN"), "{replayed}");
+            assert!(
+                !replayed.contains("SECRETk3J9xQ2mZ8vR4tY7wP1nB6cH"),
+                "{replayed}"
+            );
             for kept in task.get_event_history().await {
                 let kept = serde_json::to_string(&kept).unwrap();
-                assert!(!kept.contains("SECRET-ONE-TIME-TOKEN"), "{kept}");
+                assert!(!kept.contains("SECRETk3J9xQ2mZ8vR4tY7wP1nB6cH"), "{kept}");
             }
             let written = recording.statements.lock().unwrap().clone();
             assert!(
@@ -28994,7 +28998,7 @@ mod mcp_progress_event_tests {
             assert!(
                 written
                     .iter()
-                    .all(|statement| !statement.contains("SECRET-ONE-TIME-TOKEN")),
+                    .all(|statement| !statement.contains("SECRETk3J9xQ2mZ8vR4tY7wP1nB6cH")),
                 "{written:?}"
             );
             let card_id = card.elicitation_id;
@@ -29019,14 +29023,14 @@ mod mcp_progress_event_tests {
                 .unwrap();
             assert_eq!(
                 answered.url.as_deref(),
-                Some("http://127.0.0.1:8765/view/SECRET-ONE-TIME-TOKEN")
+                Some("http://127.0.0.1:8765/view/SECRETk3J9xQ2mZ8vR4tY7wP1nB6cH")
             );
             future.await.unwrap()
         };
         // The tool's result, which the model reads, is the server's alone.
         let result_text = serde_json::to_string(&result).unwrap();
         assert!(result_text.contains("The person answered Accept."));
-        assert!(!result_text.contains("SECRET-ONE-TIME-TOKEN"));
+        assert!(!result_text.contains("SECRETk3J9xQ2mZ8vR4tY7wP1nB6cH"));
         // The call keeps the origin and the outcome, never the URL.
         let mut content = Vec::new();
         keep_call_elicitations(
@@ -29078,7 +29082,11 @@ mod mcp_progress_event_tests {
             stored[0]["result_details"]["elicitations"][0]["outcome"],
             "accepted"
         );
-        assert!(!stored.to_string().contains("SECRET-ONE-TIME-TOKEN"));
+        assert!(
+            !stored
+                .to_string()
+                .contains("SECRETk3J9xQ2mZ8vR4tY7wP1nB6cH")
+        );
         // Replayed for the model, the call carries no trace of the request.
         let replayed = crate::services::prompt_composition::transforms::replay_assistant_content(
             &crate::models::message::MessageRole::Assistant,

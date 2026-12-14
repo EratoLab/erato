@@ -1,6 +1,7 @@
 use crate::config::{McpServerAuthenticationConfig, McpServerConfig, McpServerForwardedCredential};
 use crate::services::mcp_elicitation::{
-    COMPLETE_NOTIFICATION, ConnectionElicitations, ElicitationSettings, UrlElicitationRequest,
+    COMPLETE_NOTIFICATION, CompletionOutcome, ConnectionElicitations, ElicitationSettings,
+    UrlElicitationRequest,
 };
 use crate::services::mcp_manager::McpRequestAuthContext;
 use crate::services::mcp_oauth::resolve_oauth_access_token;
@@ -406,7 +407,7 @@ impl ClientHandler for ProgressClientHandler {
     async fn on_custom_notification(
         &self,
         notification: CustomNotification,
-        _: NotificationContext<RoleClient>,
+        context: NotificationContext<RoleClient>,
     ) {
         if notification.method != COMPLETE_NOTIFICATION {
             return;
@@ -416,7 +417,20 @@ impl ClientHandler for ProgressClientHandler {
             .as_ref()
             .and_then(|params| params.get("elicitationId"))
             .and_then(serde_json::Value::as_str);
-        if !id.is_some_and(|id| self.elicitation.complete(id)) {
+        // The SDK leaves a custom notification's `_meta` among its extensions.
+        let meta = if context.meta.is_empty() {
+            context
+                .extensions
+                .get::<rmcp::model::NotificationMetaObject>()
+                .map(|meta| &(meta.0).0)
+        } else {
+            Some(&(context.meta.0).0)
+        };
+        let outcome = CompletionOutcome::of_notification(
+            notification.params.as_ref(),
+            meta.unwrap_or(&serde_json::Map::new()),
+        );
+        if !id.is_some_and(|id| self.elicitation.complete(id, outcome)) {
             tracing::debug!("Ignored an elicitation completion this connection does not wait for");
         }
     }

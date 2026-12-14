@@ -3052,19 +3052,39 @@ msgid "chat.mcpElicitation.decline"
 msgstr ""
 
 #. js-lingui-explicit-id
+#: src/components/ui/Message/McpElicitationDock.tsx
+msgid "chat.mcpElicitation.dismiss"
+msgstr ""
+
+#. js-lingui-explicit-id
+#: src/components/ui/Message/McpElicitationDock.tsx
+msgid "chat.mcpElicitation.dock.waiting"
+msgstr ""
+
+#. js-lingui-explicit-id
 #: src/components/ui/Message/McpElicitationCard.tsx
 msgid "chat.mcpElicitation.domain"
 msgstr ""
 
 #. js-lingui-explicit-id
 #: src/components/ui/Message/McpElicitationCard.tsx
-#~ msgid "chat.mcpElicitation.fullAddress"
-#~ msgstr ""
+msgid "chat.mcpElicitation.explainHere"
+msgstr ""
 
 #. js-lingui-explicit-id
 #: src/components/ui/Message/McpElicitationCard.tsx
-msgid "chat.mcpElicitation.hiddenRest"
+msgid "chat.mcpElicitation.explainTab"
 msgstr ""
+
+#. js-lingui-explicit-id
+#: src/components/ui/Message/McpElicitationCard.tsx
+msgid "chat.mcpElicitation.fullAddress"
+msgstr ""
+
+#. js-lingui-explicit-id
+#: src/components/ui/Message/McpElicitationCard.tsx
+#~ msgid "chat.mcpElicitation.hiddenRest"
+#~ msgstr ""
 
 #. js-lingui-explicit-id
 #: src/components/ui/Message/McpElicitationCard.tsx
@@ -3073,11 +3093,31 @@ msgstr ""
 
 #. js-lingui-explicit-id
 #: src/components/ui/Message/McpElicitationCard.tsx
+msgid "chat.mcpElicitation.lead"
+msgstr ""
+
+#. js-lingui-explicit-id
+#: src/components/ui/Message/McpElicitationCard.tsx
+msgid "chat.mcpElicitation.masked"
+msgstr ""
+
+#. js-lingui-explicit-id
+#: src/components/ui/Message/McpElicitationCard.tsx
 msgid "chat.mcpElicitation.messageFrom"
 msgstr ""
 
 #. js-lingui-explicit-id
 #: src/components/ui/Message/McpElicitationCard.tsx
+msgid "chat.mcpElicitation.notice"
+msgstr ""
+
+#. js-lingui-explicit-id
+#: src/components/ui/Message/McpElicitationCard.tsx
+msgid "chat.mcpElicitation.notice.answer"
+msgstr ""
+
+#. js-lingui-explicit-id
+#: src/components/ui/Message/McpElicitationDock.tsx
 msgid "chat.mcpElicitation.openBlockedTab"
 msgstr ""
 
@@ -3089,6 +3129,36 @@ msgstr ""
 #. js-lingui-explicit-id
 #: src/components/ui/Message/McpElicitationCard.tsx
 msgid "chat.mcpElicitation.openInNewTab"
+msgstr ""
+
+#. js-lingui-explicit-id
+#: src/components/ui/Message/McpElicitationCard.tsx
+msgid "chat.mcpElicitation.outcome.cancelled"
+msgstr ""
+
+#. js-lingui-explicit-id
+#: src/components/ui/Message/McpElicitationCard.tsx
+msgid "chat.mcpElicitation.outcome.done"
+msgstr ""
+
+#. js-lingui-explicit-id
+#: src/components/ui/Message/McpElicitationCard.tsx
+msgid "chat.mcpElicitation.outcome.failed"
+msgstr ""
+
+#. js-lingui-explicit-id
+#: src/components/ui/Message/McpElicitationCard.tsx
+msgid "chat.mcpElicitation.outcome.takenOver"
+msgstr ""
+
+#. js-lingui-explicit-id
+#: src/components/ui/Message/McpElicitationCard.tsx
+msgid "chat.mcpElicitation.outcome.timedOut"
+msgstr ""
+
+#. js-lingui-explicit-id
+#: src/components/ui/Message/McpElicitationCard.tsx
+msgid "chat.mcpElicitation.outcome.unreported"
 msgstr ""
 
 #. js-lingui-explicit-id
@@ -3108,12 +3178,22 @@ msgstr ""
 
 #. js-lingui-explicit-id
 #: src/components/ui/Message/McpElicitationDock.tsx
+msgid "chat.mcpElicitation.panel.loading"
+msgstr ""
+
+#. js-lingui-explicit-id
+#: src/components/ui/Message/McpElicitationDock.tsx
 msgid "chat.mcpElicitation.panel.note"
 msgstr ""
 
 #. js-lingui-explicit-id
 #: src/components/ui/Message/McpElicitationDock.tsx
 msgid "chat.mcpElicitation.panel.show"
+msgstr ""
+
+#. js-lingui-explicit-id
+#: src/components/ui/Message/McpElicitationDock.tsx
+msgid "chat.mcpElicitation.panel.waiting"
 msgstr ""
 
 #. js-lingui-explicit-id
@@ -3163,8 +3243,8 @@ msgstr ""
 
 #. js-lingui-explicit-id
 #: src/components/ui/Message/McpElicitationCard.tsx
-msgid "chat.mcpElicitation.status.completed"
-msgstr ""
+#~ msgid "chat.mcpElicitation.status.completed"
+#~ msgstr ""
 
 #. js-lingui-explicit-id
 #: src/components/ui/Message/McpElicitationCard.tsx
@@ -3192,8 +3272,13 @@ msgid "chat.mcpElicitation.status.unavailable"
 msgstr ""
 
 #. js-lingui-explicit-id
-#: src/components/ui/Message/McpElicitationCard.tsx
+#: src/components/ui/Message/McpElicitationDock.tsx
 msgid "chat.mcpElicitation.title"
+msgstr ""
+
+#. js-lingui-explicit-id
+#: src/components/ui/Message/McpElicitationCard.tsx
+msgid "chat.mcpElicitation.warning.forwards"
 msgstr ""
 
 #. js-lingui-explicit-id
@@ -12587,6 +12672,11 @@ msgstr "Zapisać {fileName}?"
 #. js-lingui-explicit-id
 #: src/components/ui/ToolCall/McpAppView.tsx
 msgid "trace.tool.appView.label"
+msgstr ""
+
+#. js-lingui-explicit-id
+#: src/components/ui/ToolCall/McpAppView.tsx
+msgid "trace.tool.appView.notErato"
 msgstr ""
 
 #. js-lingui-explicit-id

@@ -46,7 +46,8 @@ const page = (host: string, scheme = "https", port?: number) =>
     host,
     port,
     origin: `${scheme}://${host}${port ? `:${port}` : ""}`,
-    more: true,
+    display_url: `${scheme}://${host}/`,
+    masked: false,
   });
 
 describe("describeElicitationPage", () => {

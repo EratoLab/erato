@@ -799,6 +799,8 @@ pub fn router(app_state: AppState) -> OpenApiRouter<AppState> {
         mcp_elicitations::McpElicitationStatusResponse,
         crate::services::mcp_elicitation::ElicitationAnswer,
         crate::services::mcp_elicitation::ElicitationStatus,
+        crate::services::mcp_elicitation::CompletionOutcome,
+        crate::services::mcp_elicitation::ElicitationPage,
         crate::services::mcp_elicitation::MessageSubmitStreamingResponseMcpElicitation,
         crate::models::message::ToolElicitationRecord,
         crate::models::message::ElicitationOutcome,

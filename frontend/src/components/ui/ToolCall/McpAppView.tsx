@@ -431,18 +431,26 @@ const McpAppFrame = ({
       {/* Drawn by Erato outside the frame, so that a view cannot pass for the
           app's own interface, such as a consent card or the sign-in panel. */}
       <figure
-        className="my-2 border-l-2 border-dashed border-theme-border pl-3"
+        className="isolate my-2 overflow-hidden rounded-[var(--theme-radius-base)] border border-theme-border-strong"
         data-testid="mcp-app-view-frame"
         data-ui="mcp-app-view-frame"
       >
         <figcaption
-          className="mb-1 text-xs text-theme-fg-muted"
+          className="flex flex-wrap items-baseline gap-x-2 border-b border-theme-border-strong bg-theme-bg-secondary px-3 py-1.5 text-xs"
           data-testid="mcp-app-view-label"
         >
-          {t({
-            id: "trace.tool.appView.label",
-            message: `App from ${serverName}`,
-          })}
+          <span className="font-medium text-theme-fg-primary">
+            {t({
+              id: "trace.tool.appView.label",
+              message: `App from ${serverName}`,
+            })}
+          </span>
+          <span className="text-theme-fg-muted">
+            {t({
+              id: "trace.tool.appView.notErato",
+              message: "Its content comes from this app, not from Erato.",
+            })}
+          </span>
         </figcaption>
         <div
           ref={boxRef}

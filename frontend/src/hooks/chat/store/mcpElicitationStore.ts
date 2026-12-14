@@ -1,6 +1,7 @@
 import { create } from "zustand";
 
 import type {
+  CompletionOutcome,
   ElicitationStatus,
   MessageSubmitStreamingResponseMcpElicitation,
 } from "@/lib/generated/v1betaApi/v1betaApiSchemas";
@@ -34,6 +35,10 @@ export interface McpElicitationEntry {
   pageUrl?: string;
   /** Whether the page shows inside the chat. */
   panelOpen: boolean;
+  /** How the page ended, as the server reported it with its completion. */
+  outcome?: CompletionOutcome;
+  /** The person put the ended request away; the chat keeps its notice. */
+  dismissed?: boolean;
   /** When the request reached this tab, to time it out here too. */
   receivedAt: number;
 }

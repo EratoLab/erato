@@ -1848,6 +1848,17 @@ export type CompleteMcpServerOauthResponse = {
   connection_status: McpServerStatusValue;
 };
 
+/**
+ * How the page ended, as the server reported it with its completion.
+ */
+export type CompletionOutcome =
+  | "done"
+  | "taken_over"
+  | "cancelled"
+  | "timed_out"
+  | "failed"
+  | "unreported";
+
 export type ConsentPolicy = "none" | "ask";
 
 export type ContentPart =
@@ -2690,15 +2701,27 @@ export type ElicitationOutcome =
  */
 export type ElicitationPage = {
   /**
+   * The whole URL as the card shows it: query values decoded, and every
+   * path segment, query value or fragment that looks like a token (20
+   * or more base64url or hex characters with a digit or mixed case)
+   * replaced with `••••`. A query value that is itself a URL stays
+   * readable, its own tokens masked.
+   */
+  display_url: string;
+  /**
+   * The origins of URLs in the query (a redirect such as
+   * `google.com/url?q=https://evil.example/`): where the link forwards.
+   */
+  forwards_to?: string[];
+  /**
    * The host as the URL parser reads it: lowercase, punycode (`xn--`) for
    * a non-ASCII name, IPv6 addresses in brackets.
    */
   host: string;
   /**
-   * Whether the URL goes on past its origin (a path or a query), which the
-   * card shows only as an ellipsis.
+   * Whether anything was masked.
    */
-  more: boolean;
+  masked: boolean;
   /**
    * The page's origin, as the browser writes it.
    */
@@ -3274,6 +3297,7 @@ export type McpElicitationAnswerResponse = {
 };
 
 export type McpElicitationStatusResponse = {
+  outcome?: CompletionOutcome;
   status: ElicitationStatus;
 };
 
