@@ -1,5 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 
+import {
+  KEYBOARD_CURVE,
+  followKeyboardLift,
+} from "@/lib/shell/composer/keyboardLift";
+
 /**
  * What content that changes its own height after it has rendered, such as an
  * interactive view, dispatches from its element, bubbling, when its height
@@ -35,6 +40,15 @@ const SCROLL_KEYS = new Set([
   " ",
 ]);
 /* eslint-enable lingui/no-unlocalized-strings */
+
+/** Where an element's transform has moved it vertically, mid-transition too. */
+const translatedY = (element: Element | undefined): number => {
+  if (!element || typeof DOMMatrixReadOnly === "undefined") return 0;
+  const transform = window.getComputedStyle(element).transform;
+  return transform && transform !== "none"
+    ? new DOMMatrixReadOnly(transform).m42
+    : 0;
+};
 
 /** How close to its top the list counts as near it, for loading history. */
 const NEAR_TOP_PX = 50;
@@ -113,6 +127,9 @@ export function useScrollToBottom({
   // the view was left above the end: a move down from there is the person's.
   const strayed = useRef(false);
   const retry = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  // The content slides with the app's keyboard: positions read now include
+  // the slide, so the view is put only once it has ended.
+  const sliding = useRef(false);
 
   const holds = useRef(isTransitioning);
   holds.current = isTransitioning;
@@ -135,7 +152,8 @@ export function useScrollToBottom({
 
   const pin = useCallback(() => {
     const container = containerRef.current;
-    if (!container || !follows.current || holds.current) return;
+    if (!container || !follows.current || holds.current || sliding.current)
+      return;
     const sinceInput = Date.now() - inputAt.current;
     if (sinceInput < INPUT_MS) {
       clearTimeout(retry.current);
@@ -277,6 +295,72 @@ export function useScrollToBottom({
     setFollows(true);
     pin();
   }, [turn, pin, setFollows]);
+
+  // The app's keyboard lifts the list's end (useComposerKeyboardLift). A view
+  // at the end goes up with it; the content slides there in the keyboard's
+  // time instead of jumping, from wherever an earlier slide has it.
+  useEffect(() => {
+    let top = 0;
+    let atEnd = false;
+    let offset = 0;
+    let settled: ReturnType<typeof setTimeout> | undefined;
+    const slid = () =>
+      Array.from(containerRef.current?.children ?? []) as HTMLElement[];
+    const stop = followKeyboardLift({
+      before: () => {
+        const container = containerRef.current;
+        if (!container) return;
+        top = container.scrollTop;
+        atEnd = follows.current && !restsAbove.current && !holds.current;
+        offset = translatedY(slid()[0]);
+      },
+      after: ({ lift, duration }, previous) => {
+        const container = containerRef.current;
+        if (!container) return;
+        if (atEnd && lift > previous) {
+          const bottom = container.scrollHeight - container.clientHeight;
+          container.scrollTop = Math.min(bottom, top + lift - previous);
+          if (container.scrollTop !== top) {
+            ownTop.current = container.scrollTop;
+            lastTop.current = container.scrollTop;
+          }
+        }
+        const moved = container.scrollTop - top + offset;
+        clearTimeout(settled);
+        const children = slid();
+        for (const child of children) {
+          child.style.transition = "none";
+          child.style.transform =
+            // eslint-disable-next-line lingui/no-unlocalized-strings -- CSS
+            moved && duration ? `translateY(${moved}px)` : "";
+        }
+        if (!moved || !duration) {
+          for (const child of children) child.style.transition = "";
+          if (sliding.current) {
+            sliding.current = false;
+            pin();
+          }
+          return;
+        }
+        sliding.current = true;
+        void container.offsetHeight;
+        for (const child of children) {
+          child.style.transition = `transform ${duration}s ${KEYBOARD_CURVE}`;
+          child.style.transform = "";
+        }
+        settled = setTimeout(() => {
+          for (const child of children) child.style.transition = "";
+          sliding.current = false;
+          pin();
+        }, duration * 1000);
+      },
+    });
+    return () => {
+      clearTimeout(settled);
+      sliding.current = false;
+      stop();
+    };
+  }, [pin]);
 
   // A chat opened or finished loading shows its end, unless a reply is
   // coming in it now; after the turn above, as its messages count as turns.

@@ -929,6 +929,7 @@ export const Chat = ({
       onControlledIsAudioModeChange={setIsAudioMode}
       renderUsageAdvisory={false}
       centered={centeredEmpty}
+      liftsWithKeyboard={layoutMode === "conversation"}
       stagedFilesInRow
     />
   );
