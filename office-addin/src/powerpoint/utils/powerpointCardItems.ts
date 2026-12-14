@@ -107,7 +107,13 @@ export type CardShapeItem = OnShape &
 export type CardSlideItem = { slide: number } & (
   | { kind: "add_table"; rows: number; columns: number; first?: string }
   | { kind: "add_text_box"; new: string }
-  | { kind: "notes"; old: string; new: string }
+  | {
+      kind: "notes";
+      old: string;
+      new: string;
+      /** How many paragraphs the new notes have, so a quote cut short is not taken for all. */
+      paragraphs?: number;
+    }
   | { kind: "hidden"; hidden: boolean }
   | { kind: "layout"; layout: string }
   | { kind: "delete_slide"; title?: string }
@@ -228,12 +234,15 @@ function cellSpans(
   };
 }
 
-/** A number as the card stores it: floating noise taken off. */
+/**
+ * A number as the card stores it: floating noise taken off, every digit a value can hold kept, so
+ * a change of 2 on 2.5 billion is a change on the card too.
+ */
 const stored = (value: number | null | undefined) =>
   value === null || value === undefined
     ? null
     : Number.isFinite(value)
-      ? Number(value.toPrecision(12))
+      ? Number(value.toPrecision(15))
       : null;
 
 function chartItems(
@@ -500,13 +509,19 @@ export function powerpointCardItems({
           new: quoted(op.text),
         });
         break;
-      case "set_notes":
+      case "set_notes": {
+        // Every paragraph written counts, an empty one between two others too.
+        const paragraphs = op.paragraphs.some((text) => text.trim())
+          ? op.paragraphs.length
+          : 0;
         items.push({
           kind: "notes",
           slide: position(op.slideId),
           ...quotedChange(op.old, op.paragraphs.join("\n")),
+          ...(paragraphs > 0 ? { paragraphs } : {}),
         });
         break;
+      }
       case "hide_slide":
       case "unhide_slide":
         items.push({

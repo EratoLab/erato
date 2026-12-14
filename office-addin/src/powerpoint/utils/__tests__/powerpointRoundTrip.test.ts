@@ -218,7 +218,7 @@ describe("set_notes through the slide round trip", () => {
       [
         "Tidy the board deck. 1 change on 1 slide.",
         "Slide 2",
-        "Speaker notes: “Lead with the West.” → “Close with the outlook. / Ask for questions.”",
+        "Speaker notes (2 paragraphs): “Lead with the West.” → “Close with the outlook. / Ask for questions.”",
         "Comments on this slide may not come along to the copy.",
         "Links, zooms and custom shows that lead to this slide will no longer reach it once the copy replaces it.",
         "Slide 2 is replaced by an updated copy, as PowerPoint takes speaker notes, chart data and hidden slides only that way.",
@@ -543,7 +543,7 @@ describe("set_notes through the slide round trip", () => {
       ]);
       const receipt = receiptOf(answer);
       expect(cardText(receipt)).toContain(
-        "Speaker notes: “Lead with the West.” → “Close with the outlook for the next two quarters, region by region. / Then take questions.”",
+        "Speaker notes (2 paragraphs): “Lead with the West.” → “Close with the outlook for the next two quarters, region by region. / Then take questions.”",
       );
       expect(receipt.approval_preview.summary.length).toBeLessThanOrEqual(500);
     }
@@ -559,7 +559,7 @@ describe("set_notes through the slide round trip", () => {
       },
     ]);
     expect(cardText(receipt)).toContain(
-      "Speaker notes: “Lead with the West.” → “Lead with the East. / / Close with the outlook.”",
+      "Speaker notes (3 paragraphs): “Lead with the West.” → “Lead with the East. / / Close with the outlook.”",
     );
   });
 
@@ -655,7 +655,7 @@ describe("set_chart_data through the slide round trip", () => {
         "  2026 · East: – → 9",
         "  Categories: “North, South, West” → “North, South, West, East”",
         "  Remove the value axis title",
-        "Speaker notes: “Lead with the West.” → “East is new this year.”",
+        "Speaker notes (1 paragraph): “Lead with the West.” → “East is new this year.”",
       ].join("\n"),
     );
     expect(receipt.approval_preview.summary).not.toMatch(/and \d+ more/);
@@ -923,6 +923,137 @@ describe("set_chart_data through the slide round trip", () => {
     ).toEqual([["/changes/0/old", "chart_mismatch"]]);
     const labelled = await stageAndApply(roundTripDeck(), label([14, 11, 18]));
     expect(labelled.result.status).toBe("applied");
+  });
+
+  it("refuses a chart change that changes nothing, with no card and no copy", async () => {
+    const same = await submitChange(roundTripDeck(), [
+      {
+        op: "set_chart_data",
+        slideId: S2,
+        shapeId: "4",
+        series: [{ index: 1, name: "2026", values: [14, 11, 18] }],
+        valueAxisTitle: "Value",
+        old: PIPELINE_OLD,
+      },
+    ]);
+    expect(issueCodes(same.answer)).toEqual([["/changes/0", "invalid"]]);
+    expect(JSON.stringify(same.answer)).toContain("Nothing to change");
+    expect(same.host.writeSyncs).toEqual([]);
+    expect(same.host.inserts).toHaveLength(0);
+  });
+
+  it("compares values to the digits a stored value holds: +2 on 2.5 billion is a change", async () => {
+    const deck = roundTripDeck();
+    deck.slideExports![S2] = buildSlideExport({
+      sldId: 257,
+      notes: ["Lead with the West."],
+      charts: [
+        {
+          ...PIPELINE,
+          series: [
+            { name: "2025", values: [2500000002, 9, 12.300000000000001] },
+            { name: "2026", values: [14, 11, 18] },
+          ],
+        },
+      ],
+    });
+    const change = (july: number, west: number) => [
+      {
+        op: "set_chart_data",
+        slideId: S2,
+        shapeId: "4",
+        series: [{ index: 0, name: null, values: [2500000004, 9, 12.4] }],
+        old: {
+          ...PIPELINE_OLD,
+          series: [{ index: 0, name: "2025", values: [july, 9, west] }],
+        },
+      },
+    ];
+    const stale = await submitChange(deck, change(2500000000, 12.3));
+    expect(issueCodes(stale.answer)).toEqual([
+      ["/changes/0/old", "chart_mismatch"],
+    ]);
+    // Floating noise in the cache is no change: 12.3 is what the cache's 12.300000000000001 holds.
+    const { result } = await stageAndApply(deck, change(2500000002, 12.3));
+    expect(result.status).toBe("applied");
+  });
+
+  it("flags a chart over 200 points before refusing its value count", async () => {
+    const deck = roundTripDeck();
+    const days = Array.from({ length: 201 }, (_, i) => `Day ${i + 1}`);
+    deck.slideExports![S2] = buildSlideExport({
+      sldId: 257,
+      notes: [],
+      charts: [
+        {
+          ...PIPELINE,
+          table: false,
+          categories: days,
+          series: PIPELINE.series.map((s) => ({
+            name: s.name,
+            values: days.map((_, i) => i),
+          })),
+        },
+      ],
+    });
+    // The 200 values the read shows, and no category list: the chart needs 201.
+    const { answer, host } = await submitChange(deck, [
+      {
+        op: "set_chart_data",
+        slideId: S2,
+        shapeId: "4",
+        series: [
+          {
+            index: 0,
+            name: null,
+            values: days.slice(0, 200).map((_, i) => i + 1),
+          },
+        ],
+        old: {
+          title: null,
+          categories: null,
+          series: [{ index: 0, name: "2025", values: null }],
+        },
+      },
+    ]);
+    const result = receiptOf(answer);
+    expect(result).toMatchObject({ nothing_to_apply: true });
+    expect(result.warnings).toContain(
+      "Slide 2: the data of the chart “Pipeline by region” is flagged, not written: it has more than 200 points, too large to edit safely.",
+    );
+    expect(host.writeSyncs).toEqual([]);
+  });
+
+  it("refuses changes that cannot be made together with the instruction first, within 512 characters", async () => {
+    const { answer } = await submitChange(roundTripDeck(), [
+      {
+        op: "set_chart_data",
+        slideId: S2,
+        shapeId: "4",
+        categories: ["North", "South", "West", "East"],
+        series: [
+          { index: 0, name: null, values: [12, 9, 15, 7] },
+          { index: 1, name: null, values: [14, 11, 18, 9] },
+        ],
+        old: PIPELINE_OLD,
+      },
+      {
+        op: "set_chart_data",
+        slideId: S2,
+        shapeId: "4",
+        series: [{ index: 1, name: null, values: [14, 12, 18] }],
+        old: PIPELINE_OLD,
+      },
+    ]);
+    const issues = (answer as { validationErrors: { message: string }[] })
+      .validationErrors;
+    const together = issues.find((issue) =>
+      issue.message.includes("cannot be made together"),
+    )!;
+    expect(together.message).toMatch(
+      /^Send this slide's changes in separate calls: they cannot be made together/,
+    );
+    expect(together.message.length).toBeLessThanOrEqual(512);
   });
 
   it("reads numbers the data sheet keeps as text as the numbers they are", async () => {

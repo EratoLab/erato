@@ -1441,8 +1441,8 @@ msgstr ""
 
 #. js-lingui-explicit-id
 #: src/powerpoint/utils/powerpointCardText.ts
-#~ msgid "officeAddin.powerpoint.card.addNotesParagraphs"
-#~ msgstr ""
+msgid "officeAddin.powerpoint.card.addNotesParagraphs"
+msgstr ""
 
 #. js-lingui-explicit-id
 #: src/powerpoint/utils/powerpointCardText.ts
@@ -1761,8 +1761,8 @@ msgstr ""
 
 #. js-lingui-explicit-id
 #: src/powerpoint/utils/powerpointCardText.ts
-#~ msgid "officeAddin.powerpoint.card.notesParagraphs"
-#~ msgstr ""
+msgid "officeAddin.powerpoint.card.notesParagraphs"
+msgstr ""
 
 #. js-lingui-explicit-id
 #: src/powerpoint/utils/powerpointCardText.ts

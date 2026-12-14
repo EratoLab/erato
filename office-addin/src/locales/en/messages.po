@@ -1715,8 +1715,8 @@ msgstr "Speaker notes: “{to}”"
 
 #. js-lingui-explicit-id
 #: src/powerpoint/utils/powerpointCardText.ts
-#~ msgid "officeAddin.powerpoint.card.addNotesParagraphs"
-#~ msgstr "{count, plural, one {Speaker notes (# paragraph): “{to}”} other {Speaker notes (# paragraphs): “{to}”}}"
+msgid "officeAddin.powerpoint.card.addNotesParagraphs"
+msgstr "{count, plural, one {Speaker notes (# paragraph): “{to}”} other {Speaker notes (# paragraphs): “{to}”}}"
 
 #. js-lingui-explicit-id
 #: src/powerpoint/utils/powerpointCardText.ts
@@ -2035,8 +2035,8 @@ msgstr "Speaker notes: “{from}” → “{to}”"
 
 #. js-lingui-explicit-id
 #: src/powerpoint/utils/powerpointCardText.ts
-#~ msgid "officeAddin.powerpoint.card.notesParagraphs"
-#~ msgstr "{count, plural, one {Speaker notes (# paragraph): “{from}” → “{to}”} other {Speaker notes (# paragraphs): “{from}” → “{to}”}}"
+msgid "officeAddin.powerpoint.card.notesParagraphs"
+msgstr "{count, plural, one {Speaker notes (# paragraph): “{from}” → “{to}”} other {Speaker notes (# paragraphs): “{from}” → “{to}”}}"
 
 #. js-lingui-explicit-id
 #: src/powerpoint/utils/powerpointCardText.ts

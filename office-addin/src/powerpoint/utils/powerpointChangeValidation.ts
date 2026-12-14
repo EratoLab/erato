@@ -5,6 +5,7 @@ import {
   MAX_POWERPOINT_ISSUES,
   START,
 } from "./powerpointChanges";
+import { chartEditChangesNothing } from "./powerpointChartPatch";
 import { fromDeckRead } from "./powerpointDeckText";
 import { bytesToBase64, plainFileId } from "./powerpointGeneratedFile";
 import {
@@ -620,6 +621,18 @@ const MAX_QUOTED_NOTES = 300;
  * slide again instead, never a cut list.
  */
 export const MAX_ISSUE_MESSAGE_CHARACTERS = 512;
+
+/**
+ * An issue's message within the 512 characters the backend keeps: the instruction whole and first,
+ * then as much of the reason as fits.
+ */
+function withinIssue(instruction: string, reason: string): string {
+  const room = MAX_ISSUE_MESSAGE_CHARACTERS - instruction.length - 4;
+  if (room < 20) return `${instruction}.`;
+  const why =
+    reason.length > room ? `${reason.slice(0, room - 1).trimEnd()}…` : reason;
+  return `${instruction} (${why}).`;
+}
 
 const chartPoints = (snapshot: ChartSnapshot) =>
   Math.max(
@@ -1330,12 +1343,9 @@ export function validatePowerPointChanges({
         const refusal =
           fact && !fact.ok ? fact : tried && !tried.ok ? tried : null;
         // More points than the reads show whole: old cannot name them all, so the change stays a
-        // flag, once, rather than a compare that could never pass.
-        if (
-          fact?.ok &&
-          !(refusal && refusal.code === "chart_shape_mismatch") &&
-          chartPoints(fact.snapshot) > MAX_CHART_POINTS
-        ) {
+        // flag, once, before anything else about it is refused, rather than a compare or a value
+        // count that could never pass.
+        if (fact?.ok && chartPoints(fact.snapshot) > MAX_CHART_POINTS) {
           const label = shapeLabel({
             name: fact.name,
             type: "Chart",
@@ -1359,6 +1369,18 @@ export function validatePowerPointChanges({
         }
         if (refusal?.code === "chart_shape_mismatch") {
           add(path, "invalid", `${sentenceCase(refusal.message)}.`);
+          return null;
+        }
+        // A change that gives the chart what it holds already: nothing to approve, nothing to copy.
+        if (
+          fact?.ok &&
+          chartEditChangesNothing(chartEditOf(change), fact.snapshot)
+        ) {
+          add(
+            path,
+            "invalid",
+            "Nothing to change: this set_chart_data gives the chart what it holds already. Leave it out.",
+          );
           return null;
         }
         // Compare and swap: old is the chart as read; where the chart differs now, nothing is
@@ -1759,7 +1781,10 @@ export function validatePowerPointChanges({
       add(
         `/changes/${own[0].index}`,
         "invalid",
-        `This slide's changes cannot be made together (${check.combined.message}): send them in separate calls.`,
+        withinIssue(
+          "Send this slide's changes in separate calls: they cannot be made together",
+          check.combined.message,
+        ),
       );
     // Slides with comments stay flags; where no current file was read, comments an export drops
     // are unseen.

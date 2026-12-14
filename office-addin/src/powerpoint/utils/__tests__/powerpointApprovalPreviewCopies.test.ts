@@ -156,4 +156,38 @@ describe("the card of notes, chart and hidden-state changes", () => {
     // An unchanged point is no item.
     expect(lines.join("\n")).not.toContain("Aug");
   });
+
+  it("shows a change of 2 on 25 trillion", () => {
+    const op = chartOp(ids[1], 0, "Pipeline", 0) as Extract<
+      DraftOp,
+      { op: "set_chart_data" }
+    >;
+    op.before.series[1].values = [2.5e13, 1, 1, 1, 1, 1];
+    op.edit.series = [{ index: 1, values: [2.5e13 + 2, 1, 1, 1, 1, 1] }];
+    const { items, lines } = card([op], "Correct July.");
+    expect(items).toHaveLength(1);
+    expect(lines).toContain("  2026 · Jul: 25000000000000 → 25000000000002");
+  });
+
+  it("gives new speaker notes with their paragraph count", () => {
+    const { lines } = card([notesOp(ids[0], 0)], "New notes.");
+    expect(lines).toContain(
+      "Speaker notes (3 paragraphs): “Lead with the West.” → “Open with the regional pipeline and the West's lead over the plan. / / Then the outlook.”",
+    );
+    const one = card(
+      [
+        {
+          op: "set_notes",
+          index: 0,
+          slideId: ids[0],
+          old: "",
+          paragraphs: ["Close with the outlook."],
+        },
+      ],
+      "New notes.",
+    );
+    expect(one.lines).toContain(
+      "Speaker notes (1 paragraph): “Close with the outlook.”",
+    );
+  });
 });

@@ -573,6 +573,15 @@ const same = (a: unknown, b: unknown) =>
 const flat = (text: string | null | undefined) =>
   (text ?? "").replace(/\s+/g, " ").trim();
 
+/**
+ * Two numbers as the same value: equal, or apart by no more than the last digits a stored double
+ * holds (a cache's "12.300000000000001" and a read's 12.3). Any difference a value can show, +2 on
+ * 2.5 billion or 1e-7 on 2e-7, is a difference.
+ */
+export const sameNumber = (a: number, b: number) =>
+  a === b ||
+  Math.abs(a - b) <= 8 * Number.EPSILON * Math.max(Math.abs(a), Math.abs(b));
+
 const sameValues = (
   a: readonly (number | null)[],
   b: readonly (number | null)[],
@@ -582,8 +591,42 @@ const sameValues = (
     const other = b[i];
     return value === null || other === null
       ? value === other
-      : Math.abs(value - other) <= 1e-9 * Math.max(1, Math.abs(value));
+      : sameNumber(value, other);
   });
+
+/** Whether `edit` gives the chart only what it holds now: no value, label or title would change. */
+export function chartEditChangesNothing(
+  edit: ChartEdit,
+  now: ChartSnapshot,
+): boolean {
+  if (edit.addSeries?.length || edit.dataLabels?.length) return false;
+  if (
+    edit.categories &&
+    (edit.categories.length !== now.categories.length ||
+      edit.categories.some(
+        (label, i) => flat(label) !== flat(now.categories[i]),
+      ))
+  )
+    return false;
+  for (const s of edit.series ?? []) {
+    const current = now.series[s.index];
+    if (!current) return false;
+    if (s.name !== undefined && flat(s.name) !== flat(current.name))
+      return false;
+    if (s.values && !sameValues(s.values, current.values)) return false;
+  }
+  if (edit.title !== undefined && flat(edit.title) !== flat(now.title))
+    return false;
+  const axes = edit.axisTitles ?? {};
+  if (
+    axes.category !== undefined &&
+    flat(axes.category) !== flat(now.categoryAxisTitle)
+  )
+    return false;
+  if (axes.value !== undefined && flat(axes.value) !== flat(now.valueAxisTitle))
+    return false;
+  return true;
+}
 
 /** What of `old` differs from the chart as it is now, in words; empty where nothing does. */
 export function oldDiffers(old: ChartOld, now: ChartSnapshot): string[] {
@@ -1195,9 +1238,7 @@ export async function chartConsistency(
           cell === null
             ? cached === null || cached === ""
             : typeof cell === "number"
-              ? cached !== null &&
-                Math.abs(Number(cached) - cell) <
-                  1e-9 * Math.max(1, Math.abs(cell))
+              ? cached !== null && sameNumber(Number(cached), cell)
               : cached === cell;
         if (!matches)
           problems.push(

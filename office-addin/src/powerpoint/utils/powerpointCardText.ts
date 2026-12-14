@@ -635,14 +635,33 @@ export function cardItemText(
           id: "officeAddin.powerpoint.card.removeNotes",
           message: `Remove the speaker notes “${from}”`,
         });
+      // The new notes' paragraph count, so a quote cut short is not taken for all of them; a
+      // receipt stored before the count was kept shows none.
+      const count = item.paragraphs;
+      if (count === undefined)
+        return from
+          ? t({
+              id: "officeAddin.powerpoint.card.notes",
+              message: `Speaker notes: “${from}” → “${to}”`,
+            })
+          : t({
+              id: "officeAddin.powerpoint.card.addNotes",
+              message: `Speaker notes: “${to}”`,
+            });
       if (!from)
         return t({
-          id: "officeAddin.powerpoint.card.addNotes",
-          message: `Speaker notes: “${to}”`,
+          id: "officeAddin.powerpoint.card.addNotesParagraphs",
+          message: plural(count, {
+            one: `Speaker notes (# paragraph): “${to}”`,
+            other: `Speaker notes (# paragraphs): “${to}”`,
+          }),
         });
       return t({
-        id: "officeAddin.powerpoint.card.notes",
-        message: `Speaker notes: “${from}” → “${to}”`,
+        id: "officeAddin.powerpoint.card.notesParagraphs",
+        message: plural(count, {
+          one: `Speaker notes (# paragraph): “${from}” → “${to}”`,
+          other: `Speaker notes (# paragraphs): “${from}” → “${to}”`,
+        }),
       });
     }
     case "hidden":
