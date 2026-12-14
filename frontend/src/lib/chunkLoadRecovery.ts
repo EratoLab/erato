@@ -152,53 +152,82 @@ export function installChunkLoadRecovery({
 
 /** How often a long-running page looks for a newer build. */
 export const UPDATE_CHECK_INTERVAL_MS = 30 * 60 * 1000;
+/** Focus comes often: a page looks again on focus at most this often. */
+export const UPDATE_CHECK_MIN_GAP_MS = 5 * 60 * 1000;
+/** A newer build seen once is looked for again after this, before it is announced. */
+export const UPDATE_CONFIRM_DELAY_MS = 60 * 1000;
 
 let requestUpdateCheck: (() => Promise<void>) | null = null;
 
 /**
  * A page that stays open for days (an Office pane) learns of a newer build before a newer server
- * needs it: it looks when it gets focus or becomes visible again, every 30 minutes, and when asked
- * (`checkForNewerBuild`, as after it refused a field the server sent). A newer build is announced
- * once with `updateAvailable`, which offers the reload; nothing reloads on its own.
+ * needs it: it looks when it gets focus or becomes visible again (at most every 5 minutes), every
+ * 30 minutes, and when asked (`checkForNewerBuild`, as after it refused a field the server sent).
+ * A newer build is announced once with `updateAvailable`, which offers the reload, and only once
+ * two checks saw the same one: during a rolling deploy one server may serve it before the rest.
+ * Nothing reloads on its own.
  */
 export function installUpdateCheck({
   win = window,
   updateAvailable,
   intervalMs = UPDATE_CHECK_INTERVAL_MS,
+  minGapMs = UPDATE_CHECK_MIN_GAP_MS,
+  confirmDelayMs = UPDATE_CONFIRM_DELAY_MS,
   fetchImpl,
+  now = () => Date.now(),
 }: {
   win?: Window;
   /** Says a newer version is there, with a way to reload. */
   updateAvailable: () => void;
   intervalMs?: number;
+  minGapMs?: number;
+  confirmDelayMs?: number;
   fetchImpl?: typeof fetch;
+  now?: () => number;
 }): () => void {
   let running: Promise<void> | null = null;
+  let last = -Infinity;
+  let seen: string | null = null;
   let announced: string | null = null;
-  const check = () => {
+  let confirm: ReturnType<typeof setTimeout> | undefined;
+  const check = (): Promise<void> => {
     running ??= (async () => {
+      last = now();
       const build = await findNewerBuild(win, fetchImpl);
-      if (build && build !== announced) {
+      if (!build) {
+        seen = null;
+        return;
+      }
+      if (build === announced) return;
+      if (build === seen) {
         announced = build;
         updateAvailable();
+        return;
       }
+      // Seen once: looked for again shortly, and announced only if it is still there.
+      seen = build;
+      clearTimeout(confirm);
+      confirm = setTimeout(() => void check(), confirmDelayMs);
     })().finally(() => {
       running = null;
     });
     return running;
   };
-  const onFocus = () => void check();
+  const onFocus = () => {
+    if (now() - last >= minGapMs) void check();
+  };
   const onVisible = () => {
-    if (win.document.visibilityState === "visible") void check();
+    if (win.document.visibilityState === "visible") onFocus();
   };
   win.addEventListener("focus", onFocus);
   win.document.addEventListener("visibilitychange", onVisible);
-  const timer = setInterval(onFocus, intervalMs);
+  const timer = setInterval(() => void check(), intervalMs);
   requestUpdateCheck = check;
   return () => {
     win.removeEventListener("focus", onFocus);
     win.document.removeEventListener("visibilitychange", onVisible);
     clearInterval(timer);
+    clearTimeout(confirm);
     if (requestUpdateCheck === check) requestUpdateCheck = null;
   };
 }
