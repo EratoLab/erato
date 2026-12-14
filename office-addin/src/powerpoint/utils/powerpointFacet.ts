@@ -23,20 +23,22 @@ export const POWERPOINT_PRESENTATION_FACET_ID = "powerpoint_presentation";
 export const POWERPOINT_PANE_FEATURES = ["language"] as const;
 
 /**
- * `write_support`: this pane writes speaker notes, chart data and the hidden state by replacing
+ * `notes_chart_write`: this pane writes speaker notes, chart data and the hidden state by replacing
  * the slide with an updated copy (set_notes, set_chart_data, hide_slide, unhide_slide), and the
- * host lets it. Only then may the package show the rules for those operations.
+ * host lets it (Windows and Mac; not the web, LTSC 2024 or iPad). Only then does the package show
+ * the operations and their rules. The write_support argument stays the informational write line
+ * on every host.
  */
-export const POWERPOINT_WRITE_SUPPORT_FEATURE = "write_support";
+export const POWERPOINT_NOTES_CHART_WRITE_FEATURE = "notes_chart_write";
 
-/** The pane_features tokens for this host: the fixed ones, and write_support where it applies. */
+/** The pane_features tokens for this host: the fixed ones, and notes_chart_write where it applies. */
 export function powerpointPaneFeatures(
   support: Pick<PowerPointReadSupport, "writes" | "roundTrip">,
 ): string[] {
   return [
     ...POWERPOINT_PANE_FEATURES,
     ...(support.writes && support.roundTrip
-      ? [POWERPOINT_WRITE_SUPPORT_FEATURE]
+      ? [POWERPOINT_NOTES_CHART_WRITE_FEATURE]
       : []),
   ];
 }
