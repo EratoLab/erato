@@ -448,6 +448,7 @@ export const DEFAULT_STUBS = {
   // No other catalog than the interface's: text meant for the conversation's language stays in
   // the interface's. Suites that check that language spread `chatCatalogStubs()` over these.
   catalogLoaded: () => false,
+  checkForNewerBuild: async () => {},
   inLocale: <T,>(_locale: string, compose: () => T): T => compose(),
   loadCatalog: async () => false,
   clientToolAvailabilityChanged: noop,

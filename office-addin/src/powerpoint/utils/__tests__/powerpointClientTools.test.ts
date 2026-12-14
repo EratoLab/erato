@@ -289,6 +289,27 @@ describe("PowerPoint facet", () => {
     ).toBeUndefined();
   });
 
+  it("says what this pane can do where the package asks, so a template shows newer parts only to it", () => {
+    const facet = (allowed: string[]) =>
+      resolvePowerPointFacet({
+        support: FULL,
+        presentationName: "Q3",
+        selectionSummary: "",
+        availableFacetIds: available,
+        availableFacetArgs: new Map([
+          [POWERPOINT_PRESENTATION_FACET_ID, new Set(allowed)],
+        ]),
+      });
+    expect(facet(["presentation_name", "pane_features"])?.args).toEqual({
+      presentation_name: "Q3",
+      pane_features: "language",
+    });
+    // A package that does not list it gets none: an unlisted argument fails the whole request.
+    expect(facet(["presentation_name"])?.args).not.toHaveProperty(
+      "pane_features",
+    );
+  });
+
   it("summarises the selection by position, id and shape name", async () => {
     installFakePowerPoint(DECK);
     await expect(readPowerPointSelectionSummary(FULL)).resolves.toBe(

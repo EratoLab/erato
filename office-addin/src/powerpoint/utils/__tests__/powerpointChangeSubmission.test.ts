@@ -47,9 +47,13 @@ import type { PowerPointChangeIssue } from "../powerpointChanges";
 import type { FileDownloader } from "../powerpointGeneratedFile";
 import type { ClientToolExecutionResult } from "@erato/frontend/library";
 
+const { checkForNewerBuild } = vi.hoisted(() => ({
+  checkForNewerBuild: vi.fn(async () => {}),
+}));
+
 vi.mock("@erato/frontend/library", async () => {
   const mock = await import("../../../test/helpers/eratoLibraryMock");
-  return mock.createEratoLibraryMock({});
+  return mock.createEratoLibraryMock({ checkForNewerBuild });
 });
 
 const MAC = powerpointReadSupport(requirementsUpTo("1.10"), {
@@ -221,6 +225,19 @@ describe("powerpoint_submit_changes", () => {
       terminal: false,
       recovery: "repair_arguments",
     });
+  });
+
+  it("looks for a newer pane after refusing a field it does not know, and only then", async () => {
+    const { submit } = setup();
+    checkForNewerBuild.mockClear();
+    await submit(
+      { ...call([{ op: "delete_slide", slideId: S1 }]), language: "de", x: 1 },
+      context(),
+    );
+    expect(checkForNewerBuild).toHaveBeenCalledTimes(1);
+    checkForNewerBuild.mockClear();
+    await submit(call([{ op: "delete_slide", slideId: "nope" }]), context());
+    expect(checkForNewerBuild).not.toHaveBeenCalled();
   });
 
   it("refuses 51 changes, new text with a line break and an empty intent", async () => {
