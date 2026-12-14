@@ -141,6 +141,10 @@ export interface ChatListPanelState {
   generation: Readonly<Record<string, ChatGenerationStatus | undefined>>;
   /** A dialog, a sheet or a settings page of the page's is over it. */
   covered?: boolean;
+  /**
+   * The page lays itself out wide: a column beside it (`chatListPanel: 3`).
+   */
+  beside?: boolean;
 }
 
 const STATUS_KIND = {
@@ -224,6 +228,7 @@ export function describeChatListPanel(
   const announcement = generationSummary(state.generation, state.currentChatId);
   if (announcement) panel.announcement = announcement;
   if (state.covered) panel.covered = true;
+  if (state.beside) panel.beside = true;
   return panel;
 }
 

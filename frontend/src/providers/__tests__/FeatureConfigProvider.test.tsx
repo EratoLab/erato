@@ -259,6 +259,7 @@ describe("FeatureConfigProvider", () => {
           readAloudEnabled: false,
         },
         messageTextActions: { quoteEnabled: false, explainEnabled: false },
+        citations: { style: "footnotes" },
         messageFeedback: {
           enabled: false,
           commentsEnabled: false,

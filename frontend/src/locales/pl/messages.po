@@ -2365,6 +2365,41 @@ msgid "chat.audio.voiceActivity.hint"
 msgstr "Rozmową można sterować z ekranu blokady."
 
 #. js-lingui-explicit-id
+#: src/components/ui/Message/citations/CitationChip.tsx
+msgid "chat.citations.count"
+msgstr "{count, plural, one {# źródło} few {# źródła} many {# źródeł} other {# źródła}}"
+
+#. js-lingui-explicit-id
+#: src/components/ui/Message/citations/CitationChip.tsx
+msgid "chat.citations.list"
+msgstr "Źródła"
+
+#. js-lingui-explicit-id
+#: src/components/ui/Message/citations/CitationChip.tsx
+msgid "chat.citations.message"
+msgstr "Wiadomość {message}"
+
+#. js-lingui-explicit-id
+#: src/components/ui/Message/citations/CitationChip.tsx
+msgid "chat.citations.more"
+msgstr "+{more}"
+
+#. js-lingui-explicit-id
+#: src/components/ui/Message/citations/CitationChip.tsx
+msgid "chat.citations.page"
+msgstr "Strona {page}"
+
+#. js-lingui-explicit-id
+#: src/components/ui/Message/citations/CitationChip.tsx
+msgid "chat.citations.source"
+msgstr "Źródło: {title}"
+
+#. js-lingui-explicit-id
+#: src/components/ui/Message/citations/CitationChip.tsx
+msgid "chat.citations.sources"
+msgstr "{more, plural, one {Źródła: {title} i # inne} few {Źródła: {title} i # inne} many {Źródła: {title} i # innych} other {Źródła: {title} i # innych}}"
+
+#. js-lingui-explicit-id
 #: src/lib/shell/menus/addMenuTexts.ts
 msgid "chat.compaction.action"
 msgstr "Skróć historię czatu"
@@ -9239,6 +9274,31 @@ msgid "sharing.type.user"
 msgstr "Użytkownik"
 
 #. js-lingui-explicit-id
+#: src/lib/shell/spotlightActions/describeSpotlightActions.ts
+msgid "shell.spotlight.dictate.subtitle"
+msgstr "Podyktuj wiadomość, sprawdź ją i wyślij"
+
+#. js-lingui-explicit-id
+#: src/lib/shell/spotlightActions/describeSpotlightActions.ts
+msgid "shell.spotlight.transcribe.subtitle"
+msgstr "Nagraj dźwięk i dołącz jego transkrypcję"
+
+#. js-lingui-explicit-id
+#: src/lib/shell/spotlightActions/describeSpotlightActions.ts
+msgid "shell.spotlight.transcribe.title"
+msgstr "Nagraj transkrypcję audio"
+
+#. js-lingui-explicit-id
+#: src/lib/shell/spotlightActions/describeSpotlightActions.ts
+msgid "shell.spotlight.voice.subtitle"
+msgstr "Mów, a każda pauza wysyła to, co powiedziano"
+
+#. js-lingui-explicit-id
+#: src/lib/shell/spotlightActions/describeSpotlightActions.ts
+msgid "shell.spotlight.voice.title"
+msgstr "Rozpocznij rozmowę"
+
+#. js-lingui-explicit-id
 #: src/components/ui/DesktopSidecar/SidecarIndexingCard.tsx
 #~ msgid "sidecar.indexing.attachments"
 #~ msgstr "Zindeksowane załączniki: {indexed} / {total}"
@@ -14326,6 +14386,7 @@ msgid "Start audio mode"
 msgstr ""
 
 #: src/lib/shell/composer/composerTexts.ts
+#: src/lib/shell/spotlightActions/describeSpotlightActions.ts
 msgid "Start dictation"
 msgstr "Rozpocznij dyktowanie"
 

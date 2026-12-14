@@ -217,8 +217,7 @@ combination before enabling the on-prem pinning hint in `OfficeProvider`.
   dependency.
 - Characterization tests —
   `src/core/__tests__/NeutralAddinChatPage.test.tsx` renders the full neutral
-  page with the `Office` global deleted and asserts no office.js CDN script
-  (`appsforoffice.microsoft.com`) is appended;
+  page with the `Office` global deleted and asserts that neither Office.js nor its Microsoft Ajax prerequisite is appended;
   `src/teams/__tests__/TeamsApp.test.tsx` makes the same assertions for the
   Teams route and pins its storage key, MSAL ordering and the exact registry
   contribution (the add-menu row, and no Outlook renderers);

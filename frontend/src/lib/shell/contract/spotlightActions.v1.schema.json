@@ -1,0 +1,217 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/EratoLab/erato/blob/main/frontend/src/lib/shell/contract/spotlightActions.v1.schema.json",
+  "title": "spotlightActions 1",
+  "description": "What the page sends to a host app that offers `spotlightActions: 1`, and what the app sends back. The page says which actions the person may start from the phone's search and shortcuts without opening the app first (on iOS Spotlight, Siri and Shortcuts), by what the connected server has switched on; the app offers them there and tells the page which one the person chose, for the page to act on. Besides these, every app offers `newChat`, which needs nothing from the server. What is set lasts until the page sets again, clears, or an organization wipes the app; it is the connected server's, so it stays while another page shows. A document is either a request from the page or a message from the app.",
+  "oneOf": [
+    {
+      "$ref": "#/$defs/Request"
+    },
+    {
+      "$ref": "#/$defs/AppMessage"
+    }
+  ],
+  "$defs": {
+    "Request": {
+      "description": "A call the page makes with `request(method, params)`.",
+      "oneOf": [
+        {
+          "$ref": "#/$defs/SetRequest"
+        },
+        {
+          "$ref": "#/$defs/ClearRequest"
+        },
+        {
+          "$ref": "#/$defs/TakeRequest"
+        }
+      ]
+    },
+    "AppMessage": {
+      "description": "A result the app resolves a request with, or an event it sends.",
+      "oneOf": [
+        {
+          "$ref": "#/$defs/SetResultMessage"
+        },
+        {
+          "$ref": "#/$defs/TakeResultMessage"
+        },
+        {
+          "$ref": "#/$defs/ChosenEventMessage"
+        }
+      ]
+    },
+    "SetRequest": {
+      "description": "The actions the person may start now, whole: the ones set before go.",
+      "type": "object",
+      "required": ["method", "params"],
+      "additionalProperties": false,
+      "properties": {
+        "method": {
+          "const": "spotlightActions.set"
+        },
+        "params": {
+          "$ref": "#/$defs/SetParams"
+        }
+      }
+    },
+    "ClearRequest": {
+      "description": "Nothing is offered but `newChat`. Sent when the person signs out. Resolves with null.",
+      "type": "object",
+      "required": ["method"],
+      "additionalProperties": false,
+      "properties": {
+        "method": {
+          "const": "spotlightActions.clear"
+        }
+      }
+    },
+    "TakeRequest": {
+      "description": "The action the person chose before the page could listen (the app started from the choice), once. The page's first `take` also says it listens: from then on a choice is a `chosen` event. A held choice waits through other pages showing and across the app's start, for at most ten minutes.",
+      "type": "object",
+      "required": ["method"],
+      "additionalProperties": false,
+      "properties": {
+        "method": {
+          "const": "spotlightActions.take"
+        }
+      }
+    },
+    "SetResultMessage": {
+      "type": "object",
+      "required": ["result", "value"],
+      "additionalProperties": false,
+      "properties": {
+        "result": {
+          "const": "spotlightActions.set"
+        },
+        "value": {
+          "$ref": "#/$defs/SetResult"
+        }
+      }
+    },
+    "TakeResultMessage": {
+      "type": "object",
+      "required": ["result", "value"],
+      "additionalProperties": false,
+      "properties": {
+        "result": {
+          "const": "spotlightActions.take"
+        },
+        "value": {
+          "$ref": "#/$defs/TakeResult"
+        }
+      }
+    },
+    "ChosenEventMessage": {
+      "description": "The person chose an action. The app does not check that it is still on: the page does, and does nothing for an id it does not know.",
+      "type": "object",
+      "required": ["event", "payload"],
+      "additionalProperties": false,
+      "properties": {
+        "event": {
+          "const": "spotlightActions.chosen"
+        },
+        "payload": {
+          "$ref": "#/$defs/Chosen"
+        }
+      }
+    },
+    "SetParams": {
+      "type": "object",
+      "required": ["actions"],
+      "additionalProperties": false,
+      "properties": {
+        "actions": {
+          "description": "In the order the app shows them, after New chat; ids unique.",
+          "type": "array",
+          "minItems": 0,
+          "maxItems": 10,
+          "items": {
+            "$ref": "#/$defs/Action"
+          }
+        }
+      }
+    },
+    "Action": {
+      "description": "One thing the person may start. The ids the page uses for what a server may switch on: `voice` (start a conversation), `dictate`, `transcribe`.",
+      "type": "object",
+      "required": ["id", "title"],
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "description": "The page's own; it comes back in `chosen` and `take`.",
+          "$ref": "shapes.v1.schema.json#/$defs/Id"
+        },
+        "title": {
+          "description": "What the action does, in the person's language; Siri and Shortcuts say it as \"<title> in <app name>\".",
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 60
+        },
+        "subtitle": {
+          "description": "A line under the title, in the person's language.",
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100
+        }
+      }
+    },
+    "SetResult": {
+      "oneOf": [
+        {
+          "description": "The app offers the actions.",
+          "type": "object",
+          "required": ["set"],
+          "additionalProperties": false,
+          "properties": {
+            "set": {
+              "const": true
+            }
+          }
+        },
+        {
+          "description": "Nothing is offered: the person turned the app's search suggestions off, an organization's policy keeps its data inside the app, or (with `unsupported`) an action has something this app does not read. What was offered before goes too.",
+          "type": "object",
+          "required": ["set"],
+          "additionalProperties": false,
+          "properties": {
+            "set": {
+              "const": false
+            },
+            "unsupported": {
+              "$ref": "systemMenus.v1.schema.json#/$defs/UnsupportedPaths"
+            }
+          }
+        }
+      ]
+    },
+    "TakeResult": {
+      "type": "object",
+      "required": ["id"],
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "description": "The held choice's id, or null when none waits.",
+          "oneOf": [
+            {
+              "$ref": "shapes.v1.schema.json#/$defs/Id"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      }
+    },
+    "Chosen": {
+      "type": "object",
+      "required": ["id"],
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "$ref": "shapes.v1.schema.json#/$defs/Id"
+        }
+      }
+    }
+  }
+}

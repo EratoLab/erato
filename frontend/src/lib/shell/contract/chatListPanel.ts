@@ -22,6 +22,11 @@ export const CHAT_LIST_PANEL_CAPABILITY = "chatListPanel";
 export const CHAT_LIST_PANEL_VERSION = 1;
 /** From this version the app draws an account without a menu, as a button. */
 export const CHAT_LIST_PANEL_ACCOUNT_BUTTON_VERSION = 2;
+/**
+ * From this version the app draws the panel as a column beside a page laid
+ * out wide (`beside`) and tells its width (`chatListPanel.column`).
+ */
+export const CHAT_LIST_PANEL_BESIDE_VERSION = 3;
 
 export const CHAT_LIST_PANEL_METHOD = {
   set: "chatListPanel.set",
@@ -40,6 +45,7 @@ export const CHAT_LIST_PANEL_EVENT = {
   loadMore: "chatListPanel.loadMore",
   opened: "chatListPanel.opened",
   closed: "chatListPanel.closed",
+  column: "chatListPanel.column",
 } as const satisfies Record<
   string,
   Extract<AppMessage, { event: string }>["event"]

@@ -1,17 +1,15 @@
-//! Cache validators and compression for the files of the served frontends.
+//! Cache validators for the files of the served frontends.
 //!
 //! Customers run Erato behind proxies we do not control, so the server itself
-//! compresses and labels its files instead of relying on whatever sits in front.
+//! labels its files instead of relying on whatever sits in front.
 
 use std::collections::HashMap;
 use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
-use axum::body::HttpBody as Body;
-use axum::http::{HeaderMap, HeaderValue, Response, StatusCode, header};
+use axum::http::header;
 use sha2::{Digest, Sha256};
-use tower_http::compression::predicate::{Predicate, SizeAbove};
 
 use crate::distribution::branding::safe_relative_path;
 use crate::http_validators::content_etag;
@@ -19,9 +17,6 @@ use crate::translation_po::SourceStamp;
 
 /// For files whose name changes whenever their content does.
 pub const IMMUTABLE_CACHE_CONTROL: &str = "public, max-age=31536000, immutable";
-
-/// Smaller responses gain less from compression than the encoding costs.
-const MIN_COMPRESSED_SIZE_BYTES: u16 = 1024;
 
 /// Content-derived entity tags of files on disk, recomputed whenever a file's
 /// stamp changes (theme and kit files can change while the server runs).
@@ -188,90 +183,6 @@ pub fn prepare_file_request<B>(
         headers.remove(header::ACCEPT_ENCODING);
     }
     req
-}
-
-/// Which responses the server compresses on the fly: complete responses of
-/// text-like content without a precompressed copy (HTML, compiled translation
-/// catalogs, theme and kit files, bundles built without copies).
-#[derive(Clone, Copy, Debug, Default)]
-pub struct CompressibleResponse;
-
-impl Predicate for CompressibleResponse {
-    fn should_compress<B>(&self, response: &Response<B>) -> bool
-    where
-        B: Body,
-    {
-        response.status() == StatusCode::OK
-            && is_compressible_content_type(response.headers())
-            && SizeAbove::new(MIN_COMPRESSED_SIZE_BYTES).should_compress(response)
-    }
-}
-
-fn is_compressible_content_type(headers: &HeaderMap) -> bool {
-    let Some(content_type) = headers
-        .get(header::CONTENT_TYPE)
-        .and_then(|value| value.to_str().ok())
-    else {
-        return false;
-    };
-    let essence = content_type
-        .split(';')
-        .next()
-        .unwrap_or_default()
-        .trim()
-        .to_ascii_lowercase();
-    if essence == "text/event-stream" {
-        return false;
-    }
-    essence.starts_with("text/")
-        || essence.ends_with("+json")
-        || essence.ends_with("+xml")
-        || matches!(
-            essence.as_str(),
-            "application/javascript"
-                | "application/json"
-                | "application/xml"
-                | "application/wasm"
-                | "image/x-icon"
-                | "image/vnd.microsoft.icon"
-                | "font/ttf"
-                | "font/otf"
-        )
-}
-
-/// Runs after compression. An encoded response is a different representation
-/// than the file on disk: its entity tag becomes weak (so a byte-range request
-/// never pairs it with uncompressed bytes), and caches must key it by
-/// Accept-Encoding (precompressed copies are not marked by the compression
-/// layer, which leaves encoded responses alone).
-pub fn finish_encoded_response<B>(mut response: Response<B>) -> Response<B> {
-    if !response.headers().contains_key(header::CONTENT_ENCODING) {
-        return response;
-    }
-    let headers = response.headers_mut();
-    // Ranges are only served from the uncompressed file.
-    headers.remove(header::ACCEPT_RANGES);
-    if let Some(etag) = headers.get(header::ETAG).cloned()
-        && !etag.as_bytes().starts_with(b"W/")
-        && let Ok(weak) = HeaderValue::from_bytes(&[b"W/".as_slice(), etag.as_bytes()].concat())
-    {
-        headers.insert(header::ETAG, weak);
-    }
-    ensure_vary_accept_encoding(headers);
-    response
-}
-
-pub fn ensure_vary_accept_encoding(headers: &mut HeaderMap) {
-    let already_varies = headers.get_all(header::VARY).iter().any(|value| {
-        value.to_str().is_ok_and(|value| {
-            value.split(',').any(|name| {
-                name.trim().eq_ignore_ascii_case("accept-encoding") || name.trim() == "*"
-            })
-        })
-    });
-    if !already_varies {
-        headers.append(header::VARY, HeaderValue::from_static("accept-encoding"));
-    }
 }
 
 #[cfg(test)]

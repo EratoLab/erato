@@ -432,3 +432,116 @@ export function useSidebarDrawerSwipe({
     };
   }, [enabled, drawerRef, scrimRef, edgeRef]);
 }
+
+/** How far a drag from the edge goes before the sidebar beside the page opens. */
+export const EDGE_OPEN_PX = 40;
+
+/**
+ * On a wide screen the sidebar stands beside the page rather than over it, so
+ * nothing follows the finger: a touch drag in from the edge strip opens it
+ * once it has gone far enough to the right, or on a flick to the right. A
+ * drag that turns out to be vertical is left alone. Mouse input never starts
+ * one.
+ */
+export function attachEdgeOpen(
+  edge: HTMLElement,
+  onOpen: () => void,
+): () => void {
+  let gesture: {
+    startX: number;
+    startY: number;
+    horizontal: boolean;
+    samples: Sample[];
+  } | null = null;
+
+  const open = () => {
+    gesture = null;
+    playHaptic("light");
+    onOpen();
+  };
+
+  const start = (event: TouchEvent) => {
+    if (event.touches.length !== 1) {
+      gesture = null;
+      return;
+    }
+    const touch = event.touches[0];
+    gesture = {
+      startX: touch.clientX,
+      startY: touch.clientY,
+      horizontal: false,
+      samples: [{ x: touch.clientX, t: event.timeStamp }],
+    };
+  };
+
+  const move = (event: TouchEvent) => {
+    if (!gesture || event.touches.length !== 1) {
+      return;
+    }
+    const touch = event.touches[0];
+    const dx = touch.clientX - gesture.startX;
+    if (!gesture.horizontal) {
+      const direction = dragDirection(dx, touch.clientY - gesture.startY);
+      if (direction === "vertical") {
+        gesture = null;
+        return;
+      }
+      gesture.horizontal = direction === "horizontal";
+    }
+    if (!gesture.horizontal) {
+      return;
+    }
+    event.preventDefault();
+    gesture.samples.push({ x: touch.clientX, t: event.timeStamp });
+    if (dx >= EDGE_OPEN_PX) {
+      open();
+    }
+  };
+
+  const end = (event: TouchEvent) => {
+    if (!gesture) {
+      return;
+    }
+    const opens =
+      event.type === "touchend" &&
+      gesture.horizontal &&
+      releaseVelocity(gesture.samples) > FLICK_PX_PER_MS;
+    gesture = null;
+    if (opens) {
+      open();
+    }
+  };
+
+  const active = { passive: false } as const;
+  edge.addEventListener("touchstart", start, { passive: true });
+  edge.addEventListener("touchmove", move, active);
+  edge.addEventListener("touchend", end);
+  edge.addEventListener("touchcancel", end);
+  return () => {
+    edge.removeEventListener("touchstart", start);
+    edge.removeEventListener("touchmove", move);
+    edge.removeEventListener("touchend", end);
+    edge.removeEventListener("touchcancel", end);
+  };
+}
+
+/** The wide screen's edge strip, while the sidebar beside the page is hidden. */
+export function useSidebarEdgeOpen({
+  enabled,
+  edgeRef,
+  onOpen,
+}: {
+  enabled: boolean;
+  edgeRef: RefObject<HTMLElement | null>;
+  onOpen: () => void;
+}) {
+  const latest = useRef(onOpen);
+  latest.current = onOpen;
+  useEffect(() => {
+    const edge = edgeRef.current;
+    if (!enabled || !edge) {
+      return;
+    }
+    return attachEdgeOpen(edge, () => latest.current());
+  }, [enabled, edgeRef]);
+}
