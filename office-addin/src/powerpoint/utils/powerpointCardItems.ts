@@ -1,5 +1,6 @@
 import { END, START } from "./powerpointChanges";
 import { firstWords, shapeLabel } from "./powerpointShapeLabel";
+import { newSlideKey } from "./powerpointSlideOrder";
 
 import type { DraftOp } from "./powerpointChangeValidation";
 import type {
@@ -16,11 +17,23 @@ import type { ShapeLabel } from "./powerpointShapeLabel";
  * shown, in the conversation's language; the short summary is counted from these, never the other
  * way round. Slide numbers are positions before the change.
  */
-export type CardItem =
+export type CardItem = (
   | CardTextItem
   | CardShapeItem
   | CardSlideItem
-  | CardDeckItem;
+  | CardDeckItem
+) &
+  CardItemMeta;
+
+/** What ties an item to the change it comes from; never shown. */
+export interface CardItemMeta {
+  /** The operations it comes from, by their place in the call's changes. */
+  ops?: number[];
+  /** The shape it is on, so two shapes the card names alike stay apart. */
+  ref?: string;
+  /** Old and new differ only in spaces, line breaks or invisible characters. */
+  spacing?: true;
+}
 
 /** A row or column of a table: its header text where the table has one, and its place from 0. */
 export interface CardSpan {
@@ -133,11 +146,19 @@ const QUOTE_CONTEXT = 40;
 const MAX_LISTED_TEXTS = 30;
 const MAX_TITLE_CHARACTERS = 80;
 
-/** One line: paragraphs and line breaks as " / ", runs of spaces as one. */
+/** Characters a reader cannot see: zero-width ones and the controls that reorder text. */
+export const INVISIBLE =
+  /[\u200B-\u200F\u202A-\u202E\u2060-\u2064\u2066-\u2069\uFEFF]/g;
+
+/**
+ * One line as the card quotes it: paragraphs and line breaks as " / ", runs of spaces as one, and
+ * nothing invisible, so a quote shows what it says and cannot reorder the line around it.
+ */
 export const cardLine = (text: string) =>
   text
+    .replace(INVISIBLE, "")
     .replace(/\r\n|[\r\n\v\u2028\u2029]/g, " / ")
-    .replace(/[ \t]+/g, " ")
+    .replace(/[ \t\u00A0]+/g, " ")
     .trim();
 
 const capped = (text: string, max = MAX_CARD_QUOTE) =>
@@ -150,9 +171,12 @@ const capped = (text: string, max = MAX_CARD_QUOTE) =>
 export function quotedChange(
   oldText: string,
   newText: string,
-): { old: string; new: string } {
+): { old: string; new: string; spacing?: true } {
   const before = cardLine(oldText);
   const after = cardLine(newText);
+  // Spaces, breaks or invisible characters only: the quotes would read the same.
+  if (before === after && oldText !== newText)
+    return { old: capped(before), new: capped(after), spacing: true };
   if (before.length <= MAX_CARD_QUOTE && after.length <= MAX_CARD_QUOTE)
     return { old: before, new: after };
   let start = 0;
@@ -308,23 +332,32 @@ function moveItems(
             {
               from: before.indexOf(op.slideId) + 1,
               to: after.indexOf(op.slideId) + 1,
+              index: op.index,
             },
           ]
         : [],
     )
     .filter(({ from, to }) => from > 0 && to > 0)
     .sort((a, b) => a.from - b.from);
-  const runs: CardItem[] = [];
-  for (const move of moves) {
+  const runs: (CardItem & { kind: "move"; ops: number[] })[] = [];
+  for (const { from, to, index } of moves) {
     const last = runs.at(-1);
     if (
       last &&
-      last.kind === "move" &&
-      last.from + last.count === move.from &&
-      last.to + last.count === move.to
-    )
+      last.from + last.count === from &&
+      last.to + last.count === to
+    ) {
       last.count += 1;
-    else runs.push({ kind: "move", slide: null, ...move, count: 1 });
+      last.ops.push(index);
+    } else
+      runs.push({
+        kind: "move",
+        slide: null,
+        from,
+        to,
+        count: 1,
+        ops: [index],
+      });
   }
   return runs;
 }
@@ -369,6 +402,23 @@ export function powerpointCardItems({
   };
   const items: CardItem[] = moveItems(ops, before, after);
   for (const op of ops) {
+    const first = items.length;
+    itemsOf(op);
+    // Each item names the operation it comes from and the shape it is on.
+    const ref =
+      "shape" in op
+        ? op.shape.id
+        : op.op === "set_chart_data"
+          ? op.chart.id
+          : undefined;
+    for (const item of items.slice(first)) {
+      item.ops ??= [op.index];
+      if (ref !== undefined) item.ref = ref;
+    }
+  }
+  return items;
+
+  function itemsOf(op: DraftOp) {
     switch (op.op) {
       case "move_slide":
         break;
@@ -580,7 +630,34 @@ export function powerpointCardItems({
       }
     }
   }
-  return items;
+}
+
+/**
+ * Where each slide is meant to be after the change, by its position before it, for the slides
+ * that move or go: a replaced slide, or one whose notes, chart data or hidden state change, is
+ * where its replacement is.
+ */
+export function intendedPositions(
+  before: readonly string[],
+  after: readonly string[],
+  ops: readonly DraftOp[],
+): Record<string, number | null> {
+  const positions: Record<string, number | null> = {};
+  before.forEach((slideId, i) => {
+    let at = after.indexOf(slideId);
+    if (at < 0)
+      for (const op of ops)
+        if (
+          "slideId" in op &&
+          op.slideId === slideId &&
+          op.op !== "move_slide"
+        ) {
+          const key = newSlideKey(op.index);
+          if (after.includes(key)) at = after.indexOf(key);
+        }
+    if (at + 1 !== i + 1) positions[String(i + 1)] = at >= 0 ? at + 1 : null;
+  });
+  return positions;
 }
 
 /** How many changes an item stands for: a run of moved slides or new slides counts each. */
@@ -633,29 +710,75 @@ export function cardSlideCount(items: readonly CardItem[]): number {
 
 /** One slide's items, each shape's together in the order they first come. */
 export interface CardGroup {
-  /** Null for the deck's order and its new slides. */
+  /** Null for the deck's order and its new slides, and on the result card for slides that went. */
   slide: number | null;
-  entries: { shape: ShapeLabel | null; items: CardItem[] }[];
+  entries: CardEntry[];
+}
+
+/** One shape's items under its label; `nth` of `of` where shapes on the slide share a label. */
+export interface CardEntry {
+  shape: ShapeLabel | null;
+  items: CardItem[];
+  nth?: number;
+  of?: number;
 }
 
 const labelKey = (shape: ShapeLabel | null) =>
   shape ? `${shape.kind}|${shape.text ?? ""}` : "";
 
-/** The items by slide: the deck's own first, then slide by slide in order. */
-export function cardGroups(items: readonly CardItem[]): CardGroup[] {
-  const groups = new Map<number | null, CardGroup>();
+/** The shape an item is on: by its id where the receipt has one, else by its label. */
+const entryKey = (item: CardItem) =>
+  "shape" in item
+    ? item.ref !== undefined
+      ? `ref:${item.ref}`
+      : `label:${labelKey(item.shape)}`
+    : "";
+
+/**
+ * The items by slide: the deck's own first, then slide by slide in order. Each shape's items stay
+ * together under its label, and two shapes with the same label stay apart, numbered in the order
+ * they come. `slideOf` numbers the slides; the result card numbers them as they are after the
+ * change, and puts a slide that went with the deck's items.
+ */
+export function cardGroups(
+  items: readonly CardItem[],
+  slideOf: (item: CardItem) => number | null = (item) => item.slide,
+): CardGroup[] {
+  const groups = new Map<number | null, CardGroup & { keys: string[] }>();
   for (const item of items) {
-    const group = groups.get(item.slide) ?? { slide: item.slide, entries: [] };
-    groups.set(item.slide, group);
+    const slide = slideOf(item);
+    let group = groups.get(slide);
+    if (!group) {
+      group = { slide, entries: [], keys: [] };
+      groups.set(slide, group);
+    }
     const shape = "shape" in item ? item.shape : null;
-    const key = labelKey(shape);
-    const entry = group.entries.find(
-      (candidate) => labelKey(candidate.shape) === key,
-    );
-    if (entry) entry.items.push(item);
-    else group.entries.push({ shape, items: [item] });
+    const key = entryKey(item);
+    const at = group.keys.indexOf(key);
+    if (at >= 0) group.entries[at].items.push(item);
+    else {
+      group.keys.push(key);
+      group.entries.push({ shape, items: [item] });
+    }
   }
-  return [...groups.values()].sort((a, b) =>
-    a.slide === null ? -1 : b.slide === null ? 1 : a.slide - b.slide,
-  );
+  for (const group of groups.values()) {
+    const named = new Map<string, CardEntry[]>();
+    for (const entry of group.entries)
+      if (entry.shape) {
+        const same = named.get(labelKey(entry.shape)) ?? [];
+        same.push(entry);
+        named.set(labelKey(entry.shape), same);
+      }
+    for (const same of named.values())
+      if (same.length > 1)
+        same.forEach((entry, i) => {
+          entry.nth = i + 1;
+          entry.of = same.length;
+        });
+  }
+  return [...groups.values()]
+    .map(({ slide, entries }) => ({ slide, entries }))
+    .sort((a, b) =>
+      a.slide === null ? -1 : b.slide === null ? 1 : a.slide - b.slide,
+    );
 }

@@ -1,9 +1,4 @@
-import {
-  getSupportedLocale,
-  inLocale,
-  loadCatalog,
-} from "@erato/frontend/library";
-import { i18n } from "@lingui/core";
+import { inLocale, loadCatalog } from "@erato/frontend/library";
 
 import { rememberPowerPointChange } from "./powerpointAcceptedChanges";
 import {
@@ -11,7 +6,16 @@ import {
   powerpointApprovalPreview,
   powerpointIsMac,
 } from "./powerpointApprovalPreview";
-import { boundedCardItems, powerpointCardItems } from "./powerpointCardItems";
+import {
+  boundedCardItems,
+  intendedPositions,
+  powerpointCardItems,
+} from "./powerpointCardItems";
+import {
+  chatLanguage,
+  interfaceLanguage,
+  withinTime,
+} from "./powerpointCardLanguage";
 import {
   checkGeneratedFile,
   opLayouts,
@@ -452,13 +456,7 @@ async function readCreatedFooters(
   return footers;
 }
 
-/**
- * The language the card shows a change's own text in: the conversation's, as the call names it,
- * where the pane has a catalog for it; else the interface's.
- */
-export function chatLanguage(tag: string | null): string {
-  return getSupportedLocale(tag) ?? getSupportedLocale(i18n.locale) ?? "en";
-}
+export { chatLanguage } from "./powerpointCardLanguage";
 
 export interface PowerPointSubmissionDeps {
   support: PowerPointReadSupport;
@@ -504,8 +502,12 @@ export function createPowerPointSubmissionExecutor({
     const { intent } = parsed;
     // The change's own text on the card follows the conversation; buttons and headings stay in
     // the interface's language. Its catalog loads while the deck is read.
-    const language = chatLanguage(parsed.language);
-    const catalog = loadCatalog(language).catch(() => false);
+    let language = chatLanguage(parsed.language);
+    // At most CATALOG_TIMEOUT_MS from here: past it, the change's text is in the interface's.
+    const catalog = withinTime(
+      loadCatalog(language).catch(() => false),
+      false,
+    );
     let { changes, flags: flagInputs } = parsed;
     // The card names these by title; moved and deleted ones also let the result find agenda lines.
     const titled = new Set(
@@ -666,7 +668,7 @@ export function createPowerPointSubmissionExecutor({
     const deckFile = keepsOwnLayouts
       ? await readDeckFileLayouts(support, deck, deadline)
       : new Map<string, DeckFileLayout>();
-    await catalog;
+    if (!(await catalog)) language = interfaceLanguage();
     // Flags made of operations quote what they would have written in the conversation's language.
     const validated = inLocale(language, () =>
       validatePowerPointChanges({
@@ -774,17 +776,20 @@ export function createPowerPointSubmissionExecutor({
         titled.has(slide.id) ? [[slide.id, slide.title] as const] : [],
       ),
     );
+    const after = intendedOrder(before, placementsOf(ops));
+    const items = boundedCardItems(
+      powerpointCardItems({
+        ops,
+        before,
+        after,
+        titles,
+        masters: deck.masters,
+      }),
+    );
     const preview = powerpointApprovalPreview({
       intent,
-      items: boundedCardItems(
-        powerpointCardItems({
-          ops,
-          before,
-          after: intendedOrder(before, placementsOf(ops)),
-          titles,
-          masters: deck.masters,
-        }),
-      ),
+      items,
+      positionsAfter: intendedPositions(before, after, ops),
       warnings: warnings.map((warning) =>
         cardWarning(warning, positions.get(warning.slideId) ?? 0),
       ),
@@ -849,6 +854,7 @@ export function createPowerPointSubmissionExecutor({
       evenOut,
       flags,
       titles,
+      items,
     });
     return {
       ok: true,

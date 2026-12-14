@@ -58,3 +58,34 @@ describe("German catalog", () => {
     expect([...english].filter((id) => !german.has(id))).toEqual([]);
   });
 });
+
+describe("the PowerPoint card's languages", () => {
+  // Every message the card shows about a change, by its id.
+  const CARD_IDS =
+    /^officeAddin\.powerpoint\.(?:card|label|changes|flags|dependents|openChecks)\./;
+  const idsOf = (po: string) =>
+    po
+      .split(/\n\n+/)
+      .filter((block) => !block.includes("#~ msgid"))
+      .flatMap((block) => /^msgid "(.+)"$/m.exec(block)?.[1] ?? []);
+  // A card message the locale's catalog leaves out or leaves empty.
+  const cardGaps = (locale: string) => {
+    const po = catalog(locale);
+    const present = new Set(idsOf(po));
+    const missing = new Set(untranslated(po));
+    return idsOf(catalog("en"))
+      .filter((id) => CARD_IDS.test(id))
+      .filter((id) => !present.has(id) || missing.has(id));
+  };
+
+  it("names exactly the languages whose catalogs translate every card message", async () => {
+    const { CARD_LANGUAGES } = await import(
+      "../../powerpoint/utils/powerpointCardLanguage"
+    );
+    for (const locale of ["en", "de", "fr", "es", "pl", "zh"])
+      expect(
+        CARD_LANGUAGES.has(locale),
+        `${locale}: ${cardGaps(locale).slice(0, 3).join(", ")}`,
+      ).toBe(cardGaps(locale).length === 0);
+  });
+});

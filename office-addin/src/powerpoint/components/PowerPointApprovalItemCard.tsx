@@ -160,7 +160,7 @@ const emptyPlaceholders = (slide: number, empty: number) =>
   t({
     id: "officeAddin.powerpoint.openChecks.emptyPlaceholders",
     message: plural(empty, {
-      one: `Slide ${slide}: # empty text placeholder`,
+      1: `Slide ${slide}: # empty text placeholder`,
       other: `Slide ${slide}: # empty text placeholders`,
     }),
   });
@@ -175,7 +175,7 @@ const moreSlides = (more: number) =>
   t({
     id: "officeAddin.powerpoint.openChecks.moreSlides",
     message: plural(more, {
-      one: "# more slide to check",
+      1: "# more slide to check",
       other: "# more slides to check",
     }),
   });

@@ -470,10 +470,16 @@ describe("the conversation's language", () => {
     expect(parsed(undefined)).toBeNull();
   });
 
-  it("shows the change in the conversation's language where the pane has it, else in the interface's", () => {
+  it("shows the change in the conversation's language where the card has a complete catalog for it, else in the interface's", () => {
     expect(chatLanguage("de-DE")).toBe("de");
-    expect(chatLanguage("fr")).toBe("fr");
+    expect(chatLanguage("en-GB")).toBe("en");
+    // French, Spanish, Polish and Chinese catalogs miss card messages: the interface's language,
+    // not a mix with English.
+    for (const tag of ["fr", "es", "pl", "zh"])
+      expect(chatLanguage(tag)).toBe("en");
+    // A tag the pane does not know, or no tag at all.
     expect(chatLanguage("it")).toBe("en");
+    expect(chatLanguage("German")).toBe("en");
     expect(chatLanguage(null)).toBe("en");
   });
 

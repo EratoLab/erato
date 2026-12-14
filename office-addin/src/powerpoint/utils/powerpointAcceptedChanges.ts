@@ -1,3 +1,4 @@
+import type { CardItem } from "./powerpointCardItems";
 import type { DraftOp } from "./powerpointChangeValidation";
 import type { DeckFooters } from "./powerpointDeckFooters";
 import type { EvenGroup } from "./powerpointEvenOut";
@@ -36,6 +37,8 @@ export interface PowerPointAcceptedChange {
   flags?: PowerPointFlag[];
   /** Titles of the slides it moves, deletes or copies, as checked, by slide id. */
   titles?: Map<string, string | null>;
+  /** The card's items, as the receipt has them: the result says which of them the checks found. */
+  items?: CardItem[];
 }
 
 const MAX_ACCEPTED = 32;

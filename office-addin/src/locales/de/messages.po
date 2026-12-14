@@ -1701,12 +1701,12 @@ msgstr "Anheften, um deinen E-Mails zu folgen"
 #. js-lingui-explicit-id
 #: src/powerpoint/utils/powerpointCardText.ts
 msgid "officeAddin.powerpoint.card.addColumns"
-msgstr "{count, plural, one {# Spalte vor Spalte {at} einfügen} other {# Spalten vor Spalte {at} einfügen}}"
+msgstr "{count, plural, =1 {# Spalte vor Spalte {at} einfügen} other {# Spalten vor Spalte {at} einfügen}}"
 
 #. js-lingui-explicit-id
 #: src/powerpoint/utils/powerpointCardText.ts
 msgid "officeAddin.powerpoint.card.addColumnsEnd"
-msgstr "{count, plural, one {# Spalte am Ende anfügen} other {# Spalten am Ende anfügen}}"
+msgstr "{count, plural, =1 {# Spalte am Ende anfügen} other {# Spalten am Ende anfügen}}"
 
 #. js-lingui-explicit-id
 #: src/powerpoint/utils/powerpointCardText.ts
@@ -1716,12 +1716,12 @@ msgstr "Sprechernotizen: „{to}“"
 #. js-lingui-explicit-id
 #: src/powerpoint/utils/powerpointCardText.ts
 msgid "officeAddin.powerpoint.card.addRows"
-msgstr "{count, plural, one {# Zeile über Zeile {at} einfügen} other {# Zeilen über Zeile {at} einfügen}}"
+msgstr "{count, plural, =1 {# Zeile über Zeile {at} einfügen} other {# Zeilen über Zeile {at} einfügen}}"
 
 #. js-lingui-explicit-id
 #: src/powerpoint/utils/powerpointCardText.ts
 msgid "officeAddin.powerpoint.card.addRowsEnd"
-msgstr "{count, plural, one {# Zeile am Ende anfügen} other {# Zeilen am Ende anfügen}}"
+msgstr "{count, plural, =1 {# Zeile am Ende anfügen} other {# Zeilen am Ende anfügen}}"
 
 #. js-lingui-explicit-id
 #: src/powerpoint/utils/powerpointCardText.ts
@@ -1846,12 +1846,12 @@ msgstr "Spalte {number}"
 #. js-lingui-explicit-id
 #: src/powerpoint/utils/powerpointCardText.ts
 msgid "officeAddin.powerpoint.card.countOneSlide"
-msgstr "{changes, plural, one {# Änderung auf 1 Folie.} other {# Änderungen auf 1 Folie.}}"
+msgstr "{changes, plural, =1 {# Änderung auf 1 Folie.} other {# Änderungen auf 1 Folie.}}"
 
 #. js-lingui-explicit-id
 #: src/powerpoint/utils/powerpointCardText.ts
 msgid "officeAddin.powerpoint.card.countSlides"
-msgstr "{changes, plural, one {# Änderung auf {slides} Folien.} other {# Änderungen auf {slides} Folien.}}"
+msgstr "{changes, plural, =1 {# Änderung auf {slides} Folien.} other {# Änderungen auf {slides} Folien.}}"
 
 #. js-lingui-explicit-id
 #: src/powerpoint/utils/powerpointCardText.ts
@@ -1861,12 +1861,22 @@ msgstr "Als dekorativ markieren"
 #. js-lingui-explicit-id
 #: src/powerpoint/utils/powerpointCardText.ts
 msgid "officeAddin.powerpoint.card.deleteColumns"
-msgstr "{count, plural, one {Spalte {columns} löschen} other {Spalten {columns} löschen}}"
+msgstr "{count, plural, =1 {Spalte {columns} löschen} other {Spalten {columns} löschen}}"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointCardText.ts
+msgid "officeAddin.powerpoint.card.deletedSlide"
+msgstr "Bisherige Folie {slide} („{title}“) gelöscht"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointCardText.ts
+msgid "officeAddin.powerpoint.card.deletedSlideUntitled"
+msgstr "Bisherige Folie {slide} gelöscht"
 
 #. js-lingui-explicit-id
 #: src/powerpoint/utils/powerpointCardText.ts
 msgid "officeAddin.powerpoint.card.deleteRows"
-msgstr "{count, plural, one {Zeile {rows} löschen} other {Zeilen {rows} löschen}}"
+msgstr "{count, plural, =1 {Zeile {rows} löschen} other {Zeilen {rows} löschen}}"
 
 #. js-lingui-explicit-id
 #: src/powerpoint/utils/powerpointCardText.ts
@@ -1966,12 +1976,12 @@ msgstr "Zellen der Zeilen {rows}, Spalten {columns} verbinden"
 #. js-lingui-explicit-id
 #: src/powerpoint/utils/powerpointCardText.ts
 msgid "officeAddin.powerpoint.card.more"
-msgstr "{count, plural, one {# weitere Änderung ist zu viel, um sie hier aufzuführen.} other {# weitere Änderungen sind zu viele, um sie hier aufzuführen.}}"
+msgstr "{count, plural, =1 {# weitere Änderung ist zu viel, um sie hier aufzuführen.} other {# weitere Änderungen sind zu viele, um sie hier aufzuführen.}}"
 
 #. js-lingui-explicit-id
 #: src/powerpoint/utils/powerpointCardText.ts
 msgid "officeAddin.powerpoint.card.move"
-msgstr "{count, plural, one {Folie {from} wird Folie {to}} other {Folien {from} werden Folien {to}, in dieser Reihenfolge}}"
+msgstr "{count, plural, =1 {Folie {from} wird Folie {to}} other {Folien {from} werden Folien {to}, in dieser Reihenfolge}}"
 
 #. js-lingui-explicit-id
 #: src/powerpoint/utils/powerpointCardText.ts
@@ -2017,6 +2027,11 @@ msgstr "Als nicht dekorativ markieren"
 #: src/powerpoint/utils/powerpointCardText.ts
 msgid "officeAddin.powerpoint.card.notes"
 msgstr "Sprechernotizen: „{from}“ → „{to}“"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointCardText.ts
+msgid "officeAddin.powerpoint.card.nthLabel"
+msgstr "{label} ({nth} von {of})"
 
 #. js-lingui-explicit-id
 #: src/powerpoint/utils/powerpointCardText.ts
@@ -2081,7 +2096,7 @@ msgstr "In den Hintergrund"
 #. js-lingui-explicit-id
 #: src/powerpoint/utils/powerpointCardText.ts
 msgid "officeAddin.powerpoint.card.showAll"
-msgstr "{count, plural, one {Änderung zeigen} other {Alle # Änderungen zeigen}}"
+msgstr "{count, plural, =1 {Änderung zeigen} other {Alle # Änderungen zeigen}}"
 
 #. js-lingui-explicit-id
 #: src/powerpoint/utils/powerpointCardText.ts
@@ -2095,6 +2110,21 @@ msgstr "Folie {slide}"
 
 #. js-lingui-explicit-id
 #: src/powerpoint/utils/powerpointCardText.ts
+msgid "officeAddin.powerpoint.card.spacing"
+msgstr "Nur Leerraum geändert in „{old}“"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointCardText.ts
+msgid "officeAddin.powerpoint.card.spacingCell"
+msgstr "{row} · {column}: nur Leerraum geändert in „{old}“"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointCardText.ts
+msgid "officeAddin.powerpoint.card.spacingNotes"
+msgstr "Sprechernotizen: nur Leerraum geändert in „{old}“"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointCardText.ts
 msgid "officeAddin.powerpoint.card.splitCell"
 msgstr "Zelle in Zeile {row}, Spalte {column} in {rows} × {columns} Zellen teilen"
 
@@ -2102,6 +2132,11 @@ msgstr "Zelle in Zeile {row}, Spalte {column} in {rows} × {columns} Zellen teil
 #: src/powerpoint/utils/powerpointCardText.ts
 msgid "officeAddin.powerpoint.card.turnShape"
 msgstr "Auf {degrees}° drehen"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointCardText.ts
+msgid "officeAddin.powerpoint.card.unconfirmedHeading"
+msgstr "Nicht bestätigt – bitte prüfen"
 
 #. js-lingui-explicit-id
 #: src/powerpoint/utils/powerpointCardText.ts
@@ -2451,7 +2486,7 @@ msgstr "PowerPoint hat die Folie nicht übergeben, daher werden ihre Notizen, Di
 #. js-lingui-explicit-id
 #: src/powerpoint/utils/powerpointApprovalPreview.ts
 msgid "officeAddin.powerpoint.changes.flags"
-msgstr "{count, plural, one {PowerPoint kann # Änderung nicht von hier aus vornehmen: bitte von Hand prüfen.} other {PowerPoint kann # Änderungen nicht von hier aus vornehmen: bitte von Hand prüfen.}}"
+msgstr "{count, plural, =1 {PowerPoint kann # Änderung nicht von hier aus vornehmen: bitte von Hand prüfen.} other {PowerPoint kann # Änderungen nicht von hier aus vornehmen: bitte von Hand prüfen.}}"
 
 #. js-lingui-explicit-id
 #: src/powerpoint/utils/powerpointCardText.ts
@@ -2631,22 +2666,22 @@ msgstr "{layouts} (Folienmaster {master})"
 #. js-lingui-explicit-id
 #: src/powerpoint/utils/powerpointApprovalPreview.ts
 msgid "officeAddin.powerpoint.changes.note.copies"
-msgstr "{count, plural, one {Folie {slides} wird durch eine aktualisierte Kopie ersetzt, da PowerPoint Sprechernotizen, Diagrammdaten und ausgeblendete Folien nur so übernimmt.} other {Die Folien {slides} werden durch aktualisierte Kopien ersetzt, da PowerPoint Sprechernotizen, Diagrammdaten und ausgeblendete Folien nur so übernimmt.}}"
+msgstr "{count, plural, =1 {Folie {slides} wird durch eine aktualisierte Kopie ersetzt, da PowerPoint Sprechernotizen, Diagrammdaten und ausgeblendete Folien nur so übernimmt.} other {Die Folien {slides} werden durch aktualisierte Kopien ersetzt, da PowerPoint Sprechernotizen, Diagrammdaten und ausgeblendete Folien nur so übernimmt.}}"
 
 #. js-lingui-explicit-id
 #: src/powerpoint/utils/powerpointApprovalPreview.ts
 msgid "officeAddin.powerpoint.changes.note.evenDeckSublines"
-msgstr "{count, plural, one {Die Unterzeile von Folie {slides} wird angeglichen.} other {Die Unterzeilen der Folien {slides} werden angeglichen.}}"
+msgstr "{count, plural, =1 {Die Unterzeile von Folie {slides} wird angeglichen.} other {Die Unterzeilen der Folien {slides} werden angeglichen.}}"
 
 #. js-lingui-explicit-id
 #: src/powerpoint/utils/powerpointApprovalPreview.ts
 msgid "officeAddin.powerpoint.changes.note.evenDeckTitles"
-msgstr "{count, plural, one {Der Titel von Folie {slides} wird angeglichen.} other {Die Titel der Folien {slides} werden angeglichen.}}"
+msgstr "{count, plural, =1 {Der Titel von Folie {slides} wird angeglichen.} other {Die Titel der Folien {slides} werden angeglichen.}}"
 
 #. js-lingui-explicit-id
 #: src/powerpoint/utils/powerpointApprovalPreview.ts
 msgid "officeAddin.powerpoint.changes.note.evenGrown"
-msgstr "{grownCount, plural, one {Auf Folie {grown} wird außerdem ein Feld höher, damit sein Text hineinpasst.} other {Auf den Folien {grown} werden außerdem Felder höher, damit ihr Text hineinpasst.}}"
+msgstr "{grownCount, plural, =1 {Auf Folie {grown} wird außerdem ein Feld höher, damit sein Text hineinpasst.} other {Auf den Folien {grown} werden außerdem Felder höher, damit ihr Text hineinpasst.}}"
 
 #. js-lingui-explicit-id
 #: src/powerpoint/utils/powerpointApprovalPreview.ts
@@ -2681,7 +2716,7 @@ msgstr "Titel der neuen Folien brauchen eine kleinere Größe als die Titel des 
 #. js-lingui-explicit-id
 #: src/powerpoint/utils/powerpointApprovalPreview.ts
 msgid "officeAddin.powerpoint.changes.note.fitted"
-msgstr "{count, plural, one {Text, der über sein Feld hinausliefe, bekommt ein größeres Feld oder eine kleinere Schrift (# Platzhalter).} other {Text, der über sein Feld hinausliefe, bekommt ein größeres Feld oder eine kleinere Schrift (# Platzhalter).}}"
+msgstr "{count, plural, =1 {Text, der über sein Feld hinausliefe, bekommt ein größeres Feld oder eine kleinere Schrift (# Platzhalter).} other {Text, der über sein Feld hinausliefe, bekommt ein größeres Feld oder eine kleinere Schrift (# Platzhalter).}}"
 
 #. js-lingui-explicit-id
 #: src/powerpoint/utils/powerpointApprovalPreview.ts
@@ -2811,7 +2846,7 @@ msgstr "Die Präsentation ändern"
 #. js-lingui-explicit-id
 #: src/powerpoint/utils/powerpointApprovalPreview.ts
 msgid "officeAddin.powerpoint.changes.undo"
-msgstr "{steps, plural, one {Zum Rückgängigmachen: auf die Folie klicken, dann einmal {key} drücken.} other {Zum Rückgängigmachen: auf die Folie klicken, dann #-mal {key} drücken.}}"
+msgstr "{steps, plural, =1 {Zum Rückgängigmachen: auf die Folie klicken, dann einmal {key} drücken.} other {Zum Rückgängigmachen: auf die Folie klicken, dann #-mal {key} drücken.}}"
 
 #. js-lingui-explicit-id
 #: src/powerpoint/utils/powerpointApprovalPreview.ts
@@ -3160,6 +3195,16 @@ msgstr "Fußzeile"
 
 #. js-lingui-explicit-id
 #: src/powerpoint/utils/powerpointShapeLabel.ts
+msgid "officeAddin.powerpoint.label.freeform"
+msgstr "Freihandform"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointShapeLabel.ts
+msgid "officeAddin.powerpoint.label.freeformNamed"
+msgstr "Freihandform „{text}“"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointShapeLabel.ts
 msgid "officeAddin.powerpoint.label.group"
 msgstr "Gruppe"
 
@@ -3175,6 +3220,26 @@ msgstr "Kopfzeile"
 
 #. js-lingui-explicit-id
 #: src/powerpoint/utils/powerpointShapeLabel.ts
+msgid "officeAddin.powerpoint.label.ink"
+msgstr "Freihandzeichnung"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointShapeLabel.ts
+msgid "officeAddin.powerpoint.label.inkNamed"
+msgstr "Freihandzeichnung „{text}“"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointShapeLabel.ts
+msgid "officeAddin.powerpoint.label.line"
+msgstr "Linie"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointShapeLabel.ts
+msgid "officeAddin.powerpoint.label.lineNamed"
+msgstr "Linie „{text}“"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointShapeLabel.ts
 msgid "officeAddin.powerpoint.label.media"
 msgstr "Video oder Audio"
 
@@ -3182,6 +3247,16 @@ msgstr "Video oder Audio"
 #: src/powerpoint/utils/powerpointShapeLabel.ts
 msgid "officeAddin.powerpoint.label.mediaNamed"
 msgstr "Video oder Audio „{text}“"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointShapeLabel.ts
+msgid "officeAddin.powerpoint.label.model3d"
+msgstr "3D-Modell"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointShapeLabel.ts
+msgid "officeAddin.powerpoint.label.model3dNamed"
+msgstr "3D-Modell „{text}“"
 
 #. js-lingui-explicit-id
 #: src/powerpoint/utils/powerpointShapeLabel.ts
@@ -3266,12 +3341,12 @@ msgstr "Titel"
 #. js-lingui-explicit-id
 #: src/powerpoint/components/PowerPointApprovalItemCard.tsx
 msgid "officeAddin.powerpoint.openChecks.emptyPlaceholders"
-msgstr "{empty, plural, one {Folie {slide}: # leerer Textplatzhalter} other {Folie {slide}: # leere Textplatzhalter}}"
+msgstr "{empty, plural, =1 {Folie {slide}: # leerer Textplatzhalter} other {Folie {slide}: # leere Textplatzhalter}}"
 
 #. js-lingui-explicit-id
 #: src/powerpoint/components/PowerPointApprovalItemCard.tsx
 msgid "officeAddin.powerpoint.openChecks.moreSlides"
-msgstr "{more, plural, one {# weitere Folie zu prüfen} other {# weitere Folien zu prüfen}}"
+msgstr "{more, plural, =1 {# weitere Folie zu prüfen} other {# weitere Folien zu prüfen}}"
 
 #. js-lingui-explicit-id
 #: src/powerpoint/components/PowerPointApprovalItemCard.tsx

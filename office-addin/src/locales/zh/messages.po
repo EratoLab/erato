@@ -1591,6 +1591,16 @@ msgstr ""
 
 #. js-lingui-explicit-id
 #: src/powerpoint/utils/powerpointCardText.ts
+msgid "officeAddin.powerpoint.card.deletedSlide"
+msgstr ""
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointCardText.ts
+msgid "officeAddin.powerpoint.card.deletedSlideUntitled"
+msgstr ""
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointCardText.ts
 msgid "officeAddin.powerpoint.card.deleteRows"
 msgstr ""
 
@@ -1746,6 +1756,11 @@ msgstr ""
 
 #. js-lingui-explicit-id
 #: src/powerpoint/utils/powerpointCardText.ts
+msgid "officeAddin.powerpoint.card.nthLabel"
+msgstr ""
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointCardText.ts
 msgid "officeAddin.powerpoint.card.paragraphLevel"
 msgstr ""
 
@@ -1821,12 +1836,32 @@ msgstr ""
 
 #. js-lingui-explicit-id
 #: src/powerpoint/utils/powerpointCardText.ts
+msgid "officeAddin.powerpoint.card.spacing"
+msgstr ""
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointCardText.ts
+msgid "officeAddin.powerpoint.card.spacingCell"
+msgstr ""
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointCardText.ts
+msgid "officeAddin.powerpoint.card.spacingNotes"
+msgstr ""
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointCardText.ts
 msgid "officeAddin.powerpoint.card.splitCell"
 msgstr ""
 
 #. js-lingui-explicit-id
 #: src/powerpoint/utils/powerpointCardText.ts
 msgid "officeAddin.powerpoint.card.turnShape"
+msgstr ""
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointCardText.ts
+msgid "officeAddin.powerpoint.card.unconfirmedHeading"
 msgstr ""
 
 #. js-lingui-explicit-id
@@ -2886,6 +2921,16 @@ msgstr ""
 
 #. js-lingui-explicit-id
 #: src/powerpoint/utils/powerpointShapeLabel.ts
+msgid "officeAddin.powerpoint.label.freeform"
+msgstr ""
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointShapeLabel.ts
+msgid "officeAddin.powerpoint.label.freeformNamed"
+msgstr ""
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointShapeLabel.ts
 msgid "officeAddin.powerpoint.label.group"
 msgstr ""
 
@@ -2901,12 +2946,42 @@ msgstr ""
 
 #. js-lingui-explicit-id
 #: src/powerpoint/utils/powerpointShapeLabel.ts
+msgid "officeAddin.powerpoint.label.ink"
+msgstr ""
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointShapeLabel.ts
+msgid "officeAddin.powerpoint.label.inkNamed"
+msgstr ""
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointShapeLabel.ts
+msgid "officeAddin.powerpoint.label.line"
+msgstr ""
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointShapeLabel.ts
+msgid "officeAddin.powerpoint.label.lineNamed"
+msgstr ""
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointShapeLabel.ts
 msgid "officeAddin.powerpoint.label.media"
 msgstr ""
 
 #. js-lingui-explicit-id
 #: src/powerpoint/utils/powerpointShapeLabel.ts
 msgid "officeAddin.powerpoint.label.mediaNamed"
+msgstr ""
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointShapeLabel.ts
+msgid "officeAddin.powerpoint.label.model3d"
+msgstr ""
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointShapeLabel.ts
+msgid "officeAddin.powerpoint.label.model3dNamed"
 msgstr ""
 
 #. js-lingui-explicit-id

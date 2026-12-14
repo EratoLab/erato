@@ -93,7 +93,7 @@ describe("set_alt_text", () => {
       [
         "Picture “Team photo”",
         "  Alt text “The finance team at the spring offsite”",
-        "Shape “Divider”",
+        "Line “Divider”",
         "  Mark as decorative",
       ].join("\n"),
     );

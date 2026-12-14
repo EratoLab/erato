@@ -29,13 +29,74 @@ describe("isDefaultShapeName", () => {
       "Rechteck 7",
       "Google Shape;104;p3",
       "",
+      // Newer versions name the kind after a colon; copies get a mark.
+      "Rectangle: Rounded Corners 5",
+      "Freeform: Shape 7",
+      "Arrow: Right 4",
+      "Rechteck: abgerundete Ecken 5",
+      "Pfeil: nach rechts 4",
+      "3D Model 2",
+      "Picture 3 (2)",
+      "TextBox 5 Copy",
+      // French, Spanish and Polish PowerPoint.
+      "Titre 1",
+      "ZoneTexte 4",
+      "Espace réservé du contenu 2",
+      "Título 1",
+      "CuadroTexto 3",
+      "Marcador de contenido 2",
+      "Pole tekstowe 3",
+      // Google Slides object ids.
+      "Google Shape;87;g2a1b3c4d5e6_0_12",
+      "g2a1b3c4d5e6_0_12",
     ])
       expect(isDefaultShapeName(name), name).toBe(true);
   });
 
-  it("leaves an author's own name alone", () => {
-    for (const name of ["Logo", "Revenue chart", "Agenda", "KPI tile"])
+  it("leaves an author's own name alone, also where it ends in a number", () => {
+    for (const name of [
+      "Logo",
+      "Revenue chart",
+      "Agenda",
+      "KPI tile",
+      "Revenue 2025",
+      "Q3",
+      "KPI 1",
+      "Phase 2",
+    ])
       expect(isDefaultShapeName(name), name).toBe(false);
+  });
+
+  it("names a shape without text by its kind, in plain words and without a number", () => {
+    expect(shapeLabel({ name: "3D Model 2", type: "Model3D" })).toEqual({
+      kind: "model3d",
+    });
+    expect(
+      shapeLabelText(shapeLabel({ name: "3D Model 2", type: "Model3D" })),
+    ).toBe("3D model");
+    expect(
+      shapeLabel({
+        name: "Rectangle: Rounded Corners 5",
+        type: "GeometricShape",
+      }),
+    ).toEqual({ kind: "shape" });
+    expect(shapeLabel({ name: "Straight Connector 3", type: "Line" })).toEqual({
+      kind: "line",
+    });
+    expect(shapeLabel({ name: "Freeform: Shape 7", type: "Freeform" })).toEqual(
+      {
+        kind: "freeform",
+      },
+    );
+    // An author's name stays, number and all.
+    expect(shapeLabel({ name: "KPI 1", type: "GeometricShape" })).toEqual({
+      kind: "shape",
+      text: "KPI 1",
+    });
+    expect(shapeLabel({ name: "Revenue 2025", type: "Chart" })).toEqual({
+      kind: "chart",
+      text: "Revenue 2025",
+    });
   });
 });
 

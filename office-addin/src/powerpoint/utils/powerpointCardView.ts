@@ -5,23 +5,40 @@ import {
   powerpointWarningText,
 } from "./powerpointApprovalPreview";
 import { cardGroups } from "./powerpointCardItems";
-import { cardItemText, cardSlideHeading } from "./powerpointCardText";
+import {
+  cardItemText,
+  cardNthLabel,
+  cardSlideHeading,
+} from "./powerpointCardText";
 import { shapeLabelText } from "./powerpointShapeLabel";
 
 import type { CardItem } from "./powerpointCardItems";
 import type { CardReceipt } from "./powerpointCardReceipt";
 
-/** A longer list shows this many items first, and "Show all N changes" for the rest. */
+/** A longer list shows the items that must stay in view, a few others, and "Show all N changes". */
 export const COLLAPSE_OVER = 8;
 const SHOWN_COLLAPSED = 5;
-/** Items a shortened list always shows: what goes for good. */
-const ALWAYS_SHOWN = new Set<CardItem["kind"]>([
-  "delete_slide",
-  "replace_slide",
-  "delete_shape",
-]);
 
-/** The items a list shows: all, or while shortened the first few and every one that goes for good. */
+/**
+ * Whether a list may keep an item behind "Show all N changes": only an ordinary edit of a text or
+ * a cell. Notes, chart data, hidden slides, layouts, links, anything a change removes or deletes,
+ * and slides that go or are replaced stay in view, as do flags, which "Check this" lists apart.
+ */
+export function mayCollapse(item: CardItem): boolean {
+  switch (item.kind) {
+    case "text":
+    case "paragraph":
+    case "cell":
+      return !!item.new;
+    case "fill":
+    case "level":
+      return true;
+    default:
+      return false;
+  }
+}
+
+/** The items a list shows: all, or while shortened every one that must stay and a few others. */
 export function shownItems(
   items: readonly CardItem[],
   all: boolean,
@@ -29,7 +46,7 @@ export function shownItems(
   if (all || items.length <= COLLAPSE_OVER) return [...items];
   let others = 0;
   return items.filter((item) =>
-    ALWAYS_SHOWN.has(item.kind) ? true : others++ < SHOWN_COLLAPSED,
+    mayCollapse(item) ? others++ < SHOWN_COLLAPSED : true,
   );
 }
 
@@ -46,6 +63,19 @@ export interface CardView {
   tail: string[];
 }
 
+export interface CardViewOptions {
+  /**
+   * The result card: slides numbered as they are after the change, null for one that went. The
+   * approval card numbers them as they are while it asks, before the change.
+   */
+  renumber?: (slide: number) => number | null;
+  /** The undo steps to name; null names none. Default: the receipt's prediction. */
+  undoSteps?: number | null;
+  /** Whether the notes about created slides and the warnings show. Default: yes. */
+  notes?: boolean;
+  warnings?: boolean;
+}
+
 /**
  * The card's words for a change, in the active language: its items by slide, each shape's under
  * its label, every warning under its slide (also while the list is shortened), then the notes.
@@ -54,22 +84,36 @@ export function powerpointCardView(
   receipt: CardReceipt,
   items: readonly CardItem[],
   flagCount: number,
+  {
+    renumber,
+    undoSteps = receipt.undoSteps,
+    notes = true,
+    warnings = true,
+  }: CardViewOptions = {},
 ): CardView {
-  const groups: CardViewGroup[] = cardGroups(items).map((group) => ({
+  const slideOf = (item: CardItem) =>
+    item.slide === null ? null : renumber ? renumber(item.slide) : item.slide;
+  const groups: CardViewGroup[] = cardGroups(items, slideOf).map((group) => ({
     slide: group.slide,
     heading: group.slide === null ? null : cardSlideHeading(group.slide),
     entries: group.entries.map((entry) => ({
-      label: entry.shape ? shapeLabelText(entry.shape) : null,
-      lines: entry.items.map(cardItemText),
+      label: entry.shape
+        ? entry.of
+          ? cardNthLabel(shapeLabelText(entry.shape), entry.nth ?? 1, entry.of)
+          : shapeLabelText(entry.shape)
+        : null,
+      lines: entry.items.map((item) => cardItemText(item, { renumber })),
     })),
     warnings: [],
   }));
-  for (const warning of receipt.warnings) {
-    let group = groups.find((candidate) => candidate.slide === warning.slide);
+  for (const warning of warnings ? receipt.warnings : []) {
+    const slide = renumber ? renumber(warning.slide) : warning.slide;
+    if (slide === null) continue;
+    let group = groups.find((candidate) => candidate.slide === slide);
     if (!group) {
       group = {
-        slide: warning.slide,
-        heading: cardSlideHeading(warning.slide),
+        slide,
+        heading: cardSlideHeading(slide),
         entries: [],
         warnings: [],
       };
@@ -84,10 +128,10 @@ export function powerpointCardView(
   return {
     groups,
     tail: [
-      ...receipt.notes.map(powerpointNoteText),
+      ...(notes ? receipt.notes.map(powerpointNoteText) : []),
       ...(flagCount > 0 ? [powerpointFlagsText(flagCount)] : []),
-      ...(receipt.undoSteps > 0
-        ? [powerpointUndoText(receipt.undoSteps, receipt.mac)]
+      ...(undoSteps !== null && undoSteps > 0
+        ? [powerpointUndoText(undoSteps, receipt.mac)]
         : []),
     ],
   };

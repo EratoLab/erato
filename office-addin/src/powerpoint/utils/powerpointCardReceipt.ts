@@ -15,6 +15,8 @@ export interface CardReceipt {
   warnings: CardWarning[];
   undoSteps: number;
   mac: boolean;
+  /** Where slides are meant to be after the change, by their position before it. */
+  positionsAfter: Map<number, number | null>;
 }
 
 const object = (value: unknown): value is Record<string, unknown> =>
@@ -261,6 +263,13 @@ export function readCardItems(value: unknown): CardItem[] {
     )
       return [];
     if (item.kind === "format" && !object(item.font)) return [];
+    if (
+      (item.ops !== undefined &&
+        !(Array.isArray(item.ops) && item.ops.every(Number.isInteger))) ||
+      (item.ref !== undefined && typeof item.ref !== "string") ||
+      (item.spacing !== undefined && item.spacing !== true)
+    )
+      return [];
     const shape = readShapeLabel(item.shape);
     return [(shape ? { ...item, shape } : item) as unknown as CardItem];
   });
@@ -349,7 +358,22 @@ export function readCardReceipt(output: unknown): CardReceipt | null {
         ? preview.undo_steps
         : 0,
     mac: preview.mac === true,
+    positionsAfter: readPositions(preview.positions_after),
   };
+}
+
+/** Positions by position, as a receipt or a result keeps them; anything else is left out. */
+export function readPositions(value: unknown): Map<number, number | null> {
+  const positions = new Map<number, number | null>();
+  if (!object(value)) return positions;
+  for (const [key, at] of Object.entries(value))
+    if (
+      /^\d+$/.test(key) &&
+      (at === null ||
+        (typeof at === "number" && Number.isInteger(at) && at > 0))
+    )
+      positions.set(Number(key), at);
+  return positions;
 }
 
 /** The language a stored receipt shows its change in, from its preview or, without one, itself. */

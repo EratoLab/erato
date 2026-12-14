@@ -1,14 +1,16 @@
 import { i18n } from "@lingui/core";
-import { beforeAll, describe, expect, it } from "vitest";
+import { beforeAll, describe, expect, it, vi } from "vitest";
 
 import {
   boundedCardItems,
   cardChangeCount,
+  cardLine,
   cardGroups,
   cardSlideCount,
   powerpointCardItems,
   quotedChange,
 } from "../powerpointCardItems";
+import { withinTime } from "../powerpointCardLanguage";
 import { readCardItems, readCardReceipt } from "../powerpointCardReceipt";
 import { cardItemText } from "../powerpointCardText";
 import { placementsOf } from "../powerpointChangeValidation";
@@ -35,7 +37,7 @@ const move = (position: number, after: number, index = 0): DraftOp => ({
   slideId: at(position),
   anchor: at(after),
 });
-const lines = (ops: DraftOp[]) => items(ops).map(cardItemText);
+const lines = (ops: DraftOp[]) => items(ops).map((item) => cardItemText(item));
 
 const table = (values: string[][]): LiveShape => ({
   id: "4",
@@ -149,6 +151,65 @@ describe("table cells", () => {
   });
 });
 
+describe("spacing and invisible characters", () => {
+  it("marks a change of spaces, line breaks or invisible characters only, instead of an identical old → new", () => {
+    expect(quotedChange("Umsatz steigt", "Umsatz  steigt")).toEqual({
+      old: "Umsatz steigt",
+      new: "Umsatz steigt",
+      spacing: true,
+    });
+    expect(quotedChange("Revenue", "Reve\u200Bnue")).toMatchObject({
+      spacing: true,
+    });
+    expect(quotedChange("Revenue", "Revenues")).not.toHaveProperty("spacing");
+    expect(
+      cardItemText({
+        kind: "text",
+        slide: 2,
+        shape: { kind: "title" },
+        old: "Revenue",
+        new: "Revenue",
+        spacing: true,
+      }),
+    ).toBe("Spacing only in “Revenue”");
+    expect(
+      cardItemText({
+        kind: "cell",
+        slide: 2,
+        shape: { kind: "table" },
+        row: { index: 1, header: "North" },
+        column: { index: 1, header: "Q3" },
+        old: "1,0",
+        new: "1,0",
+        spacing: true,
+      }),
+    ).toBe("North · Q3: spacing only in “1,0”");
+  });
+
+  it("quotes no character that reorders the line around it", () => {
+    expect(quotedChange("Profit 10%", "Profit \u202E%01-").new).toBe(
+      "Profit %01-",
+    );
+    expect(cardLine("a\u2066b\u2069c\uFEFF")).toBe("abc");
+  });
+});
+
+describe("withinTime", () => {
+  it("gives the fallback once the time is up, and the value before", async () => {
+    vi.useFakeTimers();
+    try {
+      const late = withinTime(new Promise<boolean>(() => {}), false, 2000);
+      vi.advanceTimersByTime(2000);
+      await expect(late).resolves.toBe(false);
+      await expect(
+        withinTime(Promise.resolve(true), false, 2000),
+      ).resolves.toBe(true);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});
+
 describe("quotedChange", () => {
   it("quotes short texts whole", () => {
     expect(quotedChange("Asia flat", "Asia up 2 %")).toEqual({
@@ -244,6 +305,7 @@ describe("stored items", () => {
       ],
       undoSteps: 2,
       mac: true,
+      positionsAfter: new Map(),
     });
   });
 });

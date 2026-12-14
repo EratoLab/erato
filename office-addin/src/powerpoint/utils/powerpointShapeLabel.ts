@@ -22,7 +22,11 @@ export type ShapeLabelKind =
   | "group"
   | "media"
   | "object"
-  | "shape";
+  | "shape"
+  | "line"
+  | "freeform"
+  | "model3d"
+  | "ink";
 
 /** Stored with the receipt and rendered when shown, in the conversation's language. */
 export interface ShapeLabel {
@@ -77,20 +81,221 @@ const KINDS: Record<string, ShapeLabelKind> = {
   Cameo: "media",
   Ole: "object",
   ContentApp: "object",
-  Model3D: "object",
+  Model3D: "model3d",
+  Line: "line",
+  Freeform: "freeform",
+  Ink: "ink",
 };
 
 /**
- * PowerPoint's and other tools' own names: words and a number, as "Title 1", "Titel 1",
- * "TextBox 12", "Content Placeholder 2" or "Google Shape;12;p3". A user's own name without a
- * number, such as "Logo", is not one.
+ * The base names PowerPoint and other tools give placeholders and shapes, in the languages the
+ * pane speaks: a shape is named one of these with a number ("Title 1", "Titel 1", "TextBox 12",
+ * "Inhaltsplatzhalter 2", "ZoneTexte 4"), newer versions add the shape's kind after a colon
+ * ("Rectangle: Rounded Corners 5", "Pfeil: nach rechts 4"), and copies get " (2)" or " Copy".
+ */
+/* eslint-disable lingui/no-unlocalized-strings -- names to recognise, never shown */
+const DEFAULT_BASES = [
+  // English, and python-pptx
+  "Title",
+  "Subtitle",
+  "Vertical Title",
+  "Text Placeholder",
+  "Vertical Text Placeholder",
+  "Content Placeholder",
+  "Vertical Content Placeholder",
+  "Picture Placeholder",
+  "Online Image Placeholder",
+  "Chart Placeholder",
+  "Table Placeholder",
+  "SmartArt Placeholder",
+  "Media Placeholder",
+  "Date Placeholder",
+  "Footer Placeholder",
+  "Slide Number Placeholder",
+  "Header Placeholder",
+  "Title Placeholder",
+  "Placeholder",
+  "Content",
+  "Text",
+  "TextBox",
+  "Text Box",
+  "Picture",
+  "Graphic",
+  "Chart",
+  "Table",
+  "Diagram",
+  "Group",
+  "Shape",
+  "Rectangle",
+  "Rounded Rectangle",
+  "Oval",
+  "Line",
+  "Connector",
+  "Straight Connector",
+  "Straight Arrow Connector",
+  "Elbow Connector",
+  "Curved Connector",
+  "Freeform",
+  "Arrow",
+  "Right Arrow",
+  "Isosceles Triangle",
+  "Right Triangle",
+  "Flowchart",
+  "Callout",
+  "Star",
+  "Ink",
+  "3D Model",
+  "Object",
+  // German
+  "Titel",
+  "Untertitel",
+  "Textplatzhalter",
+  "Inhaltsplatzhalter",
+  "Bildplatzhalter",
+  "Diagrammplatzhalter",
+  "Tabellenplatzhalter",
+  "SmartArt-Platzhalter",
+  "Medienplatzhalter",
+  "Datumsplatzhalter",
+  "Fußzeilenplatzhalter",
+  "Foliennummernplatzhalter",
+  "Kopfzeilenplatzhalter",
+  "Platzhalter",
+  "Inhalt",
+  "Textfeld",
+  "Bild",
+  "Grafik",
+  "Diagramm",
+  "Tabelle",
+  "Gruppieren",
+  "Gruppe",
+  "Form",
+  "Rechteck",
+  "Abgerundetes Rechteck",
+  "Ellipse",
+  "Linie",
+  "Verbinder",
+  "Gerader Verbinder",
+  "Gerade Verbindung mit Pfeil",
+  "Gewinkelte Verbindung",
+  "Freihandform",
+  "Pfeil",
+  "Pfeil nach rechts",
+  "Gleichschenkliges Dreieck",
+  "Rechtwinkliges Dreieck",
+  "Flussdiagramm",
+  "Legende",
+  "Stern",
+  "Freihand",
+  "3D-Modell",
+  "Objekt",
+  // French
+  "Titre",
+  "Sous-titre",
+  "Espace réservé du texte",
+  "Espace réservé du contenu",
+  "Espace réservé de l'image",
+  "Espace réservé du graphique",
+  "Espace réservé du tableau",
+  "Espace réservé de la date",
+  "Espace réservé du pied de page",
+  "Espace réservé du numéro de diapositive",
+  "ZoneTexte",
+  "Zone de texte",
+  "Image",
+  "Graphique",
+  "Tableau",
+  "Groupe",
+  "Forme",
+  "Connecteur droit",
+  "Connecteur droit avec flèche",
+  "Forme libre",
+  "Flèche",
+  "Triangle isocèle",
+  "Rectangle à coins arrondis",
+  "Organigramme",
+  "Légende",
+  "Étoile",
+  "Modèle 3D",
+  "Objet",
+  "Encre",
+  // Spanish
+  "Título",
+  "Subtítulo",
+  "Marcador de texto",
+  "Marcador de contenido",
+  "Marcador de posición de imagen",
+  "Marcador de gráfico",
+  "Marcador de tabla",
+  "Marcador de fecha",
+  "Marcador de pie de página",
+  "Marcador de número de diapositiva",
+  "CuadroTexto",
+  "Cuadro de texto",
+  "Imagen",
+  "Gráfico",
+  "Tabla",
+  "Grupo",
+  "Forma",
+  "Rectángulo",
+  "Rectángulo redondeado",
+  "Elipse",
+  "Conector recto",
+  "Conector recto de flecha",
+  "Forma libre",
+  "Flecha",
+  "Triángulo isósceles",
+  "Diagrama de flujo",
+  "Llamada",
+  "Estrella",
+  "Modelo 3D",
+  "Objeto",
+  "Tinta",
+  // Polish
+  "Tytuł",
+  "Podtytuł",
+  "Symbol zastępczy tekstu",
+  "Symbol zastępczy zawartości",
+  "Pole tekstowe",
+  "Obraz",
+  "Wykres",
+  "Tabela",
+  "Grupa",
+  "Kształt",
+  "Prostokąt",
+  "Elipsa",
+  "Łącznik prosty",
+  "Dowolny kształt",
+  "Strzałka",
+  "Model 3D",
+  "Obiekt",
+];
+
+const escaped = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
+/** A base name and a number, with a kind after a colon and a copy's mark where PowerPoint adds them. */
+const DEFAULT_NAME = new RegExp(
+  `^(?:${DEFAULT_BASES.map(escaped)
+    .sort((a, b) => b.length - a.length)
+    .join(
+      "|",
+    )})(?::[^:\\d][^:]*?)?\\s*\\d+(?:\\s*\\(\\d+\\))?(?:\\s+(?:Copy|Kopie|copie|copia|kopia))?$`,
+  "iu",
+);
+
+/** Google Slides' names and object ids: "Google Shape;104;p3", "g2a1b3c4d5e6_0_12". */
+const GOOGLE_NAME = /^(?:Google Shape;\d+;[\w-]+|g[0-9a-f]{6,}(?:_\d+)+)$/i;
+/* eslint-enable lingui/no-unlocalized-strings */
+
+/**
+ * PowerPoint's and other tools' own names for a shape, by their known patterns in the pane's
+ * languages. A name of the author's that happens to end in a number ("Revenue 2025", "KPI 1",
+ * "Q3") is not one.
  */
 export function isDefaultShapeName(name: string): boolean {
-  const trimmed = name.trim();
+  const trimmed = name.trim().replace(/\s+/g, " ");
   return (
-    trimmed === "" ||
-    /^[\p{L}][\p{L}\p{M}\s.'’_-]*?\s*\d+$/u.test(trimmed) ||
-    /^Google Shape;/i.test(trimmed)
+    trimmed === "" || DEFAULT_NAME.test(trimmed) || GOOGLE_NAME.test(trimmed)
   );
 }
 
@@ -277,6 +482,40 @@ export function shapeLabelText(label: ShapeLabel): string {
             message: `Shape “${text}”`,
           })
         : t({ id: "officeAddin.powerpoint.label.shape", message: "Shape" });
+    case "line":
+      return text
+        ? t({
+            id: "officeAddin.powerpoint.label.lineNamed",
+            message: `Line “${text}”`,
+          })
+        : t({ id: "officeAddin.powerpoint.label.line", message: "Line" });
+    case "freeform":
+      return text
+        ? t({
+            id: "officeAddin.powerpoint.label.freeformNamed",
+            message: `Freeform “${text}”`,
+          })
+        : t({
+            id: "officeAddin.powerpoint.label.freeform",
+            message: "Freeform",
+          });
+    case "model3d":
+      return text
+        ? t({
+            id: "officeAddin.powerpoint.label.model3dNamed",
+            message: `3D model “${text}”`,
+          })
+        : t({
+            id: "officeAddin.powerpoint.label.model3d",
+            message: "3D model",
+          });
+    case "ink":
+      return text
+        ? t({
+            id: "officeAddin.powerpoint.label.inkNamed",
+            message: `Ink “${text}”`,
+          })
+        : t({ id: "officeAddin.powerpoint.label.ink", message: "Ink" });
   }
 }
 
@@ -298,6 +537,10 @@ const MODEL_KINDS: Record<ShapeLabelKind, string> = {
   media: "the video or audio",
   object: "the object",
   shape: "the shape",
+  line: "the line",
+  freeform: "the freeform",
+  model3d: "the 3D model",
+  ink: "the ink",
 };
 /* eslint-enable lingui/no-unlocalized-strings */
 

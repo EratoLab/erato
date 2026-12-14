@@ -87,14 +87,14 @@ function evenedText(note: Extract<CardNote, { kind: "evened" }>): string {
         ? t({
             id: "officeAddin.powerpoint.changes.note.evenDeckTitles",
             message: plural(count, {
-              one: `The title of slide ${slides} changes to match.`,
+              1: `The title of slide ${slides} changes to match.`,
               other: `The titles of slides ${slides} change to match.`,
             }),
           })
         : t({
             id: "officeAddin.powerpoint.changes.note.evenDeckSublines",
             message: plural(count, {
-              one: `The subline of slide ${slides} changes to match.`,
+              1: `The subline of slide ${slides} changes to match.`,
               other: `The sublines of slides ${slides} change to match.`,
             }),
           }),
@@ -106,7 +106,7 @@ function evenedText(note: Extract<CardNote, { kind: "evened" }>): string {
       t({
         id: "officeAddin.powerpoint.changes.note.evenGrown",
         message: plural(grownCount, {
-          one: `On slide ${grown}, a box also gets taller to hold its text.`,
+          1: `On slide ${grown}, a box also gets taller to hold its text.`,
           other: `On slides ${grown}, boxes also get taller to hold their text.`,
         }),
       }),
@@ -124,7 +124,7 @@ export function powerpointNoteText(note: CardNote): string {
       return t({
         id: "officeAddin.powerpoint.changes.note.copies",
         message: plural(count, {
-          one: `Slide ${slides} is replaced by an updated copy, as PowerPoint takes speaker notes, chart data and hidden slides only that way.`,
+          1: `Slide ${slides} is replaced by an updated copy, as PowerPoint takes speaker notes, chart data and hidden slides only that way.`,
           other: `Slides ${slides} are replaced by updated copies, as PowerPoint takes speaker notes, chart data and hidden slides only that way.`,
         }),
       });
@@ -133,7 +133,7 @@ export function powerpointNoteText(note: CardNote): string {
     return t({
       id: "officeAddin.powerpoint.changes.note.fitted",
       message: plural(count, {
-        one: "Text that would run past its box gets a larger box or a smaller size (# placeholder).",
+        1: "Text that would run past its box gets a larger box or a smaller size (# placeholder).",
         other:
           "Text that would run past its box gets a larger box or a smaller size (# placeholders).",
       }),
@@ -221,6 +221,11 @@ export interface PowerPointApprovalPreview {
   warnings: CardWarning[];
   undo_steps: number;
   mac: boolean;
+  /**
+   * Where the slides the change names are meant to be after it, by their position before it, for
+   * those that move or go: the result card numbers slides as they are after the change.
+   */
+  positions_after?: Record<string, number | null>;
 }
 
 const MAX_TITLE_CHARACTERS = 200;
@@ -254,7 +259,7 @@ export function powerpointUndoText(steps: number, mac: boolean): string {
   return t({
     id: "officeAddin.powerpoint.changes.undo",
     message: plural(steps, {
-      one: `To undo: click on the slide, then press ${key} once.`,
+      1: `To undo: click on the slide, then press ${key} once.`,
       other: `To undo: click on the slide, then press ${key} # times.`,
     }),
   });
@@ -264,7 +269,7 @@ export function powerpointFlagsText(count: number): string {
   return t({
     id: "officeAddin.powerpoint.changes.flags",
     message: plural(count, {
-      one: "PowerPoint cannot make # change from here: check it by hand.",
+      1: "PowerPoint cannot make # change from here: check it by hand.",
       other: "PowerPoint cannot make # changes from here: check them by hand.",
     }),
   });
@@ -498,6 +503,7 @@ export function powerpointApprovalPreview({
   mac,
   notes = [],
   language,
+  positionsAfter = {},
   inChat = (compose) => compose(),
 }: {
   intent: string;
@@ -509,6 +515,7 @@ export function powerpointApprovalPreview({
   mac: boolean;
   notes?: CardNote[];
   language: string;
+  positionsAfter?: Record<string, number | null>;
   inChat?: (compose: () => string) => string;
 }): PowerPointApprovalPreview {
   return {
@@ -523,5 +530,8 @@ export function powerpointApprovalPreview({
     warnings,
     undo_steps: undoSteps,
     mac,
+    ...(Object.keys(positionsAfter).length > 0
+      ? { positions_after: positionsAfter }
+      : {}),
   };
 }

@@ -201,14 +201,14 @@ function tableText(item: Extract<CardItem, { kind: "table" }>): string {
         ? t({
             id: "officeAddin.powerpoint.card.addRowsEnd",
             message: plural(count, {
-              one: "Add # row at the end",
+              1: "Add # row at the end",
               other: "Add # rows at the end",
             }),
           })
         : t({
             id: "officeAddin.powerpoint.card.addRows",
             message: plural(count, {
-              one: `Add # row above row ${at}`,
+              1: `Add # row above row ${at}`,
               other: `Add # rows above row ${at}`,
             }),
           });
@@ -217,14 +217,14 @@ function tableText(item: Extract<CardItem, { kind: "table" }>): string {
         ? t({
             id: "officeAddin.powerpoint.card.addColumnsEnd",
             message: plural(count, {
-              one: "Add # column at the end",
+              1: "Add # column at the end",
               other: "Add # columns at the end",
             }),
           })
         : t({
             id: "officeAddin.powerpoint.card.addColumns",
             message: plural(count, {
-              one: `Add # column before column ${at}`,
+              1: `Add # column before column ${at}`,
               other: `Add # columns before column ${at}`,
             }),
           });
@@ -233,7 +233,7 @@ function tableText(item: Extract<CardItem, { kind: "table" }>): string {
       return t({
         id: "officeAddin.powerpoint.card.deleteRows",
         message: plural(count, {
-          one: `Delete row ${rows}`,
+          1: `Delete row ${rows}`,
           other: `Delete rows ${rows}`,
         }),
       });
@@ -243,7 +243,7 @@ function tableText(item: Extract<CardItem, { kind: "table" }>): string {
       return t({
         id: "officeAddin.powerpoint.card.deleteColumns",
         message: plural(count, {
-          one: `Delete column ${columns}`,
+          1: `Delete column ${columns}`,
           other: `Delete columns ${columns}`,
         }),
       });
@@ -382,7 +382,38 @@ function newSlidesText(item: Extract<CardItem, { kind: "new_slides" }>) {
 }
 
 /** One item's line on the card; a shape's items follow its label, which is not repeated. */
-export function cardItemText(item: CardItem): string {
+export function cardItemText(
+  item: CardItem,
+  {
+    renumber,
+  }: {
+    /** The result card: slides numbered as they are after the change; null for one that went. */
+    renumber?: (slide: number) => number | null;
+  } = {},
+): string {
+  const at = (place: CardPlace): CardPlace =>
+    typeof place === "number" && renumber ? (renumber(place) ?? place) : place;
+  // Only spaces, line breaks or invisible characters change: quoting both would read the same.
+  if (item.spacing && "old" in item && typeof item.old === "string") {
+    const old = item.old;
+    if (item.kind === "cell") {
+      const row = rowText(item.row);
+      const column = columnText(item.column);
+      return t({
+        id: "officeAddin.powerpoint.card.spacingCell",
+        message: `${row} · ${column}: spacing only in “${old}”`,
+      });
+    }
+    if (item.kind === "notes")
+      return t({
+        id: "officeAddin.powerpoint.card.spacingNotes",
+        message: `Speaker notes: spacing only in “${old}”`,
+      });
+    return t({
+      id: "officeAddin.powerpoint.card.spacing",
+      message: `Spacing only in “${old}”`,
+    });
+  }
   switch (item.kind) {
     case "text":
       if (!item.new) {
@@ -632,6 +663,20 @@ export function cardItemText(item: CardItem): string {
       });
     }
     case "delete_slide": {
+      // On the result card the slide is gone: it is named by the place it had.
+      if (renumber) {
+        const slide = item.slide;
+        const title = item.title ?? "";
+        return title
+          ? t({
+              id: "officeAddin.powerpoint.card.deletedSlide",
+              message: `Former slide ${slide} (“${title}”) deleted`,
+            })
+          : t({
+              id: "officeAddin.powerpoint.card.deletedSlideUntitled",
+              message: `Former slide ${slide} deleted`,
+            });
+      }
       if (!item.title)
         return t({
           id: "officeAddin.powerpoint.card.deleteSlideUntitled",
@@ -657,7 +702,7 @@ export function cardItemText(item: CardItem): string {
     }
     case "duplicate": {
       const title = item.title ?? "";
-      if (item.after === item.slide)
+      if (item.after === item.slide && !renumber)
         return title
           ? t({
               id: "officeAddin.powerpoint.card.duplicateNext",
@@ -667,7 +712,7 @@ export function cardItemText(item: CardItem): string {
               id: "officeAddin.powerpoint.card.duplicateNextUntitled",
               message: "Copy this slide right after it",
             });
-      const place = placeText(item.after);
+      const place = placeText(at(item.after));
       return title
         ? t({
             id: "officeAddin.powerpoint.card.duplicate",
@@ -682,10 +727,11 @@ export function cardItemText(item: CardItem): string {
       const count = item.count;
       const from = spanOf(item.from - 1, count);
       const to = spanOf(item.to - 1, count);
+      // One slide by the exact count, so a language with one plural form says it right too.
       return t({
         id: "officeAddin.powerpoint.card.move",
         message: plural(count, {
-          one: `Slide ${from} becomes slide ${to}`,
+          1: `Slide ${from} becomes slide ${to}`,
           other: `Slides ${from} become slides ${to}, in that order`,
         }),
       });
@@ -695,13 +741,13 @@ export function cardItemText(item: CardItem): string {
       return t({
         id: "officeAddin.powerpoint.card.more",
         message: plural(count, {
-          one: "# further change is too much to list here.",
+          1: "# further change is too much to list here.",
           other: "# further changes are too many to list here.",
         }),
       });
     }
     case "new_slides": {
-      const text = newSlidesText(item);
+      const text = newSlidesText({ ...item, after: at(item.after) });
       if (!item.master) return text;
       const master = item.master;
       return t({
@@ -723,25 +769,40 @@ export function cardCountText(items: readonly CardItem[]): string {
     ? t({
         id: "officeAddin.powerpoint.card.countOneSlide",
         message: plural(changes, {
-          one: "# change on 1 slide.",
+          1: "# change on 1 slide.",
           other: "# changes on 1 slide.",
         }),
       })
     : t({
         id: "officeAddin.powerpoint.card.countSlides",
         message: plural(changes, {
-          one: `# change on ${slides} slides.`,
+          1: `# change on ${slides} slides.`,
           other: `# changes on ${slides} slides.`,
         }),
       });
 }
+
+/** A shape's label where another shape on the slide has the same: "Chart (2 of 2)". */
+export function cardNthLabel(label: string, nth: number, of: number): string {
+  return t({
+    id: "officeAddin.powerpoint.card.nthLabel",
+    message: `${label} (${nth} of ${of})`,
+  });
+}
+
+/** The result card's heading over changes the checks did not confirm, in the interface's language. */
+export const cardUnconfirmedHeading = () =>
+  t({
+    id: "officeAddin.powerpoint.card.unconfirmedHeading",
+    message: "Not confirmed – please check",
+  });
 
 /** "Show all N changes", the button that opens a long list. */
 export const cardShowAllText = (count: number) =>
   t({
     id: "officeAddin.powerpoint.card.showAll",
     message: plural(count, {
-      one: "Show the change",
+      1: "Show the change",
       other: "Show all # changes",
     }),
   });

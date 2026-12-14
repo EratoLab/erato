@@ -92,7 +92,7 @@ describe("shape operations", () => {
     expect(cardText(receipt)).toContain(
       [
         "Add a text box “Preliminary / figures”",
-        "Shape “Divider”",
+        "Line “Divider”",
         "  Delete from the slide",
         "Text “Margins stable”",
         "  Bring to the front",
