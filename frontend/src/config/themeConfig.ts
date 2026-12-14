@@ -490,6 +490,30 @@ const describeRequestedThemes = (): RequestedTheme[] => {
   return requests;
 };
 
+/**
+ * The server's result for this walk (`THEME_START_CONFIG`): the theme found,
+ * "none" when every location is absent, or null, so the page fetches, when
+ * the server walked other locations.
+ */
+const startTheme = (
+  pathsToTry: string[],
+): { path: string; themeConfig: CustomThemeConfig } | "none" | null => {
+  const given = env().themeStartConfig;
+  if (!given) return null;
+  const walked =
+    given.path === null ? given.absent : [...given.absent, given.path];
+  // "None" must cover every location; a theme found ends the walk early.
+  const sameWalk =
+    (given.path !== null || walked.length === pathsToTry.length) &&
+    walked.every((path, index) => path === pathsToTry[index]);
+  if (!sameWalk) return null;
+  if (given.path === null) return "none";
+  return {
+    path: given.path,
+    themeConfig: JSON.parse(given.json) as CustomThemeConfig,
+  };
+};
+
 export async function loadResolvedThemeConfig(
   config: ThemeLocationConfig = defaultThemeConfig,
 ): Promise<LoadedThemeConfig | null> {
@@ -500,26 +524,36 @@ export async function loadResolvedThemeConfig(
       : "none";
     const pathsToTry = config.getThemePaths().filter(Boolean) as string[];
 
-    for (const path of pathsToTry) {
+    const loaded = (
+      themeConfig: CustomThemeConfig,
+      path: string,
+    ): LoadedThemeConfig => {
+      console.log(
+        `Custom theme loaded: ${themeConfig.name} from ${path} (requested: ${requestedLabel})`,
+      );
+      if (
+        requests.length > 0 &&
+        !requests.some((request) => request.matches(path))
+      ) {
+        console.warn(
+          `Requested theme (${requestedLabel}) was not found. Loaded "${themeConfig.name}" from the fallback location ${path} instead. Check the theme configuration and that the theme pack is deployed.`,
+        );
+      }
+      return {
+        themeConfig,
+        themeConfigPath: path,
+      };
+    };
+
+    const given = startTheme(pathsToTry);
+    if (given && given !== "none") return loaded(given.themeConfig, given.path);
+
+    for (const path of given === "none" ? [] : pathsToTry) {
       try {
         const response = await fetch(path);
         if (response.ok) {
           const themeConfig = (await response.json()) as CustomThemeConfig;
-          console.log(
-            `Custom theme loaded: ${themeConfig.name} from ${path} (requested: ${requestedLabel})`,
-          );
-          if (
-            requests.length > 0 &&
-            !requests.some((request) => request.matches(path))
-          ) {
-            console.warn(
-              `Requested theme (${requestedLabel}) was not found. Loaded "${themeConfig.name}" from the fallback location ${path} instead. Check the theme configuration and that the theme pack is deployed.`,
-            );
-          }
-          return {
-            themeConfig,
-            themeConfigPath: path,
-          };
+          return loaded(themeConfig, path);
         }
         debugLog(
           "UI",

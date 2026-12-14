@@ -278,31 +278,6 @@ impl BrandingAssets {
         )
     }
 
-    /// The page colour of the web app's theme for light and dark, so the
-    /// first HTML already shows it: from the first `theme.json` the web app
-    /// would load. A mode the theme leaves alone is missing, and the page keeps
-    /// its default for it.
-    pub fn start_page_colors(&self) -> Option<serde_json::Map<String, serde_json::Value>> {
-        let path = self
-            .web_theme_json_candidates()?
-            .iter()
-            .find_map(|source| self.resolve_source(source, false).ok())?;
-        let theme: serde_json::Value = serde_json::from_slice(&std::fs::read(path).ok()?).ok()?;
-        let colors: serde_json::Map<_, _> = ["light", "dark"]
-            .into_iter()
-            .filter_map(|mode| {
-                let colors = &theme["theme"][mode]["colors"];
-                // The web app falls back the same way when `shell.page` is unset
-                // (`withLegacyColorCompatibility` in `themeUtils.ts`).
-                [&colors["shell"]["page"], &colors["background"]["secondary"]]
-                    .into_iter()
-                    .find_map(serde_json::Value::as_str)
-                    .map(|color| (mode.to_string(), color.into()))
-            })
-            .collect();
-        (!colors.is_empty()).then_some(colors)
-    }
-
     /// Languages the selected theme ships a catalog for, so the web app asks
     /// only for those. `None` without a theme, or when this server cannot see
     /// the theme's folder (served by another service): the web app then asks
@@ -396,6 +371,27 @@ fn contained_file(root: &Path, relative: &str) -> Option<PathBuf> {
     LocalFile::new(root, root.join(relative)).resolve().ok()
 }
 
+/// A theme's page colour for light and dark, so the first HTML already shows
+/// it. A mode the theme leaves alone is missing, and the page keeps its
+/// default for it.
+pub fn page_colors(
+    theme: &serde_json::Value,
+) -> Option<serde_json::Map<String, serde_json::Value>> {
+    let colors: serde_json::Map<_, _> = ["light", "dark"]
+        .into_iter()
+        .filter_map(|mode| {
+            let colors = &theme["theme"][mode]["colors"];
+            // The web app falls back the same way when `shell.page` is unset
+            // (`withLegacyColorCompatibility` in `themeUtils.ts`).
+            [&colors["shell"]["page"], &colors["background"]["secondary"]]
+                .into_iter()
+                .find_map(serde_json::Value::as_str)
+                .map(|color| (mode.to_string(), color.into()))
+        })
+        .collect();
+    (!colors.is_empty()).then_some(colors)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -413,52 +409,23 @@ mod tests {
     }
 
     #[test]
-    fn start_page_colors_follow_the_web_apps_theme_lookup() {
-        let (dir, mut config) = fixture();
-        let write = |path: &str, json: &str| {
-            let path = dir.path().join(path);
-            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
-            std::fs::write(path, json).unwrap();
-        };
-        // Missing theme.json: no colours, the page keeps its defaults.
-        assert_eq!(
-            BrandingAssets::from_config(&config).start_page_colors(),
-            None
-        );
-
-        write(
-            "web/custom-theme/acme/theme.json",
-            r##"{"theme":{"light":{"colors":{"shell":{"page":"#fafafa"},"background":{"secondary":"#eee"}}},
-                "dark":{"colors":{"background":{"secondary":"rgb(1, 2, 3)"}}}}}"##,
-        );
-        let colors = BrandingAssets::from_config(&config)
-            .start_page_colors()
-            .unwrap();
+    fn page_colors_take_the_shell_page_or_else_the_secondary_background() {
+        let colors = page_colors(&serde_json::json!({ "theme": {
+            "light": { "colors": { "shell": { "page": "#fafafa" }, "background": { "secondary": "#eee" } } },
+            "dark": { "colors": { "background": { "secondary": "rgb(1, 2, 3)" } } },
+        } }))
+        .unwrap();
         assert_eq!(colors["light"], "#fafafa");
         assert_eq!(colors["dark"], "rgb(1, 2, 3)");
 
-        // The web app loads another theme.json then; the server does not guess it.
-        config
-            .frontend
-            .additional_environment
-            .insert("THEME_CONFIG_PATH".into(), "/brand/theme.json".into());
-        assert_eq!(
-            BrandingAssets::from_config(&config).start_page_colors(),
-            None
-        );
-        config.frontend.additional_environment.clear();
-
-        // Without a selected theme, the unnamed theme beside the themes counts.
-        config.frontend.theme = None;
-        write(
-            "web/custom-theme/theme.json",
-            r##"{"theme":{"dark":{"colors":{"shell":{"page":"#000"}}}}}"##,
-        );
-        let colors = BrandingAssets::from_config(&config)
-            .start_page_colors()
-            .unwrap();
+        let colors = page_colors(&serde_json::json!({ "theme": {
+            "dark": { "colors": { "shell": { "page": "#000" } } },
+        } }))
+        .unwrap();
         assert_eq!(colors.get("light"), None);
         assert_eq!(colors["dark"], "#000");
+
+        assert_eq!(page_colors(&serde_json::json!({ "name": "Acme" })), None);
     }
 
     #[test]
