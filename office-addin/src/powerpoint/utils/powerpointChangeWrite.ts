@@ -1492,6 +1492,9 @@ async function verify(
   changed.push(...edited.changed);
   leftOut.push(...edited.leftOut);
   for (const index of edited.missed) uncertain.add(index);
+  // Written, but the check could not read them back (a removal whose neighbours' looks PowerPoint
+  // did not hand over): not confirmed, rather than made or not made.
+  const unconfirmedOps = new Set(edited.unconfirmed);
   const missedCells = new Set(edited.missedCells);
   warnings.push(...edited.warnings);
   if (edited.changed.length > 0) finalLanded = true;
@@ -1801,9 +1804,18 @@ async function verify(
       ? [index]
       : [];
   });
-  const unconfirmedItems = unsure ? items.map((_, index) => index) : [];
-  const notMadeItems = unsure ? [] : missedItems;
+  const unconfirmedItems = items.flatMap((item, index) =>
+    unsure || (item.ops ?? []).some((op) => unconfirmedOps.has(op))
+      ? [index]
+      : [],
+  );
+  const notMadeItems = unsure
+    ? []
+    : missedItems.filter((index) => !unconfirmedItems.includes(index));
   const notConfirmed = new Set([...unconfirmedItems, ...notMadeItems]);
+  // A check that left something out names the items it concerns; where it names none (a check
+  // not tied to an item), the counts are left out, so no outcome reads "0 left out".
+  const counted = verified || unsure || notConfirmed.size > 0;
   // Where each slide the change was checked on is now, for those that moved, went or were
   // replaced by a copy or a new slide.
   const replacements = new Map(
@@ -1842,7 +1854,7 @@ async function verify(
     ...(dependents.length > 0 ? { dependents } : {}),
     ...(dependentsUnchecked ? { dependentsUnchecked: true as const } : {}),
     ...(Object.keys(replacedSlideIds).length > 0 ? { replacedSlideIds } : {}),
-    ...(items.length > 0
+    ...(items.length > 0 && counted
       ? {
           changes_made: cardChangeCount(
             items.filter((_, index) => !notConfirmed.has(index)),

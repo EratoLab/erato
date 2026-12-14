@@ -5,6 +5,7 @@ import {
   receiptFlags,
   resultDependents,
   resultDependentsUnchecked,
+  sameLabels,
   resultOpenChecks,
 } from "./PowerPointApprovalItemCard";
 import { PowerPointChangeList } from "./PowerPointChangeList";
@@ -86,7 +87,7 @@ export function PowerPointApplyOutcomeNote({
   const notConfirmed = listedItems(result, "unconfirmed_items");
   const written = receiptFlags(applied);
   // The receipt's flags name the slides as they were; the result's as they are.
-  const flags =
+  const shownFlags =
     written.length > 0 || !outcome.submissionCallId
       ? written
       : receiptFlags(submitted).map((flag) =>
@@ -94,7 +95,17 @@ export function PowerPointApplyOutcomeNote({
             ? flag
             : { ...flag, slide: renumber(flag.slide) ?? flag.slide },
         );
-  const dependents = resultDependents(applied);
+  // One label per shape: a flag or dependent on a shape the card lists changes of is named alike.
+  const labelOf = new Map(
+    (receipt?.items ?? []).flatMap((item) => {
+      const slide = item.slide === null ? null : renumber(item.slide);
+      return "shape" in item && item.ref !== undefined && slide !== null
+        ? [[`${slide}|${item.ref}`, item.shape] as const]
+        : [];
+    }),
+  );
+  const dependents = sameLabels(resultDependents(applied), labelOf);
+  const flags = sameLabels(shownFlags, labelOf);
   const unchecked = resultDependentsUnchecked(applied);
   const openChecks = resultOpenChecks(applied);
   const checks =

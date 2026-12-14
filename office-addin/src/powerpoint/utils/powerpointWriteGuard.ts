@@ -171,6 +171,7 @@ export function flagOut(flag: PowerPointFlag) {
     proposed: flag.proposed,
     ...(flag.reason ? { reason: flag.reason } : {}),
     ...(flag.check ? { check: flag.check } : {}),
+    ...(flag.shapeId ? { shapeId: flag.shapeId } : {}),
   };
 }
 

@@ -2055,8 +2055,18 @@ msgstr "“{text}”"
 
 #. js-lingui-explicit-id
 #: src/powerpoint/utils/powerpointCardText.ts
+msgid "officeAddin.powerpoint.card.removeBlankLine"
+msgstr "Remove a blank line"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointCardText.ts
 msgid "officeAddin.powerpoint.card.removeNotes"
 msgstr "Remove the speaker notes “{from}”"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointCardText.ts
+msgid "officeAddin.powerpoint.card.removeParagraph"
+msgstr "Remove the paragraph “{old}”"
 
 #. js-lingui-explicit-id
 #: src/powerpoint/utils/powerpointCardText.ts

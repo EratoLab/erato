@@ -12,6 +12,7 @@ import {
 } from "./powerpointCardText";
 import { shapeLabelText } from "./powerpointShapeLabel";
 
+import type { CardNote } from "./powerpointApprovalPreview";
 import type { CardItem } from "./powerpointCardItems";
 import type { CardReceipt } from "./powerpointCardReceipt";
 
@@ -157,13 +158,32 @@ export function powerpointCardView(
   return {
     groups,
     tail: [
-      ...(notes ? receipt.notes.map(powerpointNoteText) : []),
+      ...(notes
+        ? receipt.notes.map((note) =>
+            powerpointNoteText(
+              renumber && done ? renumberedNote(note, renumber) : note,
+            ),
+          )
+        : []),
       ...(flagCount > 0 ? [powerpointFlagsText(flagCount)] : []),
       ...(undoSteps !== null && undoSteps > 0
         ? [powerpointUndoText(undoSteps, receipt.mac)]
         : []),
     ],
   };
+}
+
+/** A note's slides as they are after the change: the result card names them where they are now. */
+export function renumberedNote(
+  note: CardNote,
+  renumber: (slide: number) => number | null,
+): CardNote {
+  if (typeof note !== "object" || note.kind === "fitted") return note;
+  const now = (slides: number[]) =>
+    slides.map((slide) => renumber(slide) ?? slide);
+  return note.kind === "copies"
+    ? { ...note, slides: now(note.slides) }
+    : { ...note, slides: now(note.slides), grown: now(note.grown) };
 }
 
 /** The view as plain lines, in reading order: what a screen reader or a test reads off the card. */

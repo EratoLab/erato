@@ -36,6 +36,8 @@ interface ShownFlag {
   reason?: string;
   /** A check after the write found it; the card words it. */
   check?: "bullet_changed";
+  /** The shape's id, so a card names it as it names the shape's changes. */
+  shapeId?: string;
 }
 
 /**
@@ -84,6 +86,7 @@ export function receiptFlags(output: unknown): ShownFlag[] {
         ...(flag.check === "bullet_changed"
           ? { check: "bullet_changed" as const }
           : {}),
+        ...(text(flag.shapeId) ? { shapeId: text(flag.shapeId) } : {}),
       },
     ];
   });
@@ -94,6 +97,24 @@ interface ShownDependent {
   shape?: ShapeLabel | string;
   kind: "agenda" | "reference";
   text: string;
+  shapeId?: string;
+}
+
+/**
+ * One label per shape on a card: a flag or dependent on a shape whose changes the card lists is
+ * named as those are (the label from before the change), not by its text after it. `labelOf` maps
+ * "<slide>|<shape id>" to that label, slides numbered as the flags and dependents number them.
+ */
+export function sameLabels<
+  T extends { slide?: number; shape?: ShapeLabel | string; shapeId?: string },
+>(shown: readonly T[], labelOf: ReadonlyMap<string, ShapeLabel>): T[] {
+  return shown.map((item) => {
+    const label =
+      item.slide !== undefined && item.shapeId !== undefined
+        ? labelOf.get(`${item.slide}|${item.shapeId}`)
+        : undefined;
+    return label ? { ...item, shape: label } : item;
+  });
 }
 
 /** The agenda lines and slide references an apply's result says it left out of date. */
@@ -117,6 +138,7 @@ export function resultDependents(output: unknown): ShownDependent[] {
         ...(shape ? { shape } : {}),
         kind: item.kind,
         text: item.text,
+        ...(text(item.shapeId) ? { shapeId: text(item.shapeId) } : {}),
       },
     ];
   });
@@ -313,10 +335,11 @@ const SAME_KIND: Partial<Record<PowerPointFlagTarget, string>> = {
 
 function where(flag: ShownFlag): string {
   const label = targetLabel(flag.kind);
+  // A check's own flag (a bullet a removal changed) and a chart or SmartArt one name the shape alone.
   if (
     flag.shape &&
     typeof flag.shape !== "string" &&
-    SAME_KIND[flag.kind] === flag.shape.kind
+    (flag.check !== undefined || SAME_KIND[flag.kind] === flag.shape.kind)
   ) {
     const named = shapeLabelText(flag.shape);
     return flag.slide === undefined ? named : onSlide(flag.slide, named);

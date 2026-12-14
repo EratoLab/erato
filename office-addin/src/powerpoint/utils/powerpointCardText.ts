@@ -706,6 +706,18 @@ export function cardItemText(
         message: `Replace this slide with “${title}”`,
       });
     }
+    case "remove_paragraph": {
+      if (!item.old)
+        return t({
+          id: "officeAddin.powerpoint.card.removeBlankLine",
+          message: "Remove a blank line",
+        });
+      const old = item.old;
+      return t({
+        id: "officeAddin.powerpoint.card.removeParagraph",
+        message: `Remove the paragraph “${old}”`,
+      });
+    }
     case "unknown":
       return t({
         id: "officeAddin.powerpoint.card.unknown",
