@@ -133,6 +133,8 @@ export interface ParagraphLook {
   links: number;
   /** Whether its bullet shows; null where PowerPoint did not tell. */
   bullet: boolean | null;
+  /** The shown bullet's type and style, as one comparable string; null where none shows. */
+  bulletStyle: string | null;
   /** Its horizontal alignment as PowerPoint names it; null where mixed. */
   alignment: string | null;
 }
@@ -162,13 +164,17 @@ export interface ParagraphKept {
   /** As PowerPoint names it; null where unread. */
   alignment: string | null;
   bullet: boolean | null;
+  bulletStyle: string | null;
   /**
    * What is written again after the text: where a removed paragraph beside it differs, or another
    * operation of the call sets it.
    */
   restore: { level: boolean; alignment: boolean };
-  /** Every paragraph above it goes: it becomes the first, and the merge reaches it from above. */
-  first: boolean;
+  /**
+   * Where it starts in the text as checked once its merges ran: at the removed paragraphs above it
+   * that join onto it, else at its own start. Its look is written there, right after those merges.
+   */
+  from: number;
 }
 
 export type ShapeChange = Exclude<
@@ -788,7 +794,7 @@ async function readParagraphLooks(
     const format = range.paragraphFormat.load(
       "indentLevel,horizontalAlignment",
     );
-    const bullet = format.bulletFormat.load("visible,style");
+    const bullet = format.bulletFormat.load("visible,type,style");
     const font = range.font.load("name,size,color,bold,italic,underline");
     const links = range.hyperlinks.getCount();
     return (): ParagraphLook => {
@@ -809,6 +815,7 @@ async function readParagraphLooks(
           : JSON.stringify(values),
         links: links.value,
         bullet: bullet.visible,
+        bulletStyle: bullet.visible ? `${bullet.type}:${bullet.style}` : null,
         alignment: format.horizontalAlignment ?? null,
       };
     };
@@ -2472,19 +2479,47 @@ export function joinRemovals(ops: readonly ShapeDraftOp[]): void {
     const raw = removals[0].shape.raw ?? "";
     const spans = powerpointParagraphSpans(raw);
     const removed = new Set(removals.map((op) => op.removal.paragraph));
-    let leading = 0;
-    while (removed.has(leading)) leading += 1;
-    for (const op of removals) {
-      const cut = removalCut(
-        spans,
-        op.removal.paragraph,
-        op.removal.paragraph < leading,
-      );
-      op.start = cut.start;
-      op.length = cut.length;
-      op.old = raw.slice(cut.start, cut.start + cut.length);
-    }
     const looks = removals[0].removal.looks;
+    const lookOf = (i: number) => {
+      const look = spans[i]?.length ? looks?.[i] : null;
+      return look
+        ? JSON.stringify([
+            look.level,
+            look.alignment,
+            look.bullet,
+            look.bulletStyle,
+          ])
+        : null;
+    };
+    // Runs of removed paragraphs. A run joins onto the paragraph below it (taking the break after
+    // each of its paragraphs) where it starts the text, or where only that paragraph looks like it:
+    // then either way PowerPoint merges, the paragraph that stays keeps its look.
+    const runs: { at: number; end: number; below: boolean }[] = [];
+    for (const at of [...removed].sort((a, b) => a - b)) {
+      if (removed.has(at - 1)) continue;
+      let end = at;
+      while (removed.has(end + 1)) end += 1;
+      const own = Array.from({ length: end - at + 1 }, (_, k) =>
+        lookOf(at + k),
+      );
+      const like = (i: number) =>
+        lookOf(i) !== null && own.every((look) => look === lookOf(i));
+      runs.push({
+        at,
+        end,
+        below: at === 0 || (like(end + 1) && !like(at - 1)),
+      });
+    }
+    for (const run of runs)
+      for (const op of removals.filter(
+        (item) =>
+          item.removal.paragraph >= run.at && item.removal.paragraph <= run.end,
+      )) {
+        const cut = removalCut(spans, op.removal.paragraph, run.below);
+        op.start = cut.start;
+        op.length = cut.length;
+        op.old = raw.slice(cut.start, cut.start + cut.length);
+      }
     if (!looks) {
       for (const op of removals) op.removal.unchecked = true;
       continue;
@@ -2494,25 +2529,26 @@ export function joinRemovals(ops: readonly ShapeDraftOp[]): void {
         shapeKey(op.slideId, op.shape.id) === key &&
         !(op.op === "set_paragraph" && op.removal),
     );
-    const kept = new Map<number, { op: RemovalOp; joined: number[] }>();
-    for (const op of [...removals].sort(
-      (a, b) => a.removal.paragraph - b.removal.paragraph,
-    )) {
-      const at = op.removal.paragraph;
-      // A run's first paragraph names its neighbour: after the run where it leads, else before it.
-      if (removed.has(at - 1)) continue;
-      let end = at;
-      while (removed.has(end + 1)) end += 1;
-      const neighbour = at < leading ? end + 1 : at - 1;
+    const kept = new Map<
+      number,
+      { op: RemovalOp; joined: number[]; from: number }
+    >();
+    for (const { at, end, below } of runs) {
+      const neighbour = below ? end + 1 : at - 1;
       if (neighbour >= spans.length) continue;
-      const run = Array.from({ length: end - at + 1 }, (_, k) => at + k);
+      const op = removals.find((item) => item.removal.paragraph === at)!;
+      const from = below ? spans[at].start : spans[neighbour].start;
       const known = kept.get(neighbour);
       kept.set(neighbour, {
         op: known?.op ?? op,
-        joined: [...(known?.joined ?? []), ...run],
+        joined: [
+          ...(known?.joined ?? []),
+          ...Array.from({ length: end - at + 1 }, (_, k) => at + k),
+        ],
+        from: Math.min(from, known?.from ?? from),
       });
     }
-    for (const [paragraph, { op, joined }] of kept) {
+    for (const [paragraph, { op, joined, from }] of kept) {
       const span = spans[paragraph];
       const own = looks[paragraph];
       // An empty paragraph shows neither level nor bullet.
@@ -2548,13 +2584,14 @@ export function joinRemovals(ops: readonly ShapeDraftOp[]): void {
         level,
         alignment,
         bullet: own.bullet,
+        bulletStyle: own.bulletStyle,
         restore: {
           level: level !== own.level || differs((look) => look.level),
           alignment:
             alignment !== null &&
             (alignment !== own.alignment || differs((look) => look.alignment)),
         },
-        first: leading > 0 && paragraph === leading,
+        from,
       };
     }
   }

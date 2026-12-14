@@ -380,8 +380,8 @@ export function queueShapeWrites(
       ({ op }) => op.slideId === item.slideId && op.shape.id === item.shape.id,
     );
     const restore = ({ keeps, at }: (typeof kept)[number]) => {
-      // Joined from above it starts the text; else the text before it is still as checked.
-      const start = keeps.first ? 0 : keeps.start;
+      // The text before it is still as checked; the merges that reach it have run.
+      const start = keeps.from;
       const length = Math.min(at.length, checked - start);
       pending.splice(
         pending.findIndex((entry) => entry.keeps === keeps),
@@ -400,10 +400,10 @@ export function queueShapeWrites(
       queued += 1;
     }
     for (const edit of item.edits) {
-      // Edits go from the highest start down: before the first one ahead of a paragraph joined
-      // from below, every edit at or after it has run.
+      // Edits go from the highest start down: before the first one ahead of where it starts once
+      // merged, every edit at or after that place has run.
       for (const entry of pending.filter(
-        ({ keeps }) => !keeps.first && edit.start < keeps.start,
+        ({ keeps }) => edit.start < keeps.from,
       ))
         restore(entry);
       range.getSubstring(edit.start, edit.length).text = edit.text;
@@ -929,11 +929,12 @@ async function verifyKept(
       .proxy.getTextFrameOrNullObject()
       .textRange.getSubstring(at.start, at.length)
       .paragraphFormat.load("indentLevel,horizontalAlignment");
-    const bullet = format.bulletFormat.load("visible");
+    const bullet = format.bulletFormat.load("visible,type,style");
     return () => ({
       level: format.indentLevel,
       alignment: format.horizontalAlignment,
       bullet: bullet.visible,
+      bulletStyle: bullet.visible ? `${bullet.type}:${bullet.style}` : null,
     });
   });
   checked.forEach(({ op, keeps }, i) => {
@@ -953,8 +954,14 @@ async function verifyKept(
       out.leftOut.push(
         `${where(op.slideId)}: ${lost.join(" and ")} of “${text}” in “${op.shape.name}” not kept`,
       );
-    if (failed(read) || keeps.bullet === null || read.bullet === keeps.bullet)
+    if (failed(read) || keeps.bullet === null) return;
+    const shown = read.bullet === keeps.bullet;
+    // A bullet that still shows may still have changed: another character, or a number.
+    if (shown && (!keeps.bullet || read.bulletStyle === keeps.bulletStyle))
       return;
+    out.warnings.push(
+      `${where(op.slideId)}: the bullet of “${text}” in “${op.shape.name}” changed with the removal; no operation sets bullets, so it is listed for the user under "Check this".`,
+    );
     out.flags.push({
       path: `/changes/${op.index}`,
       slideId: op.slideId,
@@ -963,9 +970,11 @@ async function verifyKept(
       shape: op.shape.name,
       target: "other",
       old: text,
-      proposed: keeps.bullet
-        ? "Turn the bullet of this line back on (Home > Bullets)."
-        : "Turn off the bullet this line got (Home > Bullets).",
+      proposed: !shown
+        ? keeps.bullet
+          ? "Turn the bullet of this line back on (Home > Bullets)."
+          : "Turn off the bullet this line got (Home > Bullets)."
+        : "Give this line back the bullet it had before, like its list (Home > Bullets).",
       reason:
         "Removing the paragraph next to it changed its bullet, and the pane cannot set bullets.",
     });

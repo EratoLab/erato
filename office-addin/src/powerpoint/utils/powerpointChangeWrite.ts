@@ -1684,7 +1684,8 @@ async function verify(
       ? { ...flag, position: position(flag.slideId) }
       : flag,
   );
-  const flagged = flagWarning(flags);
+  // The check's own flags (a bullet a removal changed) carry their own warning line.
+  const flagged = flagWarning(flags.slice(0, draft.flags?.length ?? 0));
   if (flagged) warnings.unshift(flagged);
   const status: PowerPointApplyStatus = unsure
     ? "unconfirmed"

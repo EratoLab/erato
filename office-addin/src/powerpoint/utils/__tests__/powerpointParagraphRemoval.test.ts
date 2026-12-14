@@ -465,7 +465,7 @@ describe("the check after a removal", () => {
       needs_follow_up: false,
       left_out: [],
       warnings: [
-        "1 change is not written but listed for the user to check by hand: other on slide 2.",
+        'slide 2: the bullet of “Capex of 24 m” in “Decisions” changed with the removal; no operation sets bullets, so it is listed for the user under "Check this".',
       ],
       flags: [
         {
@@ -481,6 +481,54 @@ describe("the check after a removal", () => {
       ],
     });
   });
+
+  it("lists a bullet that still shows but changed its character for the user", async () => {
+    const deck = listDeck("\r", {
+      paragraphs: [
+        { level: 1, bullet: "–" },
+        { level: 2, bullet: "•" },
+        { level: 1, bullet: "•" },
+        { level: 2, bullet: "•" },
+      ],
+    });
+    const { result } = await stageAndApply(deck, [remove(0)]);
+    expect(list(deck).paragraphs?.[0]).toEqual({ level: 2, bullet: "–" });
+    expect(result).toMatchObject({
+      verified: true,
+      needs_follow_up: false,
+      flags: [
+        {
+          kind: "other",
+          excerpt: "Capex of 24 m",
+          proposed:
+            "Give this line back the bullet it had before, like its list (Home > Bullets).",
+        },
+      ],
+    });
+  });
+
+  for (const mergeKeeps of ["first", "last"] as const)
+    it(`joins a removed first item onto the item below, not the heading above it (merge keeps the ${mergeKeeps})`, async () => {
+      // An unbulleted heading over bulleted items: the item below looks like the removed one.
+      const deck = listDeck("\r", {
+        mergeKeeps,
+        paragraphs: [
+          { level: 1 },
+          { level: 1, bullet: "•" },
+          { level: 1, bullet: "•" },
+          { level: 1, bullet: "•" },
+        ],
+      });
+      const { result } = await stageAndApply(deck, [remove(1)]);
+      expect(list(deck).text).toBe("Approve budget\rLaunch wave 2\rNote risks");
+      expect(list(deck).paragraphs).toEqual([
+        { level: 1 },
+        { level: 1, bullet: "•" },
+        { level: 1, bullet: "•" },
+      ]);
+      expect(result).toMatchObject({ verified: true, warnings: [] });
+      expect(result.flags).toBeUndefined();
+    });
 
   it("reports a level and an alignment the host did not write back", async () => {
     const deck = listDeck("\r", {
