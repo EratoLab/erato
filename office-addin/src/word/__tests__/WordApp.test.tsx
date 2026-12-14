@@ -188,7 +188,7 @@ describe("Word task pane composition", () => {
     );
   };
 
-  it("renders the chat surface and loads no office.js from the CDN", async () => {
+  it("renders the chat surface and loads no office.js from the runtime directory", async () => {
     const appendChild = vi.spyOn(document.head, "appendChild");
 
     renderPane();
@@ -203,7 +203,7 @@ describe("Word task pane composition", () => {
         ([node]) =>
           node instanceof HTMLScriptElement &&
           URL.canParse(node.src) &&
-          new URL(node.src).hostname === "appsforoffice.microsoft.com",
+          /\/(?:office|microsoftajax)\.js$/i.test(new URL(node.src).pathname),
       ),
     ).toBe(false);
   });

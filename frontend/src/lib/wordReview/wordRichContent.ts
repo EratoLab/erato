@@ -25,19 +25,24 @@ export function wordSourceDetails(
     (e, i, all) =>
       e.namespaceURI === W && e.localName === "tbl" && all.indexOf(e) === i,
   );
-  const tableObjects = tables.map((table, i) => ({
-    ref: `${ref}_table_${i + 1}`,
-    kind: "table",
-    selector: `table-${i + 1}`,
-    table: readWordTableContent<WordPlanBlock>(table),
-  }));
+  const tableContents = tables.map((table) =>
+    readWordTableContent<WordPlanBlock>(table),
+  );
+  // A source with one table returns it once, as content; its object keeps the ref and selector that
+  // name it. With several tables, each object carries its own.
+  const content = tables.length === 1 ? tableContents[0] : undefined;
   const objects: Record<string, unknown>[] = [
-    ...tableObjects,
+    ...tableContents.map((table, i) => ({
+      ref: `${ref}_table_${i + 1}`,
+      kind: "table",
+      selector: `table-${i + 1}`,
+      ...(content ? {} : { table }),
+    })),
     ...inventoryWordMedia(root, ref).map((o) => ({ ...o })),
     ...inventoryWordNativeStructures(root).map((o) => ({ ...o })),
   ];
   return {
-    ...(tables.length === 1 ? { content: tableObjects[0].table } : {}),
+    ...(content ? { content } : {}),
     ...(objects.length ? { objects } : {}),
   };
 }

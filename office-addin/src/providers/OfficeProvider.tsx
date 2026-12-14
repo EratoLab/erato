@@ -12,6 +12,7 @@ import {
 } from "./officeAudioAccess";
 import { activateHostLocale } from "../utils/activateHostLocale";
 import { detectExchangeOnPrem } from "../utils/detectExchangeOnPrem";
+import { officeRuntimePath } from "../utils/officeRuntimePath";
 
 interface MailboxUser {
   emailAddress: string;
@@ -46,30 +47,53 @@ const OfficeContext = createContext<OfficeContextValue>({
   itemTrackingRequiresPin: false,
 });
 
-const OFFICE_JS_CDN =
-  "https://appsforoffice.microsoft.com/lib/1/hosted/office.js";
-
 let officeJsPromise: Promise<void> | null = null;
 
-function loadOfficeJs(): Promise<void> {
-  if (!officeJsPromise) {
-    officeJsPromise = new Promise((resolve, reject) => {
-      if (
-        typeof Office !== "undefined" &&
-        typeof Office.onReady === "function"
-      ) {
-        resolve();
-        return;
-      }
+function loadRuntimeScript(filename: string): Promise<void> {
+  return new Promise((resolve, reject) => {
+    const script = document.createElement("script");
+    script.src = `${import.meta.env.BASE_URL}${officeRuntimePath}/${filename}`;
+    script.onload = () => resolve();
+    script.onerror = () => reject(new Error(`Failed to load ${filename}`));
+    document.head.appendChild(script);
+  });
+}
 
-      const script = document.createElement("script");
-      script.src = OFFICE_JS_CDN;
-      script.onload = () => resolve();
-      script.onerror = () => reject(new Error("Failed to load Office.js"));
-      document.head.appendChild(script);
-    });
+// Microsoft Ajax replaces these with versions that ignore a start position.
+const AJAX_STRING_METHODS = [
+  "startsWith",
+  "endsWith",
+  "trim",
+  "trimStart",
+  "trimEnd",
+] as const;
+
+function loadMicrosoftAjax(): Promise<void> {
+  const native = AJAX_STRING_METHODS.map(
+    (name) => [name, String.prototype[name]] as const,
+  );
+  return loadRuntimeScript("microsoftajax.js").then(() => {
+    for (const [name, method] of native) {
+      Object.defineProperty(String.prototype, name, { value: method });
+    }
+  });
+}
+
+function loadOfficeJs(): Promise<void> {
+  if (officeJsPromise) return officeJsPromise;
+  if (typeof Office !== "undefined" && typeof Office.onReady === "function") {
+    return Promise.resolve();
   }
 
+  // Older Office builds (2016 MSI, older classic Outlook) fetch Microsoft Ajax
+  // from a public CDN unless it is already there when Office.js starts.
+  const { Sys } = window as Window & {
+    Sys?: { Serialization?: { JavaScriptSerializer?: unknown } };
+  };
+  const ajaxReady = Sys?.Serialization?.JavaScriptSerializer
+    ? Promise.resolve()
+    : loadMicrosoftAjax();
+  officeJsPromise = ajaxReady.then(() => loadRuntimeScript("office.js"));
   return officeJsPromise;
 }
 

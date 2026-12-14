@@ -16,6 +16,7 @@ mod favicon;
 mod frontend_assets;
 pub mod frontend_environment;
 pub mod frontend_static_files;
+pub mod http_compression;
 pub mod http_validators;
 pub mod latency;
 pub mod metrics;
