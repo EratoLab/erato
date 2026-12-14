@@ -21,6 +21,8 @@ use std::io;
 
 // Default maximum body limit in bytes (50MB) - must match DEFAULT_MAX_BODY_LIMIT_BYTES in server/api/v1beta/mod.rs
 const DEFAULT_MAX_BODY_LIMIT_BYTES: u64 = 50 * 1024 * 1024;
+/// Where the add-in build puts the vendored Office.js runtime (office-addin/vite.config.ts).
+const OFFICE_JS_RUNTIME_DIR: &str = "office-js/";
 
 // The following keys are aligned with the `env.ts` of the frontend.
 // If you change the keys, you must also update them in the frontend.
@@ -40,6 +42,7 @@ const FRONTEND_ENV_KEY_KEEP_TOOLS_DROPDOWN_OPEN: &str = "KEEP_TOOLS_DROPDOWN_OPE
 const FRONTEND_ENV_KEY_SHARING_USER_DISPLAY_MODE: &str = "SHARING_USER_DISPLAY_MODE";
 const FRONTEND_ENV_KEY_ASSISTANT_GROUP_SHARING_NOTICE: &str = "ASSISTANT_GROUP_SHARING_NOTICE";
 const FRONTEND_ENV_KEY_SHOW_USAGE_ADVISORY: &str = "SHOW_USAGE_ADVISORY";
+const FRONTEND_ENV_KEY_CITATION_STYLE: &str = "CITATION_STYLE";
 const FRONTEND_ENV_KEY_CHAT_INPUT_EMPTY_STATE_LAYOUT: &str = "CHAT_INPUT_EMPTY_STATE_LAYOUT";
 const FRONTEND_ENV_KEY_DISABLE_LOGOUT: &str = "DISABLE_LOGOUT";
 const FRONTEND_ENV_KEY_ASSISTANTS_ENABLED: &str = "ASSISTANTS_ENABLED";
@@ -597,6 +600,10 @@ fn build_frontend_environment_with(
     env.additional_environment.insert(
         FRONTEND_ENV_KEY_SHOW_USAGE_ADVISORY.to_string(),
         Value::Bool(config.frontend.show_usage_advisory),
+    );
+    env.additional_environment.insert(
+        FRONTEND_ENV_KEY_CITATION_STYLE.to_string(),
+        Value::String(config.frontend.citation_style.as_str().to_string()),
     );
     env.additional_environment.insert(
         FRONTEND_ENV_KEY_CHAT_INPUT_EMPTY_STATE_LAYOUT.to_string(),
@@ -1404,8 +1411,10 @@ pub mod axum {
     use ::axum::body::{Body, Bytes};
 
     use crate::frontend_static_files::{
-        CompressibleResponse, IMMUTABLE_CACHE_CONTROL, ensure_vary_accept_encoding,
-        finish_encoded_response, names_build_metadata, prepare_file_request, resolve_bundle_file,
+        IMMUTABLE_CACHE_CONTROL, names_build_metadata, prepare_file_request, resolve_bundle_file,
+    };
+    use crate::http_compression::{
+        CompressibleResponse, compression_layer, ensure_vary_accept_encoding,
     };
     use crate::http_validators::matching_entity_tag;
     use ::axum::handler::HandlerWithoutStateExt;
@@ -1417,7 +1426,7 @@ pub mod axum {
     use std::convert::Infallible;
     use std::path::PathBuf;
     use std::sync::Arc;
-    use tower_http::compression::{CompressionBody, CompressionLayer};
+    use tower_http::compression::CompressionBody;
     use tower_http::services::{ServeDir, ServeFile};
 
     fn insert_content_security_policy(
@@ -1628,10 +1637,7 @@ pub mod axum {
     + Send
     + Sync
     + 'static {
-        tower::ServiceBuilder::new()
-            .map_response(finish_encoded_response)
-            .layer(CompressionLayer::new().compress_when(CompressibleResponse))
-            .service(serve_files_with_script.into_service())
+        compression_layer(CompressibleResponse).service(serve_files_with_script.into_service())
     }
 
     /// Static file handler that injects a script tag with environment variables into HTML files.
@@ -1730,9 +1736,11 @@ pub mod axum {
                     .find_map(|rule| rule.destination_for(&relative))
             })
             .flatten();
-        let named_file = resolve_bundle_file(&root, &relative).filter(|(path, _)| {
+        // Office.js opens its own pages (AgaveErrorUX) in hidden frames; they stay as Microsoft ships them.
+        let named_file = resolve_bundle_file(&root, &relative).filter(|(path, name)| {
             rewritten_path.is_none()
                 && !(frontend.inject_environment
+                    && !name.starts_with(OFFICE_JS_RUNTIME_DIR)
                     && matches!(
                         path.extension().and_then(|ext| ext.to_str()),
                         Some("html" | "htm")
@@ -3648,6 +3656,8 @@ mod tests {
     }
 
     const FINGERPRINTED_SCRIPT: &str = "public/common/assets/app-Cf4s1aiG.js";
+    const OFFICE_JS_PAGE: &str = "office-js/2026.12.10/AgaveErrorUX/index.html";
+    const OFFICE_JS_PAGE_BODY: &str = "<html><head><meta http-equiv=\"Content-Security-Policy\" content=\"script-src 'self'\"></head><body><script src=\"AgaveErrorUX.js\"></script></body></html>";
 
     impl FileServingFixture {
         fn new() -> Self {
@@ -3707,6 +3717,7 @@ mod tests {
                         ),
                         ("assets/main-AbCdEf12.js", script_body.clone()),
                         ("assets/ribbon-icon-16.png", "png".to_string()),
+                        (OFFICE_JS_PAGE, OFFICE_JS_PAGE_BODY.to_string()),
                     ],
                 ),
             ] {
@@ -4192,6 +4203,26 @@ mod tests {
             header(&response, "cache-control"),
             Some("no-cache, no-store, must-revalidate, private")
         );
+    }
+
+    #[tokio::test]
+    async fn office_js_pages_are_served_as_microsoft_ships_them() {
+        let fixture = FileServingFixture::new();
+
+        let (response, body) = fixture
+            .get(
+                &format!("/public/platform-office-addin/{OFFICE_JS_PAGE}"),
+                &[],
+            )
+            .await;
+        assert_eq!(response.status(), 200);
+        assert!(
+            header(&response, "content-type").is_some_and(|value| value.starts_with("text/html"))
+        );
+        assert_eq!(String::from_utf8(body).unwrap(), OFFICE_JS_PAGE_BODY);
+
+        let (_, body) = fixture.get("/public/platform-office-addin/", &[]).await;
+        assert!(String::from_utf8(body).unwrap().contains("API_ROOT_URL"));
     }
 
     #[tokio::test]

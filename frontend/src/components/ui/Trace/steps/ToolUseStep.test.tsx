@@ -60,10 +60,9 @@ describe("ToolUseStep sidecar trace", () => {
       />,
     );
     expect(screen.getByText("Preparing")).toBeInTheDocument();
-    const input = screen.getByText(/Input Parameters/i);
-    expect(isFolded(input)).toBe(true);
+    expect(screen.queryByText(/Input Parameters/i)).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: /Submit draft/ }));
-    expect(isFolded(input)).toBe(false);
+    expect(isFolded(screen.getByText(/Input Parameters/i))).toBe(false);
     expect(
       screen.getByText('{"title":"Hel', { exact: false }),
     ).toBeInTheDocument();
@@ -194,10 +193,14 @@ describe("ToolUseStep sidecar trace", () => {
       />,
     );
 
+    const toggle = screen.getByRole("button", { name: /Some server tool/ });
+    expect(screen.queryByText(/Input Parameters/i)).toBeNull();
+    fireEvent.click(toggle);
     const input = screen.getByText(/Input Parameters/i);
-    expect(isFolded(input)).toBe(true);
-    fireEvent.click(screen.getByRole("button", { name: /Some server tool/ }));
     expect(isFolded(input)).toBe(false);
+    fireEvent.click(toggle);
+    expect(input).toBeInTheDocument();
+    expect(isFolded(input)).toBe(true);
   });
 });
 
@@ -789,7 +792,7 @@ describe("ToolUseStep gist row", () => {
       "Value from an earlier result in this chat",
     );
     expect(values).toHaveTextContent("Customer");
-    expect(isFolded(screen.getByText(/Input Parameters/i))).toBe(true);
+    expect(screen.queryByText(/Input Parameters/i)).toBeNull();
     expect(toggle()).not.toHaveTextContent("update_page");
 
     fireEvent.click(toggle());
@@ -1247,7 +1250,7 @@ describe("ToolUseStep proposal row", () => {
     );
     expect(screen.queryByTestId("tool-call-gist-values")).toBeNull();
     expect(screen.queryByTestId("tool-call-proposal-changes")).toBeNull();
-    expect(isFolded(screen.getByText(/Input Parameters/i))).toBe(true);
+    expect(screen.queryByText(/Input Parameters/i)).toBeNull();
 
     fireEvent.click(toggle);
     expect(screen.getByTestId("tool-call-identity")).toHaveTextContent(
@@ -1412,11 +1415,10 @@ describe("ToolUseStep plain line", () => {
     expect(toggle).not.toHaveTextContent("render_chart");
     // Ran on the policy, as a read: nothing more to say on the row.
     expect(screen.queryByTestId("tool-decision-row")).toBeNull();
-    const input = screen.getByText(/Input Parameters/i);
-    expect(isFolded(input)).toBe(true);
+    expect(screen.queryByText(/Input Parameters/i)).toBeNull();
 
     fireEvent.click(toggle);
-    expect(isFolded(input)).toBe(false);
+    expect(isFolded(screen.getByText(/Input Parameters/i))).toBe(false);
     const identity = screen.getByTestId("tool-call-identity");
     expect(identity).toHaveTextContent("render_chart");
     expect(identity).toHaveTextContent("Charts");

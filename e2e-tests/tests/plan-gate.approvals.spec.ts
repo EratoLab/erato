@@ -61,6 +61,25 @@ const TASK_STEP =
   '[data-testid="tool-call-item"][data-tool-name="delegate_task"]';
 
 /**
+ * Opens the folded trace and then each task step. A task that never ran keeps
+ * its brief and its refusal in the call's details, which mount on first open.
+ */
+const openTaskSteps = async (message: Locator, steps: Locator) => {
+  const summaries = message.locator('button[aria-expanded="false"]', {
+    has: message.page().getByTestId("trace-summary"),
+  });
+  for (const summary of await summaries.all()) {
+    await summary.click();
+  }
+  for (const step of await steps.all()) {
+    const toggle = step.locator('button[aria-expanded="false"]').first();
+    if ((await toggle.count()) > 0) {
+      await toggle.click();
+    }
+  }
+};
+
+/**
  * Text that can only be in the origin's own answer, because the answer is the
  * last part of the message and every trace step is rendered before it.
  *
@@ -342,6 +361,7 @@ test("withdrawing a plan declines every task in it and the turn still finishes i
   // a task is identified by — and has to carry the refusal itself.
   const steps = assistantMessage.locator(TASK_STEP);
   await expect(steps).toHaveCount(2);
+  await openTaskSteps(assistantMessage, steps);
   for (const brief of [BRIEF_A, BRIEF_B]) {
     const step = steps.filter({ hasText: brief });
     await expect(step).toHaveCount(1);

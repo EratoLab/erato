@@ -34,6 +34,7 @@ const eslintConfig = [
     languageOptions: {
       globals: {
         Office: "readonly",
+        __OFFICE_JS_RUNTIME_PATH__: "readonly",
         OfficeRuntime: "readonly",
         Word: "readonly",
         PowerPoint: "readonly",

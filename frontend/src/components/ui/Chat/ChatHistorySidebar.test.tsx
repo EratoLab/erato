@@ -14,9 +14,15 @@ import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { messages as enMessages } from "@/locales/en/messages.json";
+import {
+  installHostShell,
+  removeHostShell,
+  shellAnswers,
+} from "@/test/hostShellStub";
 
 import { ChatHistorySidebar } from "./ChatHistorySidebar";
 import { useSidebarPage } from "./sidebarPage";
+import { forgetSidebarWidth } from "./useSidebarFollowsWidth";
 
 import type { ChatSession } from "@/types/chat";
 import type { I18n, Messages } from "@lingui/core";
@@ -49,6 +55,13 @@ vi.mock("@/components/providers/ThemeProvider", () => ({
     assetPaths: { assistantAvatar: null, sidebarLogo: mockedLogoPath },
   }),
   useOptionalTheme: () => ({ theme: {}, effectiveTheme: "light" }),
+}));
+
+// jsdom has no stylesheet to read the accent from.
+vi.mock("@/lib/shell/useThemeColors", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/shell/useThemeColors")>()),
+  useAccentColors: (wanted: boolean) =>
+    wanted ? { accent: "#0b5b6b", onAccent: "#ffffff" } : null,
 }));
 
 vi.mock("@/config/themeConfig", () => ({
@@ -224,6 +237,7 @@ describe("ChatHistorySidebar", () => {
     mockedAssistantHubEnabled = false;
     mockedScheduledEnabled = false;
     mockedNarrowScreen = false;
+    forgetSidebarWidth();
     mockedScheduledLists = {};
     mockUseChatDetail.mockReset();
     mockUseChatDetail.mockReturnValue({ data: undefined });
@@ -1646,6 +1660,8 @@ describe("ChatHistorySidebar", () => {
 
     beforeEach(() => {
       mockedNarrowScreen = true;
+      // An app that has been running narrow: a drawer a test opens stays.
+      forgetSidebarWidth("narrow");
       shellRequest.mockClear();
       window.ERATO_SHELL = {
         contract: 1,
@@ -2069,16 +2085,79 @@ describe("ChatHistorySidebar", () => {
       expect(sidebarMode()).toBe("hidden");
     });
 
-    it("changes nothing on a wide screen", async () => {
+    it("does not drag the sidebar beside the page on a wide screen", async () => {
       mockedNarrowScreen = false;
       await renderDrawer(true);
 
-      expect(screen.queryByTestId("sidebar-edge")).not.toBeInTheDocument();
+      // The open sidebar stands where the strip is; the strip lets touches by.
+      expect(screen.getByTestId("sidebar-edge")).toHaveClass(
+        "pointer-events-none",
+      );
       const move = drag(drawer(), 250, 60, 600);
 
       expect(move.defaultPrevented).toBe(false);
       expect(drawer().style.transform).toBe("");
       expect(sidebarMode()).toBe("expanded");
+    });
+
+    it("opens the sidebar beside the page from the left edge on a wide screen", async () => {
+      mockedNarrowScreen = false;
+      mockClaimLeftEdge.mockClear();
+      await renderDrawer(false);
+
+      // A host app starting wide opens the sidebar, where there is room.
+      expect(sidebarMode()).toBe("expanded");
+      fireEvent.click(screen.getByRole("button", { name: "collapse sidebar" }));
+      expect(sidebarMode()).toBe("hidden");
+      // The host's back swipe would take the edge otherwise.
+      expect(mockClaimLeftEdge).toHaveBeenCalledWith(window.ERATO_SHELL);
+      const edge = screen.getByTestId("sidebar-edge");
+      expect(edge).not.toHaveClass("pointer-events-none");
+
+      touch(edge, "touchstart", 5, 400, 0);
+      const move = touch(edge, "touchmove", 30, 400, 300);
+      expect(move.defaultPrevented).toBe(true);
+      expect(sidebarMode()).toBe("hidden");
+
+      touch(edge, "touchmove", 60, 400, 500);
+
+      // Nothing follows the finger: the sidebar is not a drawer here.
+      expect(drawer().style.transform).toBe("");
+      expect(sidebarMode()).toBe("expanded");
+      expect(haptics()).toHaveLength(1);
+    });
+
+    it("leaves the edge to the host beside a slim sidebar", async () => {
+      mockedNarrowScreen = false;
+      mockedCollapsedMode = "slim";
+      mockClaimLeftEdge.mockClear();
+      await renderDrawer(true);
+      fireEvent.click(screen.getByRole("button", { name: "collapse sidebar" }));
+
+      expect(sidebarMode()).toBe("slim");
+      expect(mockClaimLeftEdge).not.toHaveBeenCalled();
+      expect(screen.queryByTestId("sidebar-edge")).not.toBeInTheDocument();
+    });
+
+    it("keeps the claim on the left edge when the width changes", async () => {
+      mockClaimLeftEdge.mockClear();
+      mockReleaseLeftEdge.mockClear();
+      const { i18n } = await import("@lingui/core");
+      // A new element each time, so the second render reads the width again.
+      const tree = () => (
+        <MemoryRouter initialEntries={["/chat/chat-1"]}>
+          <I18nProvider i18n={i18n}>
+            <ToggleHarness initiallyOpen={false} />
+          </I18nProvider>
+        </MemoryRouter>
+      );
+      const { rerender } = render(tree());
+      mockedNarrowScreen = false;
+      rerender(tree());
+      expect(screen.getByTestId("sidebar-edge")).toBeInTheDocument();
+
+      expect(mockClaimLeftEdge).toHaveBeenCalledTimes(1);
+      expect(mockReleaseLeftEdge).not.toHaveBeenCalled();
     });
 
     describe("out of reach beside the open drawer", () => {
@@ -2185,6 +2264,194 @@ describe("ChatHistorySidebar", () => {
         expect(page()).not.toHaveAttribute("aria-hidden");
         expect(drawer()).not.toHaveAttribute("inert");
       });
+    });
+  });
+
+  describe("on the app's corner spot", () => {
+    const Harness = () => {
+      const [collapsed, setCollapsed] = useState(true);
+      return (
+        <ChatHistorySidebar
+          sessions={sessions}
+          currentSessionId="chat-1"
+          collapsed={collapsed}
+          onToggleCollapse={() => setCollapsed((value) => !value)}
+          onSessionSelect={vi.fn()}
+          onSessionArchive={vi.fn()}
+          onSessionUnarchive={vi.fn()}
+          isLoading={false}
+        />
+      );
+    };
+    let frames: FrameRequestCallback[] = [];
+    const flushFrames = () =>
+      act(() => {
+        for (let i = 0; frames.length > 0 && i < 100; i += 1) {
+          const next = frames;
+          frames = [];
+          for (const frame of next) frame(0);
+        }
+      });
+    const tree = async () => {
+      const { i18n } = await import("@lingui/core");
+      return (
+        <MemoryRouter initialEntries={["/chat/chat-1"]}>
+          <I18nProvider i18n={i18n}>
+            <Harness />
+          </I18nProvider>
+        </MemoryRouter>
+      );
+    };
+    const sidebarMode = () =>
+      document
+        .querySelector('[data-ui="sidebar"]')
+        ?.getAttribute("data-sidebar-mode");
+    // The header's toggle is `invisible` while the corner's stands over it,
+    // which jsdom does not apply: the floating one is looked up by its surface.
+    const cornerToggle = () =>
+      document.querySelector(
+        '[data-ui="sidebar-toggle"][data-surface="floating"]',
+      );
+    const panelLabels = (request: ReturnType<typeof installHostShell>) =>
+      request.mock.calls
+        .filter(([method]) => method === "topBarButtons.set")
+        .map(([, described]) => {
+          const { buttons } = described as {
+            buttons: { kind: string; label: string }[];
+          };
+          return buttons.find(({ kind }) => kind === "panel")?.label ?? null;
+        });
+
+    beforeEach(() => {
+      frames = [];
+      vi.spyOn(
+        HTMLElement.prototype,
+        "getBoundingClientRect",
+      ).mockImplementation(() =>
+        DOMRect.fromRect({ x: 29, y: 29, width: 38, height: 38 }),
+      );
+      vi.spyOn(window, "requestAnimationFrame").mockImplementation((frame) => {
+        frames.push(frame);
+        return frames.length;
+      });
+      vi.spyOn(window, "cancelAnimationFrame").mockImplementation(() => {});
+    });
+    afterEach(() => {
+      cleanup();
+      removeHostShell();
+      vi.restoreAllMocks();
+    });
+
+    it("keeps one toggle, drawn by the app, open and collapsed and as the width changes", async () => {
+      const request = installHostShell(
+        { topBarButtons: 1 },
+        shellAnswers({
+          "topBarButtons.set": { set: true },
+          "topBarButtons.hide": null,
+        }),
+      );
+      // An app that has been running wide, the sidebar collapsed there.
+      forgetSidebarWidth("wide");
+      const { rerender } = render(await tree());
+      flushFrames();
+
+      expect(document.documentElement).toHaveAttribute("data-sidebar-corner");
+      const toggle = screen.getByRole("button", { name: /expand sidebar/i });
+      await waitFor(() =>
+        expect(panelLabels(request)).toContain("expand sidebar"),
+      );
+
+      fireEvent.click(toggle);
+      expect(sidebarMode()).toBe("expanded");
+      // The same button, now the open sidebar's collapse control; the
+      // header's own stays unseen under it.
+      expect(cornerToggle()).toBe(toggle);
+      expect(toggle).toHaveAccessibleName("collapse sidebar");
+      expect(
+        document.querySelector(
+          '[data-ui="sidebar-header"] [data-ui="sidebar-toggle"]',
+        ),
+      ).toHaveClass("invisible");
+      flushFrames();
+      await waitFor(() =>
+        expect(panelLabels(request).at(-1)).toBe("collapse sidebar"),
+      );
+
+      // Into the left half of Split View: narrow, so the sidebar closes,
+      // and the button is never taken from the app on the way.
+      mockedNarrowScreen = true;
+      rerender(await tree());
+      flushFrames();
+      expect(sidebarMode()).toBe("hidden");
+      expect(cornerToggle()).toBe(toggle);
+      expect(toggle).toHaveAccessibleName("expand sidebar");
+      expect(document.documentElement).not.toHaveAttribute(
+        "data-sidebar-corner",
+      );
+      await waitFor(() =>
+        expect(panelLabels(request).at(-1)).toBe("expand sidebar"),
+      );
+
+      // And back to full screen: open again, the same button.
+      mockedNarrowScreen = false;
+      rerender(await tree());
+      flushFrames();
+      expect(sidebarMode()).toBe("expanded");
+      expect(cornerToggle()).toBe(toggle);
+      expect(toggle).toHaveAccessibleName("collapse sidebar");
+      await waitFor(() =>
+        expect(panelLabels(request).at(-1)).toBe("collapse sidebar"),
+      );
+
+      expect(panelLabels(request)).not.toContain(null);
+      expect(
+        request.mock.calls.some(([method]) => method === "topBarButtons.hide"),
+      ).toBe(false);
+    });
+
+    it("stands on the spot beside a slim rail too, the rail's own toggle unseen", async () => {
+      mockedCollapsedMode = "slim";
+      installHostShell(
+        { topBarButtons: 1 },
+        shellAnswers({ "topBarButtons.set": { set: true } }),
+      );
+      forgetSidebarWidth("wide");
+      render(await tree());
+      flushFrames();
+
+      expect(document.documentElement).toHaveAttribute("data-sidebar-corner");
+      expect(sidebarMode()).toBe("slim");
+      const toggle = cornerToggle();
+      expect(toggle).toHaveAccessibleName(/expand sidebar/i);
+      const slot = document.querySelector(
+        '[data-ui="sidebar-header"] [data-ui="sidebar-toggle"]',
+      )?.parentElement;
+      expect(slot).toHaveClass("invisible");
+
+      fireEvent.click(toggle!);
+      expect(sidebarMode()).toBe("expanded");
+      expect(cornerToggle()).toBe(toggle);
+      expect(toggle).toHaveAccessibleName("collapse sidebar");
+    });
+
+    it("stays the page's own where the app does not draw the top buttons", async () => {
+      installHostShell({ leftEdgeSwipe: 1 });
+      forgetSidebarWidth("wide");
+      render(await tree());
+
+      expect(document.documentElement).not.toHaveAttribute(
+        "data-sidebar-corner",
+      );
+      fireEvent.click(screen.getByRole("button", { name: /expand sidebar/i }));
+      expect(sidebarMode()).toBe("expanded");
+      expect(
+        screen.queryByRole("button", { name: /expand sidebar/i }),
+      ).toBeNull();
+      expect(
+        document.querySelector(
+          '[data-ui="sidebar-header"] [data-ui="sidebar-toggle"]',
+        ),
+      ).not.toHaveClass("invisible");
     });
   });
 });

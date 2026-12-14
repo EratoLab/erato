@@ -2,6 +2,7 @@ import {
   MAX_WORD_SCOPES,
   expandWordTableCellSubmission,
   WordTableCellSubmissionError,
+  wordTableCellGrid,
 } from "@erato/frontend/word-review";
 
 import { cutToUtf8Bytes } from "./buildWordDocumentArgs";
@@ -124,10 +125,13 @@ export function readWordTableCell(
     const before = snapshot.blocks[position - 1]?.text ?? "";
     const after = snapshot.blocks[position + 1]?.text ?? "";
     if (!contains(before + "\n" + after, "nearbyText")) continue;
-    for (const row of content.rows) {
+    // By grid column, not by physical index: a merged cell is named by the header cells over the
+    // columns it covers, and a row's label is the cell covering column 0, even from a row above.
+    const { start, cover } = wordTableCellGrid(content);
+    for (const [r, row] of content.rows.entries()) {
       if (query.rowIndex !== undefined && row.sourceIndex !== query.rowIndex)
         continue;
-      const rowLabel = row.cells[0]?.text ?? "";
+      const rowLabel = cover[r][0]?.text ?? "";
       if (!contains(rowLabel, "rowLabel")) continue;
       for (const cell of row.cells) {
         if (
@@ -135,9 +139,12 @@ export function readWordTableCell(
           cell.sourceIndex !== query.cellIndex
         )
           continue;
-        const header =
-          content.rows[0]?.cells.find((c) => c.sourceIndex === cell.sourceIndex)
-            ?.text ?? "";
+        const column = start.get(cell) ?? 0;
+        const header = [
+          ...new Set(cover[0]?.slice(column, column + (cell.colSpan ?? 1))),
+        ]
+          .flatMap((c) => (c ? [c.text] : []))
+          .join(" / ");
         if (!contains(header, "header") || !contains(cell.text, "text"))
           continue;
         matches.push({

@@ -67,6 +67,7 @@ import {
 } from "@/lib/wordReview/wordHistoryParts";
 import { useOptionalChatSession } from "@/providers/ChatProvider";
 import {
+  useCitationsFeature,
   useMessageTextActionsFeature,
   useTraceFeature,
 } from "@/providers/FeatureConfigProvider";
@@ -108,6 +109,11 @@ import {
 } from "./SyntaxHighlightedCode";
 import { approvalItemsOf, approvalStopState } from "./approvalItems";
 import { chainedApplyOutcomesOf } from "./chainedApplyOutcome";
+import { CitationChip, toCitationItems } from "./citations/CitationChip";
+import {
+  citationSourcesOf,
+  rehypeCitationChips,
+} from "./citations/rehypeCitationChips";
 import {
   EXPLAIN_SLOT_TAG,
   MESSAGE_CONTENT_DATA_UI,
@@ -119,6 +125,7 @@ import { toolNameOfCall, waitingCallOf } from "./waitingCall";
 import type { RenderExplainAnswer } from "./MessageExplainCard";
 import type { ApprovalStopState } from "./approvalItems";
 import type { ChainedApplyOutcome } from "./chainedApplyOutcome";
+import type { CitationSource } from "./citations/rehypeCitationChips";
 import type { ToolDecision } from "../Trace/Trace";
 import type { ToolCallFilesValue } from "@/components/ui/ToolCall/ToolCallFiles";
 import type { WordHistoryMessage } from "@/components/ui/WordReview/useWordHistoryMessage";
@@ -1360,6 +1367,26 @@ function MarkdownExplainSlot() {
   ) : null;
 }
 
+function MarkdownCitation({ sources }: { sources: CitationSource[] }) {
+  const { resolveEratoFileLink, onFileLinkPreview } = React.useContext(
+    MarkdownMessageContext,
+  );
+  const items = toCitationItems(sources, {
+    resolve: (href) => {
+      const resolved = resolveEratoFileLink(href);
+      if (!resolved) return null;
+      const { previewFile } = resolved;
+      return {
+        title: previewFile.filename,
+        open: onFileLinkPreview
+          ? () => onFileLinkPreview(previewFile)
+          : undefined,
+      };
+    },
+  });
+  return <CitationChip items={items} />;
+}
+
 const MARKDOWN_COMPONENTS: Partial<Components> = {
   ...({ [EXPLAIN_SLOT_TAG]: MarkdownExplainSlot } as Partial<Components>),
   pre: MarkdownPre,
@@ -1481,6 +1508,11 @@ const MARKDOWN_COMPONENTS: Partial<Components> = {
   },
   p: MarkdownParagraph,
   // Footnote references - render as inline instead of superscript
+  span({ children, node, ...props }) {
+    const sources = citationSourcesOf(node?.properties);
+    if (sources) return <MarkdownCitation sources={sources} />;
+    return <span {...props}>{children}</span>;
+  },
   sup({ children, node: _node, ...props }) {
     return (
       <span className="inline" {...props}>
@@ -1597,6 +1629,7 @@ export const MessageContent = memo(function MessageContent({
     [followsConversation, content],
   );
   const { maskReasoningText } = useTraceFeature();
+  const { style: citationStyle } = useCitationsFeature();
   const textActions = useMessageTextActionsFeature();
   // The markers are what the toolbar on marked text recognises as the text of
   // a finished message, so a streaming answer and a shared view carry none.
@@ -2017,6 +2050,9 @@ export const MessageContent = memo(function MessageContent({
                   rehypePlugins={[
                     rehypeRaw,
                     [rehypeSanitize, markdownSanitizeSchema],
+                    ...(citationStyle === "inline_chips"
+                      ? [rehypeCitationChips]
+                      : []),
                     rehypeKatex,
                     ...(writtenStart ? [rehypeWrittenStart] : []),
                     ...(textBlockPrefix === undefined
@@ -2070,6 +2106,7 @@ export const MessageContent = memo(function MessageContent({
       wordHistoryRendering,
       markdownMessage,
       explainAnchor?.endBlock,
+      citationStyle,
     ],
   );
 

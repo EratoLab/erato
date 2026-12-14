@@ -65,6 +65,10 @@ export const WEB_MENUS: Record<string, WebMenuReason> = {
     stays: "web",
     why: 'the "@" picker filters as the person types, and a system menu would take the keyboard away',
   },
+  "components/ui/Message/citations/CitationChip.tsx": {
+    stays: "web",
+    why: "a citation's list of sources, opened on hover, not a menu",
+  },
   "components/ui/MessageList/MessageTextActionsToolbar.tsx": {
     stays: "web",
     why: "a toolbar on selected text (Quote, Explain), not a menu",

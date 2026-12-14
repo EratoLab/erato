@@ -3,6 +3,7 @@
 import { ChatProvider } from "./ChatProvider";
 import { FileCapabilitiesProvider } from "./FileCapabilitiesProvider";
 import { ProfileProvider } from "./ProfileProvider";
+import { ShellSpotlightActions } from "./ShellSpotlightActions";
 import { ShellStartScreenReady } from "./ShellStartScreenReady";
 
 import type { FileType } from "@/utils/fileTypes";
@@ -37,6 +38,7 @@ export function RootProvider({
         <ChatProvider acceptedFileTypes={acceptedFileTypes}>
           {children}
           <ShellStartScreenReady />
+          <ShellSpotlightActions />
         </ChatProvider>
       </FileCapabilitiesProvider>
     </ProfileProvider>
