@@ -2502,6 +2502,11 @@ msgid "officeAddin.powerpoint.dependents.reference"
 msgstr "Diese Foliennummer führt womöglich nicht mehr zur richtigen Folie."
 
 #. js-lingui-explicit-id
+#: src/powerpoint/components/PowerPointApprovalItemCard.tsx
+msgid "officeAddin.powerpoint.dependents.unchecked"
+msgstr "Agenden und Folienverweise wurden nicht mit der neuen Folienreihenfolge abgeglichen."
+
+#. js-lingui-explicit-id
 #: src/powerpoint/components/PowerPointChatAddMenuExtraContent.tsx
 msgid "officeAddin.powerpoint.fileSource.heading"
 msgstr "Präsentation"

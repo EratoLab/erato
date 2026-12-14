@@ -36,7 +36,11 @@ import {
   readShapeIdsBefore,
   verifyShapeAdds,
 } from "./powerpointShapeAdds";
-import { isShapeDraftOp, NO_TEXT_TYPES } from "./powerpointShapeChanges";
+import {
+  isShapeDraftOp,
+  NO_TEXT_TYPES,
+  shapeKey,
+} from "./powerpointShapeChanges";
 import {
   failed,
   normalizePowerPointText,
@@ -153,6 +157,8 @@ export interface PowerPointApplyResult {
   newShapes?: PowerPointNewShape[];
   /** Agenda lines and slide references a move, delete or new slide left pointing elsewhere. */
   dependents?: PowerPointDependent[];
+  /** The check for `dependents` failed: the list is missing, not empty. */
+  dependentsUnchecked?: true;
   /** Slides replaced by an updated copy: old id → the copy's id. */
   replacedSlideIds?: Record<string, string>;
   /**
@@ -1633,6 +1639,7 @@ async function verify(
   }
 
   let dependents: PowerPointDependent[] = [];
+  let dependentsUnchecked = false;
   try {
     const copies = new Set(Object.values(replacedSlideIds));
     dependents = await findDependents(context, {
@@ -1652,9 +1659,21 @@ async function verify(
             : [];
         }),
       ),
+      written: new Map(
+        ops.flatMap((op) =>
+          isShapeDraftOp(op) && op.shape.raw !== null
+            ? [[shapeKey(op.slideId, op.shape.id), op.shape.raw] as const]
+            : [],
+        ),
+      ),
     });
-  } catch {
-    // The change stands without the list of places it may have left out of date.
+  } catch (error) {
+    // The change stands; its result says the list of what it left out of date is missing.
+    console.warn("[PowerPoint] checking agendas and slide references", error);
+    dependentsUnchecked = true;
+    warnings.push(
+      "Agenda lines and slide references were not checked against the new slide order.",
+    );
   }
 
   // A failed write sync that ran some of its commands made an undo step too.
@@ -1707,6 +1726,7 @@ async function verify(
       ? { newShapes: listed(added.newShapes) }
       : {}),
     ...(dependents.length > 0 ? { dependents } : {}),
+    ...(dependentsUnchecked ? { dependentsUnchecked: true as const } : {}),
     ...(Object.keys(replacedSlideIds).length > 0 ? { replacedSlideIds } : {}),
     reason: writeError
       ? `host_error:${writeError.phase}`

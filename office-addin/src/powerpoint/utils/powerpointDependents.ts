@@ -1,6 +1,7 @@
 import { FOOTER_KINDS } from "./powerpointLayoutFrame";
 import { placeholdersOf, readShapes } from "./powerpointLayouts";
 import { TITLE_PLACEHOLDER_TYPES } from "./powerpointPackage";
+import { shapeKey } from "./powerpointShapeChanges";
 import {
   capText,
   failed,
@@ -11,8 +12,8 @@ import {
 } from "./powerpointShapeRead";
 
 /**
- * A place in the deck that a slide move or delete may have made wrong: an agenda line or a
- * "see slide N" reference. The model fixes it with a later change or names it to the user.
+ * A place in the deck that a slide move or delete may have left wrong: an agenda line, or a
+ * "see slide N" reference that no longer names the slide it named before the change.
  */
 export interface PowerPointDependent {
   slide: number;
@@ -63,11 +64,50 @@ const sameHeading = (line: string, title: string) =>
 const increasing = (values: readonly number[]) =>
   values.every((value, i) => i === 0 || values[i - 1] < value);
 
+const paragraphsOf = (raw: string) =>
+  powerpointParagraphSpans(raw).map(({ start, length }) =>
+    normalizePowerPointText(raw.slice(start, start + length)),
+  );
+
+/** A paragraph with its slide numbers left out, to find it again after a renumbering. */
+const unnumbered = (paragraph: string) =>
+  paragraph
+    .replace(REFERENCE, (match, number: string) =>
+      match.slice(0, -number.length),
+    )
+    .replace(/\s+/g, " ")
+    .trim()
+    .toLowerCase();
+
+interface Named {
+  number: number;
+  /** The slide the number named in the order before the change. */
+  slideId: string | undefined;
+}
+
+/** The slides a shape's text as checked named, per paragraph by its unnumbered text, and in all. */
+function namedAsChecked(raw: string, before: readonly string[]) {
+  const byParagraph = new Map<string, Named[][]>();
+  const all = new Set<string>();
+  for (const paragraph of paragraphsOf(raw)) {
+    const named = [...paragraph.matchAll(REFERENCE)].map((match) => {
+      const number = Number(match[1]);
+      return { number, slideId: before[number - 1] };
+    });
+    if (named.length === 0) continue;
+    for (const { slideId } of named) if (slideId) all.add(slideId);
+    const key = unnumbered(paragraph);
+    byParagraph.set(key, [...(byParagraph.get(key) ?? []), named]);
+  }
+  return { byParagraph, all };
+}
+
 /**
  * After a change that moved, deleted or put slides before others, the agenda lines and slide
  * references that no longer match: agendas whose lines named a slide that moved out of their
- * order or was deleted, and "slide N" references whose slide went elsewhere or is gone. Reads the
- * deck's text once; nothing is written.
+ * order or was deleted, and "slide N" references that no longer name the slide they named before
+ * the change. Text the change left counts slides in the old order; text it wrote counts them in
+ * the new one. Reads the deck's text once; nothing is written.
  */
 export async function findDependents(
   context: PowerPoint.RequestContext,
@@ -77,6 +117,7 @@ export async function findDependents(
     titles,
     created,
     replaced = new Map(),
+    written = new Map(),
   }: {
     /** The slide order the change was checked on. */
     before: readonly string[];
@@ -88,6 +129,8 @@ export async function findDependents(
     created: ReadonlySet<string>;
     /** Replaced slides by their old id, with the id of the slide that took their place. */
     replaced?: ReadonlyMap<string, string>;
+    /** Raw text as checked of the shapes the change writes, by `shapeKey`. */
+    written?: ReadonlyMap<string, string>;
   },
 ): Promise<PowerPointDependent[]> {
   // A replaced slide stays, under its replacement's id and place.
@@ -105,6 +148,25 @@ export async function findDependents(
   const kept = before.filter((id) => !deleted.has(id));
   const keptAfter = remaining.filter((id) => kept.includes(id));
   const moved = new Set(kept.filter((id, i) => keptAfter[i] !== id));
+  /** A number as it was before the change, read in the old order. */
+  const staleNumber = (number: number, target: string) =>
+    deleted.has(target)
+      ? `names slide ${number}, which was deleted`
+      : now(target) + 1 !== number
+        ? `names slide ${number}, which is now slide ${now(target) + 1}`
+        : null;
+  /** A number the change wrote, against the slide its reference named as checked. */
+  const wrongNumber = (
+    number: number,
+    meant: Named | undefined,
+    id: string | undefined,
+  ) => {
+    if (!meant?.slideId || id === meant.slideId) return null;
+    if (number === meant.number) return staleNumber(number, meant.slideId);
+    return deleted.has(meant.slideId)
+      ? `names slide ${number}, but the slide it named was deleted`
+      : `names slide ${number}, but the slide it named is now slide ${now(meant.slideId) + 1}`;
+  };
 
   const slides = order.map((id) => context.presentation.slides.getItem(id));
   const lists = await readShapes(
@@ -156,9 +218,7 @@ export async function findDependents(
       shape: shape.name,
       shapeId: shape.id,
     };
-    const lines = powerpointParagraphSpans(raw).map(({ start, length }) =>
-      normalizePowerPointText(raw.slice(start, start + length)),
-    );
+    const lines = paragraphsOf(raw);
     const named = lines.flatMap((line, paragraph) => {
       const own = heading(line);
       if (!own) return [];
@@ -212,15 +272,43 @@ export async function findDependents(
         });
       }
     }
+    const asChecked = written.get(shapeKey(slideId, shape.id));
+    if (
+      asChecked !== undefined &&
+      normalizePowerPointText(asChecked) !== normalizePowerPointText(raw)
+    ) {
+      // The change wrote this text in the new order: each reference must name the slide it named
+      // as checked, found by its paragraph; in a reworded paragraph, any slide the text named.
+      const { byParagraph, all } = namedAsChecked(asChecked, before);
+      for (const line of lines) {
+        const meant = byParagraph.get(unnumbered(line))?.shift();
+        [...line.matchAll(REFERENCE)].forEach((match, k) => {
+          const number = Number(match[1]);
+          const at = order[number - 1];
+          const id = at && (replacedBy.get(at) ?? at);
+          const why = meant
+            ? wrongNumber(number, meant[k], id)
+            : all.size === 0 || (id && all.has(id))
+              ? null
+              : before[number - 1] && all.has(before[number - 1])
+                ? staleNumber(number, before[number - 1])
+                : `names slide ${number}, which is not a slide this text named before the change`;
+          if (why)
+            add({
+              ...base,
+              kind: "reference",
+              text: capText(match[0], MAX_TEXT),
+              why,
+            });
+        });
+      }
+      return;
+    }
     for (const match of normalizePowerPointText(raw).matchAll(REFERENCE)) {
       const number = Number(match[1]);
       const target = before[number - 1];
       if (!target) continue;
-      const why = deleted.has(target)
-        ? `names slide ${number}, which was deleted`
-        : now(target) + 1 !== number
-          ? `names slide ${number}, which is now slide ${now(target) + 1}`
-          : null;
+      const why = staleNumber(number, target);
       if (why)
         add({
           ...base,

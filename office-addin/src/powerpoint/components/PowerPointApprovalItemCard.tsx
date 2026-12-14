@@ -82,6 +82,12 @@ export function resultDependents(output: unknown): ShownDependent[] {
   );
 }
 
+/** Whether an apply's result says its agendas and slide references were not checked. */
+export function resultDependentsUnchecked(output: unknown): boolean {
+  const result = object(output) && object(output.result) ? output.result : null;
+  return result?.dependentsUnchecked === true;
+}
+
 interface ShownOpenChecks {
   slides: { slide: number; empty: number; noFooter: boolean }[];
   more: number;
@@ -174,6 +180,13 @@ function dependentHint(kind: ShownDependent["kind"]): string {
       });
 }
 
+const dependentsUnchecked = () =>
+  t({
+    id: "officeAddin.powerpoint.dependents.unchecked",
+    message:
+      "Agendas and slide references were not checked against the new slide order.",
+  });
+
 function targetLabel(target: PowerPointFlagTarget): string {
   switch (target) {
     case "speaker_notes":
@@ -261,10 +274,13 @@ function where(flag: ShownFlag): string {
 export function PowerPointCheckThis({
   flags,
   dependents = [],
+  unchecked = false,
   openChecks = null,
 }: {
   flags: readonly ShownFlag[];
   dependents?: readonly ShownDependent[];
+  /** The agenda and slide-reference check did not run. */
+  unchecked?: boolean;
   openChecks?: ShownOpenChecks | null;
 }) {
   return (
@@ -306,6 +322,11 @@ export function PowerPointCheckThis({
             <span className="block text-xs">{dependentHint(item.kind)}</span>
           </li>
         ))}
+        {unchecked ? (
+          <li dir="auto" className="[overflow-wrap:anywhere]">
+            {dependentsUnchecked()}
+          </li>
+        ) : null}
         {openCheckLines(openChecks).map((line, i) => (
           <li key={`open-${i}`} dir="auto" className="[overflow-wrap:anywhere]">
             {line}
