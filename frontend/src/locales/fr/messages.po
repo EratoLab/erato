@@ -14730,6 +14730,10 @@ msgstr "Utilisation d'outils"
 #~ msgid "View all assistants"
 #~ msgstr ""
 
+#: src/utils/chat/waitingForConnection.ts
+msgid "Waiting for the connection…"
+msgstr "En attente de la connexion…"
+
 #: src/lib/desktopSidecar/localTaskLabels.ts
 #~ msgid "Waiting for the desktop app to reconnect"
 #~ msgstr "En attente de la reconnexion de l’application de bureau"

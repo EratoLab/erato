@@ -62,6 +62,11 @@ export interface AddinSessionController {
   selectChat: (chatId: string) => void;
   adoptNewChatId: (chatId: string) => void;
   clearNewlyCreatedChatIdRef: MutableRefObject<() => void>;
+  /**
+   * What the pane is about (an Outlook item), when it can change under an open
+   * pane: a new chat that arrives late is not adopted once it changed.
+   */
+  viewKey?: string;
 }
 
 export interface AddinSessionControllerProps {
@@ -339,6 +344,7 @@ function AddinChatDataProvider({
     chatId: session.effectiveChatId,
     silentChatId,
     platform,
+    viewKey: session.viewKey,
   });
   session.clearNewlyCreatedChatIdRef.current = clearNewlyCreatedChatId;
 

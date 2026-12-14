@@ -1,8 +1,9 @@
 import { renderHook, act, waitFor } from "@testing-library/react";
 import { createElement } from "react";
-import { MemoryRouter, useLocation } from "react-router-dom";
+import { MemoryRouter, useLocation, useNavigate } from "react-router-dom";
 import { vi, describe, it, expect, beforeEach, afterEach } from "vitest";
 
+import { SignedOutError } from "@/auth/authRecovery";
 import { setIdToken } from "@/auth/tokenStore";
 import { SCHEDULED_ITEMS_QUERY_KEY } from "@/components/ui/Scheduled/scheduledApi";
 import {
@@ -1389,6 +1390,40 @@ describe("useChatMessaging", () => {
     expect(result.current.isPendingResponse).toBe(false);
     expect(result.current.error).not.toBeNull();
     expect(String(result.current.error)).toContain("backend stream failed");
+  });
+
+  it("drops the stand-in answer when the stream ends before an answer starts", async () => {
+    // A repeat of a message whose answer the server already holds replays
+    // only the saved message: the answer is read with the chat, not streamed.
+    const { result, startStreaming, sendSSEEvent, simulateConnectionClose } =
+      setupChatMessagingTest();
+    await startStreaming("Answered before");
+    await sendSSEEvent({
+      message_type: "user_message_saved",
+      message_id: "user-answered",
+      message: {
+        id: "user-answered",
+        role: "user",
+        created_at: "2026-02-18T12:00:00.000Z",
+        updated_at: "2026-02-18T12:00:00.000Z",
+        content: [{ content_type: "text", text: "Answered before" }],
+        input_files_ids: [],
+        is_message_in_active_thread: true,
+      },
+    });
+    const standIn = () =>
+      useMessagingStore.getState().getStreaming("chat1").currentMessageId;
+    expect(standIn()).toMatch(/^temp-assistant-/);
+    const readsBefore = mockFetchChatMessages.mock.calls.length;
+
+    await sendSSEEvent({ message_type: "stream_end" });
+    await simulateConnectionClose();
+
+    await waitFor(() => expect(standIn()).toBeNull());
+    expect(mockFetchChatMessages.mock.calls.length).toBeGreaterThan(
+      readsBefore,
+    );
+    expect(result.current.error).toBeNull();
   });
 
   it("should attempt resumestream on unexpected close while actively streaming", async () => {
@@ -6361,6 +6396,616 @@ describe("useChatMessaging", () => {
         pending.resolve(null);
         await Promise.resolve();
       });
+    });
+  });
+
+  describe("a send that gets no answer", () => {
+    const UUID =
+      /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
+    const submitOptions = () =>
+      sseCallbacks as unknown as {
+        body: string;
+        resend?: {
+          mayResend: () => boolean;
+          onWaitingForNetwork?: (waiting: boolean) => void;
+          onResending?: (active: boolean) => void;
+        };
+        onError: (error: unknown) => void;
+      };
+    const sentId = () =>
+      (JSON.parse(submitOptions().body) as { client_message_id?: string })
+        .client_message_id;
+    const lostOnTheWay = () =>
+      markNetworkFailure(new Error("Network error (Failed to fetch)"));
+
+    it("names every message with a new client id", async () => {
+      const { startStreaming } = setupChatMessagingTest();
+      await startStreaming("First");
+      const first = sentId();
+      await act(async () => {
+        submitOptions().onError(
+          new FrontendRequestError(
+            "SSE request failed",
+            { method: "POST", url: "/api/v1beta/me/messages/submitstream" },
+            { status: 400, statusText: "Bad Request", body: "" },
+          ),
+        );
+      });
+      await startStreaming("Second");
+      expect(first).toMatch(UUID);
+      expect(sentId()).toMatch(UUID);
+      expect(sentId()).not.toBe(first);
+    });
+
+    it("may go again until the answer starts, and no longer after", async () => {
+      const { startStreaming, sendSSEEvent } = setupChatMessagingTest();
+      await startStreaming("Anyone there?");
+      const { resend } = submitOptions();
+      expect(resend?.mayResend()).toBe(true);
+      await sendSSEEvent({
+        message_type: "assistant_message_started",
+        message_id: "assistant-live-id",
+      });
+      expect(resend?.mayResend()).toBe(false);
+      // A finished answer is not streaming any more, and still never goes
+      // again: a replay would stream it a second time.
+      await sendSSEEvent({
+        message_type: "assistant_message_completed",
+        message_id: "assistant-live-id",
+        message: {
+          id: "assistant-live-id",
+          role: "assistant",
+          created_at: "2026-02-18T12:00:01.000Z",
+          updated_at: "2026-02-18T12:00:01.000Z",
+          content: [{ content_type: "text", text: "Here." }],
+          input_files_ids: [],
+          is_message_in_active_thread: true,
+        },
+      });
+      expect(resend?.mayResend()).toBe(false);
+    });
+
+    it("may go again after the opening events alone", async () => {
+      const { startStreaming, sendSSEEvent } = setupChatMessagingTest();
+      await startStreaming("Saved, then lost");
+      await sendSSEEvent({
+        message_type: "user_message_saved",
+        message_id: "user-real",
+        message: {
+          id: "user-real",
+          role: "user",
+          created_at: "2026-02-18T12:00:00.000Z",
+          updated_at: "2026-02-18T12:00:00.000Z",
+          content: [{ content_type: "text", text: "Saved, then lost" }],
+          input_files_ids: [],
+          is_message_in_active_thread: true,
+        },
+      });
+      expect(submitOptions().resend?.mayResend()).toBe(true);
+    });
+
+    it("ends a send that waits to go again when Stop is pressed, and puts its text back", async () => {
+      const { result, startStreaming } = setupChatMessagingTest(null);
+      await startStreaming("Stop me");
+      const { resend } = submitOptions();
+      await act(async () => {
+        resend?.onResending?.(true);
+      });
+      await act(async () => {
+        result.current.cancelMessage();
+      });
+      expect(resend?.mayResend()).toBe(false);
+      const store = useComposeSessionStore.getState();
+      expect(
+        store.takeRefusedDraft(store.resolveSessionId("__new-chat__"))?.message,
+      ).toBe("Stop me");
+      expect(result.current.messageOrder).toHaveLength(0);
+      expect(result.current.isPendingResponse).toBe(false);
+    });
+
+    it("takes the usual Stop once something arrived over a resend", async () => {
+      const { result, startStreaming, sendSSEEvent } = setupChatMessagingTest();
+      await startStreaming("Answered over a resend");
+      await act(async () => {
+        submitOptions().resend?.onResending?.(true);
+      });
+      await sendSSEEvent({
+        message_type: "user_message_saved",
+        message_id: "user-real",
+        message: {
+          id: "user-real",
+          role: "user",
+          created_at: "2026-02-18T12:00:00.000Z",
+          updated_at: "2026-02-18T12:00:00.000Z",
+          content: [{ content_type: "text", text: "Answered over a resend" }],
+          input_files_ids: [],
+          is_message_in_active_thread: true,
+        },
+      });
+      await sendSSEEvent({
+        message_type: "assistant_message_started",
+        message_id: "assistant-live-id",
+      });
+      await act(async () => {
+        result.current.cancelMessage();
+      });
+      const store = useComposeSessionStore.getState();
+      expect(
+        store.takeRefusedDraft(store.resolveSessionId("chat1")),
+      ).toBeUndefined();
+      expect(result.current.isStreaming).toBe(true);
+    });
+
+    it("goes no more once stopped after its opening events were heard", async () => {
+      const { result, startStreaming, sendSSEEvent } = setupChatMessagingTest();
+      await startStreaming("Saved, then stopped");
+      await sendSSEEvent({
+        message_type: "user_message_saved",
+        message_id: "user-real",
+        message: {
+          id: "user-real",
+          role: "user",
+          created_at: "2026-02-18T12:00:00.000Z",
+          updated_at: "2026-02-18T12:00:00.000Z",
+          content: [{ content_type: "text", text: "Saved, then stopped" }],
+          input_files_ids: [],
+          is_message_in_active_thread: true,
+        },
+      });
+      const { resend } = submitOptions();
+      await act(async () => {
+        resend?.onResending?.(true);
+      });
+      await act(async () => {
+        result.current.cancelMessage();
+      });
+      // A resend now would start the stopped answer again.
+      expect(resend?.mayResend()).toBe(false);
+      expect(mockFetchAbortMessageStream).toHaveBeenCalled();
+      const store = useComposeSessionStore.getState();
+      expect(
+        store.takeRefusedDraft(store.resolveSessionId("chat1")),
+      ).toBeUndefined();
+    });
+
+    it("goes no more when a new chat was stopped before its connection dropped", async () => {
+      const { result, rerender } = renderHook(
+        ({ chatId }: { chatId: string | null }) => useChatMessaging(chatId),
+        {
+          wrapper: TestWrapper,
+          initialProps: { chatId: null as string | null },
+        },
+      );
+      await act(async () => {
+        await result.current.sendMessage("New, then stopped");
+      });
+      const { resend } = submitOptions();
+      act(() =>
+        sseCallbacks.onMessage?.({
+          data: JSON.stringify({
+            message_type: "chat_created",
+            chat_id: "chat-stopped-new",
+          }),
+          type: "message",
+        }),
+      );
+      // The redirect to the new chat's address.
+      rerender({ chatId: "chat-stopped-new" });
+      await act(async () => {
+        result.current.cancelMessage();
+      });
+      expect(mockFetchAbortMessageStream).toHaveBeenCalled();
+      await act(async () => {
+        resend?.onResending?.(true);
+      });
+      expect(resend?.mayResend()).toBe(false);
+    });
+
+    it("marks a message sent again after it gave up as a resend", async () => {
+      const { startStreaming } = setupChatMessagingTest(null);
+      await startStreaming("Lost in a tunnel");
+      const firstHeaders = (
+        submitOptions() as unknown as { headers: Record<string, string> }
+      ).headers;
+      await act(async () => {
+        submitOptions().onError(lostOnTheWay());
+      });
+      await startStreaming("Lost in a tunnel");
+      const againHeaders = (
+        submitOptions() as unknown as { headers: Record<string, string> }
+      ).headers;
+      expect(firstHeaders["X-Erato-Resend"]).toBeUndefined();
+      expect(againHeaders["X-Erato-Resend"]).toBe("1");
+    });
+
+    it("gets a new id when the model changed before sending again", async () => {
+      const { result } = setupChatMessagingTest(null);
+      await act(async () => {
+        await result.current.sendMessage("Same words", [], "model-a");
+      });
+      const firstId = sentId();
+      await act(async () => {
+        submitOptions().onError(lostOnTheWay());
+      });
+      await act(async () => {
+        await result.current.sendMessage("Same words", [], "model-b");
+      });
+      expect(sentId()).not.toBe(firstId);
+    });
+
+    it.each([
+      ["stays where the person went", "/chat/elsewhere", false],
+      ["leads to its chat while the person stayed", null, true],
+    ])(
+      "a new chat announced over a resend %s",
+      async (_name, moveTo, navigates) => {
+        let currentPathname = "";
+        let navigateTo: (path: string) => void = () => {};
+        const Probe = () => {
+          currentPathname = useLocation().pathname;
+          const navigate = useNavigate();
+          navigateTo = (path) => navigate(path);
+          return null;
+        };
+        const NewChatWrapper = ({ children }: { children: ReactNode }) =>
+          createElement(
+            MemoryRouter,
+            {
+              initialEntries: ["/chat/new"],
+              future: { v7_startTransition: true, v7_relativeSplatPath: true },
+            },
+            createElement(Probe),
+            children,
+          );
+        mockCreateSSEConnection.mockImplementation((url, callbacks) => {
+          if (!url.includes("/resumestream")) sseCallbacks = callbacks;
+          return vi.fn();
+        });
+        const { result } = renderHook(() => useChatMessaging(null), {
+          wrapper: NewChatWrapper,
+        });
+        await act(async () => {
+          await result.current.sendMessage("Sent in a tunnel");
+        });
+        await act(async () => {
+          submitOptions().resend?.onResending?.(true);
+        });
+        if (moveTo) {
+          await act(async () => {
+            navigateTo(moveTo);
+          });
+        }
+        await act(async () => {
+          sseCallbacks.onMessage?.({
+            data: JSON.stringify({
+              message_type: "chat_created",
+              chat_id: "chat-late-1",
+            }),
+            type: "message",
+          });
+        });
+        expect(useMessagingStore.getState().isInNavigationTransition).toBe(
+          navigates,
+        );
+        if (moveTo) {
+          expect(currentPathname).toBe(moveTo);
+          // Cleared as a navigation would: a later new-chat page is not it.
+          expect(useMessagingStore.getState().newlyCreatedChatId).toBeNull();
+        }
+
+        // Its answer completing does not lead there either.
+        await act(async () => {
+          sseCallbacks.onMessage?.({
+            data: JSON.stringify({
+              message_type: "assistant_message_completed",
+              message_id: "assistant-late-1",
+              content: [{ content_type: "text", text: "Here it is." }],
+            }),
+            type: "message",
+          });
+        });
+        expect(currentPathname).toBe(moveTo ?? "/chat/chat-late-1");
+      },
+    );
+
+    it.each([
+      ["is not taken up once the host's view changed", "item-b", null],
+      ["is taken up while the host's view stayed", "item-a", "chat-late-1"],
+    ])(
+      "a new chat announced over a resend %s, though the route never changes",
+      async (_name, viewAtAnswer, adopted) => {
+        mockCreateSSEConnection.mockImplementation((url, callbacks) => {
+          if (!url.includes("/resumestream")) sseCallbacks = callbacks;
+          return vi.fn();
+        });
+        const { result, rerender } = renderHook(
+          ({ viewKey }: { viewKey: string }) =>
+            useChatMessaging({ chatId: null, viewKey }),
+          { wrapper: TestWrapper, initialProps: { viewKey: "item-a" } },
+        );
+        await act(async () => {
+          await result.current.sendMessage("Sent about item A");
+        });
+        await act(async () => {
+          submitOptions().resend?.onResending?.(true);
+        });
+        rerender({ viewKey: viewAtAnswer });
+        await act(async () => {
+          sseCallbacks.onMessage?.({
+            data: JSON.stringify({
+              message_type: "chat_created",
+              chat_id: "chat-late-1",
+            }),
+            type: "message",
+          });
+        });
+        expect(result.current.newlyCreatedChatId).toBe(adopted);
+        expect(useMessagingStore.getState().newlyCreatedChatId).toBe(adopted);
+      },
+    );
+
+    it("puts its text back when a proxy page answered the last try", async () => {
+      const { startStreaming } = setupChatMessagingTest(null);
+      await startStreaming("Behind a proxy");
+      await act(async () => {
+        submitOptions().onError(
+          new FrontendRequestError(
+            "SSE request failed: 502 Bad Gateway",
+            { method: "POST", url: "/api/v1beta/me/messages/submitstream" },
+            { status: 502, statusText: "Bad Gateway", body: "<html>…</html>" },
+          ),
+        );
+      });
+      const store = useComposeSessionStore.getState();
+      expect(
+        store.takeRefusedDraft(store.resolveSessionId("__new-chat__"))?.message,
+      ).toBe("Behind a proxy");
+    });
+
+    it("puts its text back with its id when a resend finds the session over", async () => {
+      const { startStreaming } = setupChatMessagingTest();
+      await startStreaming("Sent as the session ran out");
+      const firstId = sentId();
+      await act(async () => {
+        submitOptions().onError(new SignedOutError());
+      });
+      const store = useComposeSessionStore.getState();
+      expect(
+        store.takeRefusedDraft(store.resolveSessionId("chat1"))?.message,
+      ).toBe("Sent as the session ran out");
+
+      await startStreaming("Sent as the session ran out");
+      expect(sentId()).toBe(firstId);
+    });
+
+    it("says it waits for the connection while it does", async () => {
+      const { result, startStreaming } = setupChatMessagingTest();
+      await startStreaming("Anyone there?");
+      await act(async () => {
+        submitOptions().resend?.onWaitingForNetwork?.(true);
+      });
+      expect(result.current.pendingLabel).toBe("Waiting for the connection…");
+      await act(async () => {
+        submitOptions().resend?.onWaitingForNetwork?.(false);
+      });
+      expect(result.current.pendingLabel).toBeNull();
+    });
+
+    it("puts its text back when it gives up, and sent again unchanged keeps its id", async () => {
+      const { result, startStreaming } = setupChatMessagingTest(null);
+      await startStreaming("Lost in a tunnel");
+      const firstId = sentId();
+      await act(async () => {
+        submitOptions().onError(lostOnTheWay());
+      });
+      const store = useComposeSessionStore.getState();
+      const sessionId = store.resolveSessionId("__new-chat__");
+      expect(store.takeRefusedDraft(sessionId)?.message).toBe(
+        "Lost in a tunnel",
+      );
+      expect(result.current.messageOrder).toHaveLength(0);
+
+      await startStreaming("Lost in a tunnel");
+      expect(sentId()).toBe(firstId);
+    });
+
+    describe("put back beside other text", () => {
+      const sent = () =>
+        JSON.parse(submitOptions().body) as {
+          user_message: string;
+          client_message_id?: string;
+        };
+      const resendHeader = () =>
+        (submitOptions() as unknown as { headers: Record<string, string> })
+          .headers["X-Erato-Resend"];
+      const composerGetsBack = () => {
+        const store = useComposeSessionStore.getState();
+        return store.takeRefusedDraft(store.resolveSessionId("chat1"))?.message;
+      };
+      const giveUp = async () => {
+        await act(async () => {
+          submitOptions().onError(lostOnTheWay());
+        });
+        expect(composerGetsBack()).toBe("Lost in a tunnel");
+      };
+
+      it.each([
+        // The composer held text typed while the send waited: the returned
+        // text goes in front of it.
+        ["typed while it waited", "Lost in a tunnel\nAnd one more thing"],
+        // A queued follow-up comes back in front of the returned text.
+        ["a queued follow-up", "And one more thing\nLost in a tunnel"],
+      ])(
+        "goes again alone with its id beside %s, and the rest stays in the composer",
+        async (_name, composerText) => {
+          const { startStreaming } = setupChatMessagingTest();
+          await startStreaming("Lost in a tunnel");
+          const firstId = sentId();
+          await giveUp();
+
+          await startStreaming(composerText);
+          expect(sent().user_message).toBe("Lost in a tunnel");
+          expect(sent().client_message_id).toBe(firstId);
+          expect(resendHeader()).toBe("1");
+          expect(composerGetsBack()).toBe("And one more thing");
+        },
+      );
+
+      it("is a new message when its own text was changed", async () => {
+        const { startStreaming } = setupChatMessagingTest();
+        await startStreaming("Lost in a tunnel");
+        const firstId = sentId();
+        await giveUp();
+
+        await startStreaming("Lost in a long tunnel\nAnd one more thing");
+        expect(sent().user_message).toBe(
+          "Lost in a long tunnel\nAnd one more thing",
+        );
+        expect(sent().client_message_id).not.toBe(firstId);
+        expect(composerGetsBack()).toBeUndefined();
+      });
+    });
+
+    describe("sent again from a host that adds parts of its own", () => {
+      // As Outlook sends: the open thread uploaded again under a new id and
+      // a schedule facet stamped with the time of each send.
+      const sendFromHost = async (
+        result: { current: ReturnType<typeof useChatMessaging> },
+        text: string,
+        ownFileIds: string[],
+        attempt: number,
+        hostMade: boolean,
+        choiceKey?: string,
+      ) => {
+        const threadUpload = `thread-upload-${attempt}`;
+        await act(async () => {
+          await result.current.sendMessage(
+            text,
+            [...ownFileIds, threadUpload],
+            "model-1",
+            undefined,
+            ["web-search"],
+            {
+              id: "outlook_schedule",
+              args: { now_iso: `2026-12-11T10:0${attempt}:00+01:00` },
+            },
+            undefined,
+            undefined,
+            undefined,
+            undefined,
+            undefined,
+            undefined,
+            hostMade ? { fileIds: [threadUpload], choiceKey } : undefined,
+          );
+        });
+      };
+      const sendTwice = async (
+        second: { text?: string; ownFileIds?: string[]; choiceKey?: string },
+        hostMade = true,
+      ) => {
+        const { result } = setupChatMessagingTest(null);
+        await sendFromHost(
+          result,
+          "Find us a slot",
+          ["own-file"],
+          1,
+          hostMade,
+          "thread with a.pdf",
+        );
+        const firstId = sentId();
+        await act(async () => {
+          submitOptions().onError(lostOnTheWay());
+        });
+        await sendFromHost(
+          result,
+          second.text ?? "Find us a slot",
+          second.ownFileIds ?? ["own-file"],
+          2,
+          hostMade,
+          second.choiceKey ?? "thread with a.pdf",
+        );
+        return { firstId, secondId: sentId() };
+      };
+
+      it("keeps its id when only the host's own file and time changed", async () => {
+        const { firstId, secondId } = await sendTwice({});
+        expect(firstId).toMatch(UUID);
+        expect(secondId).toBe(firstId);
+      });
+
+      it("keeps its id when the host's choices are the same and its upload is new", async () => {
+        const { firstId, secondId } = await sendTwice({
+          choiceKey: "thread with a.pdf",
+        });
+        expect(secondId).toBe(firstId);
+      });
+
+      it("gets a new id when the same text goes with other host choices", async () => {
+        const { firstId, secondId } = await sendTwice({
+          choiceKey: "thread with b.pdf",
+        });
+        expect(secondId).toMatch(UUID);
+        expect(secondId).not.toBe(firstId);
+      });
+
+      it("gets a new id when its text changed", async () => {
+        const { firstId, secondId } = await sendTwice({
+          text: "Find us a later slot",
+        });
+        expect(secondId).toMatch(UUID);
+        expect(secondId).not.toBe(firstId);
+      });
+
+      it("gets a new id when the person's own files changed", async () => {
+        const { firstId, secondId } = await sendTwice({
+          ownFileIds: ["other-file"],
+        });
+        expect(secondId).toMatch(UUID);
+        expect(secondId).not.toBe(firstId);
+      });
+
+      it("counts every file and the facet when the caller names no host parts", async () => {
+        const { firstId, secondId } = await sendTwice({}, false);
+        expect(secondId).toMatch(UUID);
+        expect(secondId).not.toBe(firstId);
+      });
+    });
+
+    it("gets a new id when the text was changed before sending again", async () => {
+      const { startStreaming } = setupChatMessagingTest(null);
+      await startStreaming("Lost in a tunnel");
+      const firstId = sentId();
+      await act(async () => {
+        submitOptions().onError(lostOnTheWay());
+      });
+      await startStreaming("Lost in a long tunnel");
+      expect(sentId()).toMatch(UUID);
+      expect(sentId()).not.toBe(firstId);
+    });
+
+    it("leaves a message the server confirmed where it is", async () => {
+      const { startStreaming, sendSSEEvent } = setupChatMessagingTest();
+      await startStreaming("Saved before the drop");
+      await sendSSEEvent({
+        message_type: "user_message_saved",
+        message_id: "user-real",
+        message: {
+          id: "user-real",
+          role: "user",
+          created_at: "2026-02-18T12:00:00.000Z",
+          updated_at: "2026-02-18T12:00:00.000Z",
+          content: [{ content_type: "text", text: "Saved before the drop" }],
+          input_files_ids: [],
+          is_message_in_active_thread: true,
+        },
+      });
+      await act(async () => {
+        submitOptions().onError(lostOnTheWay());
+      });
+      const store = useComposeSessionStore.getState();
+      expect(
+        store.takeRefusedDraft(store.resolveSessionId("chat1")),
+      ).toBeUndefined();
     });
   });
 });

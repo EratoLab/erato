@@ -48,6 +48,7 @@ import {
   type MessageAction,
   type MessageControlsComponent,
   type MessageControlsContext,
+  type SendHostMadeParts,
   type SendMessagePreparation,
   type SidebarToggleProps,
 } from "@erato/frontend/library";
@@ -122,6 +123,7 @@ export interface AddinChatInputRenderProps {
     disabledMcpServerIds?: string[],
     disabledMcpTools?: string[],
     prepare?: AddinSendPreparation,
+    hostMade?: SendHostMadeParts,
   ) => void;
   onFilePreview: (file: FileUploadItem) => void;
   handleFileAttachments: (files: FileUploadItem[]) => void;
@@ -374,6 +376,7 @@ function useAddinChatController({
       disabledMcpServerIds,
       disabledMcpTools,
       prepare,
+      hostMade,
     ) => {
       if (!prepare) {
         hostCallbacksRef.current.beforeSend?.(hostContextIdentity);
@@ -381,7 +384,8 @@ function useAddinChatController({
       const restoreDraft = prepare
         ? snapshotDraft(message, inputFileIds)
         : null;
-      const preparation = prepare
+      // Only the arguments a send uses: other hosts keep their call shape.
+      const trailing: [SendMessagePreparation?, SendHostMadeParts?] = prepare
         ? [
             {
               label: prepare.label,
@@ -398,9 +402,10 @@ function useAddinChatController({
                 prepare.onAbandoned?.();
                 restoreDraft?.();
               },
-            } satisfies SendMessagePreparation,
+            },
           ]
         : [];
+      if (hostMade) trailing[1] = hostMade;
       // No history refetch here: sendMessage resolves at dispatch, before
       // the server lists the chat, and the messaging pipeline already
       // invalidates the recent-chats listings when the stream completes.
@@ -416,7 +421,7 @@ function useAddinChatController({
         mcpWriteToolsEnabled,
         disabledMcpServerIds,
         disabledMcpTools,
-        ...preparation,
+        ...trailing,
       );
     },
     [assistantId, chat, snapshotDraft],

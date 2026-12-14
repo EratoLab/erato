@@ -81,6 +81,7 @@ mod test_cases {
             self.messages.insert(
                 id,
                 messages::Model {
+                    client_message_id: None,
                     id,
                     chat_id: Uuid::new_v4(),
                     raw_message,

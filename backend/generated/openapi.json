@@ -3970,6 +3970,22 @@
       "post": {
         "tags": [],
         "operationId": "message_submit_sse",
+        "parameters": [
+          {
+            "name": "X-Erato-Resend",
+            "in": "header",
+            "description": "Set to the attempt number (1 or more) when the client sends this submit again because it could not tell whether an earlier attempt arrived. With a client_message_id, the stream announces a new chat only once the message is saved, and a held generation lease is answered only after a short wait for the earlier attempt to save the message.",
+            "required": false,
+            "schema": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "format": "int32",
+              "minimum": 0
+            }
+          }
+        ],
         "requestBody": {
           "content": {
             "application/json": {
@@ -4024,7 +4040,7 @@
             "description": "When an internal server error occurs"
           },
           "503": {
-            "description": "When the personal generation budget cannot be verified"
+            "description": "When the personal generation budget cannot be verified, or the answer to a repeated submit's message cannot be looked up"
           }
         },
         "security": [
@@ -12528,6 +12544,12 @@
             "type": "string",
             "description": "The ID of the chat provider to use for generation. If not provided, will use the highest priority model for the user.",
             "example": "primary"
+          },
+          "client_message_id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "An id the client gives this message, new for every message it sends,\nso that sending the same request again after a network failure cannot\nsave the message twice. Kept on the saved message as its\n`client_message_id`.\n\nA request whose id a saved message of the caller already carries saves\nnothing and opens no new chat. Its stream replays the original one:\n`chat_created` (when the request names neither `existing_chat_id` nor\n`previous_message_id`), `user_message_saved` for the saved message,\nthen the events of the answer to it while that is still being\ngenerated, and `stream_end`. Only when nothing generates on its chat\nand the message has no answer, or its answer was stopped, does the\nrequest start the answer, under the checks a new message meets\n(budget, generation lease); refused, it replays as above. An id another\nuser's message carries is answered as an unknown chat.\n\nA client sending the request again marks it with the `X-Erato-Resend`\nheader; without it the request streams as one without an id does.",
+            "example": "00000000-0000-0000-0000-000000000000"
           },
           "conversational_audio_back": {
             "type": "boolean",

@@ -210,6 +210,7 @@ pub async fn compact_chat(
 fn draft(chat_id: Uuid, predecessor: Uuid) -> Result<messages::Model, Report> {
     let now = Utc::now().into();
     Ok(messages::Model {
+        client_message_id: None,
         id: Uuid::new_v4(),
         chat_id,
         created_at: now,

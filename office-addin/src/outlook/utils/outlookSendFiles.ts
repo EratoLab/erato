@@ -1,5 +1,8 @@
 import type { OutlookThreadChoice } from "../hooks/outlookContextStore";
-import type { ResolvedPart } from "../providers/OutlookEmailSourceProvider";
+import type {
+  ResolvedPart,
+  StagedEmail,
+} from "../providers/OutlookEmailSourceProvider";
 
 export interface OutlookFilePlanThreadInput {
   /** "none": no thread for this item (compose, appointment, no conversation or no mail backend). */
@@ -208,4 +211,47 @@ export function planOutlookFiles(input: OutlookFilePlanInput): OutlookFilePlan {
     waitingForThread: thread.kind === "loading" || threadFileNotReady,
     waitingForDrops: dropStaged && input.dropsStale,
   };
+}
+
+const sortedIds = (ids: ReadonlySet<string>) => [...ids].sort();
+
+/**
+ * What a send carries of the mail, told by Outlook's own message, attachment
+ * and drop ids: the uploads get new file ids on every send, this does not.
+ * Another tick gives another key, so the send is not taken for the one before.
+ */
+export function outlookSendChoiceKey(
+  plan: Pick<
+    OutlookFilePlan,
+    "uploadThread" | "composeAttachmentIds" | "parts"
+  >,
+  stagedEmails: readonly StagedEmail[],
+): string {
+  const uploaded = new Set(plan.parts.map((part) => part.key));
+  const thread = stagedEmails.find(
+    (staged) => staged.source === "current-thread",
+  );
+  return JSON.stringify({
+    thread:
+      plan.uploadThread && thread
+        ? {
+            conversationId: thread.thread.conversationId,
+            messageIds: thread.thread.messages.map((message) => message.id),
+            dismissedMessageIds: sortedIds(thread.dismissedMessageIds),
+            dismissedAttachmentIds: sortedIds(thread.dismissedAttachmentIds),
+          }
+        : null,
+    attachmentIds: plan.composeAttachmentIds,
+    drops: stagedEmails.flatMap((staged) =>
+      staged.source === "drop" && uploaded.has(staged.key)
+        ? [
+            {
+              key: staged.key,
+              bodyDismissed: staged.bodyDismissed,
+              dismissedAttachmentIds: sortedIds(staged.dismissedAttachmentIds),
+            },
+          ]
+        : [],
+    ),
+  });
 }

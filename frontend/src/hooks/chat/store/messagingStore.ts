@@ -26,7 +26,7 @@ export interface StreamingState {
   content: ContentPart[];
   submissionOutcome?: Message["submission_outcome"];
   createdAt: string | null; // Timestamp for message ordering
-  /** Host preparation still running before the request is sent. */
+  /** The pending reply's note: host preparation still running, or a send waiting for the network. */
   pendingLabel?: string | null;
 }
 

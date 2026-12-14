@@ -247,6 +247,30 @@ export function OutlookAddinSessionController({
     setSession,
   ]);
 
+  // What the person is looking at, for a new chat that arrives late: it
+  // changes only where the session policy sees another context, so Reply on
+  // the same thread or its header keeps it, and in resume mode, where the
+  // chat follows the person, no item changes it. Unknown at first is no move.
+  // Derived here, not in the policy effect, so it never waits for its hold.
+  const [view, setView] = useState({ anchor: currentAnchor, epoch: 0 });
+  if (
+    currentAnchor !== null &&
+    currentAnchor !== view.anchor &&
+    JSON.stringify(currentAnchor) !== JSON.stringify(view.anchor)
+  ) {
+    const sameContext =
+      view.anchor === null ||
+      sessionPreferences.mode === "resume" ||
+      anchorsEqualForPreferences(sessionPreferences)(
+        view.anchor,
+        currentAnchor,
+      );
+    setView({
+      anchor: currentAnchor,
+      epoch: sameContext ? view.epoch : view.epoch + 1,
+    });
+  }
+
   const controller: AddinSessionController = {
     currentChatId: session.chatId,
     effectiveChatId: lifecycle.kind === "decided" ? lifecycle.chatId : null,
@@ -255,6 +279,8 @@ export function OutlookAddinSessionController({
     selectChat,
     adoptNewChatId: selectChat,
     clearNewlyCreatedChatIdRef,
+    // The pane's URL never changes; the context it is about can.
+    viewKey: `outlook-view-${view.epoch}`,
   };
   return children(controller);
 }

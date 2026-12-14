@@ -36,7 +36,10 @@ import {
 import { useChatInputFeature } from "./FeatureConfigProvider";
 import { useFileCapabilitiesContext } from "./FileCapabilitiesProvider";
 
-import type { SendMessagePreparation } from "@/hooks/chat/sendMessagePreparation";
+import type {
+  SendHostMadeParts,
+  SendMessagePreparation,
+} from "@/hooks/chat/sendMessagePreparation";
 import type { ContinueToolApprovalInput } from "@/hooks/chat/useChatMessaging";
 import type {
   ChatsError,
@@ -111,6 +114,7 @@ export interface ChatContextValue {
     disabledMcpServerIds?: string[],
     disabledMcpTools?: string[],
     prepare?: SendMessagePreparation,
+    hostMade?: SendHostMadeParts,
   ) => Promise<string | undefined>;
   editMessage: (
     messageId: string,
@@ -417,6 +421,7 @@ export function ChatProvider({
     messages,
     isLoading: isMessagingLoading,
     isStreaming,
+    pendingLabel,
     isPendingResponse,
     isFinalizing,
     streamingContent,
@@ -499,6 +504,9 @@ export function ChatProvider({
                 authorId: "assistant_id",
                 loading: {
                   state: loadingState,
+                  ...(pendingLabel && msg.id.startsWith("temp-assistant-")
+                    ? { context: pendingLabel }
+                    : {}),
                 },
               };
             } else {
@@ -508,7 +516,7 @@ export function ChatProvider({
           },
           {} as Record<string, ChatMessage>,
         ),
-      [messages, isStreaming],
+      [messages, isStreaming, pendingLabel],
     ),
   );
   const orderedMessageIds = useStableValue(

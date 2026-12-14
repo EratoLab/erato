@@ -3421,6 +3421,30 @@ export type MessageSubmitRequest = {
    */
   chat_provider_id?: string;
   /**
+   * An id the client gives this message, new for every message it sends,
+   * so that sending the same request again after a network failure cannot
+   * save the message twice. Kept on the saved message as its
+   * `client_message_id`.
+   *
+   * A request whose id a saved message of the caller already carries saves
+   * nothing and opens no new chat. Its stream replays the original one:
+   * `chat_created` (when the request names neither `existing_chat_id` nor
+   * `previous_message_id`), `user_message_saved` for the saved message,
+   * then the events of the answer to it while that is still being
+   * generated, and `stream_end`. Only when nothing generates on its chat
+   * and the message has no answer, or its answer was stopped, does the
+   * request start the answer, under the checks a new message meets
+   * (budget, generation lease); refused, it replays as above. An id another
+   * user's message carries is answered as an unknown chat.
+   *
+   * A client sending the request again marks it with the `X-Erato-Resend`
+   * header; without it the request streams as one without an id does.
+   *
+   * @format uuid
+   * @example 00000000-0000-0000-0000-000000000000
+   */
+  client_message_id?: string;
+  /**
    * Generate speech only for a conversational request with audio-back enabled.
    */
   conversational_audio_back?: boolean;

@@ -2563,6 +2563,60 @@ pub(crate) async fn append_message_unchecked(
     generation_metadata_json: Option<JsonValue>,
     input_parameters_json: Option<JsonValue>,
 ) -> Result<messages::Model, Report> {
+    append_message_with_client_id(
+        txn,
+        chat_id,
+        raw_message,
+        previous_message_id,
+        sibling_message_id,
+        generation_input_messages,
+        input_files_ids,
+        generation_parameters_json,
+        generation_metadata_json,
+        input_parameters_json,
+        None,
+    )
+    .await
+}
+
+/// The name of the unique index on `messages.client_message_id`.
+const CLIENT_MESSAGE_ID_INDEX: &str = "messages_client_message_id_key";
+
+/// A submit named a `client_message_id` that a saved message already carries:
+/// the request is a re-send of one whose message is on disk.
+///
+/// Raised by the insert itself, so two submits with the same id that race past
+/// any earlier lookup still save one message between them.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ClientMessageIdTaken(pub Uuid);
+
+impl fmt::Display for ClientMessageIdTaken {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(
+            f,
+            "A message with client message id {} is already saved",
+            self.0
+        )
+    }
+}
+
+impl std::error::Error for ClientMessageIdTaken {}
+
+/// [`append_message_unchecked`], recording the id the client gave the message.
+#[allow(clippy::too_many_arguments)]
+async fn append_message_with_client_id(
+    txn: &sea_orm::DatabaseTransaction,
+    chat_id: &Uuid,
+    raw_message: JsonValue,
+    previous_message_id: Option<&Uuid>,
+    sibling_message_id: Option<&Uuid>,
+    generation_input_messages: Option<JsonValue>,
+    input_files_ids: &[Uuid],
+    generation_parameters_json: Option<JsonValue>,
+    generation_metadata_json: Option<JsonValue>,
+    input_parameters_json: Option<JsonValue>,
+    client_message_id: Option<Uuid>,
+) -> Result<messages::Model, Report> {
     // Validated again here rather than trusted from the caller: one
     // `from_value` plus a lifecycle loop is cheap, and it makes this safe for
     // a caller that never went through the public entry point.
@@ -2655,13 +2709,19 @@ pub(crate) async fn append_message_unchecked(
         generation_parameters: ActiveValue::Set(generation_parameters_json),
         generation_metadata: ActiveValue::Set(generation_metadata_json),
         input_parameters: ActiveValue::Set(input_parameters_json),
+        client_message_id: ActiveValue::Set(client_message_id),
         ..Default::default()
     };
 
     let created_message = messages::Entity::insert(new_message)
         .exec_with_returning(txn)
         .await
-        .map_err(|e| eyre!("Failed to insert new message: {}", e))?;
+        .map_err(|e| match client_message_id {
+            Some(client_message_id) if is_client_message_id_violation(&e) => {
+                Report::new(ClientMessageIdTaken(client_message_id))
+            }
+            _ => eyre!("Failed to insert new message: {}", e),
+        })?;
 
     // Step 4: Reactivate this message and its active lineage.
     active_thread_ids.push(created_message.id);
@@ -2704,6 +2764,44 @@ pub async fn submit_message(
     generation_metadata: Option<GenerationMetadata>,
     input_parameters: Option<InputParameters>,
 ) -> Result<messages::Model, Report> {
+    submit_message_with_client_id(
+        conn,
+        policy,
+        subject,
+        chat_id,
+        raw_message,
+        previous_message_id,
+        sibling_message_id,
+        generation_input_messages,
+        input_files_ids,
+        generation_parameters,
+        generation_metadata,
+        input_parameters,
+        None,
+    )
+    .await
+}
+
+/// [`submit_message`], recording the id the client gave the message.
+///
+/// When a saved message already carries `client_message_id`, nothing is
+/// written and the error is a [`ClientMessageIdTaken`].
+#[allow(clippy::too_many_arguments)]
+pub async fn submit_message_with_client_id(
+    conn: &DatabaseConnection,
+    policy: &PolicyEngine,
+    subject: &Subject,
+    chat_id: &Uuid,
+    raw_message: JsonValue,
+    previous_message_id: Option<&Uuid>,
+    sibling_message_id: Option<&Uuid>,
+    generation_input_messages: Option<GenerationInputMessages>,
+    input_files_ids: &[Uuid],
+    generation_parameters: Option<GenerationParameters>,
+    generation_metadata: Option<GenerationMetadata>,
+    input_parameters: Option<InputParameters>,
+    client_message_id: Option<Uuid>,
+) -> Result<messages::Model, Report> {
     // Validate the message format
     MessageSchema::validate(&raw_message)?;
     let generation_input_messages: Option<JsonValue> =
@@ -2727,7 +2825,7 @@ pub async fn submit_message(
         .await
         .map_err(|e| eyre!("Failed to begin transaction: {}", e))?;
 
-    let created_message = append_message_unchecked(
+    let created_message = append_message_with_client_id(
         &txn,
         chat_id,
         raw_message,
@@ -2738,6 +2836,7 @@ pub async fn submit_message(
         generation_parameters_json,
         generation_metadata_json,
         input_parameters_json,
+        client_message_id,
     )
     .await?;
 
@@ -2746,6 +2845,29 @@ pub async fn submit_message(
         .map_err(|e| eyre!("Failed to commit transaction: {}", e))?;
 
     Ok(created_message)
+}
+
+/// Whether an insert failed because another row holds its `client_message_id`.
+fn is_client_message_id_violation(error: &DbErr) -> bool {
+    matches!(
+        error.sql_err(),
+        Some(sea_orm::SqlErr::UniqueConstraintViolation(message))
+            if message.contains(CLIENT_MESSAGE_ID_INDEX)
+    )
+}
+
+/// The saved message carrying `client_message_id`, whoever wrote it.
+///
+/// Not authorized: the caller decides what an id written by someone else
+/// means for the request in hand.
+pub async fn find_message_by_client_message_id<C: ConnectionTrait>(
+    conn: &C,
+    client_message_id: Uuid,
+) -> Result<Option<messages::Model>, Report> {
+    Ok(Messages::find()
+        .filter(messages::Column::ClientMessageId.eq(client_message_id))
+        .one(conn)
+        .await?)
 }
 
 /// The deepest system-delivered row still on the active thread below

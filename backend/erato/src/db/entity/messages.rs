@@ -24,6 +24,8 @@ pub struct Model {
     pub generation_metadata: Option<Json>,
     #[sea_orm(column_type = "JsonBinary", nullable)]
     pub input_parameters: Option<Json>,
+    #[sea_orm(unique)]
+    pub client_message_id: Option<Uuid>,
 }
 
 #[derive(Copy, Clone, Debug, EnumIter, DeriveRelation)]
