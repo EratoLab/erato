@@ -8,6 +8,7 @@ import {
   useListAssistantHubAssistants,
   useListAssistants,
 } from "@/lib/generated/v1betaApi/v1betaApiComponents";
+import { useStartIsOver } from "@/lib/startPhase";
 import { useAssistantsFeature } from "@/providers/FeatureConfigProvider";
 import { discoveryMention } from "@/utils/chat/assistantMentions";
 
@@ -86,18 +87,31 @@ export function useMentionableAssistants(
   const { data: allAssistants } = useListAssistants(
     isGateOpen ? {} : skipToken,
   );
-  const { data: hubConfig } = useAssistantHubConfig(
-    isGateOpen ? {} : skipToken,
-  );
-  const { data: hubAssistants } = useListAssistantHubAssistants(
-    isGateOpen && hubConfig?.enabled ? {} : skipToken,
-  );
   // One over the display limit, so excluding the chat's own assistant still
   // leaves a full set of suggestions.
   const { data: frequentAssistants } = useFrequentAssistants(
     isGateOpen
       ? { queryParams: { limit: MENTION_SUGGESTION_LIMIT + 1 } }
       : skipToken,
+  );
+  // The hub's assistants only lengthen the list, which no first screen
+  // shows, so they are asked once the start is over. Only when nothing else
+  // is offered do they decide whether mentions are offered at all (the "+"
+  // menu's row, the dedicated picker); then they are asked at once.
+  const startIsOver = useStartIsOver();
+  const hubDecidesAvailability =
+    isGateOpen &&
+    !discoveryEnabled &&
+    allAssistants !== undefined &&
+    frequentAssistants !== undefined &&
+    toOfferableMentions(allAssistants, boundAssistantId).length === 0 &&
+    toOfferableMentions(frequentAssistants.assistants, boundAssistantId)
+      .length === 0;
+  const { data: hubConfig } = useAssistantHubConfig(
+    isGateOpen && (startIsOver || hubDecidesAvailability) ? {} : skipToken,
+  );
+  const { data: hubAssistants } = useListAssistantHubAssistants(
+    isGateOpen && hubConfig?.enabled ? {} : skipToken,
   );
 
   return useMemo(() => {

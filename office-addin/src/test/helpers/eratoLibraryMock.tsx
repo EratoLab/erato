@@ -499,6 +499,7 @@ export const DEFAULT_STUBS = {
     selectedModel: null,
     setSelectedModel: noop,
     isSelectionReady: true,
+    isModelsLoaded: true,
   }),
   useArchiveChatEndpoint: () => ({
     mutateAsync: async () => ({
@@ -546,6 +547,7 @@ export const DEFAULT_STUBS = {
   }),
   useDesktopSidecar: () => ({ client: null }),
   useFacets: () => ({ data: { action_facets: [] } }),
+  useSendEssentials: () => ({ ready: true }),
   useFeatureConfig: () => ({
     sidebar: {
       chatHistoryShowMetadata: true,

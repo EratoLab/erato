@@ -22,7 +22,7 @@ interface ComposerNoticeViewProps {
  * (x) reads as a second close button. Boxed at the alert's icon size, since
  * an inline spinner sits on the text baseline below the first line.
  */
-const noticeIcon = (notice: ComposerNotice) => {
+export const noticeIcon = (notice: ComposerNotice) => {
   const glyph = notice.busy ? (
     <SpinnerIcon size="md" aria-hidden="true" />
   ) : notice.tone === "error" ? (

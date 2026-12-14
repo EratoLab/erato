@@ -2,6 +2,10 @@ import type { Preview } from "@storybook/react";
 import React, { useEffect } from "react";
 import { MemoryRouter } from "react-router-dom";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import {
+  availableModelsQuery,
+  facetsQuery,
+} from "../src/lib/generated/v1betaApi/v1betaApiComponents";
 import "../src/styles/globals.css";
 
 // Import Geist fonts
@@ -171,6 +175,24 @@ const withQueryClient: Decorator = (Story) => {
         gcTime: 0, // Don't keep data in garbage collection
       },
     },
+  });
+
+  // Storybook has no server. A send waits for the models and the tools, so
+  // they are answered as a server with none would answer, kept and never
+  // asked again (the defaults above would drop them or refetch into an
+  // error). A story that needs its own sets them after this.
+  const modelsKey = availableModelsQuery({}).queryKey;
+  const facetsKey = facetsQuery({}).queryKey;
+  for (const key of [modelsKey, facetsKey]) {
+    queryClient.setQueryDefaults(key, {
+      staleTime: Infinity,
+      gcTime: Infinity,
+    });
+  }
+  queryClient.setQueryData(modelsKey, []);
+  queryClient.setQueryData(facetsKey, {
+    facets: [],
+    global_facet_settings: undefined,
   });
 
   return (

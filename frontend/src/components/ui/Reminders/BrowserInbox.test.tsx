@@ -1,10 +1,17 @@
 import { i18n, type Messages } from "@lingui/core";
 import { I18nProvider } from "@lingui/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import {
+  act,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@testing-library/react";
 import { userEvent } from "storybook/test";
 import { beforeEach, expect, it, vi } from "vitest";
 
+import { expectStartReport, markStartOver } from "@/lib/startPhase";
 import { messages } from "@/locales/en/messages.json";
 
 import { BrowserInbox } from "./BrowserInbox";
@@ -101,4 +108,17 @@ it("clears the previous account and rereads on focus", async () => {
   );
   fireEvent.focus(window);
   expect(await screen.findByText("New announcement")).toBeInTheDocument();
+});
+
+it("asks for reminders only once the start is over", async () => {
+  expectStartReport();
+  api.fetchGetBrowserInbox.mockResolvedValue([]);
+  mount();
+  window.dispatchEvent(new Event("focus"));
+  expect(api.fetchGetBrowserInbox).not.toHaveBeenCalled();
+
+  act(() => markStartOver());
+  await waitFor(() =>
+    expect(api.fetchGetBrowserInbox).toHaveBeenCalledTimes(1),
+  );
 });

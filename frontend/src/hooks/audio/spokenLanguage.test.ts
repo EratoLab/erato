@@ -1,4 +1,8 @@
+import { act, renderHook } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+
+import { expectStartReport, markStartOver } from "@/lib/startPhase";
+import { queryClientWrapper } from "@/test/queryClientWrapper";
 
 import {
   mainLanguage,
@@ -7,11 +11,16 @@ import {
   resetSpokenLanguage,
   spokenTurnLanguage,
   takeSpokenTurnLanguage,
+  usePrimeMainLanguage,
 } from "./spokenLanguage";
 
 const fetchSpokenLanguage = vi.hoisted(() => vi.fn());
 vi.mock("@/lib/generated/v1betaApi/v1betaApiComponents", () => ({
   fetchSpokenLanguage,
+}));
+
+vi.mock("@/providers/FeatureConfigProvider", () => ({
+  useOptionalFeatureConfig: () => ({ audioConversational: { enabled: true } }),
 }));
 
 vi.mock("@/lib/i18n", async (original) => ({
@@ -54,5 +63,26 @@ describe("the person's main language", () => {
     fetchSpokenLanguage.mockRejectedValueOnce(new Error("offline"));
     await refreshMainLanguage();
     expect(mainLanguage()).toBe(before);
+  });
+});
+
+describe("asking for the person's main language", () => {
+  beforeEach(() => {
+    resetSpokenLanguage();
+    fetchSpokenLanguage.mockReset();
+    fetchSpokenLanguage.mockResolvedValue({ main: "hi" });
+    expectStartReport();
+  });
+
+  // Nothing on the first screen speaks; the interface language stands in.
+  it("waits until the start is over", async () => {
+    renderHook(() => usePrimeMainLanguage("user"), {
+      wrapper: queryClientWrapper(),
+    });
+    expect(fetchSpokenLanguage).not.toHaveBeenCalled();
+
+    await act(async () => markStartOver());
+    expect(fetchSpokenLanguage).toHaveBeenCalledTimes(1);
+    expect(mainLanguage()).toBe("hi");
   });
 });

@@ -4,6 +4,7 @@ import { create } from "zustand";
 
 import { fetchSpokenLanguage } from "@/lib/generated/v1betaApi/v1betaApiComponents";
 import { catalogLoaded, loadCatalog } from "@/lib/i18n";
+import { useStartIsOver } from "@/lib/startPhase";
 import { spokenWordsFor } from "@/lib/toolCallGist/spokenCardWords";
 import { useOptionalFeatureConfig } from "@/providers/FeatureConfigProvider";
 
@@ -84,15 +85,21 @@ export async function refreshMainLanguage(): Promise<void> {
   }
 }
 
-/** Asks once the person is known, where conversation mode is on. */
+/**
+ * Asks once the person is known and the start is over, where conversation
+ * mode is on; the interface language stands in until the answer.
+ */
 export function usePrimeMainLanguage(userId: string | undefined): void {
   const features = useOptionalFeatureConfig();
   const conversational = Boolean(features?.audioConversational.enabled);
+  const startIsOver = useStartIsOver();
   useEffect(() => {
     if (!conversational || !userId) return;
     useSpokenLanguage.setState({ main: undefined });
-    void refreshMainLanguage();
   }, [conversational, userId]);
+  useEffect(() => {
+    if (conversational && userId && startIsOver) void refreshMainLanguage();
+  }, [conversational, userId, startIsOver]);
 }
 
 /** Whether `language` has words for a whole card and its sentences are loaded. */

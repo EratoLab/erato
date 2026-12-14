@@ -1,5 +1,11 @@
 import { hostShellWithCapability } from "@/lib/hostShell";
 import { toHex } from "@/lib/shell/colors";
+import { onStartHoldsChange, startHolds } from "@/lib/startHolds";
+import {
+  afterQuietFrames,
+  expectStartReport,
+  markStartOver,
+} from "@/lib/startPhase";
 
 import type { HostShell } from "@/lib/hostShell";
 
@@ -7,8 +13,8 @@ import type { HostShell } from "@/lib/hostShell";
 const START_SCREEN_CAPABILITY = "startScreen";
 
 /**
- * Requests or images still loading this long after the app's layout appeared
- * do not hold the host's cover any longer.
+ * Essentials, files or images still loading this long after the app's layout
+ * appeared do not hold the host's cover any longer.
  */
 export const SETTLE_LIMIT_MS = 3000;
 
@@ -32,18 +38,21 @@ export function announceStartScreenReport(): void {
   if (!shell) return;
   // eslint-disable-next-line lingui/no-unlocalized-strings
   void shell.request("startScreen.wait").catch(() => {});
+  expectStartReport();
   countRequests();
 }
 
 /**
- * Counts the requests in flight until the page has reported, so that data
- * fetched outside the query cache (theme, translations, the logo's settings)
- * holds the report too.
+ * Counts the files in flight until the page has reported, so that what the
+ * frame draws from outside the query cache (theme, translations, the logo,
+ * icons) holds the report too. The server's API is not counted: its data
+ * holds the report only where the first screen needs it (`useStartHold`).
  */
 function countRequests(): void {
   if (stopCounting) return;
   const original = window.fetch;
   const counting: typeof window.fetch = (...args) => {
+    if (isApiRequest(args[0])) return Reflect.apply(original, window, args);
     inFlight += 1;
     return Reflect.apply(original, window, args).finally(() => {
       inFlight -= 1;
@@ -57,11 +66,24 @@ function countRequests(): void {
   };
 }
 
+/** A request to the server's API rather than for a file. */
+function isApiRequest(input: RequestInfo | URL): boolean {
+  try {
+    const url = input instanceof Request ? input.url : String(input);
+    const { pathname } = new URL(url, window.location.href);
+    // eslint-disable-next-line lingui/no-unlocalized-strings -- a path
+    return pathname.includes("/api/");
+  } catch {
+    return false;
+  }
+}
+
 /**
  * Tells the host the page is drawn, once per page load, with the page's
- * background colour for its cover on the next start. Waits until no request
- * is in flight and the images on screen have arrived, at most `limitMs`.
- * Returns a function that stops waiting (the layout went away before).
+ * background colour for its cover on the next start. Waits until nothing
+ * holds the start (its essentials, `useStartHold`), no file is in flight and
+ * the images on screen have arrived, at most `limitMs`. Returns a function
+ * that stops waiting (the layout went away before).
  */
 export function reportDrawnWhenSettled(limitMs = SETTLE_LIMIT_MS): () => void {
   const shell = hostShellWithCapability(START_SCREEN_CAPABILITY, 1);
@@ -72,6 +94,8 @@ export function reportDrawnWhenSettled(limitMs = SETTLE_LIMIT_MS): () => void {
     reported = true;
     stopCounting?.();
     sendReady(shell);
+    // Lets the deferred requests go (`startPhase`).
+    markStartOver();
   });
   return () => controller.abort();
 }
@@ -109,9 +133,10 @@ function sendReady(shell: HostShell): void {
 }
 
 /**
- * Resolves once no request is in flight and no image is on its way, and that
- * has held for two frames, so what arrived last is painted. Resolves at the
- * latest after `limitMs`, and at once when `signal` aborts.
+ * Resolves once nothing holds the start, no file is in flight and no image is
+ * on its way, and that has held for two frames, so what arrived last is
+ * painted. Resolves at the latest after `limitMs`, and at once when `signal`
+ * aborts.
  */
 export function whenSettled(
   limitMs: number,
@@ -119,24 +144,26 @@ export function whenSettled(
 ): Promise<void> {
   return new Promise((resolve) => {
     let finished = false;
-    let frame = 0;
+    let cancelFrames = () => {};
     const waitingFor = new Set<HTMLImageElement>();
 
     const finish = () => {
       if (finished) return;
       finished = true;
       clearTimeout(limit);
-      window.cancelAnimationFrame(frame);
+      cancelFrames();
       onRequestEnd.delete(check);
+      stopHolds();
       signal.removeEventListener("abort", finish);
       resolve();
     };
-    const busy = () => inFlight > 0 || loadingImages().length > 0;
+    const held = () => inFlight > 0 || startHolds().length > 0;
+    const busy = () => held() || loadingImages().length > 0;
     function check() {
       if (finished) return;
-      window.cancelAnimationFrame(frame);
-      // Called again when a request ends.
-      if (inFlight > 0) return;
+      cancelFrames();
+      // Called again when a file arrives or a hold goes.
+      if (held()) return;
       const images = loadingImages();
       if (images.length > 0) {
         for (const image of images) {
@@ -147,16 +174,12 @@ export function whenSettled(
         }
         return;
       }
-      frame = window.requestAnimationFrame(() => {
-        frame = window.requestAnimationFrame(() => {
-          if (busy()) check();
-          else finish();
-        });
-      });
+      cancelFrames = afterQuietFrames(busy, finish, check);
     }
 
     const limit = setTimeout(finish, limitMs);
     onRequestEnd.add(check);
+    const stopHolds = onStartHoldsChange(check);
     signal.addEventListener("abort", finish);
     if (signal.aborted) finish();
     else check();

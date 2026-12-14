@@ -1,5 +1,9 @@
-import { renderHook } from "@testing-library/react";
+import { skipToken } from "@tanstack/react-query";
+import { act, renderHook } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+
+import { expectStartReport, markStartOver } from "@/lib/startPhase";
+import { queryClientWrapper } from "@/test/queryClientWrapper";
 
 import { useBrowsableMcpServers } from "../useBrowsableMcpServers";
 
@@ -52,7 +56,9 @@ describe("useBrowsableMcpServers", () => {
     servers.map((entry) => entry.display_name);
 
   it("lists every server, sorted by the name people see", () => {
-    const { result } = renderHook(() => useBrowsableMcpServers());
+    const { result } = renderHook(() => useBrowsableMcpServers(), {
+      wrapper: queryClientWrapper(),
+    });
 
     expect(result.current.isAvailable).toBe(true);
     expect(names(result.current.servers)).toEqual([
@@ -67,8 +73,11 @@ describe("useBrowsableMcpServers", () => {
       settled({ id: "assistant-1", mcp_server_ids: ["dynamics", "teams"] }),
     );
 
-    const { result } = renderHook(() =>
-      useBrowsableMcpServers({ assistantId: "assistant-1" }),
+    const { result } = renderHook(
+      () => useBrowsableMcpServers({ assistantId: "assistant-1" }),
+      {
+        wrapper: queryClientWrapper(),
+      },
     );
 
     expect(names(result.current.servers)).toEqual([
@@ -87,8 +96,11 @@ describe("useBrowsableMcpServers", () => {
       settled({ id: "assistant-1", mcp_server_ids: ["dynamics"] }),
     );
 
-    const { result } = renderHook(() =>
-      useBrowsableMcpServers({ chatId: "chat-1" }),
+    const { result } = renderHook(
+      () => useBrowsableMcpServers({ chatId: "chat-1" }),
+      {
+        wrapper: queryClientWrapper(),
+      },
     );
 
     expect(mockUseGetAssistant).toHaveBeenLastCalledWith(
@@ -101,8 +113,11 @@ describe("useBrowsableMcpServers", () => {
   it("limits nothing for an assistant without a server list", () => {
     mockUseGetAssistant.mockReturnValue(settled({ id: "assistant-1" }));
 
-    const { result } = renderHook(() =>
-      useBrowsableMcpServers({ assistantId: "assistant-1" }),
+    const { result } = renderHook(
+      () => useBrowsableMcpServers({ assistantId: "assistant-1" }),
+      {
+        wrapper: queryClientWrapper(),
+      },
     );
 
     expect(result.current.servers).toHaveLength(3);
@@ -114,8 +129,15 @@ describe("useBrowsableMcpServers", () => {
       isPending: true,
       isError: false,
     });
-    const chat = renderHook(() => useBrowsableMcpServers({ chatId: "chat-1" }));
-    expect(chat.result.current).toEqual({ isAvailable: false, servers: [] });
+    const chat = renderHook(
+      () => useBrowsableMcpServers({ chatId: "chat-1" }),
+      { wrapper: queryClientWrapper() },
+    );
+    expect(chat.result.current).toEqual({
+      isAvailable: false,
+      servers: [],
+      isListingPending: false,
+    });
 
     mockUseChatDetail.mockReturnValue(settled(undefined));
     mockUseGetAssistant.mockReturnValue({
@@ -123,12 +145,16 @@ describe("useBrowsableMcpServers", () => {
       isPending: true,
       isError: false,
     });
-    const assistant = renderHook(() =>
-      useBrowsableMcpServers({ assistantId: "assistant-1" }),
+    const assistant = renderHook(
+      () => useBrowsableMcpServers({ assistantId: "assistant-1" }),
+      {
+        wrapper: queryClientWrapper(),
+      },
     );
     expect(assistant.result.current).toEqual({
       isAvailable: false,
       servers: [],
+      isListingPending: false,
     });
   });
 
@@ -141,10 +167,51 @@ describe("useBrowsableMcpServers", () => {
       isError: true,
     });
 
-    const { result } = renderHook(() =>
-      useBrowsableMcpServers({ assistantId: "assistant-1" }),
+    const { result } = renderHook(
+      () => useBrowsableMcpServers({ assistantId: "assistant-1" }),
+      {
+        wrapper: queryClientWrapper(),
+      },
     );
 
     expect(result.current.servers).toHaveLength(3);
+  });
+
+  describe("while the page starts", () => {
+    it("asks for the listing only once the start is over", () => {
+      expectStartReport();
+      mockUseListMcpServers.mockReturnValue({ data: undefined });
+
+      const { result } = renderHook(() => useBrowsableMcpServers(), {
+        wrapper: queryClientWrapper(),
+      });
+
+      expect(mockUseListMcpServers).toHaveBeenLastCalledWith(
+        skipToken,
+        expect.anything(),
+      );
+      expect(result.current).toEqual({
+        isAvailable: false,
+        servers: [],
+        isListingPending: true,
+      });
+
+      act(() => markStartOver());
+
+      expect(mockUseListMcpServers).toHaveBeenLastCalledWith(
+        {},
+        expect.anything(),
+      );
+    });
+
+    it("stops counting as pending once the listing failed", () => {
+      mockUseListMcpServers.mockReturnValue({ data: undefined, isError: true });
+
+      const { result } = renderHook(() => useBrowsableMcpServers(), {
+        wrapper: queryClientWrapper(),
+      });
+
+      expect(result.current.isListingPending).toBe(false);
+    });
   });
 });

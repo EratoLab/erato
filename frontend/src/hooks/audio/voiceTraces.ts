@@ -2,6 +2,7 @@ import { useEffect } from "react";
 import { create } from "zustand";
 
 import { fetchReplySpeechStyle } from "@/lib/generated/v1betaApi/v1betaApiComponents";
+import { useStartIsOver } from "@/lib/startPhase";
 import { useOptionalFeatureConfig } from "@/providers/FeatureConfigProvider";
 
 import { applySpokenSettings } from "./speechPlayback";
@@ -77,6 +78,9 @@ export const refreshVoiceTraces = (): Promise<void> => {
 
 /** Starts over for a signed-in user, so one user's value never shows for another. */
 export const primeVoiceTraces = (userId: string): void => {
+  // The page's first user: an answer a message asked for before the start
+  // was over is theirs, and stays shown.
+  owner ??= userId;
   if (owner === userId && (answered || pending)) return;
   if (owner !== userId) {
     owner = userId;
@@ -87,16 +91,22 @@ export const primeVoiceTraces = (userId: string): void => {
   void refreshVoiceTraces();
 };
 
-/** Asks for the value as soon as the user is known, where the voice can speak. */
+/**
+ * Asks for the value once the user is known and the start is over, where the
+ * voice can speak. Nothing on the first screen waits for it: a message with
+ * a trace asks for itself (`useVoiceTracesShown`), and replies and cards
+ * stay spoken until the answer says otherwise.
+ */
 export function usePrimeVoiceTraces(userId: string | undefined): void {
   const features = useOptionalFeatureConfig();
   const speech = Boolean(
     features?.audioConversational.enabled &&
       features.audioConversational.speechEnabled,
   );
+  const startIsOver = useStartIsOver();
   useEffect(() => {
-    if (speech && userId) primeVoiceTraces(userId);
-  }, [speech, userId]);
+    if (speech && userId && startIsOver) primeVoiceTraces(userId);
+  }, [speech, userId, startIsOver]);
 }
 
 /** Only a message that has a trace to show asks; the answer is shared. */

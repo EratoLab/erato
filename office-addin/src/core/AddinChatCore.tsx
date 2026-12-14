@@ -35,6 +35,7 @@ import {
   useMessageFeedback,
   useModelSwitches,
   useProfile,
+  useSendEssentials,
   useStandardMessageActions,
   useUploadFeature,
   type ActionFacetRequest,
@@ -323,8 +324,20 @@ function useAddinChatController({
   const openDelegatedRun = useCallback<
     NonNullable<DelegatedRunsSectionProps["onOpenRun"]>
   >((run) => openChatById(run.id), [openChatById]);
-  const { availableModels, selectedModel, setSelectedModel, isSelectionReady } =
-    useActiveModelSelection({ initialModel: chat.currentChatLastModel });
+  const {
+    availableModels,
+    selectedModel,
+    setSelectedModel,
+    isSelectionReady,
+    isModelsLoaded,
+  } = useActiveModelSelection({ initialModel: chat.currentChatLastModel });
+  // Edit and regenerate wait for the models and tools, like the composer's
+  // send (which shows a failed list's retry).
+  const { ready: sendEssentialsReady } = useSendEssentials({
+    isSelectionReady,
+    isModelsLoaded,
+    availableModels,
+  });
   const modelSwitches = useModelSwitches(
     messages,
     messageOrder,
@@ -485,7 +498,7 @@ function useAddinChatController({
   );
   const handleEditSubmit = useCallback(
     (messageId: string, newContent: string, replaceInputFileIds: string[]) => {
-      if (chat.isPendingResponse) return;
+      if (chat.isPendingResponse || !sendEssentialsReady) return;
       // The editor stays open until the edit goes out, so a dropped one keeps its text.
       rerun(
         rerunRequest(messageId, {
@@ -506,7 +519,7 @@ function useAddinChatController({
         },
       );
     },
-    [activeSelectedFacetIds, chat, rerun, rerunRequest],
+    [activeSelectedFacetIds, chat, rerun, rerunRequest, sendEssentialsReady],
   );
   // An edit sends the stored facet again only while the server still offers
   // it, so the editor shows its chip only then.
@@ -522,6 +535,7 @@ function useAddinChatController({
       cancelEdit,
       submitEdit: handleEditSubmit,
       isStreaming: chat.isPendingResponse,
+      isSendWaiting: !sendEssentialsReady,
       chatId: chat.currentChatId,
       assistantId,
       chatProviderId: selectedModel?.chat_provider_id,
@@ -536,11 +550,12 @@ function useAddinChatController({
       handleEditSubmit,
       isActionFacetAvailable,
       selectedModel?.chat_provider_id,
+      sendEssentialsReady,
     ],
   );
   const handleRegenerate = useCallback(
     (assistantMessageId: string) => {
-      if (chat.isPendingResponse) return;
+      if (chat.isPendingResponse || !sendEssentialsReady) return;
       rerun(
         rerunRequest(
           chat.getTranscript().messages[assistantMessageId]
@@ -555,7 +570,7 @@ function useAddinChatController({
           ),
       );
     },
-    [activeSelectedFacetIds, chat, rerun, rerunRequest],
+    [activeSelectedFacetIds, chat, rerun, rerunRequest, sendEssentialsReady],
   );
 
   const preview = useFilePreviewModal();
@@ -615,8 +630,12 @@ function useAddinChatController({
     onUnhandledAction: handleCopyAction,
   });
   const controlsContext = useMemo<MessageControlsContext>(
-    () => ({ currentUserId: profile?.id, canEdit: canEditForCurrentChat }),
-    [canEditForCurrentChat, profile?.id],
+    () => ({
+      currentUserId: profile?.id,
+      canEdit: canEditForCurrentChat,
+      canSend: sendEssentialsReady,
+    }),
+    [canEditForCurrentChat, profile?.id, sendEssentialsReady],
   );
   const resolvedMessageControls = useMemo(
     () =>

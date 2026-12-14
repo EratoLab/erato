@@ -57,6 +57,8 @@ const spies = vi.hoisted(() => ({
   uploadedFiles: [] as { id: string; filename: string }[],
   controller: { current: null as AddinChatController | null },
   regenerate: { current: null as ((messageId: string) => void) | null },
+  // Whether the models and the tools an edit or a regenerate sends with are in.
+  useSendEssentials: vi.fn(() => ({ ready: true })),
   inputProps: {
     current: null as null | {
       onSendMessage: (
@@ -222,6 +224,7 @@ vi.mock("@erato/frontend/library", async () => {
       />
     ),
     useChatHeader: spies.useChatHeader,
+    useSendEssentials: spies.useSendEssentials,
     useGenerationIndicatorCount: () => spies.generationIndicatorCount.current,
     MessageList: ({ modelSwitches }: { modelSwitches?: unknown }) => (
       <div
@@ -1178,6 +1181,34 @@ describe("AddinChatCore reruns", () => {
   afterEach(() => {
     cleanup();
     spies.useChatMessaging.mockImplementation(messaging);
+    spies.useSendEssentials.mockImplementation(() => ({ ready: true }));
+  });
+
+  it("takes no edit or regenerate until the models and the tools are in", async () => {
+    spies.useSendEssentials.mockImplementation(() => ({ ready: false }));
+    const controller = renderCore();
+    const preparer = vi.fn(() => step({ actionFacet: DOCUMENT_FACET }));
+    controller.rerunPreparationRef.current = preparer;
+
+    expect(controller.controlsContext.canSend).toBe(false);
+    expect(controller.messageEditValue.isSendWaiting).toBe(true);
+    act(() => spies.regenerate.current!("a1"));
+    await act(async () =>
+      controller.messageEditValue.submitEdit("u1", "Shorter", []),
+    );
+
+    expect(preparer).not.toHaveBeenCalled();
+    expect(beforeRegenerate).not.toHaveBeenCalled();
+    expect(beforeEdit).not.toHaveBeenCalled();
+    expect(regenerateMessage).not.toHaveBeenCalled();
+    expect(editMessage).not.toHaveBeenCalled();
+  });
+
+  it("lets edit and regenerate go once the tools and the models are in", () => {
+    const controller = renderCore();
+
+    expect(controller.controlsContext.canSend).toBe(true);
+    expect(controller.messageEditValue.isSendWaiting).toBe(false);
   });
 
   it("regenerates with the context stored on the message when the host prepares nothing", () => {

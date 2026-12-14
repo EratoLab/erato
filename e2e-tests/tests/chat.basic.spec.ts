@@ -3,6 +3,7 @@ import { readFileSync } from "fs";
 import path from "path";
 import { fileURLToPath } from "url";
 import { TAG_CI } from "./tags";
+import { watchView } from "./viewWatch";
 import { chatIsReadyToChat } from "./shared";
 
 const __filename = fileURLToPath(import.meta.url);
@@ -117,6 +118,7 @@ test.describe("Can submit a message and get a response with slow routes", () => 
 
       await page.getByLabel("expand sidebar").click();
 
+      const view = await watchView(page);
       await textbox.fill("Please write a short poem about the sun");
       await textbox.press("Enter");
 
@@ -124,6 +126,8 @@ test.describe("Can submit a message and get a response with slow routes", () => 
         expectAssistantResponse: true,
         loadingTimeoutMs: 15000,
       });
+      // However slow a request, the redirect is a URL rewrite in this page.
+      await view.expectNoReload({ acrossRedirect: true });
 
       // Verify that the URL is a chat URL and save the chat ID
       await expect(page).toHaveURL(/\/chat\/[0-9a-fA-F-]+/);

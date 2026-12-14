@@ -4,21 +4,23 @@ import {
   act,
   cleanup,
   fireEvent,
-  render,
+  render as renderBare,
   screen,
   waitFor,
   within,
 } from "@testing-library/react";
 import { useState } from "react";
-import { MemoryRouter } from "react-router-dom";
+import { MemoryRouter, useLocation } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { expectStartReport, markStartOver } from "@/lib/startPhase";
 import { messages as enMessages } from "@/locales/en/messages.json";
 import {
   installHostShell,
   removeHostShell,
   shellAnswers,
 } from "@/test/hostShellStub";
+import { queryClientWrapper } from "@/test/queryClientWrapper";
 
 import { ChatHistorySidebar } from "./ChatHistorySidebar";
 import { useSidebarPage } from "./sidebarPage";
@@ -26,6 +28,11 @@ import { forgetSidebarWidth } from "./useSidebarFollowsWidth";
 
 import type { ChatSession } from "@/types/chat";
 import type { I18n, Messages } from "@lingui/core";
+import type { RenderOptions } from "@testing-library/react";
+import type { ReactElement } from "react";
+
+const render = (ui: ReactElement, options?: RenderOptions) =>
+  renderBare(ui, { wrapper: queryClientWrapper(), ...options });
 
 let mockedFiltersEnabled = true;
 let mockedCollapsedMode = "hidden";
@@ -84,9 +91,10 @@ vi.mock("@/hooks/ui", () => ({
 
 vi.mock("@/lib/generated/v1betaApi/v1betaApiComponents", () => ({
   useChatDetail: (...args: unknown[]) => mockUseChatDetail(...args),
-  useAssistantHubConfig: () => ({
-    data: { enabled: mockedAssistantHubEnabled },
-  }),
+  useAssistantHubConfig: (variables: object | symbol) =>
+    typeof variables === "object"
+      ? { data: { enabled: mockedAssistantHubEnabled } }
+      : { data: undefined },
   // A query asked with skipToken (not wanted) gives nothing.
   useListScheduledItems: (
     variables: { queryParams: { tab: "upcoming" | "past" } } | symbol,
@@ -709,6 +717,7 @@ describe("ChatHistorySidebar", () => {
   ])(
     "renders one assistants navigation target for assistants=$assistantsEnabled and hub=$assistantHubEnabled",
     async ({ assistantsEnabled, assistantHubEnabled, expectedHref }) => {
+      markStartOver();
       mockedAssistantsEnabled = assistantsEnabled;
       mockedAssistantHubEnabled = assistantHubEnabled;
       const { i18n } = await import("@lingui/core");
@@ -772,6 +781,77 @@ describe("ChatHistorySidebar", () => {
       "sidebar-row-selected",
     );
     expect(assistantsItem?.closest("a")).toBeNull();
+  });
+
+  describe("while the page starts", () => {
+    beforeEach(() => {
+      expectStartReport();
+    });
+
+    const Location = () => (
+      <span data-testid="location">{useLocation().pathname}</span>
+    );
+
+    // With assistants on, the hub's configuration only picks where the
+    // entry leads; it is asked after the start, and an early pick waits.
+    it("shows the Assistants entry at once and leads where the hub says", async () => {
+      mockedAssistantsEnabled = true;
+      mockedAssistantHubEnabled = true;
+      const { i18n } = await import("@lingui/core");
+      const { container } = render(
+        <MemoryRouter initialEntries={["/chat"]}>
+          <I18nProvider i18n={i18n}>
+            <ChatHistorySidebar
+              sessions={sessions}
+              currentSessionId="chat-1"
+              onSessionSelect={vi.fn()}
+              onSessionArchive={vi.fn()}
+              onSessionUnarchive={vi.fn()}
+              isLoading={false}
+            />
+            <Location />
+          </I18nProvider>
+        </MemoryRouter>,
+      );
+      const item = container.querySelector(
+        '[data-ui="sidebar-assistants-item"]',
+      );
+      // Not asked yet: the entry does not know the hub is on.
+      expect(item?.closest("a")).toHaveAttribute("href", "/assistants");
+
+      // A pick asks for it, and goes where it says.
+      fireEvent.click(item!.closest("a")!);
+      await waitFor(() =>
+        expect(screen.getByTestId("location")).toHaveTextContent(
+          "/assistant-hub",
+        ),
+      );
+    });
+
+    it("asks the hub's configuration once the start is over", async () => {
+      mockedAssistantsEnabled = true;
+      mockedAssistantHubEnabled = true;
+      const { container } = await renderSidebarAt("/chat");
+      const link = () =>
+        container
+          .querySelector('[data-ui="sidebar-assistants-item"]')
+          ?.closest("a");
+      expect(link()).toHaveAttribute("href", "/assistants");
+
+      act(() => markStartOver());
+      expect(link()).toHaveAttribute("href", "/assistant-hub");
+    });
+
+    // With assistants off, the hub decides whether the entry shows at all.
+    it("asks the hub's configuration at once with assistants off", async () => {
+      mockedAssistantHubEnabled = true;
+      const { container } = await renderSidebarAt("/chat");
+      expect(
+        container
+          .querySelector('[data-ui="sidebar-assistants-item"]')
+          ?.closest("a"),
+      ).toHaveAttribute("href", "/assistant-hub");
+    });
   });
 
   const renderSidebarAt = async (path: string, collapsed = false) => {
@@ -864,6 +944,7 @@ describe("ChatHistorySidebar", () => {
     });
 
     it("shows while the page's failure alert would, and names why", async () => {
+      markStartOver();
       mockedScheduledLists = { past: listOf(daysAgo(2)) };
       const { container } = await renderSidebarAt("/chat/new");
 
@@ -873,6 +954,16 @@ describe("ChatHistorySidebar", () => {
           name: "Scheduled, something could not be carried out",
         }),
       ).toHaveAttribute("href", "/scheduled");
+    });
+
+    it("comes once the start is over", async () => {
+      expectStartReport();
+      mockedScheduledLists = { past: listOf(daysAgo(2)) };
+      const { container } = await renderSidebarAt("/chat/new");
+      expect(dot(container)).toBeNull();
+
+      act(() => markStartOver());
+      expect(dot(container)).not.toBeNull();
     });
 
     it("stays off for a failure older than the alert's window", async () => {
@@ -900,6 +991,7 @@ describe("ChatHistorySidebar", () => {
     });
 
     it("stays on the icon in slim mode, with the reason in the tooltip", async () => {
+      markStartOver();
       mockedCollapsedMode = "slim";
       mockedScheduledLists = { upcoming: listOf(daysAgo(0)) };
       const { container } = await renderSidebarAt("/chat/new", true);
@@ -1683,6 +1775,8 @@ describe("ChatHistorySidebar", () => {
       vi.spyOn(window, "cancelAnimationFrame").mockImplementation((id) => {
         frameQueue.delete(id);
       });
+      // The start's own frames stay out of the queue.
+      markStartOver();
     });
     afterEach(() => {
       delete window.ERATO_SHELL;

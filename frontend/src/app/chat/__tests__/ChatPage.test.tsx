@@ -45,6 +45,7 @@ vi.mock("@/providers/FileCapabilitiesProvider", () => ({
   useFileCapabilitiesContext: () => ({
     capabilities: [],
     isLoading: false,
+    isLoaded: true,
     error: null,
   }),
 }));

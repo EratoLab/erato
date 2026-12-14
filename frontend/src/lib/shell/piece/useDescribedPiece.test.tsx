@@ -70,7 +70,41 @@ describe("useDescribedPiece", () => {
       drawnAs: null,
       shell: null,
       refused: false,
+      answered: false,
     });
+  });
+
+  it.each([
+    ["draws it", () => ({ set: true })],
+    ["does not draw it", () => ({ set: false, unsupported: ["badge"] })],
+    [
+      "fails",
+      () => {
+        throw new Error("unavailable");
+      },
+    ],
+  ])("says the app answered once it %s, and not before", async (_, answer) => {
+    let reply: () => void = () => {};
+    installHostShell(
+      { piece: 1 },
+      shellAnswers({
+        "piece.set": () =>
+          new Promise((resolve, reject) => {
+            reply = () => {
+              try {
+                resolve(answer());
+              } catch (error) {
+                reject(error);
+              }
+            };
+          }),
+      }),
+    );
+    const { result } = render(options(piece("A")));
+    await act(() => Promise.resolve());
+    expect(result.current.answered).toBe(false);
+    act(() => reply());
+    await waitFor(() => expect(result.current.answered).toBe(true));
   });
 
   it("sends the piece with its icons drawn, once for the same drawing", async () => {

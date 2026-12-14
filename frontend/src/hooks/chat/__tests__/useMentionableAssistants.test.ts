@@ -2,6 +2,9 @@ import { skipToken } from "@tanstack/react-query";
 import { renderHook } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
+import { expectStartReport, markStartOver } from "@/lib/startPhase";
+import { queryClientWrapper } from "@/test/queryClientWrapper";
+
 import { useMentionableAssistants } from "../useMentionableAssistants";
 
 const mocks = vi.hoisted(() => ({
@@ -41,7 +44,9 @@ describe("useMentionableAssistants", () => {
   });
 
   it("offers Hub assistants with the published assistant ID alongside personal assistants", () => {
-    const { result } = renderHook(() => useMentionableAssistants());
+    const { result } = renderHook(() => useMentionableAssistants(), {
+      wrapper: queryClientWrapper(),
+    });
     expect(result.current.all).toEqual([
       own,
       {
@@ -67,7 +72,9 @@ describe("useMentionableAssistants", () => {
         delegationEnabled,
         discoveryEnabled,
       });
-      const { result } = renderHook(() => useMentionableAssistants());
+      const { result } = renderHook(() => useMentionableAssistants(), {
+        wrapper: queryClientWrapper(),
+      });
       expect(
         result.current.suggested.some((row) => row.kind === "discovery"),
       ).toBe(offered);
@@ -76,7 +83,9 @@ describe("useMentionableAssistants", () => {
 
   it("makes browsing available to users with only Hub assistants", () => {
     mocks.list.mockReturnValue({ data: [] });
-    const { result } = renderHook(() => useMentionableAssistants());
+    const { result } = renderHook(() => useMentionableAssistants(), {
+      wrapper: queryClientWrapper(),
+    });
     expect(result.current.isAvailable).toBe(true);
     expect(result.current.suggested[0].id).toBe("published-assistant-id");
   });
@@ -85,8 +94,11 @@ describe("useMentionableAssistants", () => {
     mocks.list.mockReturnValue({
       data: [{ ...own, archived_at: "2026-09-23" }],
     });
-    const { result } = renderHook(() =>
-      useMentionableAssistants("published-assistant-id"),
+    const { result } = renderHook(
+      () => useMentionableAssistants("published-assistant-id"),
+      {
+        wrapper: queryClientWrapper(),
+      },
     );
     expect(result.current.all).toEqual([]);
     expect(result.current.isAvailable).toBe(false);
@@ -94,20 +106,26 @@ describe("useMentionableAssistants", () => {
 
   it("preserves frequent suggestions while making Hub assistants browsable", () => {
     mocks.frequent.mockReturnValue({ data: { assistants: [own] } });
-    const { result } = renderHook(() => useMentionableAssistants());
+    const { result } = renderHook(() => useMentionableAssistants(), {
+      wrapper: queryClientWrapper(),
+    });
     expect(result.current.suggested).toEqual([own]);
     expect(result.current.all).toHaveLength(2);
   });
 
   it("continues to offer only one assistant per mention name", () => {
     mocks.list.mockReturnValue({ data: [{ ...own, name: "Hub researcher" }] });
-    const { result } = renderHook(() => useMentionableAssistants());
+    const { result } = renderHook(() => useMentionableAssistants(), {
+      wrapper: queryClientWrapper(),
+    });
     expect(result.current.all).toEqual([{ ...own, name: "Hub researcher" }]);
   });
 
   it("skips the Hub listing when the Hub is disabled", () => {
     mocks.hubConfig.mockReturnValue({ data: { enabled: false } });
-    const { result } = renderHook(() => useMentionableAssistants());
+    const { result } = renderHook(() => useMentionableAssistants(), {
+      wrapper: queryClientWrapper(),
+    });
     expect(mocks.hubList).toHaveBeenCalledWith(skipToken);
     expect(result.current.all).toEqual([own]);
   });
@@ -116,8 +134,11 @@ describe("useMentionableAssistants", () => {
     { enabled: false, delegationEnabled: true },
     { enabled: true, delegationEnabled: false },
   ])("skips every query when delegation is unavailable: %o", (features) => {
+    markStartOver();
     mocks.features.mockReturnValue(features);
-    const { result } = renderHook(() => useMentionableAssistants());
+    const { result } = renderHook(() => useMentionableAssistants(), {
+      wrapper: queryClientWrapper(),
+    });
     for (const query of [
       mocks.list,
       mocks.frequent,
@@ -127,5 +148,38 @@ describe("useMentionableAssistants", () => {
       expect(query).toHaveBeenCalledWith(skipToken);
     }
     expect(result.current.isAvailable).toBe(false);
+  });
+
+  describe("while the page starts", () => {
+    beforeEach(() => {
+      expectStartReport();
+    });
+
+    it("leaves the Hub for later when the user's own assistants are offered", () => {
+      mocks.hubConfig.mockReturnValue({ data: undefined });
+      const { result } = renderHook(() => useMentionableAssistants(), {
+        wrapper: queryClientWrapper(),
+      });
+      expect(mocks.hubConfig).toHaveBeenLastCalledWith(skipToken);
+      expect(result.current.isAvailable).toBe(true);
+    });
+
+    // Whether mentions are offered at all shows on the first screen.
+    it("asks the Hub at once when nothing else would be offered", () => {
+      mocks.list.mockReturnValue({ data: [] });
+      const { result } = renderHook(() => useMentionableAssistants(), {
+        wrapper: queryClientWrapper(),
+      });
+      expect(mocks.hubConfig).toHaveBeenLastCalledWith({});
+      expect(result.current.isAvailable).toBe(true);
+    });
+
+    it("waits for the user's own assistants before deciding", () => {
+      mocks.list.mockReturnValue({ data: undefined });
+      renderHook(() => useMentionableAssistants(), {
+        wrapper: queryClientWrapper(),
+      });
+      expect(mocks.hubConfig).toHaveBeenLastCalledWith(skipToken);
+    });
   });
 });

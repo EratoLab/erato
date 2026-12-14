@@ -2,6 +2,8 @@ import { act, render, screen, waitFor } from "@testing-library/react";
 import { useRef } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { startHolds } from "@/lib/startHolds";
+import { expectStartReport } from "@/lib/startPhase";
 import {
   emitHostShellEvent,
   installHostShell,
@@ -130,6 +132,50 @@ describe("the page's round buttons over its top", () => {
     act(() => emitHostShellEvent("topBarButtons.tapped", { kind: "share" }));
     expect(tapShare).toHaveBeenCalledTimes(1);
     expect(tapPanel).not.toHaveBeenCalled();
+  });
+
+  it("hold a covering app's start until the app draws each button the page shows", async () => {
+    expectStartReport();
+    const answers: ((answer: unknown) => void)[] = [];
+    const request = installHostShell(
+      { topBarButtons: 1 },
+      shellAnswers({
+        "topBarButtons.set": () =>
+          new Promise((resolve) => answers.push(resolve)),
+      }),
+    );
+    const view = render(<Row panel={panel()} share={null} />);
+    // From before the button's place has stood.
+    expect(startHolds()).toEqual(["topBarButtons"]);
+    flushFrames();
+    await waitFor(() => expect(sets(request)).toHaveLength(1));
+    expect(startHolds()).toEqual(["topBarButtons"]);
+    await act(async () => answers[0]({ set: true }));
+    await waitFor(() => expect(startHolds()).toEqual([]));
+
+    // A button the page shows later (a resumed chat's Share) holds it too.
+    view.rerender(<Row panel={panel()} share={share()} />);
+    expect(startHolds()).toEqual(["topBarButtons"]);
+    flushFrames();
+    await waitFor(() => expect(sets(request)).toHaveLength(2));
+    expect(startHolds()).toEqual(["topBarButtons"]);
+    await act(async () => answers[1]({ set: true }));
+    await waitFor(() => expect(startHolds()).toEqual([]));
+  });
+
+  it("hold no start for an app that cannot draw them, or a kit's row", async () => {
+    expectStartReport();
+    const request = installHostShell(
+      { topBarButtons: 1 },
+      shellAnswers({ "topBarButtons.set": { set: false } }),
+    );
+    const view = render(<Row kitRow panel={panel()} share={share()} />);
+    expect(startHolds()).toEqual([]);
+
+    view.rerender(<Row panel={panel()} share={share()} />);
+    flushFrames();
+    await waitFor(() => expect(sets(request).length).toBeGreaterThan(0));
+    await waitFor(() => expect(startHolds()).toEqual([]));
   });
 
   it("describe only the buttons the page shows", async () => {

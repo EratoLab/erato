@@ -17,6 +17,8 @@ import {
   useGetChatAssistant,
   useRecentChats,
 } from "@/lib/generated/v1betaApi/v1betaApiComponents";
+import { startHolds } from "@/lib/startHolds";
+import { expectStartReport } from "@/lib/startPhase";
 import { messages as enMessages } from "@/locales/en/messages.json";
 import { useChatContext } from "@/providers/ChatProvider";
 import { StaticFeatureConfigProvider } from "@/providers/FeatureConfigProvider";
@@ -176,7 +178,7 @@ const renderPage = (
     },
   });
 
-  return render(
+  const page = () => (
     <QueryClientProvider client={queryClient}>
       <StaticFeatureConfigProvider config={featureConfig}>
         <I18nProvider i18n={i18n}>
@@ -190,8 +192,10 @@ const renderPage = (
           </MemoryRouter>
         </I18nProvider>
       </StaticFeatureConfigProvider>
-    </QueryClientProvider>,
+    </QueryClientProvider>
   );
+  const view = render(page());
+  return { ...view, rerenderPage: () => view.rerender(page()) };
 };
 
 describe("AssistantChatSpacePage", () => {
@@ -250,6 +254,60 @@ describe("AssistantChatSpacePage", () => {
     );
   });
 
+  it("shows a cached assistant while a start link asks for it again", () => {
+    (useGetAssistant as Mock).mockReturnValue({
+      data: assistant,
+      error: null,
+      isError: false,
+      isLoading: false,
+      isFetching: true,
+      isFetchedAfterMount: false,
+    });
+    renderPage("/a/assistant-1");
+    expect(screen.getByTestId("chat")).toBeInTheDocument();
+    expect(screen.queryByText("Loading assistant...")).not.toBeInTheDocument();
+  });
+
+  it("waits for the new answer over a cached failure", () => {
+    (useGetAssistant as Mock).mockReturnValue({
+      data: assistant,
+      error: { status: 500 },
+      isError: true,
+      isLoading: false,
+      isFetching: true,
+      isFetchedAfterMount: false,
+    });
+    renderPage("/a/assistant-1");
+    expect(screen.queryByTestId("chat")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("alert")).not.toBeInTheDocument();
+  });
+
+  describe("a covering app's start", () => {
+    it("waits for the assistant, not its spinner", () => {
+      expectStartReport();
+      (useGetAssistant as Mock).mockReturnValue({
+        data: undefined,
+        error: null,
+        isLoading: true,
+        isFetching: true,
+        isFetchedAfterMount: false,
+      });
+      const view = renderPage("/a/assistant-1");
+      expect(startHolds()).toEqual(["assistant"]);
+
+      (useGetAssistant as Mock).mockReturnValue({
+        data: assistant,
+        error: null,
+        isLoading: false,
+        isFetching: false,
+        isFetchedAfterMount: true,
+      });
+      view.rerenderPage();
+      expect(screen.getByTestId("chat")).toBeInTheDocument();
+      expect(startHolds()).toEqual([]);
+    });
+  });
+
   it("retires the composer when a start link returns 404, even with cached data", () => {
     (useGetAssistant as Mock).mockReturnValue({
       data: assistant,
@@ -261,6 +319,32 @@ describe("AssistantChatSpacePage", () => {
     );
     expect(screen.queryByTestId("chat")).not.toBeInTheDocument();
     expect(useGetChatAssistant).toHaveBeenCalledWith(skipToken);
+  });
+
+  it("keeps the assistant shown when asking again fails for another reason", () => {
+    (useGetAssistant as Mock).mockReturnValue({
+      data: assistant,
+      error: null,
+      isError: false,
+      isLoading: false,
+      isFetching: true,
+      isFetchedAfterMount: false,
+    });
+    const view = renderPage("/a/assistant-1");
+    expect(screen.getByTestId("chat")).toBeInTheDocument();
+
+    // The retries are spent on a server error: the page in use stays.
+    (useGetAssistant as Mock).mockReturnValue({
+      data: assistant,
+      error: { status: 500 },
+      isError: true,
+      isLoading: false,
+      isFetching: false,
+      isFetchedAfterMount: true,
+    });
+    view.rerenderPage();
+    expect(screen.getByTestId("chat")).toBeInTheDocument();
+    expect(screen.queryByTestId("alert")).not.toBeInTheDocument();
   });
 
   it("shows an error when the assistant landing page cannot load the assistant", () => {

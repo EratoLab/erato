@@ -27,10 +27,16 @@ interface Data {
   profileAt?: number;
   answerAt?: number;
   answerError?: unknown;
+  /** The organization's start choice is still on its way. */
+  answerLoading?: boolean;
 }
 
 /** A fresh module graph per test: the page reports once per page load. */
-async function mount(start: Data, seen: unknown[] = []) {
+async function mount(
+  start: Data,
+  seen: unknown[] = [],
+  { reportExpected = false } = {},
+) {
   let data = start;
   vi.resetModules();
   vi.doMock("@/lib/generated/v1betaApi/v1betaApiComponents", () => ({
@@ -44,10 +50,16 @@ async function mount(start: Data, seen: unknown[] = []) {
         data: data.answer,
         dataUpdatedAt: data.answer ? (data.answerAt ?? 2) : 0,
         error: data.answerError ?? null,
+        isLoading: data.answerLoading ?? false,
       };
     },
   }));
   const { ShellStartScreenReady } = await import("../ShellStartScreenReady");
+  if (reportExpected) {
+    // The holds count once the page said it reports, as main.tsx does.
+    const { expectStartReport } = await import("@/lib/startPhase");
+    expectStartReport();
+  }
   const view = render(<ShellStartScreenReady />);
   return {
     change(next: Data) {
@@ -85,6 +97,23 @@ describe("ShellStartScreenReady", () => {
   it("lets a start resume when nobody chose a start screen", async () => {
     const request = installHostShell({ startScreen: 2 });
     await mount({ profile: profile(), answer: {} });
+    await waitFor(() => expect(request).toHaveBeenCalled());
+    expect(request.mock.calls).toEqual([
+      ["startScreen.ready", { background: "#111827", resume: true }],
+    ]);
+  });
+
+  it("waits for the organization's start choice before the first report", async () => {
+    const request = installHostShell({ startScreen: 2 });
+    const page = await mount(
+      { profile: profile(), answer: undefined, answerLoading: true },
+      [],
+      { reportExpected: true },
+    );
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    expect(request).not.toHaveBeenCalled();
+
+    page.change({ profile: profile(), answer: {} });
     await waitFor(() => expect(request).toHaveBeenCalled());
     expect(request.mock.calls).toEqual([
       ["startScreen.ready", { background: "#111827", resume: true }],

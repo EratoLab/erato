@@ -31,6 +31,8 @@ import {
   useArchiveChatEndpoint,
   useUpdateChat,
 } from "@/lib/generated/v1betaApi/v1betaApiComponents";
+import { startHolds } from "@/lib/startHolds";
+import { expectStartReport } from "@/lib/startPhase";
 import { setPageVisibility } from "@/test/pageVisibility";
 import { contentSize } from "@/utils/chat/messageUtils";
 import { FrontendRequestError } from "@/utils/errorReport";
@@ -1219,6 +1221,30 @@ describe("useChatMessaging", () => {
       }),
     );
     expect(Object.keys(result.current.messages)).toHaveLength(0);
+  });
+
+  it("holds a covering app's start until a reopened chat's messages are in", () => {
+    expectStartReport();
+    mockUseChatMessages.mockReturnValue({
+      data: undefined,
+      isLoading: true,
+      error: null,
+      refetch: vi.fn(),
+    });
+    const { result, rerender } = renderHook(() => useChatMessaging("chat1"), {
+      wrapper: TestWrapper,
+    });
+    expect(startHolds()).toEqual(["messages"]);
+
+    mockUseChatMessages.mockReturnValue({
+      data: { messages: mockMessages },
+      isLoading: false,
+      error: null,
+      refetch: vi.fn(),
+    });
+    rerender();
+    expect(result.current.messageOrder).toHaveLength(2);
+    expect(startHolds()).toEqual([]);
   });
 
   it("should convert API messages to internal message format", () => {

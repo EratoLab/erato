@@ -112,6 +112,7 @@ import {
   useMentionableAssistants,
   MENTION_SUGGESTION_LIMIT,
 } from "@/hooks/chat/useMentionableAssistants";
+import { useSendEssentials } from "@/hooks/chat/useSendEssentials";
 import {
   TooManyFilesError,
   UnsupportedFileTypeError,
@@ -128,10 +129,7 @@ import {
   useIsNarrowTouchScreen,
   useIsTouchPointer,
 } from "@/hooks/useResponsive";
-import {
-  fetchGetFile,
-  useFacets,
-} from "@/lib/generated/v1betaApi/v1betaApiComponents";
+import { fetchGetFile } from "@/lib/generated/v1betaApi/v1betaApiComponents";
 import { useV1betaApiContext } from "@/lib/generated/v1betaApi/v1betaApiContext";
 import {
   composerControls,
@@ -176,6 +174,7 @@ import { usePageCovered } from "@/lib/shell/piece/usePageCovered";
 import { useComposerStart } from "@/lib/shell/spotlightActions/composerStart";
 import { useVoiceActivity } from "@/lib/shell/voiceActivity/useVoiceActivity";
 import { playHaptic } from "@/lib/shellHaptics";
+import { useStartHold } from "@/lib/startHolds";
 import {
   byLanguageTag,
   primaryLanguage,
@@ -221,7 +220,10 @@ import { ChatInputTokenUsage } from "./ChatInputTokenUsage";
 import { ChatUsageAdvisory, useUsageAdvisory } from "./ChatUsageAdvisory";
 import { ComposerContextArea } from "./ComposerContext/ComposerContextArea";
 import { ComposerModeChips } from "./ComposerContext/ComposerModeChips";
-import { ComposerNoticeView } from "./ComposerContext/ComposerNoticeView";
+import {
+  ComposerNoticeView,
+  noticeIcon,
+} from "./ComposerContext/ComposerNoticeView";
 import {
   claimedFileIdsOf,
   includedEstimatesOf,
@@ -861,9 +863,15 @@ export const ChatInput = ({
     selectedModel: internalSelectedModel,
     setSelectedModel: setInternalSelectedModel,
     isSelectionReady: internalIsSelectionReady,
+    isModelsLoading,
+    isModelsLoaded,
+    modelsError,
+    refetchModels,
   } = useActiveModelSelection({
     initialModel,
   });
+  // A send needs the models.
+  useStartHold("models", isModelsLoading);
 
   const availableModels = controlledAvailableModels ?? internalAvailableModels;
   const selectedModel = controlledSelectedModel ?? internalSelectedModel;
@@ -1196,11 +1204,40 @@ export const ChatInput = ({
     toggleDictationForCurrentTarget();
   }, [toggleDictationForCurrentTarget]);
 
-  const { data: facetsData, error: facetsError } = useFacets({});
+  // A send waits for the models and the tools; typing goes on meanwhile.
+  const {
+    ready: sendEssentialsReady,
+    modelsReady,
+    facetsReady,
+    facets: {
+      data: facetsData,
+      error: facetsError,
+      isLoading: isFacetsLoading,
+      refetch: refetchFacets,
+    },
+  } = useSendEssentials({ isSelectionReady, isModelsLoaded, availableModels });
+  useStartHold("facets", isFacetsLoading);
   const { fetcherOptions: fileFetchOptions } = useV1betaApiContext();
   const fileFetchOptionsRef = useRef(fileFetchOptions);
   const availableFacets = useMemo(() => facetsData?.facets ?? [], [facetsData]);
   const globalFacetSettings = facetsData?.global_facet_settings;
+
+  const modelsFailed = !modelsReady && Boolean(modelsError);
+  // Held per compose session: a switch to another chat ends it.
+  const [sendHeldInSession, setSendHeldInSession] = useState<string | null>(
+    null,
+  );
+  const isSendHeld = sendHeldInSession === composeSessionId;
+  // The essentials as the last commit saw them: a held send goes one render
+  // after they come in, so the tools they bring (the defaults, an
+  // assistant's, those kept from before) are chosen by then.
+  const [sendEssentialsSettled, setSendEssentialsSettled] =
+    useState(sendEssentialsReady);
+  useEffect(() => {
+    setSendEssentialsSettled(sendEssentialsReady);
+  }, [sendEssentialsReady]);
+  // Counts the submits that sent, or handed the send to the run-mode choice.
+  const sendsGoneRef = useRef(0);
 
   const [selectedFacetIds, setSelectedFacetIds] = useState<string[]>([]);
 
@@ -1240,11 +1277,17 @@ export const ChatInput = ({
   // --- Connectors: per-chat write switch and the tool browser ---------------
   // Gated like the mentions: on a host-injected feature flag plus a live
   // listing, never on env — the add-in gets the group through the same hook.
-  const { isAvailable: canBrowseMcpTools, servers: mcpServers } =
-    useBrowsableMcpServers({ assistantId, chatId });
+  const {
+    isAvailable: canBrowseMcpTools,
+    servers: mcpServers,
+    isListingPending: isMcpListingPending,
+  } = useBrowsableMcpServers({ assistantId, chatId });
+  // The chat's own row says whether changes are off, so its "Read only" mode
+  // shows with the first screen; the listing of servers comes after the start.
+  const mayBrowseMcpTools = canBrowseMcpTools || isMcpListingPending;
   const mcpWriteTools = useChatMcpWriteTools({
     chatId,
-    isAvailable: canBrowseMcpTools,
+    isAvailable: mayBrowseMcpTools,
   });
   const disabledMcpServers = useChatDisabledMcpServers({
     chatId,
@@ -1918,6 +1961,9 @@ export const ChatInput = ({
       return;
     }
 
+    setSendHeldInSession(null);
+    pendingRunModeChoiceRef.current = null;
+
     // Leaving a chat with a queued message drops it back to a draft on that
     // chat (ERMAIN-470): it never auto-sends in the background and reappears in
     // the composer when the user returns.
@@ -2196,6 +2242,7 @@ export const ChatInput = ({
       if (isDictationCompleting) {
         return;
       }
+      sendsGoneRef.current += 1;
       // A conversation's turns go by themselves, often with the phone put away.
       if (!isAudioMode) playHaptic("light");
 
@@ -2285,6 +2332,7 @@ export const ChatInput = ({
       isPendingResponse ||
       compaction.isPending ||
       // Refused before the handler clears the draft, so it survives.
+      !sendEssentialsReady ||
       isComposerBlocked ||
       hasIncompleteAudioTranscription ||
       isDictating ||
@@ -2422,6 +2470,12 @@ export const ChatInput = ({
     if (effectiveSizeLimit) {
       return;
     }
+    // A draft queued while a reopened chat's running answer streams can be
+    // due before the models or the tools are in: it stays queued until they
+    // are, never goes out without them.
+    if (!sendEssentialsReady) {
+      return;
+    }
     // Defer past this commit's post-render effects (a just-completed add-in
     // turn registers its confirmation card in one of them) before deciding.
     const timer = setTimeout(() => {
@@ -2481,6 +2535,7 @@ export const ChatInput = ({
     hasPendingConfirmation,
     disabled,
     effectiveSizeLimit,
+    sendEssentialsReady,
     getQueuedBySessionId,
     composeSessionId,
     chatId,
@@ -2806,7 +2861,7 @@ export const ChatInput = ({
   // turns changes back on.
   const readOnlyMode = useMemo<ComposerMode | null>(
     () =>
-      canBrowseMcpTools && !mcpWriteTools.enabled
+      mayBrowseMcpTools && !mcpWriteTools.enabled
         ? {
             id: "connectors.read-only",
             label: t({
@@ -2831,7 +2886,7 @@ export const ChatInput = ({
           }
         : null,
     [
-      canBrowseMcpTools,
+      mayBrowseMcpTools,
       composeLocked,
       mcpWriteTools.enabled,
       mcpWriteTools.isSaving,
@@ -2866,7 +2921,10 @@ export const ChatInput = ({
       hasAddMenuExtraContent ||
       showAssistantMenuRow ||
       (showDedicatedPicker && compaction.available) ||
-      canBrowseMcpTools);
+      // The listing comes after the start: counted while it may still find
+      // servers, so a covering app's first screen draws the composer it
+      // keeps (its bar). Only a listing that finds none changes it back.
+      mayBrowseMcpTools);
 
   const isNarrowTouchScreen = useIsNarrowTouchScreen();
   const isTouchPointer = useIsTouchPointer();
@@ -3150,6 +3208,7 @@ export const ChatInput = ({
     !isDictating &&
     !isDictationStarting &&
     !isCapturingAudio;
+  const canSendNow = Boolean(canSendMessage) && !isSendDisabled;
 
   // Chokepoint in front of handleSubmit (form submit, Enter, and the
   // post-choice resubmit all pass through): a mentioned send that has not
@@ -3167,7 +3226,15 @@ export const ChatInput = ({
       shouldAskDelegationRunMode(message.trim(), mentionedAssistants)
     ) {
       e.preventDefault();
+      sendsGoneRef.current += 1;
       setDelegationRunModeIntent("send");
+      return;
+    }
+    // Held until the essentials are in (the effect below); a delegation
+    // choice already made is kept.
+    if (!sendEssentialsReady && Boolean(canSendMessage) && !isSendDisabled) {
+      e.preventDefault();
+      setSendHeldInSession(composeSessionId);
       return;
     }
     try {
@@ -3200,6 +3267,63 @@ export const ChatInput = ({
     },
     [delegationRunModeIntent, enqueueCurrentMessage, focusInput],
   );
+
+  // A held send goes once the models and the tools are in, through the same
+  // submit as a press then, so it carries the model and tools chosen by
+  // then. Emptying the composer or switching chats ends the hold. A failed
+  // list keeps it: its notice offers a retry, and the send goes once that
+  // loads. While the composer could not send (disabled, a file uploading, a
+  // recording or transcript unfinished) it stays held; a reply that began
+  // meanwhile gets the message queued after it, as a press then would.
+  useEffect(() => {
+    if (!isSendHeld) {
+      return;
+    }
+    const endHold = () => {
+      // A run-mode choice made for this send must not reach a later one.
+      pendingRunModeChoiceRef.current = null;
+      setSendHeldInSession(null);
+    };
+    if (!hasComposeContent) {
+      endHold();
+      return;
+    }
+    if (!sendEssentialsReady || !sendEssentialsSettled) {
+      return;
+    }
+    // The composer shows another chat's draft: never send it into this one.
+    if (activeComposeSessionIdRef.current !== composeSessionId) {
+      endHold();
+      return;
+    }
+    if (isPendingResponse) {
+      if (
+        canQueueMessage &&
+        enqueueCurrentMessage(pendingRunModeChoiceRef.current ?? undefined)
+      ) {
+        endHold();
+      }
+      return;
+    }
+    if (!canSendNow) {
+      return;
+    }
+    const sendsGone = sendsGoneRef.current;
+    formRef.current?.requestSubmit();
+    if (sendsGoneRef.current !== sendsGone) {
+      setSendHeldInSession(null);
+    }
+  }, [
+    isSendHeld,
+    hasComposeContent,
+    sendEssentialsReady,
+    sendEssentialsSettled,
+    composeSessionId,
+    isPendingResponse,
+    canQueueMessage,
+    enqueueCurrentMessage,
+    canSendNow,
+  ]);
 
   // Escape/click-away: the send is abandoned entirely and the draft stays.
   const cancelDelegationRunModeChoice = useCallback(() => {
@@ -4217,12 +4341,80 @@ export const ChatInput = ({
     id: "chat.audio_failed",
     message: "Audio unavailable. Your text response is still available.",
   });
-  const facetsErrorText = t({
-    id: "chat.facets.loadError",
-    message: "Failed to load tools for this workspace.",
+  // Tools that came once and failed to refresh hold no send.
+  const facetsErrorText = !facetsReady
+    ? isSendHeld
+      ? t({
+          id: "chat.facets.loadErrorSendHeld",
+          message:
+            "Failed to load tools for this workspace. Your message goes once they load.",
+        })
+      : t({
+          id: "chat.facets.loadErrorSendWaits",
+          message:
+            "Failed to load tools for this workspace. You can send once they load.",
+        })
+    : t({
+        id: "chat.facets.loadError",
+        message: "Failed to load tools for this workspace.",
+      });
+  const modelsErrorText = isSendHeld
+    ? t({
+        id: "chat.models.loadErrorSendHeld",
+        message: "Failed to load the models. Your message goes once they load.",
+      })
+    : t({
+        id: "chat.models.loadErrorSendWaits",
+        message: "Failed to load the models. You can send once they load.",
+      });
+  const sendHeldText = t({
+    id: "chat.sendEssentials.held",
+    message: "Your message goes as soon as the models and tools are in.",
   });
+  const retryLoadLabel = t({
+    id: "chat.sendEssentials.retry",
+    message: "Retry",
+  });
+  const retryFacets = () => void refetchFacets();
+  /* eslint-disable lingui/no-unlocalized-strings -- the notices' ids */
+  const essentialsNotices: ComposerNotice[] = [
+    ...(isSendHeld && !modelsFailed && !(facetsError && !facetsReady)
+      ? [
+          {
+            id: "sendHeld",
+            tone: "info" as const,
+            text: sendHeldText,
+            busy: true,
+          },
+        ]
+      : []),
+    ...(modelsFailed
+      ? [
+          {
+            id: "modelsError",
+            tone: "error" as const,
+            text: modelsErrorText,
+            actions: [
+              { id: "retry", label: retryLoadLabel, onSelect: refetchModels },
+            ],
+          },
+        ]
+      : []),
+    ...(facetsError
+      ? [
+          {
+            id: "facetsError",
+            tone: "error" as const,
+            text: facetsErrorText,
+            actions: [
+              { id: "retry", label: retryLoadLabel, onSelect: retryFacets },
+            ],
+          },
+        ]
+      : []),
+  ];
+  /* eslint-enable lingui/no-unlocalized-strings */
   const speechShown = isAudioMode && speechEnabled;
-  const canSendNow = Boolean(canSendMessage) && !isSendDisabled;
   const dictationDisabled =
     disabled ||
     isLoading ||
@@ -4275,9 +4467,7 @@ export const ChatInput = ({
           },
         ]
       : []),
-    ...(facetsError
-      ? [{ id: "facetsError", tone: "error" as const, text: facetsErrorText }]
-      : []),
+    ...essentialsNotices,
     // A warning that tells one and has no place above goes last, not lost.
     ...Object.entries(reportedNotices).flatMap(([source, notice]) =>
       notice && !PLACED_NOTICES.has(source) ? [notice] : [],
@@ -4505,6 +4695,19 @@ export const ChatInput = ({
   useLayoutEffect(() => {
     barRef.current = composerBar;
   });
+  // A covering app's start shows one composer: its own bar where it draws
+  // it, never the page's first. Until its first answer, unless the bar has
+  // nothing to draw (a state only the page's composer covers, a drawer or a
+  // dialog over it).
+  useStartHold(
+    // eslint-disable-next-line lingui/no-unlocalized-strings -- a name, never shown
+    "composerBar",
+    barOffered &&
+      !composerBar.answered &&
+      !webDrawerOpen &&
+      !pageCovered &&
+      (!barColors || !barAddMenu || !barSlot || barDescription !== null),
+  );
   useKeyboardCoversPage(composerBar.active && centered);
   const focusBarInstead = (event: ReactFocusEvent) => {
     if (event.target instanceof HTMLElement) event.target.blur();
@@ -5319,11 +5522,29 @@ export const ChatInput = ({
               )}
             </div>
           </div>
-          {facetsError && (
-            <Alert type="error" className="mb-1">
-              {facetsErrorText}
+          {essentialsNotices.map((notice) => (
+            <Alert
+              key={notice.id}
+              type={notice.tone}
+              role={notice.tone === "error" ? "alert" : "status"}
+              geometryVariant="message"
+              icon={notice.busy ? noticeIcon(notice) : undefined}
+              className="mb-1"
+              action={notice.actions?.map((action) => (
+                <Button
+                  key={action.id}
+                  type="button"
+                  variant="secondary"
+                  size="sm"
+                  onClick={action.onSelect}
+                >
+                  {action.label}
+                </Button>
+              ))}
+            >
+              {notice.text}
             </Alert>
-          )}
+          ))}
         </div>
       </form>
       {/* The picker leaves the caret in the field, so nothing else tells a

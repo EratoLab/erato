@@ -250,6 +250,7 @@ export const DefaultMessageControls = memo(function DefaultMessageControls({
                 id: "message.regenerate.aria",
                 message: "Regenerate response",
               })}
+              disabled={context.canSend === false}
               className={controlsButtonClassName}
             />
           )}

@@ -93,6 +93,11 @@ export interface ComposerBar {
   active: boolean;
   /** The bar's own height in CSS pixels, which its place on the page keeps. */
   height: number;
+  /**
+   * The app answered a description of the bar, drawing it or not: which
+   * composer the page shows is settled. Stays true.
+   */
+  answered: boolean;
   /** Puts the caret in the bar's field; false where it could not. */
   focus: () => Promise<boolean>;
   /**
@@ -226,7 +231,7 @@ export function useComposerBar({
       if (id) handle(id);
     };
 
-  const { drawn, shell } = useDescribedPiece({
+  const { drawn, shell, answered } = useDescribedPiece({
     capability: COMPOSER_BAR_CAPABILITY,
     version: COMPOSER_BAR_VERSION,
     described,
@@ -413,5 +418,11 @@ export function useComposerBar({
     [shell, drawn, sendMarked],
   );
 
-  return { active: drawn, height: drawn ? height : 0, focus, placeCaret };
+  return {
+    active: drawn,
+    height: drawn ? height : 0,
+    answered,
+    focus,
+    placeCaret,
+  };
 }

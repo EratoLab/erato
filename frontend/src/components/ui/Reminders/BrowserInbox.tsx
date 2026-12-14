@@ -8,6 +8,7 @@ import {
   fetchGetBrowserInbox,
   fetchDismissBrowserItem,
 } from "@/lib/generated/v1betaApi/v1betaApiComponents";
+import { useStartIsOver } from "@/lib/startPhase";
 
 import { NoticeMarkdown } from "../Markdown/NoticeMarkdown";
 import "./browserInbox.css";
@@ -26,20 +27,25 @@ export function BrowserInbox() {
 function RecipientInbox({ userId }: { userId: string }) {
   const key = ["browser-inbox", userId];
   const client = useQueryClient();
+  // Reminders arrive like notices, a moment after the first screen: asked
+  // during the start, they would hold it.
+  const startIsOver = useStartIsOver();
   const { data: items = [], refetch } = useQuery({
     queryKey: key,
     queryFn: ({ signal }) => fetchGetBrowserInbox({}, signal),
+    enabled: startIsOver,
     gcTime: 0,
     refetchOnWindowFocus: "always",
     refetchOnMount: "always",
   });
   useEffect(() => {
+    if (!startIsOver) return;
     const refresh = () => {
       void refetch();
     };
     window.addEventListener("focus", refresh);
     return () => window.removeEventListener("focus", refresh);
-  }, [refetch]);
+  }, [refetch, startIsOver]);
   const { t } = useLingui();
   const count = items.length;
   const buttons = useRef(new Map<string, HTMLButtonElement>());

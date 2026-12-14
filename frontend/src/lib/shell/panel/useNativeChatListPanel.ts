@@ -55,6 +55,7 @@ import { usePageCovered } from "@/lib/shell/piece/usePageCovered";
 import { chooseMenuEntry } from "@/lib/shell/systemMenus/chooseMenuEntry";
 import { useThemeColors } from "@/lib/shell/useThemeColors";
 import { playHaptic } from "@/lib/shellHaptics";
+import { useStartHold } from "@/lib/startHolds";
 import { useAuthFeature } from "@/providers/FeatureConfigProvider";
 import {
   chatAttentionStatusColorVariable,
@@ -442,7 +443,7 @@ export function useNativeChatListPanel(input: NativeChatListPanelInput): {
           : recent.chats;
     return chats.find((session) => session.id === id);
   };
-  const { drawn, drawnAs, shell } = useDescribedPiece({
+  const { drawn, drawnAs, shell, answered } = useDescribedPiece({
     capability: CHAT_LIST_PANEL_CAPABILITY,
     version: CHAT_LIST_PANEL_VERSION,
     described,
@@ -578,6 +579,11 @@ export function useNativeChatListPanel(input: NativeChatListPanelInput): {
       setColumnWidth(0);
     }
   }, [drawn]);
+
+  // A covering app's start waits for its first answer: until then the edge
+  // and the drawer would be the page's.
+  // eslint-disable-next-line lingui/no-unlocalized-strings -- a name, never shown
+  useStartHold("chatListPanel", enabled && !answered);
 
   const closePanel = useCallback(() => {
     if (shell) {
