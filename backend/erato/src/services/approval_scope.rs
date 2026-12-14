@@ -449,6 +449,7 @@ mod tests {
             owner_message_id: Uuid::new_v4(),
             context_ref: None,
             strict_mode: false,
+            section_keys: Vec::new(),
         }
     }
 

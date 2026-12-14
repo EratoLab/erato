@@ -12,5 +12,6 @@ pub mod spoken;
 pub mod spoken_language;
 pub mod spoken_readings;
 pub mod startup_log;
+pub mod template_sections;
 pub mod voice_command_words;
 pub mod wait_lines;
