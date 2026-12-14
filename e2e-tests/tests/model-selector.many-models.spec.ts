@@ -54,7 +54,7 @@ test.describe("Can chat with different models", () => {
       tags: [TAG_CI],
     },
     {
-      modelName: "GPT-5",
+      modelName: "GPT-6 Luna",
       prompt: "Please provide a brief greeting in exactly five words.",
       loadingTimeoutMs: 30000,
       tags: [TAG_CI],
