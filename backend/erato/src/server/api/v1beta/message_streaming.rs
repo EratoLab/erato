@@ -4889,6 +4889,12 @@ pub(crate) fn request_section_keys(
 /// shouldn't see a 413.
 const ACTION_FACET_ARG_MAX_SIZE: usize = 64 * 1024; // 64 KB
 
+/// Ignored action facet argument names logged per request; the rest are counted.
+const MAX_LOGGED_IGNORED_ARGS: usize = 16;
+
+/// Characters of an ignored action facet argument name that are logged.
+const MAX_LOGGED_ARG_NAME_CHARS: usize = 64;
+
 /// Validates an action facet request against the application configuration
 /// and drops the arguments the facet does not allow.
 ///
@@ -4937,11 +4943,33 @@ pub(crate) fn validate_action_facet(
         .collect();
     if !ignored.is_empty() {
         ignored.sort();
+        // Names come from the client: bounded in count and length.
+        let shown: Vec<String> = ignored
+            .iter()
+            .take(MAX_LOGGED_IGNORED_ARGS)
+            .map(|name| {
+                let mut chars = name.chars();
+                let head: String = chars.by_ref().take(MAX_LOGGED_ARG_NAME_CHARS).collect();
+                if chars.next().is_some() {
+                    format!("{head}…")
+                } else {
+                    head
+                }
+            })
+            .collect();
+        let more = ignored.len() - shown.len();
         tracing::warn!(
             action_facet = %af.id,
-            "Ignoring arguments {:?} of action facet '{}' that it does not allow. Allowed: {:?}",
-            ignored,
+            ignored = ignored.len(),
+            "Ignoring {} argument(s) of action facet '{}' that it does not allow: {:?}{}. Allowed: {:?}",
+            ignored.len(),
             af.id,
+            shown,
+            if more > 0 {
+                format!(" and {more} more")
+            } else {
+                String::new()
+            },
             af_config.allowed_args
         );
         af.args
@@ -18381,7 +18409,7 @@ mod tests {
             assert!(log.contains("WARN"), "{log}");
             assert!(
                 log.contains(
-                    r#"Ignoring arguments ["pane_features", "rogue_key"] of action facet 'compose'"#
+                    r#"Ignoring 2 argument(s) of action facet 'compose' that it does not allow: ["pane_features", "rogue_key"]. Allowed"#
                 ),
                 "{log}"
             );
@@ -18392,6 +18420,37 @@ mod tests {
             // Dropped, the undeclared `pane_features` decides no section.
             let keys = super::super::request_section_keys(&config, Some("compose"), Some(&af.args));
             assert!(!keys.contains("language"), "{keys:?}");
+        }
+
+        #[test]
+        fn ignored_arg_names_are_logged_bounded_in_count_and_length() {
+            let config = compose_facet();
+            let long = "ä".repeat(10_000);
+            let mut args: HashMap<String, String> = (0..40)
+                .map(|index| (format!("{index:02}{long}"), "v".to_string()))
+                .collect();
+            args.insert("topic".to_string(), "rust".to_string());
+            let mut af = ActionFacetRequest {
+                id: "compose".to_string(),
+                args,
+            };
+            let (result, log) = logged(|| validate_action_facet(&config, Some(&mut af), "web"));
+            assert!(result.is_ok());
+            assert_eq!(af.args.len(), 1, "only `topic` is kept");
+            assert!(
+                log.contains("Ignoring 40 argument(s) of action facet 'compose'"),
+                "{log}"
+            );
+            assert!(log.contains(" and 24 more. Allowed"), "{log}");
+            let shown_name = format!("00{}…", "ä".repeat(62));
+            assert!(log.contains(&shown_name), "{log}");
+            assert!(
+                !log.contains(&"ä".repeat(63)),
+                "names are cut at 64 characters"
+            );
+            assert!(log.contains("\"15"), "the 16th name is shown: {log}");
+            assert!(!log.contains("\"16"), "the 17th name is not shown: {log}");
+            assert!(log.len() < 4_000, "{} bytes", log.len());
         }
 
         #[test]

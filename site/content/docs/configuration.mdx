@@ -8623,7 +8623,7 @@ default_selected_facets = ["web_search"]
 
 Configuration for action facets. Action facets are non-user-visible, parameterized extensions of the facets system that inject context-aware additional system prompts based on client-supplied action ID and arguments. Unlike regular facets, action facets are not selectable by the user — they are resolved from client context at request time.
 
-Clients send an `action_facet` object (containing `id` and `args`) alongside the user's message on `submit`, `edit`, and `regenerate` requests. The backend resolves the configured prompt template, keeps only the arguments in the facet's `allowed_args`, and injects the rendered prompt as an additional system prompt before generation. An argument the facet does not allow is logged (by name, never by value) and ignored rather than refused, so a client that cached `allowed_args` from a configuration rolled back since keeps working; ignored arguments reach no template, no conditional section and no tool.
+Clients send an `action_facet` object (containing `id` and `args`) alongside the user's message on `submit`, `edit`, and `regenerate` requests. The backend resolves the configured prompt template, keeps only the arguments in the facet's `allowed_args`, and injects the rendered prompt as an additional system prompt before generation. An argument the facet does not allow is logged (by name, never by value; at most 16 names per request, each cut to 64 characters) and ignored rather than refused, so a client that cached `allowed_args` from a configuration rolled back since keeps working; ignored arguments reach no template, no conditional section and no tool.
 
 **Note:** Action facet prompts are per-request and ephemeral. They do not replace or suppress any other prompt in the composition pipeline — the base system prompt is always preserved regardless of whether an action facet is active.
 
@@ -8690,7 +8690,7 @@ the configuration can be deployed without waiting for every open add-in pane to 
 A key is **true** when the request's action facet lists the argument `key` in `allowed_args` and the
 request sends it with a value that is not empty or only whitespace, or when the facet lists
 `pane_features` in `allowed_args` and the request's `pane_features` argument names `key` as one of
-its tokens (separated by commas or whitespace, e.g. `"pane_features": "chart_old, set_notes"`).
+its tokens (separated by commas or whitespace, e.g. `"pane_features": "language, notes_chart_write"`).
 Every other key is false, including every key of a request without an action facet. Only the
 presence of an argument and the `pane_features` tokens decide a section, never what an argument
 says.
@@ -8700,7 +8700,7 @@ says.
 display_name = "Edit deck"
 template = """
 Edit the selected slides: {{selection}}
-{{#chart_old}}Send the current values as `old` with every chart change.{{/chart_old}}
+{{#notes_chart_write}}You can set speaker notes and change charts; send the current values as `old` with every chart change.{{/notes_chart_write}}
 """
 allowed_args = ["selection", "pane_features"]
 tool_call_allowlist = ["deck/*"]
@@ -8712,9 +8712,9 @@ description = "Edit a text.{{#language}} Pass the text's language.{{/language}}"
 parameters = '''{"type":"object","properties":{{{#language}}"language":{"type":"string"},{{/language}}"text":{"type":"string"}},"required":[{{#language}}"language",{{/language}}"text"]}'''
 ```
 
-Here a pane that sends `"pane_features": "chart_old, language"` gets both additions; a pane that
-sends no `pane_features` gets the template without the chart sentence and a tool without
-`language`.
+Here a pane that sends `"pane_features": "language, notes_chart_write"` gets both additions; a
+pane that sends no `pane_features` gets the template without the notes and chart sentence and a
+tool without `language`.
 
 Rules and limits:
 
