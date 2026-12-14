@@ -151,6 +151,8 @@ const ROUND_TRIP_UNAVAILABLE: Record<RoundTripUnavailable, string> = {
     "it has comments, and the updated copy that would replace it keeps no comment thread",
   notes_unknown:
     "PowerPoint's export does not show whether it has speaker notes, which the updated copy that would replace it could lose",
+  links_out:
+    "it leads to other slides through a zoom, action button or link that a copy would lose",
 };
 
 const CHART_REASONS: Record<ChartNotWritten, string> = {
@@ -317,6 +319,27 @@ function copiesNote(
     ),
   ].sort((a, b) => a - b);
   return slides.length > 0 ? [{ kind: "copies", slides }] : [];
+}
+
+/**
+ * Where the deck read shows the presentation as last saved (every host but the one measured to hand
+ * over unsaved edits), chart values may come from the saved file: the card says so, as the copy
+ * replaces the chart's data as it is now.
+ */
+function chartsSavedNote(
+  ops: readonly DraftOp[],
+  positions: ReadonlyMap<string, number>,
+  fileIsCurrent: boolean,
+): CardNote[] {
+  if (fileIsCurrent) return [];
+  const slides = [
+    ...new Set(
+      ops.flatMap((op) =>
+        op.op === "set_chart_data" ? [positions.get(op.slideId) ?? 0] : [],
+      ),
+    ),
+  ].sort((a, b) => a - b);
+  return slides.length > 0 ? [{ kind: "chartsSaved", slides }] : [];
 }
 
 /** What the card says about created slides beyond their phrases: footers and the tidy-up. */
@@ -750,6 +773,7 @@ export function createPowerPointSubmissionExecutor({
       mac: mac(),
       notes: [
         ...copiesNote(ops, positions),
+        ...chartsSavedNote(ops, positions, support.fileIsCurrent),
         ...cardNotes(createdSlidePlans(ops, before, analyses, footers)),
         ...fitNotes(ops, evenOut, positions),
       ],

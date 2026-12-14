@@ -2096,6 +2096,11 @@ msgstr "on slide {position} mark “{name}” as not decorative"
 
 #. js-lingui-explicit-id
 #: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.note.chartsSaved"
+msgstr "{count, plural, one {Chart data on slide {slides} may be as last saved; unsaved edits to it are replaced.} other {Chart data on slides {slides} may be as last saved; unsaved edits to it are replaced.}}"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
 msgid "officeAddin.powerpoint.changes.note.copies"
 msgstr "{count, plural, one {Slide {slides} is replaced by an updated copy, as PowerPoint takes speaker notes, chart data and hidden slides only that way.} other {Slides {slides} are replaced by updated copies, as PowerPoint takes speaker notes, chart data and hidden slides only that way.}}"
 
@@ -2333,6 +2338,11 @@ msgstr "Slide {position}: links, zooms and custom shows that lead to it will no 
 
 #. js-lingui-explicit-id
 #: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.warning.copyLinksUnknownMany"
+msgstr "Slides {slides}: links, zooms and custom shows that lead to them will no longer reach them once the copies replace them."
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
 msgid "officeAddin.powerpoint.changes.warning.copyLosses"
 msgstr "Slide {position}: the copy may lack the slide's speaker notes and comments."
 
@@ -2345,6 +2355,11 @@ msgstr "Slide {position}: the copy may lack the slide's speaker notes and commen
 #: src/powerpoint/utils/powerpointApprovalPreview.ts
 msgid "officeAddin.powerpoint.changes.warning.copyRiskComments"
 msgstr "Slide {position}: comments on it may not come along to the copy."
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.warning.copyRiskCommentsMany"
+msgstr "Slides {slides}: comments on them may not come along to the copies."
 
 #. js-lingui-explicit-id
 #: src/powerpoint/utils/powerpointApprovalPreview.ts
@@ -2410,6 +2425,11 @@ msgstr "Slide {position}: the old slide's speaker notes, comments, animations, t
 #: src/powerpoint/utils/powerpointApprovalPreview.ts
 msgid "officeAddin.powerpoint.changes.warning.roundTripComments"
 msgstr "Slide {position} has comments, which a copy of the slide would not keep, so its notes, chart data or hidden state are not changed from here."
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.warning.roundTripLinksOut"
+msgstr "Slide {position} leads to other slides through zooms, action buttons or links, which a copy of the slide would not keep, so its notes, chart data or hidden state are not changed from here."
 
 #. js-lingui-explicit-id
 #: src/powerpoint/utils/powerpointApprovalPreview.ts

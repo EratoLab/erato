@@ -551,7 +551,11 @@ export type ChartNotWritten = "linked" | "chart_type" | "formulas" | "layout";
  * Why a slide is not replaced by a copy: PowerPoint did not hand over its export, it has comments
  * (a copy keeps no comment thread), or its export has no notes page where exports may drop notes.
  */
-export type RoundTripUnavailable = "export" | "comments" | "notes_unknown";
+export type RoundTripUnavailable =
+  | "export"
+  | "comments"
+  | "notes_unknown"
+  | "links_out";
 
 const CHART_NOT_WRITTEN: Record<string, ChartNotWritten> = {
   chart_linked: "linked",
@@ -1083,13 +1087,17 @@ export function validatePowerPointChanges({
     const check = roundTrips.get(slideId);
     // A copy keeps no comment thread, and where exports may drop notes, one without a notes page
     // does not tell whether the slide has notes: such a slide stays as it is.
+    // A slide that leads to other slides (zooms, action buttons, links to a slide or a custom
+    // show) would lose those targets in a copy made from its one-slide export.
     const unavailable: RoundTripUnavailable | null = !check?.facts
       ? "export"
       : check.facts.state.inventory.comments || check.fileComments
         ? "comments"
         : !roundTrip.exportKeepsNotes && !check.facts.state.hasNotesPage
           ? "notes_unknown"
-          : null;
+          : check.facts.state.inventory.linksOut
+            ? "links_out"
+            : null;
     if (unavailable || !check?.facts) {
       if (
         !warnings.some(

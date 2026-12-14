@@ -2096,6 +2096,11 @@ msgstr "auf Folie {position} „{name}“ als nicht dekorativ markieren"
 
 #. js-lingui-explicit-id
 #: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.note.chartsSaved"
+msgstr "{count, plural, one {Diagrammdaten auf Folie {slides} entsprechen womöglich dem zuletzt gespeicherten Stand; ungespeicherte Änderungen daran werden ersetzt.} other {Diagrammdaten auf den Folien {slides} entsprechen womöglich dem zuletzt gespeicherten Stand; ungespeicherte Änderungen daran werden ersetzt.}}"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
 msgid "officeAddin.powerpoint.changes.note.copies"
 msgstr "{count, plural, one {Folie {slides} wird durch eine aktualisierte Kopie ersetzt, da PowerPoint Sprechernotizen, Diagrammdaten und ausgeblendete Folien nur so übernimmt.} other {Die Folien {slides} werden durch aktualisierte Kopien ersetzt, da PowerPoint Sprechernotizen, Diagrammdaten und ausgeblendete Folien nur so übernimmt.}}"
 
@@ -2333,6 +2338,11 @@ msgstr "Folie {position}: Links, Zooms und zielgruppenorientierte Präsentatione
 
 #. js-lingui-explicit-id
 #: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.warning.copyLinksUnknownMany"
+msgstr "Folien {slides}: Links, Zooms und zielgruppenorientierte Präsentationen, die zu ihnen führen, erreichen sie nicht mehr, sobald die Kopien sie ersetzen."
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
 msgid "officeAddin.powerpoint.changes.warning.copyLosses"
 msgstr "Folie {position}: Der Kopie fehlen möglicherweise die Sprechernotizen und Kommentare der Folie."
 
@@ -2345,6 +2355,11 @@ msgstr "Folie {position}: Der Kopie fehlen möglicherweise die Sprechernotizen u
 #: src/powerpoint/utils/powerpointApprovalPreview.ts
 msgid "officeAddin.powerpoint.changes.warning.copyRiskComments"
 msgstr "Folie {position}: Kommentare darauf kommen möglicherweise nicht mit in die Kopie."
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.warning.copyRiskCommentsMany"
+msgstr "Folien {slides}: Kommentare darauf kommen möglicherweise nicht mit in die Kopien."
 
 #. js-lingui-explicit-id
 #: src/powerpoint/utils/powerpointApprovalPreview.ts
@@ -2410,6 +2425,11 @@ msgstr "Folie {position}: Sprechernotizen, Kommentare, Animationen, Übergänge 
 #: src/powerpoint/utils/powerpointApprovalPreview.ts
 msgid "officeAddin.powerpoint.changes.warning.roundTripComments"
 msgstr "Folie {position} hat Kommentare, die eine Kopie der Folie nicht behalten würde, daher werden ihre Notizen, Diagrammdaten oder ihr Ausgeblendet-Status von hier aus nicht geändert."
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.warning.roundTripLinksOut"
+msgstr "Folie {position} führt über Zooms, interaktive Schaltflächen oder Links zu anderen Folien, die eine Kopie der Folie nicht behalten würde, daher werden ihre Notizen, Diagrammdaten oder ihr Ausgeblendet-Status von hier aus nicht geändert."
 
 #. js-lingui-explicit-id
 #: src/powerpoint/utils/powerpointApprovalPreview.ts

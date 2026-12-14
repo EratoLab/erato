@@ -18,6 +18,11 @@ export type CardNote =
   | "tidy"
   /** Slides whose notes, chart data or hidden state change: each is replaced by an updated copy. */
   | { kind: "copies"; slides: number[] }
+  /**
+   * Slides whose chart data changes where the deck read shows the presentation as last saved (Mac):
+   * the values may come from the saved file, and the copy replaces the chart as it is now.
+   */
+  | { kind: "chartsSaved"; slides: number[] }
   /** Placeholders of new slides that get a larger box or a smaller size for their text. */
   | { kind: "fitted"; count: number }
   /**
@@ -116,6 +121,17 @@ function evenedText(note: Extract<CardNote, { kind: "evened" }>): string {
 function noteText(note: CardNote): string {
   if (typeof note === "object") {
     if (note.kind === "evened") return evenedText(note);
+    if (note.kind === "chartsSaved") {
+      const count = note.slides.length;
+      const slides = slideList(note.slides);
+      return t({
+        id: "officeAddin.powerpoint.changes.note.chartsSaved",
+        message: plural(count, {
+          one: `Chart data on slide ${slides} may be as last saved; unsaved edits to it are replaced.`,
+          other: `Chart data on slides ${slides} may be as last saved; unsaved edits to it are replaced.`,
+        }),
+      });
+    }
     if (note.kind === "copies") {
       const count = note.slides.length;
       const slides = slideList(note.slides);
@@ -336,6 +352,11 @@ export function powerpointWarningText(
           return t({
             id: "officeAddin.powerpoint.changes.warning.roundTripNotesUnknown",
             message: `Slide ${position}: PowerPoint does not show whether it has speaker notes, which a copy of the slide could lose, so its notes, chart data or hidden state are not changed from here.`,
+          });
+        case "links_out":
+          return t({
+            id: "officeAddin.powerpoint.changes.warning.roundTripLinksOut",
+            message: `Slide ${position} leads to other slides through zooms, action buttons or links, which a copy of the slide would not keep, so its notes, chart data or hidden state are not changed from here.`,
           });
       }
       break;
@@ -1228,12 +1249,9 @@ export function powerpointApprovalPreview({
       other: "Change # slides:",
     }),
   })}`;
-  const ranked = [...warnings].sort(
-    (a, b) => WARNING_RANK[a.kind] - WARNING_RANK[b.kind],
-  );
-  const warningTexts = ranked.map((warning) =>
-    powerpointWarningText(warning, positions.get(warning.slideId) ?? 0),
-  );
+  const entries = warningEntries(warnings, positions);
+  const ranked = entries.map((entry) => entry.warnings[0]);
+  const warningTexts = entries.map((entry) => entry.text);
   const undo = [
     ...notes.map(noteText),
     ...(undoSteps > 0 ? [powerpointUndoText(undoSteps, mac)] : []),
@@ -1247,6 +1265,7 @@ export function powerpointApprovalPreview({
     phrases: readonly string[],
     kept: ReadonlySet<number>,
     shown: number,
+    withUndo = true,
   ) => {
     const left = phrases.length - kept.size;
     const listed = phrases.filter((_, i) => kept.has(i)).join("; ");
@@ -1270,7 +1289,7 @@ export function powerpointApprovalPreview({
             }),
           })
         : "",
-      undo,
+      withUndo ? undo : "",
     ]
       .filter(Boolean)
       .join(" ");
@@ -1291,7 +1310,14 @@ export function powerpointApprovalPreview({
   }
   while (shown < ranked.length && fits(compose(phrases, kept, shown + 1)))
     shown += 1;
-  const summary = cap(compose(phrases, kept, shown), MAX_SUMMARY_CHARACTERS);
+  // The copies note and the undo line close the summary and are never cut: where even the shortest
+  // summary is too long, the text before them is cut instead.
+  const whole = compose(phrases, kept, shown);
+  const summary = fits(whole)
+    ? whole
+    : undo && undo.length < MAX_SUMMARY_CHARACTERS - 1
+      ? `${cap(compose(phrases, kept, shown, false), MAX_SUMMARY_CHARACTERS - undo.length - 1)} ${undo}`
+      : cap(whole, MAX_SUMMARY_CHARACTERS);
   return {
     preview: {
       title: powerpointChangeTitle(presentationName),
@@ -1299,8 +1325,73 @@ export function powerpointApprovalPreview({
       actions,
       decide_on_screen: false,
     },
-    shown: ranked
+    shown: entries
       .slice(0, shown)
-      .filter((_, i) => summary.includes(warningTexts[i])),
+      .filter((entry) => summary.includes(entry.text))
+      .flatMap((entry) => entry.warnings),
   };
+}
+
+/** Warnings the same for every copied slide where the file was not read (Mac): one sentence for all. */
+const groupKey = (warning: ValidationWarning): string | null =>
+  warning.kind === "copy_risk"
+    ? "copy_risk"
+    : warning.kind === "copy_links" && !warning.references
+      ? "copy_links"
+      : null;
+
+function groupedWarningText(key: string, slides: string): string {
+  return key === "copy_risk"
+    ? t({
+        id: "officeAddin.powerpoint.changes.warning.copyRiskCommentsMany",
+        message: `Slides ${slides}: comments on them may not come along to the copies.`,
+      })
+    : t({
+        id: "officeAddin.powerpoint.changes.warning.copyLinksUnknownMany",
+        message: `Slides ${slides}: links, zooms and custom shows that lead to them will no longer reach them once the copies replace them.`,
+      });
+}
+
+/**
+ * The card's warnings in rank order, each with its text. The warnings a slide copy brings on every
+ * slide alike are grouped into one sentence naming all their slides, so a change of several slides
+ * does not spend the summary on repeating them.
+ */
+function warningEntries(
+  warnings: readonly ValidationWarning[],
+  positions: ReadonlyMap<string, number>,
+): { text: string; warnings: ValidationWarning[] }[] {
+  const ranked = [...warnings].sort(
+    (a, b) => WARNING_RANK[a.kind] - WARNING_RANK[b.kind],
+  );
+  const groups = new Map<string, ValidationWarning[]>();
+  for (const warning of ranked) {
+    const key = groupKey(warning);
+    if (key) groups.set(key, [...(groups.get(key) ?? []), warning]);
+  }
+  const entries: { text: string; warnings: ValidationWarning[] }[] = [];
+  const done = new Set<string>();
+  for (const warning of ranked) {
+    const key = groupKey(warning);
+    const group = key ? groups.get(key)! : [];
+    if (key && group.length > 1) {
+      if (done.has(key)) continue;
+      done.add(key);
+      const slides = [
+        ...new Set(group.map((w) => positions.get(w.slideId) ?? 0)),
+      ].sort((a, b) => a - b);
+      entries.push({
+        text: groupedWarningText(key, slideList(slides)),
+        warnings: group,
+      });
+    } else
+      entries.push({
+        text: powerpointWarningText(
+          warning,
+          positions.get(warning.slideId) ?? 0,
+        ),
+        warnings: [warning],
+      });
+  }
+  return entries;
 }

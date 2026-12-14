@@ -521,7 +521,11 @@ describe("set_chart_data through the slide round trip", () => {
     ]);
     expect(receipt.undo_steps).toBe(2);
     expect(receipt.approval_preview.summary).toContain(
-      "on slide 2 change “Chart 3”: values of “2025”, “2026”, categories (3 → 4), axis titles; give slide 2 the speaker notes “East is new this year.”",
+      "on slide 2 change “Chart 3”: values of “2025”, “2026”, categories (3 → 4), axis titles",
+    );
+    // Mac reads the deck as last saved: the card says the chart's values may come from there.
+    expect(receipt.approval_preview.summary).toContain(
+      "Chart data on slide 2 may be as last saved; unsaved edits to it are replaced.",
     );
     expect(host.inserts).toHaveLength(1);
     const copy = await exportedSlide(deck.slides[1].exported!);
@@ -712,6 +716,62 @@ describe("links into a slide the round trip replaces", () => {
     expect(general.warnings).toContain(
       "Slide 3: links, zooms and custom shows elsewhere in the deck that lead to it will no longer reach it once its copy replaces it; the deck was not read to find them.",
     );
+  });
+});
+
+describe("links out of a slide the round trip would replace", () => {
+  const ACTION_BUTTON =
+    '<p:sp><p:nvSpPr><p:cNvPr id="9" name="Action Button: Go to slide 4"><a:hlinkClick r:id="" action="ppaction://hlinksldjump"/></p:cNvPr><p:cNvSpPr/><p:nvPr/></p:nvSpPr><p:spPr/></p:sp>';
+  const SLIDE_ZOOM =
+    '<p:graphicFrame><p:nvGraphicFramePr><p:cNvPr id="9" name="Slide Zoom 1"/><p:cNvGraphicFramePr/><p:nvPr/></p:nvGraphicFramePr><p:xfrm/><a:graphic><a:graphicData uri="http://schemas.microsoft.com/office/powerpoint/2016/slidezoom"><pslz:sldZm xmlns:pslz="http://schemas.microsoft.com/office/powerpoint/2016/slidezoom"><pslz:sldZmObj sldId="259" cId="0"/></pslz:sldZm></a:graphicData></a:graphic></p:graphicFrame>';
+  const NEXT_SLIDE =
+    '<p:sp><p:nvSpPr><p:cNvPr id="9" name="Action Button: Next"><a:hlinkClick r:id="" action="ppaction://hlinkshowjump?jump=nextslide"/></p:cNvPr><p:cNvSpPr/><p:nvPr/></p:nvSpPr><p:spPr/></p:sp>';
+
+  const withShape = (xml: string) => {
+    const deck = roundTripDeck();
+    const exported = deck.slideExports![S2] as Uint8Array;
+    const part = [...partsOf(exported).keys()].find((name) =>
+      /^ppt\/slides\/slide\d+\.xml$/.test(name),
+    )!;
+    deck.slideExports![S2] = withPart(exported, part, (slide) =>
+      slide.replace("</p:spTree>", `${xml}</p:spTree>`),
+    );
+    return deck;
+  };
+  const notesChange = [
+    {
+      op: "set_notes",
+      slideId: S2,
+      old: "Lead with the West.",
+      paragraphs: ["Close with the outlook."],
+    },
+  ];
+
+  it("keeps an agenda slide with zooms or action buttons to given slides as a flag, and says why", async () => {
+    for (const shape of [ACTION_BUTTON, SLIDE_ZOOM]) {
+      const { answer, host } = await submitChange(
+        withShape(shape),
+        notesChange,
+      );
+      const result = receiptOf(answer);
+      expect(result).toMatchObject({ nothing_to_apply: true });
+      expect(result.warnings).toContain(
+        "Slide 2: it leads to other slides through a zoom, action button or link that a copy would lose, so its notes, chart data or hidden state are flagged, not written.",
+      );
+      expect(result.flags).toEqual([
+        expect.objectContaining({ from: "/changes/0", kind: "speaker_notes" }),
+      ]);
+      expect(host.writeSyncs).toEqual([]);
+    }
+  });
+
+  it("copies a slide whose buttons only jump relative to it (next, previous)", async () => {
+    const { receipt, result } = await stageAndApply(
+      withShape(NEXT_SLIDE),
+      notesChange,
+    );
+    expect(receipt.undo_steps).toBe(2);
+    expect(result.status).toBe("applied");
   });
 });
 
