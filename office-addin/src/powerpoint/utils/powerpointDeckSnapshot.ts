@@ -90,6 +90,8 @@ export type DeckSlideFile =
       hidden: boolean;
       /** null: unknown, an export without a notes page where that is not measured. */
       notes: string | null;
+      /** The slide has a notes page (its notes may be empty). */
+      notesPage: boolean;
       saved: Map<string, PptxShape>;
     }
   | {
@@ -363,6 +365,7 @@ const fileOf = (
   current,
   hidden: slide.hidden,
   notes: notesKnown ? slide.notes : null,
+  notesPage: slide.hasNotesPage,
   saved: pptxShapesById(slide.shapes).byId,
 });
 

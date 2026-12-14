@@ -37,6 +37,8 @@ import {
   capText,
   CUT_MARK,
   failed,
+  MAX_READ_NOTES_BYTES,
+  notesCutInReads,
   normalizePowerPointText,
   readEach,
 } from "./powerpointShapeRead";
@@ -576,12 +578,12 @@ const READ_OVERVIEW =
 const sentenceCase = (text: string) =>
   text.charAt(0).toUpperCase() + text.slice(1);
 
-/** The notes a change gives as old match the slide's, also where the read cut them. */
+/**
+ * The notes a change gives as old match the slide's. A cut old never does: set_notes replaces the
+ * whole notes, so notes a read showed cut are refused before this (notesCutInReads).
+ */
 function notesAsRead(old: string, current: string): boolean {
-  if (sameNotes(old, current)) return true;
-  if (!CUT_MARK.test(old)) return false;
-  const flat = (text: string) => text.replace(/\s+/g, " ").trim();
-  return flat(current).startsWith(flat(old.replace(CUT_MARK, "")));
+  return !CUT_MARK.test(old) && sameNotes(old, current);
 }
 
 const MAX_PROPOSAL_CHARACTERS = 2000;
@@ -1105,6 +1107,27 @@ export function validatePowerPointChanges({
     const tried = check.tries.get(index);
     switch (change.op) {
       case "set_notes": {
+        // Every read cuts notes this long, so the new notes could only drop their end, or carry
+        // the cut mark into the slide.
+        if (notesCutInReads(state.notes) || CUT_MARK.test(change.old)) {
+          add(
+            `${path}/old`,
+            "invalid",
+            `These speaker notes are longer than a read shows (${MAX_READ_NOTES_BYTES} bytes), so set_notes would drop their end: leave this operation out and put the change in flags with kind speaker_notes, naming the words to change and their new wording.`,
+          );
+          return null;
+        }
+        const cutParagraph = change.paragraphs.findIndex((text) =>
+          CUT_MARK.test(text),
+        );
+        if (cutParagraph >= 0) {
+          add(
+            `${path}/paragraphs/${cutParagraph}`,
+            "invalid",
+            "This text ends in the read's cut mark: give the whole text.",
+          );
+          return null;
+        }
         if (!notesAsRead(change.old, state.notes)) {
           add(
             `${path}/old`,

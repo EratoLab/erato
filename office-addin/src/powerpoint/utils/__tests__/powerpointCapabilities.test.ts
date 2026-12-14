@@ -10,6 +10,7 @@ import {
   powerpointNotWritable,
   powerpointWriteSupportText,
   powerpointWrittenBySlideCopy,
+  slideCopyable,
 } from "../powerpointCapabilities";
 import {
   POWERPOINT_PRESENTATION_FACET_ID,
@@ -107,30 +108,59 @@ describe("the capability matrix", () => {
   it("gives each content its access, never fixed wording", () => {
     const mac = powerpointCapabilities(HOSTS.mac, { roundTripOffered: true });
     const web = powerpointCapabilities(HOSTS.web, { roundTripOffered: true });
-    expect(notesAccess(mac, true)).toEqual({
+    const slide = { copyable: true, notesKnown: true, notesCut: false };
+    expect(notesAccess(mac, slide)).toEqual({
       writable: true,
       operation: "set_notes",
     });
+    const flagged = { writable: false, kind: "speaker_notes" };
     // Unknown notes (an export without a notes page on a host where that says nothing).
-    expect(notesAccess(mac, false)).toEqual({
-      writable: false,
-      kind: "speaker_notes",
-    });
-    expect(notesAccess(web, true)).toEqual({
-      writable: false,
-      kind: "speaker_notes",
-    });
-    expect(chartAccess(mac, false)).toEqual({
+    expect(notesAccess(mac, { ...slide, notesKnown: false })).toEqual(flagged);
+    // Notes every read cuts: set_notes would drop their end.
+    expect(notesAccess(mac, { ...slide, notesCut: true })).toEqual(flagged);
+    // A slide the round trip cannot copy on this host.
+    expect(notesAccess(mac, { ...slide, copyable: false })).toEqual(flagged);
+    expect(notesAccess(web, slide)).toEqual(flagged);
+    const chart = { refused: false, copyable: true };
+    expect(chartAccess(mac, chart)).toEqual({
       writable: true,
       operation: "set_chart_data",
     });
-    expect(chartAccess(mac, true)).toEqual({ writable: false, kind: "chart" });
-    expect(chartAccess(web, false)).toEqual({ writable: false, kind: "chart" });
-    expect(hiddenAccess(mac)).toEqual({
+    for (const facts of [
+      { ...chart, refused: true },
+      { ...chart, copyable: false },
+    ])
+      expect(chartAccess(mac, facts)).toEqual({
+        writable: false,
+        kind: "chart",
+      });
+    expect(chartAccess(web, chart)).toEqual({ writable: false, kind: "chart" });
+    expect(hiddenAccess(mac, true)).toEqual({
       writable: true,
       operation: "unhide_slide",
     });
-    expect(hiddenAccess(web)).toEqual({ writable: false, kind: "hidden" });
+    expect(hiddenAccess(mac, false)).toEqual({
+      writable: false,
+      kind: "hidden",
+    });
+    expect(hiddenAccess(web, true)).toEqual({
+      writable: false,
+      kind: "hidden",
+    });
+  });
+
+  it("copies a slide on Mac only where its file shows a notes page, on Windows always", () => {
+    const mac = powerpointCapabilities(HOSTS.mac, { roundTripOffered: true });
+    const windows = powerpointCapabilities(HOSTS.windows, {
+      roundTripOffered: true,
+    });
+    // Mac: an export without a notes page leaves the notes unknown, and the pane's check keeps
+    // every round-trip operation on that slide as a flag (notes_unknown).
+    expect(slideCopyable(mac, true)).toBe(true);
+    expect(slideCopyable(mac, false)).toBe(false);
+    expect(slideCopyable(mac, null)).toBe(false);
+    for (const page of [true, false, null])
+      expect(slideCopyable(windows, page)).toBe(true);
   });
 
   it("lists what is not written and what goes through a copy, from the same matrix", () => {

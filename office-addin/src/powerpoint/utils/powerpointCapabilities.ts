@@ -128,15 +128,38 @@ export type PowerPointAccess =
   | { writable: false; kind: PowerPointFlagTarget };
 
 /**
- * Speaker notes. `known` is false where an export without a notes page leaves them unknown (hosts
- * without exportShowsNotes): the pane's check keeps set_notes on such a slide as a flag, so the read
- * says so too.
+ * Whether the pane can replace this slide with an updated copy, per slide. Where an export without
+ * a notes page says nothing (exportShowsNotes false: Mac), the pane's check keeps every round-trip
+ * operation on a slide whose export has no notes page as a flag (notes_unknown), its charts and
+ * hidden state included. The presentation file shows whether the slide has a notes page, and the
+ * export of a slide with notes keeps it (Mac slide reads of 2026-12-13): `notesPage` is that, null
+ * where no file was read.
  */
+export function slideCopyable(
+  caps: PowerPointCapabilities,
+  notesPage: boolean | null,
+): boolean {
+  return caps.exportShowsNotes || notesPage === true;
+}
+
+/** What the read knows of one slide for the matrix: whether it can be copied, its notes. */
+export interface SlideCopyFacts {
+  copyable: boolean;
+  /** false where an export without a notes page leaves the notes unknown. */
+  notesKnown: boolean;
+  /** The reads cut the notes (notesCutInReads): set_notes would drop their end. */
+  notesCut: boolean;
+}
+
+/** Speaker notes: writable only where the slide can be copied and every read shows them whole. */
 export function notesAccess(
   caps: PowerPointCapabilities,
-  known: boolean,
+  slide: SlideCopyFacts,
 ): PowerPointAccess {
-  return caps.notes === "slide_copy" && known
+  return caps.notes === "slide_copy" &&
+    slide.copyable &&
+    slide.notesKnown &&
+    !slide.notesCut
     ? { writable: true, operation: "set_notes" }
     : { writable: false, kind: "speaker_notes" };
 }
@@ -148,16 +171,19 @@ export function notesAccess(
  */
 export function chartAccess(
   caps: PowerPointCapabilities,
-  refused: boolean,
+  { refused, copyable }: { refused: boolean; copyable: boolean },
 ): PowerPointAccess {
-  return caps.chartData === "slide_copy" && !refused
+  return caps.chartData === "slide_copy" && copyable && !refused
     ? { writable: true, operation: "set_chart_data" }
     : { writable: false, kind: "chart" };
 }
 
 /** A hidden slide's hidden state. */
-export function hiddenAccess(caps: PowerPointCapabilities): PowerPointAccess {
-  return caps.hidden === "slide_copy"
+export function hiddenAccess(
+  caps: PowerPointCapabilities,
+  copyable: boolean,
+): PowerPointAccess {
+  return caps.hidden === "slide_copy" && copyable
     ? { writable: true, operation: "unhide_slide" }
     : { writable: false, kind: "hidden" };
 }

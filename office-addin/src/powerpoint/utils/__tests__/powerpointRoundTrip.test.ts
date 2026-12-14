@@ -31,11 +31,13 @@ import { bytesSource, openOfficeZip } from "../../../utils/officeZipReader";
 import { forgetPowerPointChangesForTests } from "../powerpointAcceptedChanges";
 import { resetPowerPointApplyForTests } from "../powerpointApplyCall";
 import { createPowerPointSubmissionExecutor } from "../powerpointChangeSubmission";
+import { capTextBytes } from "../powerpointFileContent";
 import { forgetLayoutAnalysesForTests } from "../powerpointLayouts";
 import { readPptxSlide } from "../powerpointPackage";
 import { powerpointReadSupport } from "../powerpointReadSupport";
 import { readPowerPointSlide } from "../powerpointReads";
 import { forgetReplacedSlidesForTests, UNIT_TAG } from "../powerpointRoundTrip";
+import { MAX_READ_NOTES_BYTES } from "../powerpointShapeRead";
 
 import type {
   FakeDeck,
@@ -387,6 +389,51 @@ describe("set_notes through the slide round trip", () => {
       },
     ]);
     expect(issueCodes(mixed.answer)).toEqual([["/changes/1", "conflict"]]);
+  });
+
+  it("refuses to replace notes longer than a read shows, cut or whole, so their end is never dropped", async () => {
+    const long = `${"Q3 was our best quarter so far. ".repeat(190)}This last sentence lies past what any read shows.`;
+    expect(new TextEncoder().encode(long).length).toBeGreaterThan(6000);
+    const deck = roundTripDeck();
+    deck.slideExports![S2] = buildSlideExport({
+      sldId: 257,
+      notes: [long],
+      charts: [PIPELINE],
+    });
+    // As every read shows them: cut at the reads' limit with the cut mark.
+    const shown = capTextBytes(long, MAX_READ_NOTES_BYTES);
+    expect(shown).toMatch(/…\[cut: \d+ more characters\]$/);
+    for (const old of [
+      shown,
+      long,
+      shown.replace(/…\[cut: \d+ more characters\]$/, ""),
+    ]) {
+      const { answer, host } = await submitChange(deck, [
+        {
+          op: "set_notes",
+          slideId: S2,
+          old,
+          paragraphs: ["Q3, at 238.6 million, was our best quarter so far."],
+        },
+      ]);
+      expect(issueCodes(answer)).toEqual([["/changes/0/old", "invalid"]]);
+      expect(JSON.stringify(answer)).toContain(
+        "longer than a read shows (4000 bytes), so set_notes would drop their end",
+      );
+      expect(host.writeSyncs).toEqual([]);
+    }
+    // New notes that carry the cut mark are refused too, on notes of any length.
+    const { answer } = await submitChange(roundTripDeck(), [
+      {
+        op: "set_notes",
+        slideId: S2,
+        old: "Lead with the West.",
+        paragraphs: ["Lead with the West…[cut: 120 more characters]"],
+      },
+    ]);
+    expect(issueCodes(answer)).toEqual([
+      ["/changes/0/paragraphs/0", "invalid"],
+    ]);
   });
 
   it("stays a flag where the host has no round trip, accepted with nothing to apply when nothing else is written", async () => {

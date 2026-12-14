@@ -4,6 +4,7 @@ import {
   notesAccess,
   powerpointNotWritable,
   powerpointWrittenBySlideCopy,
+  slideCopyable,
 } from "./powerpointCapabilities";
 import {
   escapeDeckText,
@@ -22,7 +23,9 @@ import {
   hostCannot,
   isTitleRole,
   jsonBytes,
+  MAX_READ_NOTES_BYTES,
   normalizePowerPointText,
+  notesCutInReads,
   powerpointParagraphSpans,
   readingOrder,
 } from "./powerpointShapeRead";
@@ -50,7 +53,6 @@ export const DECK_PAGE_BYTES = 64 * 1024;
 /** A table or chart past this is cut by rows; a slide past a page is cut at a line by the pager. */
 const MAX_TABLE_BYTES = 48 * 1024;
 const MAX_SHAPE_CHARACTERS = 4000;
-const MAX_NOTES_BYTES = 4000;
 const MAX_HEADING_CHARACTERS = 80;
 const MAX_NAME_CHARACTERS = 80;
 const MAX_ALT_CHARACTERS = 200;
@@ -131,6 +133,13 @@ const notRead = (notes: readonly string[]) =>
 
 const sizeAt = ({ box }: PowerPointShapeOut) =>
   `${Math.round(box.width)}×${Math.round(box.height)} pt at ${Math.round(box.left)},${Math.round(box.top)}`;
+
+/** Whether the slide round trip can copy this slide, from what its file showed (slideCopyable). */
+const copyable = (slide: DeckSlide, caps: PowerPointCapabilities) =>
+  slideCopyable(
+    caps,
+    slide.file.state === "read" ? slide.file.notesPage : null,
+  );
 
 /** Live notes the deck read states in its own words, or that only concern other reads' caps. */
 const HANDLED_NOTES = new Set<string>([
@@ -345,13 +354,14 @@ function chartLines(
   shape: PowerPointShapeOut,
   saved: PptxShape | undefined,
   caps: PowerPointCapabilities,
+  slideCopy: boolean,
   indent: string,
   key: string,
 ): string[] {
   // A linked chart, and a type the reads do not read (chartex: waterfall, funnel…), are charts the
   // patch refuses; the check finds the rest (formula values) and keeps them as flags itself.
   const refused = !!saved && (!!saved.chartLinked || !saved.chart);
-  const access = chartAccess(caps, refused);
+  const access = chartAccess(caps, { refused, copyable: slideCopy });
   const head = `${indent}- chart${access.writable ? accessTag(access) : kindTag(access.kind)} ${anchor(key, shape.id)}`;
   const chart = saved?.chart;
   if (!saved) return [`${head}: data not in this read`];
@@ -526,7 +536,14 @@ function shapeLines(
     return { lines: tableLines(shape, indent, key), noText: [] };
   if (type === "Chart")
     return {
-      lines: chartLines(shape, saved, ctx.capabilities, indent, key),
+      lines: chartLines(
+        shape,
+        saved,
+        ctx.capabilities,
+        copyable(slide, ctx.capabilities),
+        indent,
+        key,
+      ),
       noText: [],
     };
   if (type === "SmartArt" || type === "Diagram")
@@ -609,7 +626,12 @@ function notesLines(slide: DeckSlide, ctx: DeckRenderContext): string[] {
   // From the capability matrix: "read-only" where the pane does not write notes, as in the measured
   // layout (without it a cheaper model wrote notes 14 times in the benchmark, results-shipped.md),
   // and the operation where the slide round trip writes them.
-  const access = notesAccess(ctx.capabilities, file.notes !== null);
+  const notesCut = file.notes !== null && notesCutInReads(file.notes);
+  const access = notesAccess(ctx.capabilities, {
+    copyable: copyable(slide, ctx.capabilities),
+    notesKnown: file.notes !== null,
+    notesCut,
+  });
   if (file.notes === null)
     return [
       `Speaker notes${accessTag(access)} ${at}: unknown (PowerPoint's slide export holds none; it may still have some)`,
@@ -617,8 +639,8 @@ function notesLines(slide: DeckSlide, ctx: DeckRenderContext): string[] {
   if (!file.notes.trim()) return [];
   const saved = file.route === "file" && !file.current ? ", as last saved" : "";
   return [
-    `Speaker notes${saved}${accessTag(access)} ${at}:`,
-    ...capTextBytes(file.notes, MAX_NOTES_BYTES)
+    `Speaker notes${saved}${accessTag(access)} ${at}${notesCut ? " (cut: longer than any read shows, so only flags change them)" : ""}:`,
+    ...capTextBytes(file.notes, MAX_READ_NOTES_BYTES)
       .split(/\r\n|\r|\n|\v/)
       .filter((line) => line.trim())
       .map((line) => `> ${escapeDeckText(line)}`),
@@ -626,8 +648,8 @@ function notesLines(slide: DeckSlide, ctx: DeckRenderContext): string[] {
 }
 
 /** The hidden state is named after the layout, with the matrix's access; the slide's text stays writable. */
-const hiddenSlide = (caps: PowerPointCapabilities) => {
-  const access = hiddenAccess(caps);
+const hiddenSlide = (caps: PowerPointCapabilities, slideCopy: boolean) => {
+  const access = hiddenAccess(caps, slideCopy);
   return access.writable
     ? `hidden slide (the hidden state: ${access.operation} shows it; its text is writable)`
     : `hidden slide ([${access.kind}]: the hidden state; its text is writable)`;
@@ -651,7 +673,7 @@ export function renderSlideBlock(
     ctx.masters
       ? ` / ${inlineDeckText(cap(slide.master, MAX_NAME_CHARACTERS))}`
       : ""
-  }${hidden ? ` · ${hiddenSlide(ctx.capabilities)}` : ""}`;
+  }${hidden ? ` · ${hiddenSlide(ctx.capabilities, copyable(slide, ctx.capabilities))}` : ""}`;
   const lines = [heading];
   const noText: string[] = [];
   if (slide.unread)
@@ -769,7 +791,11 @@ export function renderHeader(
     const copied = powerpointWrittenBySlideCopy(capabilities);
     if (copied.length > 0)
       lines.push(
-        `Written by replacing the slide with an updated copy: ${copied.join("; ")}. Content marked "writable with" an operation takes that operation, also for a follow-on; the user approves it on the card with the other changes.`,
+        `Written by replacing the slide with an updated copy: ${copied.join("; ")}. Content marked "writable with" an operation takes that operation, also for a follow-on; the user approves it on the card with the other changes.${
+          capabilities.exportShowsNotes
+            ? ""
+            : " On a slide without a notes page this PowerPoint's copy could lose notes it cannot see, so there notes, charts and the hidden state keep their kinds and stay flags."
+        }`,
       );
   } else
     lines.push("This PowerPoint cannot change the presentation from the pane.");
