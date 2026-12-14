@@ -651,6 +651,50 @@ export interface ShapeVerification {
   unconfirmed: number[];
 }
 
+const paragraphsOf = (text: string) =>
+  powerpointParagraphSpans(text).map(({ start, length }) =>
+    normalizePowerPointText(text.slice(start, start + length)),
+  );
+
+/**
+ * Whether a text operation's own paragraph reads as planned where its shape's text as a whole does
+ * not: the deck holds that paragraph as often as the planned text does, and the paragraph as
+ * checked no more often.
+ */
+function paragraphLanded(
+  op: ShapeDraftOp,
+  planned: PlannedText,
+  read: string,
+): boolean {
+  if (
+    planned.whole !== null ||
+    !(
+      op.op === "replace_text" ||
+      (op.op === "set_paragraph" && op.rewrite && !op.removal)
+    )
+  )
+    return false;
+  const raw = planned.shape.raw ?? "";
+  const span = powerpointParagraphSpans(raw).find(
+    ({ start, length }) =>
+      start <= op.start && op.start + op.length <= start + length,
+  );
+  if (!span) return false;
+  const after = spanAfter(planned.edits, span);
+  const was = normalizePowerPointText(
+    raw.slice(span.start, span.start + span.length),
+  );
+  const meant = normalizePowerPointText(
+    planned.after.slice(after.start, after.start + after.length),
+  );
+  const count = (text: string, paragraph: string) =>
+    paragraphsOf(text).filter((line) => line === paragraph).length;
+  return (
+    count(read, meant) >= count(planned.after, meant) &&
+    count(read, was) <= count(planned.after, was)
+  );
+}
+
 /**
  * R3 for the shape operations: the written texts, boxes and cells, and per edited slide the checks
  * on the written shapes only, against their boxes before the change: new keep-out collisions, new
@@ -768,10 +812,15 @@ export async function verifyShapes(
           ? `${where(item.slideId)}: text of “${name}” not as intended: ${plural(count, "paragraph")} where ${intended} were planned`
           : `${where(item.slideId)}: text of “${name}” not as intended`,
       );
-      // The shape's text is written as one: none of its text operations is confirmed.
+      // The shape's text is written as one; an operation whose own paragraph reads as planned is
+      // made all the same.
+      let landed = false;
       for (const op of ops)
-        if (shapeKey(op.slideId, op.shape.id) === key)
-          out.missed.push(op.index);
+        if (shapeKey(op.slideId, op.shape.id) === key) {
+          if (read !== null && paragraphLanded(op, item, read)) landed = true;
+          else out.missed.push(op.index);
+        }
+      if (landed) out.changed.push(`${where(item.slideId)}: text of “${name}”`);
     }
     if (read === null) return;
     // New where a place holds more than before; the indices are the text's now, counted from 0.
