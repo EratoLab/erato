@@ -1,3 +1,4 @@
+/* eslint-disable lingui/no-unlocalized-strings -- what it says is for the model, which reads English */
 import { useFileUploadStore, useUploadFeature } from "@erato/frontend/library";
 import { plural, t } from "@lingui/core/macro";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";

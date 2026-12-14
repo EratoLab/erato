@@ -19,7 +19,7 @@ msgstr ""
 #. js-lingui-explicit-id
 #: src/core/AddinHistoryDrawerCore.tsx
 msgid "chat.history.recent"
-msgstr ""
+msgstr "Zuletzt"
 
 # ==============================
 # Explicit IDs
@@ -4051,12 +4051,12 @@ msgstr "Zur Startansicht wechseln"
 #. js-lingui-explicit-id
 #: src/pages/AddinSetupPage.tsx
 msgid "officeAddin.teams.bot.setup.adminRolesUpload"
-msgstr ""
+msgstr "Administratorrollen: Berechtigung, Ressourcen in der Ressourcengruppe des Bots anzulegen (und den Anbieter Microsoft.BotService zu registrieren, falls das Abonnement ihn noch nie genutzt hat), Cloudanwendungsadministrator für die App-Registrierung und die Zustimmung, und für das Paket entweder Globaler Administrator (Integrierte Apps) oder Teams-Administrator (Teams Admin Center)."
 
 #. js-lingui-explicit-id
 #: src/pages/AddinSetupPage.tsx
 msgid "officeAddin.teams.bot.setup.applyHelp"
-msgstr ""
+msgstr "Führen Sie nach Prüfung der Vorschau den Befehl zum Anwenden aus. Cloud Shell zeigt Ziel und Änderungen an und fragt vor dem Ausführen nach einer Bestätigung."
 
 #. js-lingui-explicit-id
 #: src/pages/AddinSetupPage.tsx
@@ -4066,7 +4066,7 @@ msgstr ""
 #. js-lingui-explicit-id
 #: src/pages/AddinSetupPage.tsx
 msgid "officeAddin.teams.bot.setup.applyResult"
-msgstr ""
+msgstr "Das Hilfsprogramm meldet die angewendeten Änderungen und die verbleibenden Schritte. Notieren Sie das Ablaufdatum der Anmeldeinformation für die Erneuerung. Bricht es nach einer teilweisen Änderung ab, prüfen Sie den gemeldeten Zustand, bevor Sie es erneut versuchen."
 
 #. js-lingui-explicit-id
 #: src/pages/AddinSetupPage.tsx
@@ -4081,7 +4081,7 @@ msgstr ""
 #. js-lingui-explicit-id
 #: src/pages/AddinSetupPage.tsx
 msgid "officeAddin.teams.bot.setup.authenticationIdentity"
-msgstr ""
+msgstr "Vorhandene Authentifizierungs-App"
 
 #. js-lingui-explicit-id
 #: src/pages/AddinSetupPage.tsx
@@ -4101,17 +4101,17 @@ msgstr ""
 #. js-lingui-explicit-id
 #: src/pages/AddinSetupPage.tsx
 msgid "officeAddin.teams.bot.setup.botIdentity"
-msgstr ""
+msgstr "Bot-Messaging-App"
 
 #. js-lingui-explicit-id
 #: src/pages/AddinSetupPage.tsx
 msgid "officeAddin.teams.bot.setup.botName"
-msgstr ""
+msgstr "Bot-Name"
 
 #. js-lingui-explicit-id
 #: src/pages/AddinSetupPage.tsx
 msgid "officeAddin.teams.bot.setup.botTargetHelp"
-msgstr ""
+msgstr "Um den Azure Bot anzulegen, geben Sie eine vorhandene Ressourcengruppe und einen Namen für den neuen Bot ein. Lassen Sie beide Felder leer, wenn im Abonnement bereits ein Bot für diese Bereitstellung existiert."
 
 #. js-lingui-explicit-id
 #: src/pages/AddinSetupPage.tsx
@@ -4126,22 +4126,22 @@ msgstr ""
 #. js-lingui-explicit-id
 #: src/pages/AddinSetupPage.tsx
 msgid "officeAddin.teams.bot.setup.checkFirst"
-msgstr ""
+msgstr "Der erste Befehl liest nur Azure und Entra; nichts ändert sich, bevor Sie den Befehl zum Anwenden ausführen."
 
 #. js-lingui-explicit-id
 #: src/pages/AddinSetupPage.tsx
 msgid "officeAddin.teams.bot.setup.checkHelp"
-msgstr ""
+msgstr "Wählen Sie in Cloud Shell PowerShell und melden Sie sich beim oben genannten Mandanten an. Kopieren Sie den Befehl, fügen Sie ihn in Cloud Shell ein und drücken Sie die Eingabetaste. Er lädt eine feste Version von Erato herunter, prüft deren SHA-256-Prüfsumme und führt eine Prüfung aus, die nur liest."
 
 #. js-lingui-explicit-id
 #: src/pages/AddinSetupPage.tsx
 msgid "officeAddin.teams.bot.setup.checkTitle"
-msgstr ""
+msgstr "Cloud Shell öffnen und Einrichtung prüfen"
 
 #. js-lingui-explicit-id
 #: src/pages/AddinSetupPage.tsx
 msgid "officeAddin.teams.bot.setup.clipboardHelp"
-msgstr ""
+msgstr "Die Zwischenablage ist nicht verfügbar. Markieren und kopieren Sie den Befehl oben."
 
 #. js-lingui-explicit-id
 #: src/pages/AddinSetupPage.tsx
@@ -4156,12 +4156,12 @@ msgstr ""
 #. js-lingui-explicit-id
 #: src/pages/AddinSetupPage.tsx
 msgid "officeAddin.teams.bot.setup.cloudSupport"
-msgstr ""
+msgstr "Das Hilfsprogramm unterstützt die öffentliche Azure-Cloud und den globalen Bot Framework-Tokendienst."
 
 #. js-lingui-explicit-id
 #: src/pages/AddinSetupPage.tsx
 msgid "officeAddin.teams.bot.setup.commandCopied"
-msgstr ""
+msgstr "Befehl in die Zwischenablage kopiert."
 
 #. js-lingui-explicit-id
 #: src/pages/AddinSetupPage.tsx
@@ -4191,22 +4191,22 @@ msgstr ""
 #. js-lingui-explicit-id
 #: src/pages/AddinSetupPage.tsx
 msgid "officeAddin.teams.bot.setup.copyApply"
-msgstr ""
+msgstr "Befehl zum Anwenden kopieren"
 
 #. js-lingui-explicit-id
 #: src/pages/AddinSetupPage.tsx
 msgid "officeAddin.teams.bot.setup.copyCommand"
-msgstr ""
+msgstr "Befehl kopieren"
 
 #. js-lingui-explicit-id
 #: src/pages/AddinSetupPage.tsx
 msgid "officeAddin.teams.bot.setup.copyPreview"
-msgstr ""
+msgstr "Befehl für die Vorschau kopieren"
 
 #. js-lingui-explicit-id
 #: src/pages/AddinSetupPage.tsx
 msgid "officeAddin.teams.bot.setup.currentConnectionCheck"
-msgstr ""
+msgstr "Die Prüfung kann die aktuelle Verbindung verwenden. Wählen Sie einen anderen Namen, um eine neue SSO-Einrichtung in der Vorschau zu sehen oder anzuwenden."
 
 #. js-lingui-explicit-id
 #: src/pages/AddinSetupPage.tsx
@@ -4216,12 +4216,12 @@ msgstr ""
 #. js-lingui-explicit-id
 #: src/pages/AddinSetupPage.tsx
 msgid "officeAddin.teams.bot.setup.currentConnectionName"
-msgstr ""
+msgstr "Name der aktuellen OAuth-Verbindung"
 
 #. js-lingui-explicit-id
 #: src/pages/AddinSetupPage.tsx
 msgid "officeAddin.teams.bot.setup.dataPermissions"
-msgstr ""
+msgstr "Die delegierten Berechtigungen umfassen das Profil, die Gruppenmitgliedschaften, Dateien, Websites, Chats und Kanalnachrichten der angemeldeten Person. Prüfen Sie die genauen Berechtigungen in der Vorschau, bevor Sie sie anwenden."
 
 #. js-lingui-explicit-id
 #: src/pages/AddinSetupPage.tsx
@@ -4231,17 +4231,17 @@ msgstr ""
 #. js-lingui-explicit-id
 #: src/pages/AddinSetupPage.tsx
 msgid "officeAddin.teams.bot.setup.deploymentAddress"
-msgstr ""
+msgstr "Adresse der Bereitstellung"
 
 #. js-lingui-explicit-id
 #: src/pages/AddinSetupPage.tsx
 msgid "officeAddin.teams.bot.setup.deploymentDetails"
-msgstr ""
+msgstr "Bereitstellungsdetails und Verbindungsnamen"
 
 #. js-lingui-explicit-id
 #: src/pages/AddinSetupPage.tsx
 msgid "officeAddin.teams.bot.setup.deploymentSettings"
-msgstr ""
+msgstr "Einstellungen für Ihre Erato-Administration"
 
 #. js-lingui-explicit-id
 #: src/pages/AddinSetupPage.tsx
@@ -4261,7 +4261,7 @@ msgstr ""
 #. js-lingui-explicit-id
 #: src/pages/AddinSetupPage.tsx
 msgid "officeAddin.teams.bot.setup.endpointFromPage"
-msgstr ""
+msgstr "Unter dieser Adresse wurde diese Seite geöffnet. Wenn Azure sie nicht erreicht, bitten Sie Ihre Erato-Administration, den öffentlichen Messaging-Endpunkt zu konfigurieren."
 
 #. js-lingui-explicit-id
 #: src/pages/AddinSetupPage.tsx
@@ -4276,7 +4276,7 @@ msgstr ""
 #. js-lingui-explicit-id
 #: src/pages/AddinSetupPage.tsx
 msgid "officeAddin.teams.bot.setup.enterTarget"
-msgstr ""
+msgstr "Geben Sie oben gültige Mandanten- und Abonnement-IDs ein, um die Befehle zu aktivieren."
 
 #. js-lingui-explicit-id
 #: src/pages/AddinSetupPage.tsx
@@ -4291,7 +4291,7 @@ msgstr ""
 #. js-lingui-explicit-id
 #: src/pages/AddinSetupPage.tsx
 msgid "officeAddin.teams.bot.setup.finalCheck"
-msgstr ""
+msgstr "Testen Sie einen persönlichen Bot-Chat in Teams für Desktop und Web, danach den Teams-Tab und die übrigen Office-Add-ins. Prüfungen in Azure allein bestätigen weder das installierte Teams-Paket noch eine erfolgreiche Anmeldung. Mandantenzustimmung und bedingter Zugriff können weiterhin eine Interaktion erfordern."
 
 #. js-lingui-explicit-id
 #: src/pages/AddinSetupPage.tsx
@@ -4306,22 +4306,22 @@ msgstr ""
 #. js-lingui-explicit-id
 #: src/pages/AddinSetupPage.tsx
 msgid "officeAddin.teams.bot.setup.guidedChangesHelp"
-msgstr ""
+msgstr "Die Einrichtung legt für die vorhandene App-Registrierung einen kostenlosen Azure Bot für einen Mandanten an oder aktualisiert Endpunkt und Teams-Kanal des vorhandenen. Sie ergänzt die App um Teams-SSO-Einstellungen und delegierte Microsoft Graph-Berechtigungen, legt eine eigene OAuth-Verbindung mit einer eigenen, bis zu ein Jahr gültigen Anmeldeinformation an und erteilt die mandantenweite Zustimmung. Vorhandene Bot-Identität, Umleitungen, Berechtigungen und Anmeldeinformationen bleiben erhalten."
 
 #. js-lingui-explicit-id
 #: src/pages/AddinSetupPage.tsx
 msgid "officeAddin.teams.bot.setup.guidedConnectionHelp"
-msgstr ""
+msgstr "Der Name der SSO-Verbindung ist der, den diese Erato-Bereitstellung verwendet. Nur ein bereits früher eingerichteter Bot kann eine aktuelle Verbindung haben, die erhalten bleiben soll; ihren Namen finden Sie in der Konfiguration des Azure Bots."
 
 #. js-lingui-explicit-id
 #: src/pages/AddinSetupPage.tsx
 msgid "officeAddin.teams.bot.setup.guidedIntro"
-msgstr ""
+msgstr "Richten Sie den Bot mit Ihrem eigenen Administratorkonto in Azure Cloud Shell ein. Ein Befehl legt den Azure Bot, seinen Teams-Kanal, das einmalige Anmelden und die OAuth-Verbindung an oder aktualisiert sie. Erato braucht keine weiteren Änderungen."
 
 #. js-lingui-explicit-id
 #: src/pages/AddinSetupPage.tsx
 msgid "officeAddin.teams.bot.setup.guidedPermissionsHelp"
-msgstr ""
+msgstr "Die Prüfung braucht Lesezugriff auf die Azure Bots des Abonnements, die Entra-App und die Zustimmungsdatensätze. Das Anwenden braucht die Berechtigung, den Azure Bot in der Ressourcengruppe anzulegen oder zu aktualisieren, die App zu aktualisieren und eine Anmeldeinformation hinzuzufügen, und für die mandantenweite Zustimmung die Rolle Cloudanwendungsadministrator."
 
 #. js-lingui-explicit-id
 #: src/pages/AddinSetupPage.tsx
@@ -4347,42 +4347,42 @@ msgstr ""
 #. placeholder {0}: teamsHelperRelease.version
 #: src/pages/AddinSetupPage.tsx
 msgid "officeAddin.teams.bot.setup.helperVersion"
-msgstr ""
+msgstr "Version {0} des PowerShell-Hilfsprogramms. Keine lokale Installation und kein Datei-Upload nötig."
 
 #. js-lingui-explicit-id
 #: src/pages/AddinSetupPage.tsx
 msgid "officeAddin.teams.bot.setup.integratedAppsLink"
-msgstr ""
+msgstr "Integrierte Apps"
 
 #. js-lingui-explicit-id
 #: src/pages/AddinSetupPage.tsx
 msgid "officeAddin.teams.bot.setup.invalidBotTarget"
-msgstr ""
+msgstr "Geben Sie sowohl eine Ressourcengruppe als auch einen Bot-Namen ein. Bot-Namen bestehen aus 2–63 Buchstaben, Ziffern, Punkten, Bindestrichen oder Unterstrichen."
 
 #. js-lingui-explicit-id
 #: src/pages/AddinSetupPage.tsx
 msgid "officeAddin.teams.bot.setup.invalidConnections"
-msgstr ""
+msgstr "Verwenden Sie unterschiedliche Verbindungsnamen mit 1–64 Buchstaben, Ziffern, Unterstrichen oder Bindestrichen."
 
 #. js-lingui-explicit-id
 #: src/pages/AddinSetupPage.tsx
 msgid "officeAddin.teams.bot.setup.invalidIdentity"
-msgstr ""
+msgstr "Diesem Teams-Paket fehlen gültige Anwendungs-IDs. Bitten Sie Ihre Erato-Administration, zuerst den Bot und die Authentifizierung des Add-ins zu konfigurieren."
 
 #. js-lingui-explicit-id
 #: src/pages/AddinSetupPage.tsx
 msgid "officeAddin.teams.bot.setup.invalidTarget"
-msgstr ""
+msgstr "Geben Sie vollständige IDs in der Form xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx ein."
 
 #. js-lingui-explicit-id
 #: src/pages/AddinSetupPage.tsx
 msgid "officeAddin.teams.bot.setup.manageAppsLink"
-msgstr ""
+msgstr "Teams Admin Center: Apps verwalten"
 
 #. js-lingui-explicit-id
 #: src/pages/AddinSetupPage.tsx
 msgid "officeAddin.teams.bot.setup.manualGuide"
-msgstr ""
+msgstr "Anleitung zur manuellen Einrichtung und Fehlerbehebung"
 
 #. js-lingui-explicit-id
 #: src/pages/AddinSetupPage.tsx
@@ -4392,7 +4392,7 @@ msgstr ""
 #. js-lingui-explicit-id
 #: src/pages/AddinSetupPage.tsx
 msgid "officeAddin.teams.bot.setup.openCloudShell"
-msgstr ""
+msgstr "Azure Cloud Shell öffnen"
 
 #. js-lingui-explicit-id
 #: src/pages/AddinSetupPage.tsx
@@ -4402,7 +4402,7 @@ msgstr ""
 #. js-lingui-explicit-id
 #: src/pages/AddinSetupPage.tsx
 msgid "officeAddin.teams.bot.setup.outboundHosts"
-msgstr ""
+msgstr "Ausgehendes HTTPS von Erato zu login.microsoftonline.com, login.botframework.com, *.botframework.com, smba.trafficmanager.net, graph.microsoft.com und *.sharepoint.com (angehängte Dateien)."
 
 #. js-lingui-explicit-id
 #: src/pages/AddinSetupPage.tsx
@@ -4417,7 +4417,7 @@ msgstr ""
 #. js-lingui-explicit-id
 #: src/pages/AddinSetupPage.tsx
 msgid "officeAddin.teams.bot.setup.permissionsTitle"
-msgstr ""
+msgstr "Zu prüfende Berechtigungen und Änderungen"
 
 #. js-lingui-explicit-id
 #: src/pages/AddinSetupPage.tsx
@@ -4427,27 +4427,27 @@ msgstr ""
 #. js-lingui-explicit-id
 #: src/pages/AddinSetupPage.tsx
 msgid "officeAddin.teams.bot.setup.prerequisitesTitle"
-msgstr ""
+msgstr "Bevor Sie beginnen"
 
 #. js-lingui-explicit-id
 #: src/pages/AddinSetupPage.tsx
 msgid "officeAddin.teams.bot.setup.previewApplyTitle"
-msgstr ""
+msgstr "Änderungen in der Vorschau sehen und anwenden"
 
 #. js-lingui-explicit-id
 #: src/pages/AddinSetupPage.tsx
 msgid "officeAddin.teams.bot.setup.previewHelp"
-msgstr ""
+msgstr "Sehen Sie sich die genauen vorgeschlagenen Änderungen in der Vorschau an. Dieser Befehl nutzt -WhatIf und ändert nichts in Azure."
 
 #. js-lingui-explicit-id
 #: src/pages/AddinSetupPage.tsx
 msgid "officeAddin.teams.bot.setup.publicEndpoint"
-msgstr ""
+msgstr "Die Cloud von Microsoft stellt jede Teams-Nachricht an den unten genannten Messaging-Endpunkt zu. Er muss daher aus dem Internet über HTTPS mit einem Zertifikat einer öffentlich vertrauenswürdigen Zertifizierungsstelle erreichbar sein. Veröffentlichen Sie bei einer rein internen Bereitstellung nur diesen Pfad, etwa über einen Reverse Proxy, eine Web Application Firewall oder Azure Application Gateway. Erato prüft bei jeder Nachricht die Signatur von Microsoft."
 
 #. js-lingui-explicit-id
 #: src/pages/AddinSetupPage.tsx
 msgid "officeAddin.teams.bot.setup.refreshStatus"
-msgstr ""
+msgstr "Status aktualisieren"
 
 #. js-lingui-explicit-id
 #: src/pages/AddinSetupPage.tsx
@@ -4457,12 +4457,12 @@ msgstr ""
 #. js-lingui-explicit-id
 #: src/pages/AddinSetupPage.tsx
 msgid "officeAddin.teams.bot.setup.resourceGroup"
-msgstr ""
+msgstr "Ressourcengruppe"
 
 #. js-lingui-explicit-id
 #: src/pages/AddinSetupPage.tsx
 msgid "officeAddin.teams.bot.setup.resourceLabel"
-msgstr ""
+msgstr "Zu konfigurierender Anwendungs-ID-URI"
 
 #. js-lingui-explicit-id
 #: src/pages/AddinSetupPage.tsx
@@ -4472,42 +4472,42 @@ msgstr ""
 #. js-lingui-explicit-id
 #: src/pages/AddinSetupPage.tsx
 msgid "officeAddin.teams.bot.setup.resultsHelp"
-msgstr ""
+msgstr "PASS bedeutet, dass die Azure-Einstellung vorhanden ist. MISSING bedeutet, dass die Einrichtung noch nötig ist. Bricht die Prüfung ab, weil der Zugriff verweigert wird oder der Mandant falsch ist, beheben Sie das zuerst."
 
 #. js-lingui-explicit-id
 #: src/pages/AddinSetupPage.tsx
 msgid "officeAddin.teams.bot.setup.reviewTitle"
-msgstr ""
+msgstr "Ergebnisse prüfen und anwenden, wenn alles bereit ist"
 
 #. js-lingui-explicit-id
 #: src/pages/AddinSetupPage.tsx
 msgid "officeAddin.teams.bot.setup.settingsDifferHelp"
-msgstr ""
+msgstr "Erato verwendet andere Werte als die hier gewählten. Vor dem Testen muss Ihre Erato-Administration diese Einstellungen übernehmen und bereitstellen."
 
 #. js-lingui-explicit-id
 #: src/pages/AddinSetupPage.tsx
 msgid "officeAddin.teams.bot.setup.settingsUnreadable"
-msgstr ""
+msgstr "Diese Seite konnte die Teams-Bot-Einstellungen der Bereitstellung nicht lesen. Verwendet Erato andere Werte als die hier gewählten, übernimmt Ihre Erato-Administration diese Einstellungen und stellt sie bereit."
 
 #. js-lingui-explicit-id
 #: src/pages/AddinSetupPage.tsx
 msgid "officeAddin.teams.bot.setup.setupPoliciesLink"
-msgstr ""
+msgstr "Teams Admin Center: Einrichtungsrichtlinien"
 
 #. js-lingui-explicit-id
 #: src/pages/AddinSetupPage.tsx
 msgid "officeAddin.teams.bot.setup.sourceLabel"
-msgstr ""
+msgstr "PowerShell-Quelltext"
 
 #. js-lingui-explicit-id
 #: src/pages/AddinSetupPage.tsx
 msgid "officeAddin.teams.bot.setup.ssoConnectionName"
-msgstr ""
+msgstr "Name der neuen SSO-Verbindung"
 
 #. js-lingui-explicit-id
 #: src/pages/AddinSetupPage.tsx
 msgid "officeAddin.teams.bot.setup.ssoDisabledHelp"
-msgstr ""
+msgstr "Das einmalige Anmelden ist in dieser Bereitstellung ausgeschaltet. Nach der Einrichtung übernimmt Ihre Erato-Administration diese Einstellungen und stellt sie bereit."
 
 #. js-lingui-explicit-id
 #: src/pages/AddinSetupPage.tsx
@@ -4517,17 +4517,17 @@ msgstr ""
 #. js-lingui-explicit-id
 #: src/pages/AddinSetupPage.tsx
 msgid "officeAddin.teams.bot.setup.statusCredentialAccepted"
-msgstr ""
+msgstr "Entra hat die Bot-Anmeldeinformation von Erato akzeptiert."
 
 #. js-lingui-explicit-id
 #: src/pages/AddinSetupPage.tsx
 msgid "officeAddin.teams.bot.setup.statusCredentialAppMissing"
-msgstr ""
+msgstr "Entra findet die Bot-App von Erato in diesem Mandanten nicht. Bitten Sie Ihre Erato-Administration, App-ID und Mandant des Bots zu prüfen; die App braucht außerdem ihre Unternehmensanwendung, die bei der ersten Anmeldung entsteht."
 
 #. js-lingui-explicit-id
 #: src/pages/AddinSetupPage.tsx
 msgid "officeAddin.teams.bot.setup.statusCredentialRejected"
-msgstr ""
+msgstr "Entra hat die Bot-Anmeldeinformation von Erato abgelehnt. Bitten Sie Ihre Erato-Administration, das App-Kennwort des Bots zu prüfen."
 
 #. js-lingui-explicit-id
 #: src/pages/AddinSetupPage.tsx
@@ -4537,7 +4537,7 @@ msgstr ""
 #. js-lingui-explicit-id
 #: src/pages/AddinSetupPage.tsx
 msgid "officeAddin.teams.bot.setup.statusCredentialUnreachable"
-msgstr ""
+msgstr "Erato konnte seine Bot-Anmeldeinformation nicht bei Microsoft Entra prüfen. Prüfen Sie den ausgehenden Zugriff auf login.microsoftonline.com."
 
 #. js-lingui-explicit-id
 #: src/pages/AddinSetupPage.tsx
@@ -4547,12 +4547,12 @@ msgstr ""
 #. js-lingui-explicit-id
 #: src/pages/AddinSetupPage.tsx
 msgid "officeAddin.teams.bot.setup.statusNotReceivedYet"
-msgstr ""
+msgstr "Bisher hat keine Teams-Nachricht Erato erreicht. Wurde eine gesendet, prüfen Sie den öffentlichen Messaging-Endpunkt und den Teams-Kanal."
 
 #. js-lingui-explicit-id
 #: src/pages/AddinSetupPage.tsx
 msgid "officeAddin.teams.bot.setup.statusReceived"
-msgstr ""
+msgstr "Eine Teams-Nachricht aus diesem Mandanten ist angekommen."
 
 #. js-lingui-explicit-id
 #: src/pages/AddinSetupPage.tsx
@@ -4562,12 +4562,12 @@ msgstr ""
 #. js-lingui-explicit-id
 #: src/pages/AddinSetupPage.tsx
 msgid "officeAddin.teams.bot.setup.statusTitleChecked"
-msgstr ""
+msgstr "Was Erato sieht"
 
 #. js-lingui-explicit-id
 #: src/pages/AddinSetupPage.tsx
 msgid "officeAddin.teams.bot.setup.subscriptionId"
-msgstr ""
+msgstr "Abonnement-ID"
 
 #. js-lingui-explicit-id
 #: src/pages/AddinSetupPage.tsx
@@ -4577,17 +4577,17 @@ msgstr ""
 #. js-lingui-explicit-id
 #: src/pages/AddinSetupPage.tsx
 msgid "officeAddin.teams.bot.setup.targetTitle"
-msgstr ""
+msgstr "Azure-Mandant und Abonnement wählen"
 
 #. js-lingui-explicit-id
 #: src/pages/AddinSetupPage.tsx
 msgid "officeAddin.teams.bot.setup.tenantId"
-msgstr ""
+msgstr "Mandanten-ID"
 
 #. js-lingui-explicit-id
 #: src/pages/AddinSetupPage.tsx
 msgid "officeAddin.teams.bot.setup.tenantSubscriptionHelp"
-msgstr ""
+msgstr "Der Mandant ist der Microsoft 365-Mandant dieser Bereitstellung. Die Abonnement-ID finden Sie im Azure-Portal auf der Übersichtsseite des Abonnements."
 
 #. js-lingui-explicit-id
 #: src/pages/AddinSetupPage.tsx
@@ -4597,7 +4597,7 @@ msgstr "Teams-Bot"
 #. js-lingui-explicit-id
 #: src/pages/AddinSetupPage.tsx
 msgid "officeAddin.teams.bot.setup.uploadDeployHelp"
-msgstr ""
+msgstr "Laden Sie unten das Teams-Paket herunter. Öffnen Sie im Microsoft 365 Admin Center Einstellungen, Integrierte Apps, laden Sie es als Teams-App hoch (oder aktualisieren Sie die vorhandene Erato-App) und stellen Sie es den Personen bereit: Bereitgestellte Apps werden ohne Rückfrage installiert und aktualisiert. Alternativ laden Sie es im Teams Admin Center hoch und installieren es mit einer App-Einrichtungsrichtlinie. Schreiben Sie dem Bot anschließend in Teams; er begrüßt die Personen, sobald er für sie installiert ist."
 
 #. js-lingui-explicit-id
 #: src/pages/AddinSetupPage.tsx
@@ -4612,7 +4612,7 @@ msgstr ""
 #. js-lingui-explicit-id
 #: src/pages/AddinSetupPage.tsx
 msgid "officeAddin.teams.bot.setup.uploadTitle"
-msgstr ""
+msgstr "Teams-Paket hochladen und testen"
 
 #. js-lingui-explicit-id
 #: src/pages/AddinSetupPage.tsx
@@ -4622,12 +4622,12 @@ msgstr ""
 #. js-lingui-explicit-id
 #: src/pages/AddinSetupPage.tsx
 msgid "officeAddin.teams.bot.setup.viewCommand"
-msgstr ""
+msgstr "Befehl anzeigen"
 
 #. js-lingui-explicit-id
 #: src/pages/AddinSetupPage.tsx
 msgid "officeAddin.teams.bot.setup.viewScript"
-msgstr ""
+msgstr "Skript anzeigen"
 
 #. js-lingui-explicit-id
 #: src/teams/providers/TeamsChatPickerProvider.tsx
@@ -5041,7 +5041,7 @@ msgstr "Stelle sicher, dass die Entra-App-Registrierung die Teams-NAA-Broker-Red
 #. js-lingui-explicit-id
 #: src/pages/AddinSetupPage.tsx
 msgid "officeAddin.teams.setup.botPackageInstruction"
-msgstr ""
+msgstr "Dieses Paket enthält auch den Teams-Bot. Laden Sie es nach der Bot-Einrichtung unten hoch und stellen Sie es dort den Personen bereit: Bereitgestellte Apps werden ohne Rückfrage installiert und aktualisiert."
 
 #. js-lingui-explicit-id
 #: src/pages/AddinSetupPage.tsx
@@ -9202,7 +9202,7 @@ msgstr "Wähle die Verteilungsmethode für das Word-Add-in, um das passende Mani
 #. js-lingui-explicit-id
 #: src/pages/AddinSetupPage.tsx
 msgid "officeAddin.word.setup.desktopRedirectUriInstruction"
-msgstr ""
+msgstr "Fügen Sie in der App-Registrierung in Entra ID den SPA-Umleitungs-URI hinzu. Word für Windows und Mac meldet sich darüber an:"
 
 #. js-lingui-explicit-id
 #: src/pages/AddinSetupPage.tsx
@@ -9262,7 +9262,7 @@ msgstr "Öffne im Microsoft 365 Admin Center „Integrierte Apps“ und lade die
 #. js-lingui-explicit-id
 #: src/pages/AddinSetupPage.tsx
 msgid "officeAddin.word.setup.openCatalogDocs"
-msgstr ""
+msgstr "Dokumentation zum App-Katalog öffnen"
 
 #. js-lingui-explicit-id
 #: src/pages/AddinSetupPage.tsx
@@ -9297,7 +9297,7 @@ msgstr "Lade die XML-Datei in die Bibliothek „Apps für Office“ deines Share
 #. js-lingui-explicit-id
 #: src/pages/AddinSetupPage.tsx
 msgid "officeAddin.word.setup.webSignInInstruction"
-msgstr ""
+msgstr "Word im Web hat keine Office-Anmeldung für Add-ins, daher melden sich die Personen in einem Pop-up über die oauth2-proxy-Anmeldung dieser Bereitstellung an. Diese Anmeldung nutzt den Web-Umleitungs-URI des Proxys, den jede Bereitstellung für die Erato-Web-App bereits registriert. Der Proxy muss <0>cookie_samesite = \"none\"</0> setzen, damit das Sitzungscookie das Add-in in Word erreicht:"
 
 # ==============================
 # Unstable IDs

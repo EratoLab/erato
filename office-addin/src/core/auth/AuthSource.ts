@@ -115,6 +115,7 @@ export class InteractionRequiredError extends Error {
   readonly reason: InteractionRequiredReason;
 
   constructor(
+    // eslint-disable-next-line lingui/no-unlocalized-strings -- an error's default message, for logs
     message = "Interaction required",
     options?: { cause?: unknown; reason?: InteractionRequiredReason },
   ) {
@@ -135,6 +136,7 @@ export class InteractionRequiredError extends Error {
  * through the oauth2-proxy login instead.
  */
 export class NestedAppAuthUnavailableError extends Error {
+  // eslint-disable-next-line lingui/no-unlocalized-strings -- an error's default message, for logs
   constructor(message = "Nested app authentication is unavailable") {
     super(message);
     this.name = "NestedAppAuthUnavailableError";
