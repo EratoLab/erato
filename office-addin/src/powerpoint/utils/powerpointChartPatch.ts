@@ -37,6 +37,18 @@ export interface ChartEdit {
   dataLabels?: { series: number; point: number; text: string | null }[];
   /** The chart as checked: a difference means it changed since. */
   expect?: ChartSnapshot;
+  /**
+   * The chart as the model read it, for every part the change rewrites (compare and swap): a
+   * difference from the chart as it is now, in its caches or its data sheet, refuses the change.
+   */
+  old?: ChartOld;
+}
+
+/** The chart as read, as set_chart_data's old gives it (PowerPointChartOld). */
+export interface ChartOld {
+  title: string | null;
+  categories: string[] | null;
+  series: { index: number; name: string; values: (number | null)[] | null }[];
 }
 
 /** A chart's data as its caches hold it. */
@@ -60,6 +72,8 @@ export type ChartRefusal =
   | "chart_filtered"
   | "chart_table"
   | "chart_shape_mismatch"
+  /** The chart differs from the old the change gives: it changed since the model's read. */
+  | "chart_changed"
   | "stale";
 
 export class ChartRefused extends Error {
@@ -174,11 +188,31 @@ function richText(el: Element | null): string | null {
 }
 
 /** The chart's data as its caches hold it, for the card and for the stale check at write time. */
+/** A date serial as an ISO date, as the reads show date categories (powerpointPackage.ts). */
+function serialDate(serial: number, date1904: boolean): string {
+  const days = date1904 ? serial + 1462 : serial < 60 ? serial + 1 : serial;
+  const iso = new Date(
+    Date.UTC(1899, 11, 30) + Math.round(days * 86400000),
+  ).toISOString();
+  return iso.endsWith("T00:00:00.000Z") ? iso.slice(0, 10) : iso.slice(0, 16);
+}
+
+/** Category labels as the reads show them: a date axis's serials as ISO dates. */
+function categoryLabels(ref: DataRef | null, date1904: boolean): string[] {
+  const asDates = !!ref?.numeric && isDateFormat(ref.formatCode);
+  return cachedPoints(ref).map((point) => {
+    if (point === null) return "";
+    const serial = asDates && point.trim() !== "" ? Number(point) : NaN;
+    return Number.isFinite(serial) ? serialDate(serial, date1904) : point;
+  });
+}
+
 function snapshotOf(space: Element): ChartSnapshot {
   const series = readSeries(space);
   const chart = child(space, C, "chart");
+  const date1904 = child(space, C, "date1904")?.getAttribute("val") === "1";
   return {
-    categories: cachedPoints(series[0]?.cat ?? null).map((c) => c ?? ""),
+    categories: categoryLabels(series[0]?.cat ?? null, date1904),
     series: series.map((s) => ({
       name: seriesName(s),
       values: numbers(cachedPoints(s.val)),
@@ -482,6 +516,48 @@ function nextAccent(spPr: Element | null, index: number) {
 const same = (a: unknown, b: unknown) =>
   JSON.stringify(a) === JSON.stringify(b);
 
+const flat = (text: string | null | undefined) =>
+  (text ?? "").replace(/\s+/g, " ").trim();
+
+const sameValues = (
+  a: readonly (number | null)[],
+  b: readonly (number | null)[],
+) =>
+  a.length === b.length &&
+  a.every((value, i) => {
+    const other = b[i];
+    return value === null || other === null
+      ? value === other
+      : Math.abs(value - other) <= 1e-9 * Math.max(1, Math.abs(value));
+  });
+
+/** What of `old` differs from the chart as it is now, in words; empty where nothing does. */
+export function oldDiffers(old: ChartOld, now: ChartSnapshot): string[] {
+  const out: string[] = [];
+  if (old.title !== null && flat(old.title) !== flat(now.title))
+    out.push("the title");
+  if (
+    old.categories !== null &&
+    (old.categories.length !== now.categories.length ||
+      old.categories.some(
+        (label, i) => flat(label) !== flat(now.categories[i]),
+      ))
+  )
+    out.push("the categories");
+  for (const o of old.series) {
+    const current = now.series[o.index];
+    if (!current) {
+      out.push(`series ${o.index + 1}, which the chart no longer has`);
+      continue;
+    }
+    if (flat(o.name) !== flat(current.name))
+      out.push(`the name of series ${o.index + 1}`);
+    if (o.values && !sameValues(o.values, current.values))
+      out.push(`the values of “${current.name ?? `series ${o.index + 1}`}”`);
+  }
+  return out;
+}
+
 export interface ChartPatchReport {
   chartPart: string;
   cellsWritten: number;
@@ -619,6 +695,31 @@ export async function patchChart(
       "chart_filtered",
       "the chart hides some of its data (filtered series or categories)",
     );
+
+  if (edit.old) {
+    const differs = oldDiffers(edit.old, snapshotOf(space));
+    // The data sheet is what PowerPoint shows once it refreshes the chart: where it holds other
+    // values than the caches for a series the change rewrites, the chart changed too.
+    if (workbook)
+      for (const o of edit.old.series) {
+        const range = series[o.index]?.val?.range;
+        if (!o.values || !range || !workbook.hasSheet(range.sheet)) continue;
+        const sheet = rangeCells(range).map(([r, c]) => {
+          const value = workbook.get(range.sheet, r, c).value;
+          return typeof value === "number" ? value : null;
+        });
+        const cached = numbers(cachedPoints(series[o.index].val));
+        if (!sameValues(sheet, cached))
+          differs.push(
+            `the data sheet of “${seriesName(series[o.index]) ?? `series ${o.index + 1}`}” holds other values than the chart shows`,
+          );
+      }
+    if (differs.length > 0)
+      throw new ChartRefused(
+        "chart_changed",
+        `the chart changed since the read: ${differs.join("; ")}`,
+      );
+  }
 
   if (edit.expect) {
     const now = snapshotOf(space);
@@ -772,6 +873,17 @@ export async function patchChart(
     }
     const asDates =
       !!categoryRef?.numeric && isDateFormat(categoryRef.formatCode);
+    // A date axis takes dates, never text such as a copied serial ("45292").
+    if (asDates) {
+      const bad = edit.categories.find(
+        (label) => dateSerial(label, date1904) === null,
+      );
+      if (bad !== undefined)
+        throw new ChartRefused(
+          "chart_shape_mismatch",
+          `the categories are dates: give each as YYYY-MM-DD, as the reads show them (not “${bad}”)`,
+        );
+    }
     const numberOf = (label: string) =>
       asDates
         ? dateSerial(label, date1904)

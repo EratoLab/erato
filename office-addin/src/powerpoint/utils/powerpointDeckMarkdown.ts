@@ -813,7 +813,7 @@ export function renderHeader(
     const copied = powerpointWrittenBySlideCopy(capabilities);
     if (copied.length > 0)
       lines.push(
-        `Written by replacing the slide with an updated copy: ${copied.join("; ")}. Content marked "writable with" an operation takes that operation, also for a follow-on; the user approves it on the card with the other changes.${
+        `Written by replacing the slide with an updated copy: ${copied.join("; ")}. Content marked "writable with" an operation takes that operation, also for a follow-on; the user approves it on the card with the other changes. set_notes and set_chart_data give in old the notes or the chart as this read shows them (dates as YYYY-MM-DD): where they changed since, the change is refused with what they hold now.${
           capabilities.exportShowsNotes
             ? ""
             : " On a slide without speaker notes this PowerPoint's copy could lose notes it cannot see, so there notes, charts and the hidden state keep their kinds and stay flags."

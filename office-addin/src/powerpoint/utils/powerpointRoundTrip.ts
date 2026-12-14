@@ -261,6 +261,8 @@ export function chartEditOf(change: ChartChange): ChartEdit {
           })),
         }
       : {}),
+    // Compared with the chart at the check and again when the copy is made (compare and swap).
+    old: change.old,
   };
 }
 
@@ -609,7 +611,10 @@ export async function prepareRoundTrips(
         originalChanged: false,
       });
     } catch (error) {
-      if (error instanceof PatchRefused && error.code === "stale") {
+      if (
+        error instanceof PatchRefused &&
+        (error.code === "stale" || error.code === "chart_changed")
+      ) {
         const chart = group.ops.find(
           (op) => op.op === "set_chart_data" && op.chart.id === error.target,
         );

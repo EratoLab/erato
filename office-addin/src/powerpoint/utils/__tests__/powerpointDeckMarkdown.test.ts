@@ -745,6 +745,10 @@ describe("the capability matrix in the deck read", () => {
     expect(copy).toContain(
       "Written by replacing the slide with an updated copy: speaker notes (set_notes); the data, labels and titles of embedded charts (set_chart_data); whether a slide is hidden (hide_slide, unhide_slide).",
     );
+    // The compare and swap: old is the notes or the chart as read.
+    expect(copy).toContain(
+      "set_notes and set_chart_data give in old the notes or the chart as this read shows them (dates as YYYY-MM-DD): where they changed since, the change is refused with what they hold now.",
+    );
     // Mac: the per-slide rule is named once.
     expect(copy).toContain(
       "On a slide without speaker notes this PowerPoint's copy could lose notes it cannot see",

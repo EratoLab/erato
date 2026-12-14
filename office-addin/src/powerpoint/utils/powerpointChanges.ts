@@ -128,6 +128,20 @@ export interface PowerPointNewSeries {
   values: (number | null)[];
 }
 
+/**
+ * The chart as the read showed it, for every part a set_chart_data rewrites: the pane compares it
+ * with the chart as it is now and refuses the change where they differ (compare and swap), as
+ * set_notes does with its old notes.
+ */
+export interface PowerPointChartOld {
+  /** The chart title as read ("" for none); given where the change sets the title. */
+  title: string | null;
+  /** The category labels as read (dates as YYYY-MM-DD); given where categories or values change. */
+  categories: string[] | null;
+  /** Each series the change touches, by index: its name as read, and its values where they change. */
+  series: { index: number; name: string; values: (number | null)[] | null }[];
+}
+
 export interface PowerPointLabelChange {
   series: number;
   point: number;
@@ -317,6 +331,8 @@ export type PowerPointChange =
       series: PowerPointSeriesChange[] | null;
       addSeries: PowerPointNewSeries[] | null;
       dataLabels: PowerPointLabelChange[] | null;
+      /** The chart as read, for every part the change rewrites. */
+      old: PowerPointChartOld;
     }
   | { op: "hide_slide"; slideId: string }
   | { op: "unhide_slide"; slideId: string };
@@ -462,7 +478,8 @@ type FieldKind =
   | "categoriesOrNull"
   | "seriesChangesOrNull"
   | "newSeriesOrNull"
-  | "labelsOrNull";
+  | "labelsOrNull"
+  | "chartOld";
 
 const NULLABLE: ReadonlySet<FieldKind> = new Set([
   "idOrNull",
@@ -607,6 +624,7 @@ const FIELDS: Record<PowerPointChangeOp, Record<string, FieldKind>> = {
     series: "seriesChangesOrNull",
     addSeries: "newSeriesOrNull",
     dataLabels: "labelsOrNull",
+    old: "chartOld",
   },
   hide_slide: { slideId: "id" },
   unhide_slide: { slideId: "id" },
@@ -1060,6 +1078,91 @@ function field(
           ? { name, values }
           : undefined;
       });
+    case "chartOld": {
+      if (!object(value)) {
+        issues.add(
+          path,
+          "invalid",
+          "old is the chart as your read shows it: title, categories and series.",
+        );
+        return undefined;
+      }
+      issues.unknownFields(value, ["title", "categories", "series"], path);
+      const title =
+        value.title === undefined || value.title === null
+          ? null
+          : typeof value.title === "string"
+            ? value.title
+            : undefined;
+      if (title === undefined)
+        issues.add(
+          `${path}/title`,
+          "invalid",
+          "old.title is a string or null.",
+        );
+      const categories =
+        value.categories === undefined || value.categories === null
+          ? null
+          : Array.isArray(value.categories) &&
+              value.categories.every((label) => typeof label === "string")
+            ? value.categories.map((label) => decodeDeckText(label).text)
+            : undefined;
+      if (categories === undefined)
+        issues.add(
+          `${path}/categories`,
+          "invalid",
+          "old.categories is the list of category labels as read, or null.",
+        );
+      const series = list(
+        value.series ?? [],
+        `${path}/series`,
+        issues,
+        "old.series",
+        (item, itemPath) => {
+          issues.unknownFields(item, ["index", "name", "values"], itemPath);
+          const index = field("index", item.index, `${itemPath}/index`, issues);
+          const name =
+            typeof item.name === "string"
+              ? decodeDeckText(item.name).text
+              : item.name === null
+                ? ""
+                : undefined;
+          if (name === undefined)
+            issues.add(
+              `${itemPath}/name`,
+              "invalid",
+              'Give the series\' name as read ("" for none).',
+            );
+          const values =
+            item.values === undefined || item.values === null
+              ? null
+              : Array.isArray(item.values) &&
+                  item.values.every(
+                    (v) =>
+                      v === null ||
+                      (typeof v === "number" && Number.isFinite(v)),
+                  )
+                ? (item.values as (number | null)[])
+                : undefined;
+          if (values === undefined)
+            issues.add(
+              `${itemPath}/values`,
+              "invalid",
+              "Give the series' values as read, numbers or null, or null where they stay.",
+            );
+          return index !== undefined &&
+            name !== undefined &&
+            values !== undefined
+            ? { index: index as number, name, values }
+            : undefined;
+        },
+      );
+      return title !== undefined &&
+        categories !== undefined &&
+        series !== undefined
+        ? { title, categories, series }
+        : undefined;
+    }
     case "labelsOrNull": {
       if (Array.isArray(value) && value.length > MAX_CHART_LABELS) {
         issues.add(

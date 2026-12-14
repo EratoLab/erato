@@ -19,7 +19,6 @@ import {
   powerpointChangeActions,
   powerpointRecovery,
 } from "./powerpointChanges";
-import { chartShown, noteChartShown } from "./powerpointChartsShown";
 import {
   footerPlan,
   noDeckFooters,
@@ -657,12 +656,6 @@ export function createPowerPointSubmissionExecutor({
       roundTrip: {
         supported: support.roundTrip,
         exportKeepsNotes: support.exportKeepsNotes,
-      },
-      chartsShown: {
-        get: (slideId, shapeId) =>
-          chartShown(context.messageId, slideId, shapeId),
-        note: (slideId, shapeId, now) =>
-          noteChartShown(context.messageId, slideId, shapeId, now),
       },
     });
     if (!validated.ok) return reject(validated.issues);

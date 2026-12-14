@@ -310,11 +310,12 @@ describe("patchSlideExport: chart data", () => {
       "2026-05-01",
     ]);
     expect(chart.series[0].values).toEqual([0.12, 0.155, 0.18, 0.21, 0.24]);
+    // The chart as checked holds the categories as the reads show them: dates, not serials.
     expect(outcome.before.charts.get("3")?.categories).toEqual([
-      "46023",
-      "46054",
-      "46082",
-      "46113",
+      "2026-01-01",
+      "2026-02-01",
+      "2026-03-01",
+      "2026-04-01",
     ]);
   });
 

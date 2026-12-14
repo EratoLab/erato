@@ -1170,7 +1170,18 @@ function changedSlideCount(ops: readonly DraftOp[]): number {
 
 const sentence = (text: string) => (/[.!?…]$/.test(text) ? text : `${text}.`);
 
-const GOES = new Set(["delete_slide", "replace_slide"]);
+/**
+ * Operations the summary always names one by one: those that remove or replace a slide, and those
+ * that write notes, chart data or the hidden state through an updated copy of the slide.
+ */
+const GOES = new Set([
+  "delete_slide",
+  "replace_slide",
+  "set_notes",
+  "set_chart_data",
+  "hide_slide",
+  "unhide_slide",
+]);
 const WARNING_RANK: Record<ValidationWarning["kind"], number> = {
   replace_losses: 0,
   copy_losses: 0,

@@ -31,10 +31,6 @@ import { bytesSource, openOfficeZip } from "../../../utils/officeZipReader";
 import { forgetPowerPointChangesForTests } from "../powerpointAcceptedChanges";
 import { resetPowerPointApplyForTests } from "../powerpointApplyCall";
 import { createPowerPointSubmissionExecutor } from "../powerpointChangeSubmission";
-import {
-  forgetChartsShownForTests,
-  noteChartShown,
-} from "../powerpointChartsShown";
 import { capTextBytes } from "../powerpointFileContent";
 import { forgetLayoutAnalysesForTests } from "../powerpointLayouts";
 import { readPptxSlide } from "../powerpointPackage";
@@ -61,7 +57,6 @@ beforeEach(() => {
   forgetPowerPointChangesForTests();
   forgetLayoutAnalysesForTests();
   forgetReplacedSlidesForTests();
-  forgetChartsShownForTests();
   resetPowerPointApplyForTests();
   globalThis.localStorage.clear();
 });
@@ -77,6 +72,15 @@ const PIPELINE: FixtureChart = {
     { name: "2026", values: [14, 11, 18] },
   ],
   table: true,
+};
+/** PIPELINE as a read shows it, for set_chart_data's old. */
+const PIPELINE_OLD = {
+  title: null,
+  categories: ["North", "South", "West"],
+  series: [
+    { index: 0, name: "2025", values: [12, 9, 15] },
+    { index: 1, name: "2026", values: [14, 11, 18] },
+  ],
 };
 
 const bytesOf = (base64: string) =>
@@ -500,6 +504,41 @@ describe("set_notes through the slide round trip", () => {
     );
   });
 
+  it("names the notes change on the card beside any number of short text changes", async () => {
+    const text = (slideId: string, find: string, replace: string) => ({
+      op: "replace_text",
+      slideId,
+      shapeId: "2",
+      find,
+      replace,
+      occurrence: null,
+    });
+    const extra = [
+      text(S1, "Board", "Board meeting"),
+      text(S3, "Order", "Orders"),
+      text(S4, "Outlook", "Outlook 2027"),
+    ];
+    for (let n = 1; n <= extra.length; n += 1) {
+      const { answer } = await submitChange(roundTripDeck(), [
+        ...extra.slice(0, n),
+        {
+          op: "set_notes",
+          slideId: S2,
+          old: "Lead with the West.",
+          paragraphs: [
+            "Close with the outlook for the next two quarters, region by region.",
+            "Then take questions.",
+          ],
+        },
+      ]);
+      const summary = receiptOf(answer).approval_preview.summary;
+      expect(summary).toContain(
+        "replace the speaker notes of slide 2 with 2 paragraphs, starting",
+      );
+      expect(summary.length).toBeLessThanOrEqual(500);
+    }
+  });
+
   it("says on the card that new notes of several paragraphs replace the notes whole", async () => {
     const { receipt } = await stageAndApply(roundTripDeck(), [
       {
@@ -589,6 +628,7 @@ describe("set_chart_data through the slide round trip", () => {
         ],
         addSeries: null,
         dataLabels: null,
+        old: PIPELINE_OLD,
       },
       {
         op: "set_notes",
@@ -616,13 +656,9 @@ describe("set_chart_data through the slide round trip", () => {
     expect(result.status).toBe("applied");
   });
 
-  it("refuses chart points edited since the read the change came from, with their current values, once", async () => {
-    // The deck read showed the chart as last saved: West 2026 at 15, not the 18 it is now.
-    noteChartShown("m1", S2, "4", {
-      categories: ["North", "South", "West"],
-      series: [{ values: [12, 9, 15] }, { values: [14, 11, 15] }],
-    });
-    const change = (west: number) => [
+  it("compares old with the chart as it is now and refuses a change built on another state, every time", async () => {
+    // The chart now: West 2026 at 18. A read from another turn, or none, gave 15.
+    const change = (west: number, oldWest: number) => [
       {
         op: "set_chart_data",
         slideId: S2,
@@ -634,31 +670,235 @@ describe("set_chart_data through the slide round trip", () => {
         series: [{ index: 1, name: null, values: [16, 11, west] }],
         addSeries: null,
         dataLabels: null,
+        old: {
+          title: null,
+          categories: ["North", "South", "West"],
+          series: [{ index: 1, name: "2026", values: [14, 11, oldWest] }],
+        },
       },
     ];
-    const stale = await submitChange(roundTripDeck(), change(15));
-    expect(issueCodes(stale.answer)).toEqual([
-      ["/changes/0/series", "chart_mismatch"],
-    ]);
-    expect(JSON.stringify(stale.answer)).toContain(
-      "in “2026” West is 18, not 15 (all values now [14,11,18])",
-    );
-    expect(stale.host.writeSyncs).toEqual([]);
-    // The error showed the data as it is now: the change built on it goes through.
-    const fixed = await submitChange(roundTripDeck(), change(18));
-    expect(receiptOf(fixed.answer).undo_steps).toBe(2);
-    // A point the read showed as it is now, or one the change leaves as it is now, is no conflict.
-    forgetChartsShownForTests();
-    noteChartShown("m1", S2, "4", {
-      categories: ["North", "South", "West"],
-      series: [{ values: [12, 9, 15] }, { values: [14, 11, 15] }],
+    for (let attempt = 0; attempt < 2; attempt += 1) {
+      // The identical resend carries the same stale old and is refused again.
+      const stale = await submitChange(roundTripDeck(), change(15, 15));
+      expect(issueCodes(stale.answer)).toEqual([
+        ["/changes/0/old", "chart_mismatch"],
+      ]);
+      const message = JSON.stringify(stale.answer);
+      expect(message).toContain("the values of “2026”");
+      // The whole chart as it is now, for the series the change touches.
+      expect(message).toContain(
+        'It is now: title \\"Pipeline by region\\"; categories [\\"North\\",\\"South\\",\\"West\\"]; series 1 “2026” [14,11,18].',
+      );
+      expect(stale.host.writeSyncs).toEqual([]);
+    }
+    // Built on the chart as it is now: written.
+    const fixed = await stageAndApply(roundTripDeck(), change(18, 18));
+    expect(fixed.result.status).toBe("applied");
+  });
+
+  it("compares with the chart's data sheet too, where it holds other values than the chart shows", async () => {
+    const deck = roundTripDeck();
+    const archive = CFB.read(deck.slideExports![S2] as Uint8Array, {
+      type: "array",
     });
-    const kept = await submitChange(roundTripDeck(), change(18));
-    expect(kept.answer.ok).toBe(true);
-    // No read in this request: nothing to compare with.
-    forgetChartsShownForTests();
-    const unread = await submitChange(roundTripDeck(), change(15));
-    expect(unread.answer.ok).toBe(true);
+    const embedded = archive.FullPaths.find((name) =>
+      /embeddings\/.*\.xlsx$/.test(name),
+    )!;
+    const entry = CFB.find(archive, embedded)!;
+    const book = CFB.read(entry.content as Uint8Array, { type: "array" });
+    const sheet = CFB.find(book, "Root Entry/xl/worksheets/sheet1.xml")!;
+    // 2026 West: 18 in the chart's cache, 19 in its data sheet.
+    const xml = new TextDecoder()
+      .decode(sheet.content as Uint8Array)
+      .replace('<c r="C4"><v>18</v></c>', '<c r="C4"><v>19</v></c>');
+    expect(xml).toContain('<c r="C4"><v>19</v></c>');
+    sheet.content = new TextEncoder().encode(xml);
+    sheet.size = sheet.content.length;
+    const bookBytes = new Uint8Array(
+      CFB.write(book, { type: "array", fileType: "zip" }) as number[],
+    );
+    entry.content = bookBytes;
+    entry.size = bookBytes.length;
+    deck.slideExports![S2] = new Uint8Array(
+      CFB.write(archive, { type: "array", fileType: "zip" }) as number[],
+    );
+    const { answer } = await submitChange(deck, [
+      {
+        op: "set_chart_data",
+        slideId: S2,
+        shapeId: "4",
+        series: [{ index: 1, name: null, values: [14, 12, 18] }],
+        old: PIPELINE_OLD,
+      },
+    ]);
+    expect(issueCodes(answer)).toEqual([["/changes/0/old", "chart_mismatch"]]);
+    expect(JSON.stringify(answer)).toContain(
+      "the data sheet of “2026” holds other values than the chart shows",
+    );
+  });
+
+  it("refuses a change that would rename back a series renamed since the read", async () => {
+    const deck = roundTripDeck();
+    deck.slideExports![S2] = buildSlideExport({
+      sldId: 257,
+      notes: ["Lead with the West."],
+      charts: [
+        {
+          ...PIPELINE,
+          series: [
+            PIPELINE.series[0],
+            { name: "2026 forecast", values: [14, 11, 18] },
+          ],
+        },
+      ],
+    });
+    const { answer } = await submitChange(deck, [
+      {
+        op: "set_chart_data",
+        slideId: S2,
+        shapeId: "4",
+        series: [{ index: 1, name: "2026", values: [14, 12, 18] }],
+        old: {
+          title: null,
+          categories: ["North", "South", "West"],
+          series: [{ index: 1, name: "2026", values: [14, 11, 18] }],
+        },
+      },
+    ]);
+    expect(issueCodes(answer)).toEqual([["/changes/0/old", "chart_mismatch"]]);
+    expect(JSON.stringify(answer)).toContain("the name of series 2");
+  });
+
+  it("asks for old wherever the change rewrites, and asks for a new read where the chart is too large to quote", async () => {
+    const missing = await submitChange(roundTripDeck(), [
+      {
+        op: "set_chart_data",
+        slideId: S2,
+        shapeId: "4",
+        title: "Pipeline 2026",
+        series: [{ index: 1, name: null, values: [14, 12, 18] }],
+        old: { title: null, categories: null, series: [] },
+      },
+    ]);
+    expect(issueCodes(missing.answer)).toEqual([
+      ["/changes/0/old/title", "invalid"],
+      ["/changes/0/old/categories", "invalid"],
+      ["/changes/0/old/series", "invalid"],
+    ]);
+    const months = Array.from({ length: 36 }, (_, i) => `Month ${i + 1}`);
+    const deck = roundTripDeck();
+    deck.slideExports![S2] = buildSlideExport({
+      sldId: 257,
+      notes: ["Lead with the West."],
+      charts: [
+        {
+          ...PIPELINE,
+          categories: months,
+          series: PIPELINE.series.map((s) => ({
+            name: s.name,
+            values: months.map((_, i) => 100.25 + i),
+          })),
+        },
+      ],
+    });
+    const big = await submitChange(deck, [
+      {
+        op: "set_chart_data",
+        slideId: S2,
+        shapeId: "4",
+        series: [{ index: 0, name: null, values: months.map(() => 1) }],
+        old: {
+          title: null,
+          categories: months,
+          series: [{ index: 0, name: "2025", values: months.map(() => 99) }],
+        },
+      },
+    ]);
+    expect(issueCodes(big.answer)).toEqual([
+      ["/changes/0/old", "chart_mismatch"],
+    ]);
+    const message = (big.answer as { validationErrors: { message: string }[] })
+      .validationErrors[0].message;
+    expect(message).toContain(
+      "Its data is too long to give here: read slide 2 again with powerpoint_read_slide.",
+    );
+    expect(message.length).toBeLessThan(512);
+  });
+
+  it("reads, compares and writes date categories as dates, a month added included", async () => {
+    // A date axis: the cache holds serials with a date format; the reads show ISO dates.
+    const deck = roundTripDeck();
+    const parts = partsOf(
+      buildSlideExport({
+        sldId: 257,
+        notes: ["Lead with the West."],
+        charts: [{ ...PIPELINE, categories: ["45292", "45323", "45352"] }],
+      }),
+    );
+    const chartPart = [...parts.keys()].find((name) =>
+      /^ppt\/charts\/chart\d+\.xml$/.test(name),
+    )!;
+    deck.slideExports![S2] = withPart(
+      buildSlideExport({
+        sldId: 257,
+        notes: ["Lead with the West."],
+        charts: [{ ...PIPELINE, categories: ["45292", "45323", "45352"] }],
+      }),
+      chartPart,
+      (xml) =>
+        xml.replace(
+          /<c:cat><c:strRef>(<c:f>[^<]*<\/c:f>)<c:strCache>(<c:ptCount val="3"\/>)(.*?)<\/c:strCache><\/c:strRef><\/c:cat>/g,
+          "<c:cat><c:numRef>$1<c:numCache><c:formatCode>mmm\\ yy</c:formatCode>$2$3</c:numCache></c:numRef></c:cat>",
+        ),
+    );
+    const dates = ["2024-01-01", "2024-02-01", "2024-03-01"];
+    const old = {
+      title: null,
+      categories: dates,
+      series: [
+        { index: 0, name: "2025", values: [12, 9, 15] },
+        { index: 1, name: "2026", values: [14, 11, 18] },
+      ],
+    };
+    const addMonth = (categories: string[]) => [
+      {
+        op: "set_chart_data",
+        slideId: S2,
+        shapeId: "4",
+        categories,
+        series: [
+          { index: 0, name: null, values: [12, 9, 15, 7] },
+          { index: 1, name: null, values: [14, 11, 18, 9] },
+        ],
+        old,
+      },
+    ];
+    // A serial copied as text is refused: the axis takes dates.
+    const serials = await submitChange(
+      deck,
+      addMonth(["45292", "45323", "45352", "45383"]),
+    );
+    expect(issueCodes(serials.answer)).toEqual([["/changes/0", "invalid"]]);
+    expect(JSON.stringify(serials.answer)).toContain("give each as YYYY-MM-DD");
+    // The ISO dates as the read shows them compare equal and write as dates.
+    const { result } = await stageAndApply(
+      deck,
+      addMonth([...dates, "2024-04-01"]),
+    );
+    expect(result.status).toBe("applied");
+    const copy = partsOf(deck.slides[1].exported!);
+    const written = [...copy].find(([name]) =>
+      /^ppt\/charts\/chart\d+\.xml$/.test(name),
+    )![1];
+    const cats = [...written.matchAll(/<c:cat>(.*?)<\/c:cat>/g)].map(
+      (m) => m[1],
+    );
+    expect(cats.length).toBeGreaterThan(0);
+    for (const cat of cats) {
+      expect(cat).toMatch(/^<c:numRef>/);
+      expect(cat).toContain("<c:v>45383</c:v>");
+      expect(cat).not.toContain("<c:strCache>");
+    }
   });
 
   it("flags a linked chart and says why, accepted with nothing to apply when nothing else is written", async () => {
@@ -669,6 +909,7 @@ describe("set_chart_data through the slide round trip", () => {
         slideId: S4,
         shapeId: "4",
         title: "Pipeline 2026",
+        old: { title: "Pipeline by region", categories: null, series: [] },
       },
     ]);
     const result = receiptOf(answer);
@@ -717,6 +958,15 @@ describe("set_chart_data through the slide round trip", () => {
           index,
           values: shown.map((_, i) => i + 1),
         })),
+        old: {
+          title: null,
+          categories: shown,
+          series: [0, 1].map((index) => ({
+            index,
+            name: PIPELINE.series[index].name,
+            values: shown.map((_, i) => i),
+          })),
+        },
       },
     ]);
     expect(issueCodes(cut.answer)).toEqual([
@@ -728,6 +978,11 @@ describe("set_chart_data through the slide round trip", () => {
         slideId: S2,
         shapeId: "4",
         series: [{ index: 0, name: "Pipeline…[cut: 12 more characters]" }],
+        old: {
+          title: null,
+          categories: null,
+          series: [{ index: 0, name: "2025", values: null }],
+        },
       },
     ]);
     expect(issueCodes(marked.answer)).toEqual([
@@ -743,6 +998,11 @@ describe("set_chart_data through the slide round trip", () => {
         shapeId: "4",
         categories: ["North", "South", "West", "East"],
         series: [{ index: 0, values: [1, 2, 3, 4] }],
+        old: {
+          title: null,
+          categories: ["North", "South", "West"],
+          series: [{ index: 0, name: "2025", values: [12, 9, 15] }],
+        },
       },
     ]);
     expect(issueCodes(answer)).toEqual([["/changes/0", "invalid"]]);

@@ -5,7 +5,6 @@ import {
   SLIDE_COPY_BLOCK_TEXT,
   slideCopyBlock,
 } from "./powerpointCapabilities";
-import { noteChartShown } from "./powerpointChartsShown";
 import { quotedDeckText } from "./powerpointDeckText";
 import {
   POWERPOINT_FILE_LIMITS,
@@ -524,7 +523,6 @@ async function readHeadings(
 export function readPowerPointSlide(
   support: PowerPointReadSupport,
   rawInput: unknown,
-  toolContext?: ClientToolCallContext,
 ): Promise<ClientToolExecutionResult> {
   const input = asInput(rawInput);
   const slideId = input.slideId;
@@ -567,10 +565,6 @@ export function readPowerPointSlide(
           startShape === 0,
         )
       : {};
-    // The chart data this read shows, for the change check (powerpointChartsShown.ts).
-    for (const shape of live.shapes)
-      if (shape.chart)
-        noteChartShown(toolContext?.messageId, live.id, shape.id, shape.chart);
     const result: Record<string, unknown> = {
       ...envelope(support),
       ...(live.byPosition

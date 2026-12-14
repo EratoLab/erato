@@ -3,7 +3,6 @@ import {
   powerpointCapabilities,
 } from "./powerpointCapabilities";
 import { currentPowerPointIdentity } from "./powerpointChangeSubmission";
-import { noteChartShown } from "./powerpointChartsShown";
 import {
   DECK_PAGE_BYTES,
   NOT_IN_SAVED_FILE,
@@ -874,7 +873,6 @@ async function continueSnapshot(
   for (const slide of added)
     slide.block = renderSlideBlock(slide, snapshot.render);
   snapshot.slides.push(...added);
-  noteChartsShown(snapshot.messageId, added);
   snapshot.unreadFrom =
     fresh.length < refs.length
       ? (index.get(refs[fresh.length].id) ?? null)
@@ -968,21 +966,8 @@ export function forgetDeckSnapshotForTests(): void {
  * Keeps `snapshot` for the request's later calls; the write path resolves its short ids by it, and
  * the overview takes what its file readers gave.
  */
-/** The chart data a read of these slides shows, for the change check (powerpointChartsShown.ts). */
-function noteChartsShown(
-  messageId: string | null,
-  slides: readonly DeckSlide[],
-): void {
-  for (const slide of slides)
-    if (slide.file.state === "read")
-      for (const [shapeId, shape] of slide.file.saved)
-        if (shape.chart)
-          noteChartShown(messageId, slide.id, shapeId, shape.chart);
-}
-
 function hold(snapshot: DeckSnapshot): void {
   cached = snapshot;
-  noteChartsShown(snapshot.messageId, snapshot.slides);
   holdDeckFile({
     messageId: snapshot.messageId,
     support: snapshot.support,

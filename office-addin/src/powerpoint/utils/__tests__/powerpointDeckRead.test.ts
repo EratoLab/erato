@@ -32,10 +32,6 @@ import { forgetPowerPointChangesForTests } from "../powerpointAcceptedChanges";
 import { powerpointCapabilities } from "../powerpointCapabilities";
 import { parsePowerPointChanges } from "../powerpointChanges";
 import {
-  chartShown,
-  forgetChartsShownForTests,
-} from "../powerpointChartsShown";
-import {
   DECK_LINE_PREFIXES,
   parseDeckAnchors,
 } from "../powerpointDeckMarkdown";
@@ -501,17 +497,6 @@ describe("powerpoint_read_deck: one anchored read of the whole deck", () => {
       powerpointCapabilities(PC, { roundTripOffered: true }),
     )) as { result: { slides: Record<string, unknown>[] } };
     expect(pc.result.slides.some((row) => "slideCopy" in row)).toBe(false);
-  });
-
-  it("notes the chart data it shows, for the change check", async () => {
-    forgetChartsShownForTests();
-    install(buildDeck(SLIDES));
-    ok(await readPowerPointDeck(MAC, {}, context("m7")));
-    expect(chartShown("m7", "258", "7")).toEqual({
-      categories: ["Q1", "Q2", "Q3"],
-      series: [expect.any(Array), [39, 40.4, 42]],
-    });
-    expect(chartShown("m8", "258", "7")).toBeUndefined();
   });
 
   it("does not serve a page built for another capability matrix", async () => {

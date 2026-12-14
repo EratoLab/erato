@@ -53,7 +53,6 @@ import type {
   PowerPointChangeIssue,
 } from "./powerpointChanges";
 import type { ChartSnapshot } from "./powerpointChartPatch";
-import type { ChartShown } from "./powerpointChartsShown";
 import type { FileDownloader } from "./powerpointGeneratedFile";
 import type { Box, Size } from "./powerpointLayoutFrame";
 import type { LayoutAnalysis, LayoutPlaceholder } from "./powerpointLayouts";
@@ -603,38 +602,32 @@ function notesAsRead(old: string, current: string): boolean {
 /** Notes the mismatch error quotes whole; longer ones are named, never cut (a cut quote copied back fails again). */
 const MAX_QUOTED_NOTES = 300;
 
-/** A chart's points whose data changed since the read the change came from, as the error names them. */
-function chartConflicts(
-  shown: ChartShown,
+/**
+ * The chart as it is now, for an error that refuses a set_chart_data whose old differs: whole, so
+ * the model can give old and new values from it; where that does not fit an error, a request to read
+ * the slide again, never a cut list.
+ */
+const MAX_CURRENT_CHART_CHARACTERS = 420;
+
+function currentChartText(
   now: ChartSnapshot,
-  change: Extract<PowerPointChange, { op: "set_chart_data" }>,
-): string[] {
-  const same = (a: unknown, b: unknown) =>
-    (a ?? null) === (b ?? null) ||
-    (typeof a === "number" && typeof b === "number" && Math.abs(a - b) < 1e-9);
-  const out: string[] = [];
-  if (
-    change.categories &&
-    (shown.categories.length !== now.categories.length ||
-      shown.categories.some((label, i) => label !== now.categories[i]))
-  )
-    out.push(`the categories are now ${JSON.stringify(now.categories)}`);
-  for (const series of change.series ?? []) {
-    if (!series.values) continue;
-    const current = now.series[series.index]?.values ?? [];
-    const read = shown.series[series.index] ?? [];
-    const points: string[] = [];
-    for (let j = 0; j < Math.max(current.length, read.length); j++)
-      if (!same(read[j], current[j]) && !same(series.values[j], current[j]))
-        points.push(
-          `${now.categories[j] ?? `point ${j + 1}`} is ${JSON.stringify(current[j] ?? null)}, not ${JSON.stringify(read[j] ?? null)}`,
-        );
-    if (points.length > 0)
-      out.push(
-        `in “${now.series[series.index]?.name ?? `series ${series.index + 1}`}” ${points.join(", ")} (all values now ${JSON.stringify(current)})`,
-      );
-  }
-  return out;
+  indices: readonly number[],
+  position: number,
+): string {
+  const series = [...new Set(indices)]
+    .filter((i) => now.series[i])
+    .map(
+      (i) =>
+        `series ${i} “${now.series[i].name ?? ""}” ${JSON.stringify(now.series[i].values)}`,
+    );
+  const text = [
+    `title ${JSON.stringify(now.title ?? "")}`,
+    `categories ${JSON.stringify(now.categories)}`,
+    ...series,
+  ].join("; ");
+  return text.length <= MAX_CURRENT_CHART_CHARACTERS
+    ? `It is now: ${text}.`
+    : `Its data is too long to give here: read slide ${position} again with powerpoint_read_slide.`;
 }
 
 const MAX_PROPOSAL_CHARACTERS = 2000;
@@ -716,7 +709,6 @@ export function validatePowerPointChanges({
   deckFile = new Map(),
   roundTrips = new Map(),
   roundTrip = { supported: false, exportKeepsNotes: false },
-  chartsShown,
 }: {
   changes: readonly PowerPointChange[];
   flags?: readonly PowerPointFlagInput[];
@@ -731,14 +723,6 @@ export function validatePowerPointChanges({
   /** The dry runs of the slides that take notes, chart data or a hidden state. */
   roundTrips?: ReadonlyMap<string, RoundTripSlideCheck>;
   roundTrip?: { supported: boolean; exportKeepsNotes: boolean };
-  /**
-   * The chart data this request's reads showed, and a way to note that an error showed the data as
-   * it is now: a chart whose data changed since that read is refused once, with its current values.
-   */
-  chartsShown?: {
-    get: (slideId: string, shapeId: string) => ChartShown | undefined;
-    note: (slideId: string, shapeId: string, now: ChartSnapshot) => void;
-  };
 }): ValidationResult {
   const issues: PowerPointChangeIssue[] = [];
   const add = (path: string, code: PowerPointChangeCode, message: string) => {
@@ -1097,6 +1081,50 @@ export function validatePowerPointChanges({
     const path = `/changes/${index}`;
     if (!slideExists(change.slideId, `${path}/slideId`)) return null;
     if (change.op === "set_chart_data") {
+      // old must name every part the change rewrites, as the read showed it.
+      const missing: [string, string][] = [];
+      if (change.title !== null && change.old.title === null)
+        missing.push([
+          `${path}/old/title`,
+          'the chart title as read ("" for none)',
+        ]);
+      if (
+        (change.categories ||
+          change.addSeries ||
+          change.series?.some((s) => s.values)) &&
+        change.old.categories === null
+      )
+        missing.push([`${path}/old/categories`, "the category labels as read"]);
+      const touched = [
+        ...(change.series ?? []).map((s) => ({
+          index: s.index,
+          values: !!s.values,
+        })),
+        ...(change.dataLabels ?? []).map((l) => ({
+          index: l.series,
+          values: false,
+        })),
+      ];
+      for (const t of touched) {
+        const entry = change.old.series.find((o) => o.index === t.index);
+        if (!entry)
+          missing.push([
+            `${path}/old/series`,
+            `series ${t.index} with its name${t.values ? " and values" : ""} as read`,
+          ]);
+        else if (t.values && !entry.values)
+          missing.push([
+            `${path}/old/series`,
+            `the values of series ${t.index} as read`,
+          ]);
+      }
+      for (const [at, what] of missing)
+        add(
+          at,
+          "invalid",
+          `Give in old ${what}: the pane compares it with the chart as it is now.`,
+        );
+      if (missing.length > 0) return null;
       const cut = [
         ...(change.categories ?? []).map(
           (label, i) => [`${path}/categories/${i}`, label] as const,
@@ -1270,6 +1298,23 @@ export function validatePowerPointChanges({
           );
           return null;
         }
+        // Compare and swap: old is the chart as read; where the chart differs now, nothing is
+        // written and the error gives the chart as it is now (or asks for a new read).
+        if (refusal?.code === "chart_changed" && fact?.ok) {
+          add(
+            `${path}/old`,
+            "chart_mismatch",
+            `“${fact.name || `Chart ${change.shapeId}`}” on slide ${position} changed since your read (${refusal.message.replace(/^the chart changed since the read: /, "")}). ${currentChartText(
+              fact.snapshot,
+              [
+                ...change.old.series.map((s) => s.index),
+                ...(change.series ?? []).map((s) => s.index),
+              ],
+              position,
+            )} Give old as the chart is now and the new values from it, keeping what changed unless the user asked to change it.`,
+          );
+          return null;
+        }
         const name = fact?.ok ? fact.name : "";
         if (!fact?.ok || !tried?.ok) {
           warnings.push({
@@ -1279,21 +1324,6 @@ export function validatePowerPointChanges({
             reason: CHART_NOT_WRITTEN[refusal?.code ?? ""] ?? "layout",
           });
           return flag(name || null);
-        }
-        // On Mac the deck read shows the chart as last saved, and the copy replaces the chart as it
-        // is now: points edited since that read would be overwritten unseen.
-        const shown = chartsShown?.get(slideId, change.shapeId);
-        const conflicts = shown
-          ? chartConflicts(shown, fact.snapshot, change)
-          : [];
-        if (conflicts.length > 0) {
-          add(
-            `${path}/series`,
-            "chart_mismatch",
-            `The data of “${name || `Chart ${change.shapeId}`}” changed since the read you took it from: ${conflicts.join("; ")}. Give the values from the chart as it is now, keeping what changed unless the user asked to change it.`,
-          );
-          chartsShown?.note(slideId, change.shapeId, fact.snapshot);
-          return null;
         }
         return {
           op: "set_chart_data",
