@@ -4714,6 +4714,7 @@ export const ChatInput = ({
   useComposerKeyboardLift(
     composerShellRef,
     composerBar.active && !centered && tellsComposerBarKeyboard(),
+    barSlot && barSlot.y + barSlot.height,
   );
   const focusBarInstead = (event: ReactFocusEvent) => {
     if (event.target instanceof HTMLElement) event.target.blur();

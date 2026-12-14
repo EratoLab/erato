@@ -316,8 +316,10 @@ export function useScrollToBottom({
         if (atEnd && lift > previous) {
           const bottom = container.scrollHeight - container.clientHeight;
           container.scrollTop = Math.min(bottom, top + lift - previous);
-          ownTop.current = container.scrollTop;
-          lastTop.current = container.scrollTop;
+          if (container.scrollTop !== top) {
+            ownTop.current = container.scrollTop;
+            lastTop.current = container.scrollTop;
+          }
         }
         const moved = container.scrollTop - top + offset;
         clearTimeout(settled);
@@ -328,7 +330,10 @@ export function useScrollToBottom({
             // eslint-disable-next-line lingui/no-unlocalized-strings -- CSS
             moved && duration ? `translateY(${moved}px)` : "";
         }
-        if (!moved || !duration) return;
+        if (!moved || !duration) {
+          for (const child of children) child.style.transition = "";
+          return;
+        }
         void container.offsetHeight;
         for (const child of children) {
           child.style.transition = `transform ${duration}s ${KEYBOARD_CURVE}`;

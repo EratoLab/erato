@@ -459,7 +459,8 @@ describe("useScrollToBottom with the app's keyboard", () => {
     expect(scrolledUp()).toBe(true);
     act(() => setKeyboardLift({ lift: 301, duration: 0.38 }));
     expect(list.scrollTop).toBe(1_000);
-    expect(view.style.transition).toBe("none");
+    expect(view.style.transform).toBe("");
+    expect(view.style.transition).toBe("");
     expect(scrolledUp()).toBe(true);
   });
 });

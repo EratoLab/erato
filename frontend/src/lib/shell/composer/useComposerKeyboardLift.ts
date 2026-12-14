@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 
 import { useKeyboardCoversPage } from "@/hooks/ui/useVirtualKeyboardViewport";
 
@@ -35,14 +35,22 @@ function usePageFieldFocused(): boolean {
  * what stands with the composer as the bar is lifted, starting as the
  * keyboard does: WebKit reports the keyboard only after it has stopped. A
  * field of the page takes the keyboard back to the page's own resizing.
+ * `slotBottom` is where the slot ends as last sent to the app: a slot that
+ * moves without changing size lifts anew.
  */
 export function useComposerKeyboardLift(
   slot: RefObject<HTMLElement | null>,
   wanted: boolean,
+  slotBottom?: number,
 ): void {
   const pageField = usePageFieldFocused();
   const lifting = wanted && !pageField;
   useKeyboardCoversPage(lifting);
+  const relift = useRef<(() => void) | null>(null);
+
+  useLayoutEffect(() => {
+    relift.current?.();
+  }, [slotBottom]);
 
   useLayoutEffect(() => {
     const element = slot.current;
@@ -59,11 +67,16 @@ export function useComposerKeyboardLift(
     const stop = appKeyboard.subscribe(() =>
       update(appKeyboard.get().duration),
     );
-    const moved = new ResizeObserver(() => update(0));
+    const again = () => update(0);
+    relift.current = again;
+    const moved = new ResizeObserver(again);
     moved.observe(element);
+    window.addEventListener("resize", again);
     return () => {
+      relift.current = null;
       stop();
       moved.disconnect();
+      window.removeEventListener("resize", again);
       setKeyboardLift({ lift: 0, duration: 0 });
     };
   }, [lifting, slot]);

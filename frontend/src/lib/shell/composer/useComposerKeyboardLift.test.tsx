@@ -4,9 +4,15 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { appKeyboard, currentKeyboardLift } from "./keyboardLift";
 import { useComposerKeyboardLift } from "./useComposerKeyboardLift";
 
-const Composer = ({ wanted }: { wanted: boolean }) => {
+const Composer = ({
+  wanted,
+  slotBottom,
+}: {
+  wanted: boolean;
+  slotBottom?: number;
+}) => {
   const slot = { current: document.getElementById("slot") };
-  useComposerKeyboardLift(slot, wanted);
+  useComposerKeyboardLift(slot, wanted, slotBottom);
   return <input aria-label="search" />;
 };
 
@@ -44,6 +50,15 @@ describe("useComposerKeyboardLift", () => {
     act(() => appKeyboard.set({ overlap: 335, duration: 0.38 }));
     render(<Composer wanted />);
     expect(currentKeyboardLift()).toEqual({ lift: 301, duration: 0 });
+  });
+
+  it("lifts anew when the slot moves without changing size", () => {
+    act(() => appKeyboard.set({ overlap: 335, duration: 0.38 }));
+    const { rerender } = render(<Composer wanted slotBottom={832} />);
+    const slot = document.getElementById("slot")!;
+    slot.getBoundingClientRect = () => ({ bottom: 792 }) as DOMRect;
+    rerender(<Composer wanted slotBottom={792} />);
+    expect(currentKeyboardLift()).toEqual({ lift: 261, duration: 0 });
   });
 
   it("lets go at once where it is not wanted or a page field has the keyboard", () => {

@@ -424,7 +424,7 @@ export interface KeyboardEventMessage {
   payload: KeyboardEvent;
 }
 /**
- * From version 5: what the keyboard will cover of the page's viewport, in CSS pixels, once the move that starts now ends `duration` seconds later (0 for no move). Sent as the keyboard starts to move while a bar is shown, whichever field has it, and once when a bar is first drawn. The bar then stands 8 points above the keyboard where that is above its slot.
+ * From version 5: what the keyboard will cover of the page's viewport, in CSS pixels, once the move that starts now ends `duration` seconds later (0 for no move). Sent as the keyboard starts to move while a bar is shown, whichever field has it, and each time a bar is drawn anew. The bar then stands 8 points above the keyboard where that is above its slot.
  */
 export interface KeyboardEvent {
   overlap: number;
