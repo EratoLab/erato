@@ -488,6 +488,11 @@ interface ChatInputProps {
    */
   centered?: boolean;
   /**
+   * The composer stands at the foot of a conversation: in the app, what
+   * stands with it rides up with the app's keyboard (useComposerKeyboardLift).
+   */
+  liftsWithKeyboard?: boolean;
+  /**
    * Whether this host proposes actions of its own that the per-chat write
    * switch pauses too (the Outlook add-in's Reply and Send). Only the
    * toggle's description changes; the switch stays one control.
@@ -616,6 +621,7 @@ export const ChatInput = ({
   onControlledIsAudioModeChange,
   renderUsageAdvisory = true,
   centered = false,
+  liftsWithKeyboard = false,
   stagedFilesInRow = false,
   pausesHostActionsWhenWritesOff = false,
   ref,
@@ -4713,7 +4719,7 @@ export const ChatInput = ({
   useKeyboardCoversPage(composerBar.active && centered);
   useComposerKeyboardLift(
     composerShellRef,
-    composerBar.active && !centered && tellsComposerBarKeyboard(),
+    composerBar.active && liftsWithKeyboard && tellsComposerBarKeyboard(),
     barSlot && barSlot.y + barSlot.height,
   );
   const focusBarInstead = (event: ReactFocusEvent) => {

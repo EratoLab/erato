@@ -1408,6 +1408,8 @@ body:has(.app-viewport) {
 
 :root[data-keyboard-lift] [data-keyboard-lifted] {
   transform: translateY(calc(-1 * var(--chat-keyboard-lift, 0px)));
+  transition: transform var(--chat-keyboard-lift-duration, 0s)
+    cubic-bezier(0.38, 0.7, 0.125, 1);
 }
 
 :root[data-virtual-keyboard="covers"]

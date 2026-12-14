@@ -13,20 +13,22 @@ const editable = (element: Element | null): boolean =>
     element.tagName === "TEXTAREA" ||
     element.tagName === "SELECT");
 
-/** Whether a field of the page has the keyboard, not the app's bar. */
-function usePageFieldFocused(): boolean {
+/** Whether a field of the page has the keyboard, not the app's bar; read while `watch`. */
+function usePageFieldFocused(watch: boolean): boolean {
   const [focused, setFocused] = useState(() =>
     editable(document.activeElement),
   );
   useEffect(() => {
+    if (!watch) return;
     const update = () => setFocused(editable(document.activeElement));
+    update();
     document.addEventListener("focusin", update);
     document.addEventListener("focusout", update);
     return () => {
       document.removeEventListener("focusin", update);
       document.removeEventListener("focusout", update);
     };
-  }, []);
+  }, [watch]);
   return focused;
 }
 
@@ -43,7 +45,7 @@ export function useComposerKeyboardLift(
   wanted: boolean,
   slotBottom?: number,
 ): void {
-  const pageField = usePageFieldFocused();
+  const pageField = usePageFieldFocused(wanted);
   const lifting = wanted && !pageField;
   useKeyboardCoversPage(lifting);
   const relift = useRef<(() => void) | null>(null);

@@ -127,6 +127,9 @@ export function useScrollToBottom({
   // the view was left above the end: a move down from there is the person's.
   const strayed = useRef(false);
   const retry = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  // The content slides with the app's keyboard: positions read now include
+  // the slide, so the view is put only once it has ended.
+  const sliding = useRef(false);
 
   const holds = useRef(isTransitioning);
   holds.current = isTransitioning;
@@ -149,7 +152,8 @@ export function useScrollToBottom({
 
   const pin = useCallback(() => {
     const container = containerRef.current;
-    if (!container || !follows.current || holds.current) return;
+    if (!container || !follows.current || holds.current || sliding.current)
+      return;
     const sinceInput = Date.now() - inputAt.current;
     if (sinceInput < INPUT_MS) {
       clearTimeout(retry.current);
@@ -332,8 +336,13 @@ export function useScrollToBottom({
         }
         if (!moved || !duration) {
           for (const child of children) child.style.transition = "";
+          if (sliding.current) {
+            sliding.current = false;
+            pin();
+          }
           return;
         }
+        sliding.current = true;
         void container.offsetHeight;
         for (const child of children) {
           child.style.transition = `transform ${duration}s ${KEYBOARD_CURVE}`;
@@ -341,14 +350,17 @@ export function useScrollToBottom({
         }
         settled = setTimeout(() => {
           for (const child of children) child.style.transition = "";
+          sliding.current = false;
+          pin();
         }, duration * 1000);
       },
     });
     return () => {
       clearTimeout(settled);
+      sliding.current = false;
       stop();
     };
-  }, []);
+  }, [pin]);
 
   // A chat opened or finished loading shows its end, unless a reply is
   // coming in it now; after the turn above, as its messages count as turns.

@@ -435,6 +435,7 @@ describe("useScrollToBottom with the app's keyboard", () => {
   });
 
   it("goes up with the keyboard at the end, sliding in its time, and back", () => {
+    vi.useFakeTimers();
     const { list, view, bottom, scrolledUp, grow } = renderLifted();
     const end = bottom();
     act(() => setKeyboardLift({ lift: 301, duration: 0.38 }));
@@ -444,8 +445,12 @@ describe("useScrollToBottom with the app's keyboard", () => {
     fireEvent.scroll(list);
     expect(scrolledUp()).toBe(false);
 
+    // A reply growing during the slide is followed once the slide ends.
     grow(200);
+    expect(list.scrollTop).toBe(end + 301);
+    act(() => vi.advanceTimersByTime(380));
     expect(list.scrollTop).toBe(bottom());
+    expect(view.style.transition).toBe("");
 
     act(() => setKeyboardLift({ lift: 0, duration: 0.38 }));
     expect(list.scrollTop).toBe(bottom());
