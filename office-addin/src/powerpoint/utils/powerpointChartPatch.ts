@@ -733,6 +733,31 @@ export async function chartSnapshot(
   return snapshotOf((await pkg.xml(part)).documentElement);
 }
 
+/**
+ * The title of every chart on the slide, by its frame's shape id; null where it has none or the
+ * pane does not read it. The card numbers charts that share a title by their place on the slide.
+ */
+export async function chartTitlesOf(
+  pkg: EditablePackage,
+  slidePart: string,
+): Promise<Map<string, string | null>> {
+  const slide = await pkg.xml(slidePart);
+  const titles = new Map<string, string | null>();
+  for (const frame of descendants(slide, P, "graphicFrame")) {
+    const data = descendants(frame, A, "graphicData")[0];
+    if (data?.getAttribute("uri") !== C) continue;
+    const id = descendants(frame, P, "cNvPr")[0]?.getAttribute("id");
+    if (!id) continue;
+    try {
+      titles.set(id, (await chartSnapshot(pkg, slidePart, id)).title);
+    } catch (error) {
+      if (!(error instanceof ChartRefused)) throw error;
+      titles.set(id, null);
+    }
+  }
+  return titles;
+}
+
 /** Writes one ChartEdit into the chart part of `shapeId` and its embedded workbook. */
 export async function patchChart(
   pkg: EditablePackage,

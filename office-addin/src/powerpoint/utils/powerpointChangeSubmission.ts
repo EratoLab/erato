@@ -576,9 +576,17 @@ export function createPowerPointSubmissionExecutor({
       targets = await readEditTargets(
         changes,
         new Set(deck.slides.map((slide) => slide.id)),
-        flagInputs.flatMap(({ slideId, shapeId }) =>
-          slideId && shapeId ? [{ slideId, shapeId }] : [],
-        ),
+        [
+          ...flagInputs.flatMap(({ slideId, shapeId }) =>
+            slideId && shapeId ? [{ slideId, shapeId }] : [],
+          ),
+          // A chart's slide is read too, so the card numbers alike charts by their place.
+          ...changes.flatMap((change) =>
+            change.op === "set_chart_data"
+              ? [{ slideId: change.slideId, shapeId: change.shapeId }]
+              : [],
+          ),
+        ],
       );
     } catch {
       return terminal(
@@ -790,6 +798,8 @@ export function createPowerPointSubmissionExecutor({
           const read = targets.slides.get(slideId);
           return read ? [...read.shapes, ...read.children] : null;
         },
+        chartTitleOf: (slideId, shapeId) =>
+          roundTrips.get(slideId)?.facts?.chartTitles.get(shapeId),
       }),
     );
     const preview = powerpointApprovalPreview({

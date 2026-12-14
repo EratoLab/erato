@@ -1057,6 +1057,62 @@ describe("set_chart_data through the slide round trip", () => {
     expect(together.message.length).toBeLessThanOrEqual(512);
   });
 
+  it("numbers two charts with the same title by their place on the slide, not by the change's order", async () => {
+    const deck = roundTripDeck();
+    // A second "Pipeline by region" above the first one.
+    deck.slides[1].shapes.push({
+      id: "7",
+      name: "Chart 6",
+      type: "Chart",
+      left: 60,
+      top: 20,
+      width: 600,
+      height: 90,
+    });
+    deck.slideExports![S2] = buildSlideExport({
+      sldId: 257,
+      notes: ["Lead with the West."],
+      charts: [PIPELINE, { ...PIPELINE, shapeId: "7", name: "Chart 6" }],
+    });
+    const change = (shapeId: string, west: number) => ({
+      op: "set_chart_data",
+      slideId: S2,
+      shapeId,
+      series: [{ index: 1, name: null, values: [14, 11, west] }],
+      old: {
+        title: null,
+        categories: ["North", "South", "West"],
+        series: [{ index: 1, name: "2026", values: [14, 11, 18] }],
+      },
+    });
+    // The lower chart is changed first.
+    const { receipt } = await stageAndApply(deck, [
+      change("4", 19),
+      change("7", 20),
+    ]);
+    const text = cardText(receipt);
+    // Stored with the items, as #1849 stores the place of alike text shapes.
+    expect(
+      (
+        receipt.approval_preview as unknown as {
+          items: { nth?: number; of?: number }[];
+        }
+      ).items.map((item) => [item.nth, item.of]),
+    ).toEqual([
+      [2, 2],
+      [1, 2],
+    ]);
+    expect(text).toContain(
+      [
+        // The lower chart, changed first, is the second in reading order.
+        "Chart “Pipeline by region” (2 of 2)",
+        "  2026 · West: 18 → 19",
+        "Chart “Pipeline by region” (1 of 2)",
+        "  2026 · West: 18 → 20",
+      ].join("\n"),
+    );
+  });
+
   it("reads numbers the data sheet keeps as text as the numbers they are", async () => {
     const deck = roundTripDeck();
     const archive = CFB.read(deck.slideExports![S2], {

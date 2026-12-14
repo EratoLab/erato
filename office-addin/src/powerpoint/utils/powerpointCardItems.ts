@@ -396,6 +396,7 @@ export function powerpointCardItems({
   titles,
   masters = new Map(),
   shapesOn = () => null,
+  chartTitleOf = () => undefined,
 }: {
   ops: readonly DraftOp[];
   before: readonly string[];
@@ -405,6 +406,14 @@ export function powerpointCardItems({
   masters?: ReadonlyMap<string, string>;
   /** A slide's shapes, groups' included, as read for the change; null where not read. */
   shapesOn?: (slideId: string) => readonly LiveShape[] | null;
+  /**
+   * A chart's title, by slide and shape id, where the pane read it from the slide's file: a live
+   * shape has none, and charts are labelled and numbered by their titles.
+   */
+  chartTitleOf?: (
+    slideId: string,
+    shapeId: string,
+  ) => string | null | undefined;
 }): CardItem[] {
   const masterOf = (masterId: string | undefined) => {
     const name = masterId ? masters.get(masterId) : undefined;
@@ -457,8 +466,15 @@ export function powerpointCardItems({
     const shapes = shapesOn(slideId);
     if (!shapes || !item || !("shape" in item)) return null;
     const key = labelKey(item.shape);
+    // A live chart has no title: the one read from the slide's file labels it as the card does.
+    const labelOf = (shape: LiveShape) => {
+      const title = chartTitleOf(slideId, shape.id);
+      return shapeLabel(
+        title === undefined ? shape : { ...shape, chartTitle: title },
+      );
+    };
     const same = shapes
-      .filter((shape) => labelKey(shapeLabel(shape)) === key)
+      .filter((shape) => labelKey(labelOf(shape)) === key)
       .sort((a, b) => a.box.top - b.box.top || a.box.left - b.box.left);
     const nth = same.findIndex((shape) => shape.id === ref) + 1;
     return nth > 0 && same.length > 1 ? { nth, of: same.length } : null;
