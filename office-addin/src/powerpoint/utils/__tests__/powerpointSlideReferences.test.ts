@@ -9,6 +9,7 @@ import {
   vi,
 } from "vitest";
 
+import { CONTENT_LAYOUT_ID } from "../../../test/mocks/powerpoint/aurelisMaster";
 import {
   BOARD,
   boardDeck,
@@ -22,6 +23,7 @@ import {
 } from "../../components/PowerPointApprovalItemCard";
 import { forgetPowerPointChangesForTests } from "../powerpointAcceptedChanges";
 import { resetPowerPointApplyForTests } from "../powerpointApplyCall";
+import { continuedReferences } from "../powerpointDependents";
 import { forgetLayoutAnalysesForTests } from "../powerpointLayouts";
 
 import type {
@@ -48,7 +50,7 @@ vi.mock("../powerpointDependents", async (importOriginal) => {
   };
 });
 
-const [S1, S2, , S4] = BOARD;
+const [S1, S2, S3, S4] = BOARD;
 
 beforeAll(() => i18n.loadAndActivate({ locale: "en", messages: {} }));
 beforeEach(() => {
@@ -242,7 +244,7 @@ describe("slide references the change renumbered itself", () => {
       { slide: 3, shapeId: "21", text: "slide 1" },
     ]);
     expect(elsewhere.result.dependents?.[0].why).toBe(
-      "names slide 1, which is not a slide this text named before the change",
+      "names slide 1, but the slide it named is now slide 2",
     );
   });
 });
@@ -321,6 +323,302 @@ const REFERENCES = {
     ],
   },
 } as const;
+
+/** The board deck with a note on slide 1, which no change here moves. */
+function titleNoteDeck(text: string): FakeDeck {
+  const deck = boardDeck();
+  deck.slides[0].shapes.push(textShape("21", "Note", text));
+  return deck;
+}
+
+const noteText = (deck: FakeDeck) =>
+  deck.slides[0].shapes.find((shape) => shape.id === "21")?.text;
+
+const setParagraph = (paragraph: number, old: string, text: string) => ({
+  op: "set_paragraph",
+  slideId: S1,
+  shapeId: "21",
+  paragraph,
+  old,
+  text,
+  level: null,
+});
+
+describe("paragraphs the change emptied, reworded or merged", () => {
+  it.each([
+    ["empties", ""],
+    ["rewords", "Order intake: covered in the appendix"],
+  ])(
+    "pairs paragraphs by place: the change %s the one for the deleted slide and renumbers its twin right",
+    async (_, text) => {
+      const deck = titleNoteDeck("Details: see slide 3\rDetails: see slide 4");
+      const { result } = await stageAndApply(deck, [
+        { op: "delete_slide", slideId: S3 },
+        setParagraph(0, "Details: see slide 3", text),
+        replace(S1, "21", "see slide 4", "see slide 3"),
+      ]);
+      expect(noteText(deck)).toBe(`${text}\rDetails: see slide 3`);
+      expect(deck.slides[2].id).toBe(S4);
+      expect(result.dependents).toBeUndefined();
+    },
+  );
+
+  it("lists numbers swapped in a reworded paragraph", async () => {
+    // Outlook is slide 2 after the move, revenue slide 3: both numbers name the other slide.
+    const deck = titleNoteDeck(
+      "Revenue (see slide 2) and outlook (see slide 4)",
+    );
+    const { result } = await stageAndApply(deck, [
+      { op: "move_slide", slideId: S4, afterSlideId: S1 },
+      replace(
+        S1,
+        "21",
+        "Revenue (see slide 2) and outlook (see slide 4)",
+        "Outlook first (see slide 3), then revenue (see slide 2)",
+      ),
+    ]);
+    expect(deck.slides.map((slide) => slide.id)).toEqual([S1, S4, S2, S3]);
+    expect(listed(result)).toEqual([
+      { slide: 1, shapeId: "21", text: "slide 3" },
+      { slide: 1, shapeId: "21", text: "slide 2" },
+    ]);
+  });
+
+  it("lists swapped numbers in paragraphs the change merged", async () => {
+    const deck = titleNoteDeck("Revenue (see slide 2)\rOutlook (see slide 4)");
+    const { result } = await stageAndApply(deck, [
+      { op: "move_slide", slideId: S4, afterSlideId: S1 },
+      setParagraph(
+        0,
+        "Revenue (see slide 2)",
+        "Revenue (see slide 2), outlook (see slide 3)",
+      ),
+      setParagraph(1, "Outlook (see slide 4)", ""),
+    ]);
+    expect(listed(result)).toEqual([
+      { slide: 1, shapeId: "21", text: "slide 2" },
+      { slide: 1, shapeId: "21", text: "slide 3" },
+    ]);
+  });
+
+  it("lists a reworded reference whose number names a slide another paragraph names", async () => {
+    // After the delete, orders are slide 2 and the outlook slide 3.
+    const deck = titleNoteDeck("Orders (see slide 3)\rOutlook (see slide 4)");
+    const { result } = await stageAndApply(deck, [
+      { op: "delete_slide", slideId: S2 },
+      replace(S1, "21", "Outlook (see slide 4)", "The outlook is on slide 2"),
+      replace(S1, "21", "see slide 3", "see slide 2"),
+    ]);
+    expect(result.dependents).toEqual([
+      expect.objectContaining({
+        text: "slide 2",
+        why: "names slide 2, but the slide it named is now slide 3",
+      }),
+    ]);
+  });
+});
+
+describe("reworded text that cannot be matched to the text as checked", () => {
+  it("keeps the warning, but not for a slide the change inserts", async () => {
+    const deck = titleNoteDeck("Details: see slide 4");
+    const { result } = await stageAndApply(deck, [
+      {
+        op: "add_slide",
+        layoutId: CONTENT_LAYOUT_ID,
+        afterSlideId: S1,
+        fill: [{ key: "title", paragraphs: ["New section"] }],
+      },
+      replace(
+        S1,
+        "21",
+        "Details: see slide 4",
+        "New section on slide 2, details on slide 5",
+      ),
+    ]);
+    expect(result.dependents).toEqual([
+      expect.objectContaining({
+        text: "slide 5",
+        why: "names slide 5 in text the change reworded, so the slide it should name is not known",
+      }),
+    ]);
+  });
+
+  it("keeps the warning, but not for a number it named before whose slide kept its place", async () => {
+    const deck = titleNoteDeck(
+      "Revenue (see slide 2) and outlook (see slide 4)",
+    );
+    const { result } = await stageAndApply(deck, [
+      { op: "delete_slide", slideId: S3 },
+      replace(
+        S1,
+        "21",
+        "Revenue (see slide 2) and outlook (see slide 4)",
+        "Outlook (see slide 3) after revenue (see slide 2)",
+      ),
+    ]);
+    expect(listed(result)).toEqual([
+      { slide: 1, shapeId: "21", text: "slide 3" },
+    ]);
+  });
+});
+
+describe("references matched by the words around them in a reworded paragraph", () => {
+  const SUMMARY =
+    "In short: revenue grew strongly (see slide 2) and the outlook holds (see slide 4)";
+  it.each([
+    ["slide 3", "slide 2", []],
+    [
+      "slide 2",
+      "slide 3",
+      [
+        "names slide 2, which is now slide 3",
+        "names slide 3, but the slide it named is now slide 2",
+      ],
+    ],
+  ])("renumbered to %s and %s", async (revenue, outlook, whys) => {
+    const deck = titleNoteDeck(SUMMARY);
+    const { result } = await stageAndApply(deck, [
+      { op: "move_slide", slideId: S4, afterSlideId: S1 },
+      replace(
+        S1,
+        "21",
+        SUMMARY,
+        `In brief: revenue grew strongly (see ${revenue}) and the outlook holds (see ${outlook})`,
+      ),
+    ]);
+    expect((result.dependents ?? []).map(({ why }) => why)).toEqual(whys);
+  });
+
+  it("keeps the warning for a new number of a slide that kept its place", async () => {
+    const deck = titleNoteDeck(
+      "Revenue (see slide 2) and outlook (see slide 4)",
+    );
+    const { result } = await stageAndApply(deck, [
+      { op: "move_slide", slideId: S4, afterSlideId: S1 },
+      replace(
+        S1,
+        "21",
+        "Revenue (see slide 2) and outlook (see slide 4)",
+        "Outlook first (see slide 1), then revenue (see slide 3)",
+      ),
+    ]);
+    expect(listed(result)).toEqual([
+      { slide: 1, shapeId: "21", text: "slide 1" },
+      { slide: 1, shapeId: "21", text: "slide 3" },
+    ]);
+  });
+});
+
+describe("lists and ranges of slides", () => {
+  it.each([
+    ["slides 3–4", "slides 2–3", []],
+    ["slides 3–4", "slides 2–4", ["slides 2–4"]],
+    ["Folien 3 und 4", "Folien 2 und 4", ["Folien 2 und 4"]],
+    ["slides 3, 4 and 2", "slides 2, 3 and 4", ["slides 2, 3 and 4"]],
+  ])("checks every number of %s renumbered to %s", async (from, to, wrong) => {
+    const deck = titleNoteDeck(`Details on ${from}`);
+    const { result } = await stageAndApply(deck, [
+      { op: "delete_slide", slideId: S2 },
+      replace(S1, "21", from, to),
+    ]);
+    expect(listed(result).map(({ text }) => text)).toEqual(wrong);
+  });
+
+  it("lists a range the change left once, by its first wrong number", async () => {
+    const deck = titleNoteDeck("Details on slides 1–3");
+    const { result } = await stageAndApply(deck, [
+      { op: "delete_slide", slideId: S2 },
+    ]);
+    expect(result.dependents).toEqual([
+      expect.objectContaining({
+        text: "slides 1–3",
+        why: "names slide 3, which is now slide 2",
+      }),
+    ]);
+  });
+});
+
+describe("references the change adds", () => {
+  it("lists none for a new reference to a slide the change inserts", async () => {
+    const deck = titleNoteDeck("Details: see slide 4\rNew section: tbd");
+    const { result } = await stageAndApply(deck, [
+      {
+        op: "add_slide",
+        layoutId: CONTENT_LAYOUT_ID,
+        afterSlideId: S1,
+        fill: [{ key: "title", paragraphs: ["New section"] }],
+      },
+      replace(S1, "21", "see slide 4", "see slide 5"),
+      replace(S1, "21", "New section: tbd", "New section: see slide 2"),
+    ]);
+    expect(result).toMatchObject({ status: "applied", verified: true });
+    expect(deck.slides[4].id).toBe(S4);
+    expect(deck.slides[1].shapes[0].text).toBe("New section");
+    expect(result.dependents).toBeUndefined();
+  });
+
+  it("reads a text box the change adds in the new order", async () => {
+    const box = (paragraphs: string[]) => ({
+      op: "add_text_box",
+      slideId: S1,
+      paragraphs,
+      left: 60,
+      top: 400,
+      width: 300,
+      height: 40,
+    });
+    const right = await stageAndApply(titleNoteDeck("Unrelated"), [
+      { op: "move_slide", slideId: S4, afterSlideId: S1 },
+      box(["Outlook: see slide 2", "Revenue: see slide 3"]),
+    ]);
+    expect(right.result.dependents).toBeUndefined();
+    const missing = await stageAndApply(titleNoteDeck("Unrelated"), [
+      { op: "move_slide", slideId: S4, afterSlideId: S1 },
+      box(["Outlook: see slide 9"]),
+    ]);
+    expect(missing.result.dependents).toEqual([
+      expect.objectContaining({
+        text: "slide 9",
+        why: "names slide 9, which the presentation does not have",
+      }),
+    ]);
+  });
+});
+
+describe("continuedReferences", () => {
+  const BEFORE = ["s1", "s2", "s3", "s4"];
+  const twins = "Details: see slide 3\rDetails: see slide 4";
+
+  it("takes a paragraph the change emptied as gone when the text has one paragraph fewer", () => {
+    const { reads, left } = continuedReferences(
+      { raw: twins, emptied: [0] },
+      "Details: see slide 3",
+      BEFORE,
+    );
+    expect(reads.map(({ named }) => named)).toEqual([
+      [{ number: 4, slideId: "s4" }],
+    ]);
+    expect([...left]).toEqual(["s3"]);
+  });
+
+  it("pairs paragraphs by their words, in order, when the count changed otherwise", () => {
+    const { reads } = continuedReferences(
+      { raw: "Orders: slide 2\rRevenue: slide 3\rOutlook: slide 4" },
+      "Revenue: slide 2\rOutlook: slide 3",
+      BEFORE,
+    );
+    expect(reads.map(({ named }) => named[0]?.slideId)).toEqual(["s3", "s4"]);
+  });
+
+  it("follows reorder_paragraphs' order", () => {
+    const { reads } = continuedReferences(
+      { raw: "Revenue: slide 2\rOutlook: slide 4", order: [1, 0] },
+      "Outlook: slide 2\rRevenue: slide 3",
+      BEFORE,
+    );
+    expect(reads.map(({ named }) => named[0]?.slideId)).toEqual(["s4", "s2"]);
+  });
+});
 
 /**
  * A fictive 31-slide board deck shaped like the benchmark's two decks: chapter slides listed on an

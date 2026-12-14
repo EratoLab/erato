@@ -31,13 +31,15 @@ export interface PowerPointDependent {
 
 /**
  * The words before a slide number in a reference, English and German as a small base; matched
- * case-insensitively before the number.
+ * case-insensitively before the number. After the plural, a list or range of numbers.
  */
-const SLIDE_WORDS = ["slides", "slide", "folien", "folie"];
+const NUMBERS = String.raw`\d{1,3}(?:\s*(?:[-–—]|,(?:\s*(?:and|und|or|oder))?|&|and|und|or|oder|to|bis)\s*\d{1,3})*`;
 const REFERENCE = new RegExp(
-  `\\b(?:${SLIDE_WORDS.join("|")})\\s+(\\d{1,3})\\b`,
+  String.raw`\b(?:(?:slides|folien)\s+(${NUMBERS})|(?:slide|folie)\s+(\d{1,3}))\b`,
   "gi",
 );
+const numbersOf = (match: RegExpMatchArray) =>
+  (match[1] ?? match[2] ?? "").match(/\d{1,3}/g)?.map(Number) ?? [];
 const MAX_DEPENDENTS = 10;
 /** A number typed at the start of a line, as "1." or "2)". */
 const TYPED_NUMBER = /^\s*\d{1,2}[.)]/;
@@ -69,15 +71,51 @@ const paragraphsOf = (raw: string) =>
     normalizePowerPointText(raw.slice(start, start + length)),
   );
 
-/** A paragraph with its slide numbers left out, to find it again after a renumbering. */
-const unnumbered = (paragraph: string) =>
-  paragraph
-    .replace(REFERENCE, (match, number: string) =>
-      match.slice(0, -number.length),
-    )
+const numberless = (text: string) =>
+  text
+    .replace(/\d{1,3}/g, "#")
     .replace(/\s+/g, " ")
     .trim()
     .toLowerCase();
+
+/** A paragraph with its slide numbers left out, to find it again after a renumbering. */
+const unnumbered = (paragraph: string) =>
+  numberless(paragraph.replace(REFERENCE, (match) => numberless(match)));
+
+const words = (text: string) => text.toLowerCase().split(/\s+/).filter(Boolean);
+
+interface Reference {
+  /** As the text has it, e.g. "slides 3–4". */
+  text: string;
+  numbers: number[];
+  /** The reference without its numbers, with up to three words on either side in its paragraph. */
+  around: string;
+}
+
+function referencesIn(paragraph: string): Reference[] {
+  const matches = [...paragraph.matchAll(REFERENCE)];
+  return matches.map((match, k) => {
+    const previous = matches[k - 1];
+    const next = matches[k + 1];
+    const lead = paragraph.slice(
+      previous ? previous.index + previous[0].length : 0,
+      match.index,
+    );
+    const tail = paragraph.slice(
+      match.index + match[0].length,
+      next ? next.index : paragraph.length,
+    );
+    return {
+      text: match[0],
+      numbers: numbersOf(match),
+      around: [
+        ...words(lead).slice(-3),
+        numberless(match[0]),
+        ...words(tail).slice(0, 3),
+      ].join(" "),
+    };
+  });
+}
 
 interface Named {
   number: number;
@@ -85,21 +123,98 @@ interface Named {
   slideId: string | undefined;
 }
 
-/** The slides a shape's text as checked named, per paragraph by its unnumbered text, and in all. */
-function namedAsChecked(raw: string, before: readonly string[]) {
-  const byParagraph = new Map<string, Named[][]>();
-  const all = new Set<string>();
-  for (const paragraph of paragraphsOf(raw)) {
-    const named = [...paragraph.matchAll(REFERENCE)].map((match) => {
-      const number = Number(match[1]);
-      return { number, slideId: before[number - 1] };
+/** A shape's text as the change checked it, and where the change puts its paragraphs. */
+export interface WrittenText {
+  raw: string;
+  /** reorder_paragraphs' order: for each new place, the paragraph as checked that goes there. */
+  order?: readonly number[];
+  /** Paragraphs the change empties, which may be gone after the write. */
+  emptied?: readonly number[];
+}
+
+/** Each paragraph's partner as checked, in order, by its text with the numbers left out. */
+function alignByText(was: readonly string[], is: readonly string[]) {
+  const keys = was.map(unnumbered);
+  let from = 0;
+  return is.map((paragraph) => {
+    const at = keys.indexOf(unnumbered(paragraph), from);
+    if (at < 0) return undefined;
+    from = at + 1;
+    return at;
+  });
+}
+
+/**
+ * The references in text the change wrote, each number with the number as checked it continues
+ * where that is clear, and the slides that references as checked named and nothing continues.
+ * A paragraph continues the one at its place as checked (or where reorder_paragraphs or an
+ * emptied paragraph puts it), else the next with the same text but for its numbers. In it, a
+ * reference continues the one with the same words around it, else the only one left on either
+ * side.
+ */
+export function continuedReferences(
+  written: WrittenText,
+  raw: string,
+  before: readonly string[],
+) {
+  const was = paragraphsOf(written.raw);
+  const is = paragraphsOf(raw);
+  const kept = was.flatMap((_, j) => (written.emptied?.includes(j) ? [] : [j]));
+  const source: (number | undefined)[] =
+    is.length === was.length
+      ? is.map((_, i) =>
+          written.order?.length === is.length ? written.order[i] : i,
+        )
+      : is.length === kept.length
+        ? kept
+        : alignByText(was, is);
+  const wasReferences = was.map(referencesIn);
+  const used = wasReferences.map((references) => references.map(() => false));
+  const reads = is.flatMap((paragraph, i) => {
+    const references = referencesIn(paragraph);
+    const j = source[i];
+    const theirs = j === undefined ? [] : wasReferences[j];
+    const partner: (number | undefined)[] = references.map(() => undefined);
+    if (j !== undefined) {
+      const take = (k: number, m: number) => {
+        partner[k] = m;
+        used[j][m] = true;
+      };
+      references.forEach((reference, k) => {
+        const m = theirs.findIndex(
+          (other, n) => !used[j][n] && other.around === reference.around,
+        );
+        if (m >= 0) take(k, m);
+      });
+      const open = references.flatMap((_, k) =>
+        partner[k] === undefined ? [k] : [],
+      );
+      const free = theirs.flatMap((_, m) => (used[j][m] ? [] : [m]));
+      if (open.length === 1 && free.length === 1) take(open[0], free[0]);
+    }
+    return references.map((reference, k) => {
+      const other = partner[k] === undefined ? null : theirs[partner[k]];
+      return {
+        reference,
+        named: reference.numbers.map((_, n): Named | null => {
+          const number = other?.numbers[n];
+          return number === undefined
+            ? null
+            : { number, slideId: before[number - 1] };
+        }),
+      };
     });
-    if (named.length === 0) continue;
-    for (const { slideId } of named) if (slideId) all.add(slideId);
-    const key = unnumbered(paragraph);
-    byParagraph.set(key, [...(byParagraph.get(key) ?? []), named]);
-  }
-  return { byParagraph, all };
+  });
+  const left = new Set(
+    wasReferences.flatMap((references, j) =>
+      references.flatMap((reference, m) =>
+        used[j][m]
+          ? []
+          : reference.numbers.flatMap((number) => before[number - 1] ?? []),
+      ),
+    ),
+  );
+  return { reads, left };
 }
 
 /**
@@ -129,8 +244,8 @@ export async function findDependents(
     created: ReadonlySet<string>;
     /** Replaced slides by their old id, with the id of the slide that took their place. */
     replaced?: ReadonlyMap<string, string>;
-    /** Raw text as checked of the shapes the change writes, by `shapeKey`. */
-    written?: ReadonlyMap<string, string>;
+    /** The text as checked of the shapes the change writes or adds, by `shapeKey`. */
+    written?: ReadonlyMap<string, WrittenText>;
   },
 ): Promise<PowerPointDependent[]> {
   // A replaced slide stays, under its replacement's id and place.
@@ -166,6 +281,23 @@ export async function findDependents(
     return deleted.has(meant.slideId)
       ? `names slide ${number}, but the slide it named was deleted`
       : `names slide ${number}, but the slide it named is now slide ${now(meant.slideId) + 1}`;
+  };
+  /**
+   * A number the change wrote that continues none as checked: new where no reference as checked
+   * is left over, or where it names a slide the change made; else it cannot be told right.
+   */
+  const newNumber = (
+    number: number,
+    at: string | undefined,
+    left: ReadonlySet<string>,
+  ) => {
+    if (!at)
+      return `names slide ${number}, which the presentation does not have`;
+    if (created.has(at) || left.size === 0) return null;
+    const was = before[number - 1];
+    return was && left.has(was)
+      ? staleNumber(number, was)
+      : `names slide ${number} in text the change reworded, so the slide it should name is not known`;
   };
 
   const slides = order.map((id) => context.presentation.slides.getItem(id));
@@ -272,51 +404,45 @@ export async function findDependents(
         });
       }
     }
+    const listReference = (text: string, why: string | null | undefined) => {
+      if (why)
+        add({ ...base, kind: "reference", text: capText(text, MAX_TEXT), why });
+    };
     const asChecked = written.get(shapeKey(slideId, shape.id));
     if (
       asChecked !== undefined &&
-      normalizePowerPointText(asChecked) !== normalizePowerPointText(raw)
+      normalizePowerPointText(asChecked.raw) !== normalizePowerPointText(raw)
     ) {
-      // The change wrote this text in the new order: each reference must name the slide it named
-      // as checked, found by its paragraph; in a reworded paragraph, any slide the text named.
-      const { byParagraph, all } = namedAsChecked(asChecked, before);
-      for (const line of lines) {
-        const meant = byParagraph.get(unnumbered(line))?.shift();
-        [...line.matchAll(REFERENCE)].forEach((match, k) => {
-          const number = Number(match[1]);
-          const at = order[number - 1];
-          const id = at && (replacedBy.get(at) ?? at);
-          const why = meant
-            ? wrongNumber(number, meant[k], id)
-            : all.size === 0 || (id && all.has(id))
-              ? null
-              : before[number - 1] && all.has(before[number - 1])
-                ? staleNumber(number, before[number - 1])
-                : `names slide ${number}, which is not a slide this text named before the change`;
-          if (why)
-            add({
-              ...base,
-              kind: "reference",
-              text: capText(match[0], MAX_TEXT),
-              why,
-            });
-        });
-      }
+      // The change wrote this text in the new order.
+      const { reads, left } = continuedReferences(asChecked, raw, before);
+      for (const {
+        reference: { text, numbers },
+        named,
+      } of reads)
+        listReference(
+          text,
+          numbers
+            .map((number, n) => {
+              const at = order[number - 1];
+              const id = at && (replacedBy.get(at) ?? at);
+              return named[n]
+                ? wrongNumber(number, named[n], id)
+                : newNumber(number, at, left);
+            })
+            .find(Boolean),
+        );
       return;
     }
-    for (const match of normalizePowerPointText(raw).matchAll(REFERENCE)) {
-      const number = Number(match[1]);
-      const target = before[number - 1];
-      if (!target) continue;
-      const why = staleNumber(number, target);
-      if (why)
-        add({
-          ...base,
-          kind: "reference",
-          text: capText(match[0], MAX_TEXT),
-          why,
-        });
-    }
+    for (const match of normalizePowerPointText(raw).matchAll(REFERENCE))
+      listReference(
+        match[0],
+        numbersOf(match)
+          .map((number) => {
+            const target = before[number - 1];
+            return target ? staleNumber(number, target) : null;
+          })
+          .find(Boolean),
+      );
   });
   return out;
 }

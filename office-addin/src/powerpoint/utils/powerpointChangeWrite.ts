@@ -44,6 +44,7 @@ import {
 import {
   failed,
   normalizePowerPointText,
+  powerpointParagraphSpans,
   readEach,
 } from "./powerpointShapeRead";
 import {
@@ -67,7 +68,7 @@ import { flagOut, flagWarning } from "./powerpointWriteGuard";
 import type { PowerPointAcceptedChange } from "./powerpointAcceptedChanges";
 import type { DraftOp, LayoutRef } from "./powerpointChangeValidation";
 import type { DeckFooters, FooterPlan } from "./powerpointDeckFooters";
-import type { PowerPointDependent } from "./powerpointDependents";
+import type { PowerPointDependent, WrittenText } from "./powerpointDependents";
 import type { EvenGroup, TitleReport } from "./powerpointEvenOut";
 import type { Size } from "./powerpointLayoutFrame";
 import type {
@@ -209,6 +210,37 @@ function movers(ops: readonly DraftOp[], id: (key: string) => string) {
       return newSlideKeys(placement).map(id);
     }),
   );
+}
+
+/** The text as checked of the shapes the change writes, and of the ones it adds (""), by key. */
+function writtenTexts(
+  ops: readonly DraftOp[],
+  added: readonly PowerPointNewShape[],
+  order: readonly string[],
+): ReadonlyMap<string, WrittenText> {
+  const texts = new Map<
+    string,
+    { raw: string; order?: number[]; emptied?: number[] }
+  >();
+  for (const op of ops) {
+    if (!isShapeDraftOp(op) || op.shape.raw === null) continue;
+    const key = shapeKey(op.slideId, op.shape.id);
+    const text = texts.get(key) ?? { raw: op.shape.raw };
+    texts.set(key, text);
+    if (op.op === "reorder_paragraphs") text.order = op.order;
+    if (op.op === "set_paragraph" && op.text === "")
+      text.emptied = [
+        ...(text.emptied ?? []),
+        powerpointParagraphSpans(op.shape.raw).findIndex(
+          (span) => span.start === op.start,
+        ),
+      ];
+  }
+  for (const shape of added) {
+    const slideId = order[shape.slide - 1];
+    if (slideId) texts.set(shapeKey(slideId, shape.id), { raw: "" });
+  }
+  return texts;
 }
 
 /**
@@ -1659,13 +1691,7 @@ async function verify(
             : [];
         }),
       ),
-      written: new Map(
-        ops.flatMap((op) =>
-          isShapeDraftOp(op) && op.shape.raw !== null
-            ? [[shapeKey(op.slideId, op.shape.id), op.shape.raw] as const]
-            : [],
-        ),
-      ),
+      written: writtenTexts(ops, added.newShapes, order),
     });
   } catch (error) {
     // The change stands; its result says the list of what it left out of date is missing.
