@@ -483,7 +483,7 @@ async fn executor_stream_answers_a_call_from_another_chat(pool: Pool<Postgres>) 
 #[sqlx::test(migrator = "crate::MIGRATOR")]
 async fn executor_stream_on_another_replica_answers_the_call(pool: Pool<Postgres>) {
     let setup = setup_stream(pool.clone(), TIMEOUT_MS, true, false).await;
-    let replica = test_app_state(setup.state.config.clone(), pool).await;
+    let replica = test_app_state((*setup.state.config).clone(), pool).await;
     let (base, server) = serve(&setup.state).await;
     let (remote, remote_server) = serve(&replica).await;
     let mut pane = Pane::open(&remote, &mailbox()).await;

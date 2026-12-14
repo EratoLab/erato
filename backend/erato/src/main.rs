@@ -223,7 +223,7 @@ async fn async_main(worker_threads: usize) -> Result<(), Report> {
                 )
                 .fallback_service(frontend_files_service())
                 .layer(axum::middleware::from_fn_with_state(
-                    state.clone(),
+                    std::sync::Arc::new(state.clone()),
                     server::mcp_apps_sandbox_page::on_sandbox_hosts_only,
                 ))
                 .layer(Extension(frontend_registry))

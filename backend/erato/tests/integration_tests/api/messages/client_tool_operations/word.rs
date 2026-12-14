@@ -269,7 +269,7 @@ async fn live_submission_survives_reconnect_before_owner_release(pool: Pool<Post
 
 async fn reconnect_live_submission(pool: Pool<Postgres>, resume_first: bool) {
     let setup = setup_word(pool.clone(), &[READ, SUBMIT]).await;
-    let replica = test_app_state(setup.state.config.clone(), pool).await;
+    let replica = test_app_state((*setup.state.config).clone(), pool).await;
     let (base, server) = serve(&setup.state).await;
     let (remote, remote_server) = serve(&replica).await;
     let mut stream = start(&setup, &base).await;

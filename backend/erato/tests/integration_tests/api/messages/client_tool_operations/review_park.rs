@@ -239,7 +239,7 @@ async fn a_declined_review_resumes_the_turn_with_its_do_not_retry_error(pool: Po
 #[sqlx::test(migrator = "crate::MIGRATOR")]
 async fn a_park_request_reaches_a_generation_on_another_replica(pool: Pool<Postgres>) {
     let setup = setup_search(pool.clone(), true).await;
-    let replica = test_app_state(setup.state.config.clone(), pool).await;
+    let replica = test_app_state((*setup.state.config).clone(), pool).await;
     assert!(
         replica
             .background_tasks

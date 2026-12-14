@@ -1698,9 +1698,7 @@ pub mod axum {
     /// Also sets cache validators and cache rules for every other file.
     pub async fn serve_files_with_script(
         Extension(frontend_registry): Extension<Arc<FrontendRegistry>>,
-        Extension(reloadable): Extension<
-            Arc<tokio::sync::RwLock<crate::distribution::runtime::ReloadableAppState>>,
-        >,
+        Extension(reloadable): Extension<Arc<crate::distribution::runtime::Reloadable>>,
         req: Request<Body>,
     ) -> Result<Response<UnsyncBoxBody<Bytes, BoxError>>, Infallible> {
         let request_path = req.uri().path().to_string();
@@ -2360,7 +2358,7 @@ mod tests {
             &distribution,
             &Default::default(),
         ));
-        let reloadable = std::sync::Arc::new(tokio::sync::RwLock::new(
+        let reloadable = std::sync::Arc::new(crate::distribution::runtime::Reloadable::new(
             crate::distribution::runtime::ReloadableAppState::new(
                 &config,
                 &distribution,
@@ -2639,7 +2637,7 @@ mod tests {
             &distribution,
             &Default::default(),
         ));
-        let reloadable = std::sync::Arc::new(tokio::sync::RwLock::new(
+        let reloadable = std::sync::Arc::new(crate::distribution::runtime::Reloadable::new(
             crate::distribution::runtime::ReloadableAppState::new(
                 &config,
                 &distribution,
@@ -3652,7 +3650,7 @@ mod tests {
             &distribution,
             &Default::default(),
         ));
-        let reloadable = std::sync::Arc::new(tokio::sync::RwLock::new(
+        let reloadable = std::sync::Arc::new(crate::distribution::runtime::Reloadable::new(
             crate::distribution::runtime::ReloadableAppState::new(
                 &config,
                 &distribution,
@@ -3704,8 +3702,7 @@ mod tests {
         _dir: tempfile::TempDir,
         web: std::path::PathBuf,
         registry: std::sync::Arc<FrontendRegistry>,
-        reloadable:
-            std::sync::Arc<tokio::sync::RwLock<crate::distribution::runtime::ReloadableAppState>>,
+        reloadable: std::sync::Arc<crate::distribution::runtime::Reloadable>,
     }
 
     const FINGERPRINTED_SCRIPT: &str = "public/common/assets/app-Cf4s1aiG.js";
@@ -3804,7 +3801,7 @@ mod tests {
                 &distribution,
                 &Default::default(),
             ));
-            let reloadable = std::sync::Arc::new(tokio::sync::RwLock::new(
+            let reloadable = std::sync::Arc::new(crate::distribution::runtime::Reloadable::new(
                 crate::distribution::runtime::ReloadableAppState::new(
                     &config,
                     &distribution,
