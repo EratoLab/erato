@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { requirementsUpTo } from "../../../test/mocks/powerpoint/fakePowerPoint";
+import { powerpointCapabilities } from "../powerpointCapabilities";
 import {
   DECK_LINE_PREFIXES,
   kindOf,
@@ -35,8 +36,18 @@ const FULL = powerpointReadSupport(requirementsUpTo("1.10"), {
   platform: "Mac",
 });
 
+/** Mac with a package that does not offer the round trip's operations, as before them. */
+const NO_COPY = powerpointCapabilities(FULL);
+/** Mac with a package that offers set_notes, set_chart_data, hide_slide and unhide_slide. */
+const MAC_COPY = powerpointCapabilities(FULL, { roundTripOffered: true });
+const WEB_READS = powerpointCapabilities(
+  powerpointReadSupport(requirementsUpTo("1.10"), { platform: "OfficeOnline" }),
+  { roundTripOffered: true },
+);
+
 const ctx = (over: Partial<DeckRenderContext> = {}): DeckRenderContext => ({
   support: FULL,
+  capabilities: NO_COPY,
   masters: false,
   common: { footer: null, date: null },
   wholeFileFailed: false,
@@ -81,6 +92,7 @@ const read = (saved: [string, PptxShape][]): DeckSlideFile => ({
   current: false,
   hidden: false,
   notes: "",
+  notesPage: true,
   saved: new Map(saved),
 });
 
@@ -295,6 +307,7 @@ describe("rendering a slide", () => {
       current: true,
       hidden: true,
       notes: "",
+      notesPage: true,
       saved: new Map(),
     };
     const heading = renderSlideBlock(slide([], [], hidden), ctx()).split(
@@ -344,6 +357,7 @@ describe("rendering a slide", () => {
       current,
       hidden: false,
       notes: text,
+      notesPage: text !== null,
       saved: new Map(),
     });
     expect(renderSlideBlock(slide([], [], notes("One\nTwo")), ctx())).toContain(
@@ -421,6 +435,7 @@ describe("header and pages", () => {
     slideCount: 3,
     key: "abc123",
     support: FULL,
+    capabilities: NO_COPY,
     slideSize: null,
     file: { kind: "none" },
     sections: null,
@@ -480,7 +495,7 @@ describe("header and pages", () => {
       "New paragraph text never holds <br>: each change covers one paragraph.",
     );
     expect(first).toContain(
-      "put a change to it in flags with that kind, unless the user asked for exactly that change and powerpoint_submit_changes offers an operation for it.",
+      "A kind in brackets marks such content: put a change to it in flags with that kind.",
     );
     expect(first).toContain(
       'A slide without a "Speaker notes" block had none when the file was last saved',
@@ -540,5 +555,221 @@ describe("header and pages", () => {
     expect(
       new TextEncoder().encode(JSON.stringify(only)).length,
     ).toBeLessThanOrEqual(1000);
+  });
+});
+
+describe("the capability matrix in the deck read", () => {
+  const notes = (text: string | null): DeckSlideFile => ({
+    state: "read",
+    route: "export",
+    current: true,
+    hidden: false,
+    notes: text,
+    notesPage: text !== null,
+    saved: new Map(),
+  });
+  const chartShape = shape("7", "Chart");
+  const embedded: PptxShape = {
+    id: "7",
+    name: "Chart 7",
+    type: "Chart",
+    chart: { type: "column", series: [] },
+  };
+
+  it("words notes, charts and the hidden state as writable only where the round trip writes them", () => {
+    const copy = ctx({ capabilities: MAC_COPY });
+    expect(renderSlideBlock(slide([], [], notes("One")), copy)).toContain(
+      "Speaker notes, writable with set_notes {256/notes}:\n> One",
+    );
+    // On Mac a slide is copied only where its file shows notes (an export may drop an empty page).
+    const withNotes: DeckSlideFile = {
+      ...read([["7", embedded]]),
+      notes: "Lead with the West.",
+    } as DeckSlideFile;
+    expect(
+      renderSlideBlock(slide([chartShape], [], withNotes), copy),
+    ).toContain("- chart, writable with set_chart_data {256/7}: column");
+    expect(
+      renderSlideBlock(slide([chartShape], [], read([["7", embedded]])), copy),
+    ).toContain("- chart [chart] {256/7}: column");
+    const hidden = { ...notes("Back-up slide."), hidden: true };
+    expect(
+      renderSlideBlock(slide([], [], hidden), copy).split("\n")[0],
+    ).toContain(
+      "hidden slide (the hidden state: unhide_slide shows it; its text is writable)",
+    );
+    // The same content where the package does not offer the operations: kinds, never an operation.
+    for (const caps of [NO_COPY, WEB_READS]) {
+      const block = renderSlideBlock(
+        slide([chartShape], [], {
+          state: "read",
+          route: "file",
+          current: false,
+          hidden: false,
+          notes: "One",
+          notesPage: true,
+          saved: new Map([["7", embedded]]),
+        }),
+        ctx({ capabilities: caps }),
+      );
+      expect(block).toContain(
+        "Speaker notes, as last saved, read-only [speaker_notes]",
+      );
+      expect(block).toContain("- chart [chart] {256/7}: column");
+      expect(block).not.toContain("writable with");
+    }
+  });
+
+  it("keeps a kind on what the round trip cannot write: unknown notes, linked charts, unread chart types", () => {
+    const copy = ctx({ capabilities: MAC_COPY });
+    expect(renderSlideBlock(slide([], [], notes(null)), copy)).toContain(
+      "Speaker notes, read-only [speaker_notes] {256/notes}: unknown",
+    );
+    const linked = { ...embedded, chartLinked: true };
+    expect(
+      renderSlideBlock(slide([chartShape], [], read([["7", linked]])), copy),
+    ).toContain("- chart [chart] {256/7}: column, linked to an Excel file");
+    const waterfall: PptxShape = {
+      id: "7",
+      name: "Chart 7",
+      type: "Chart",
+      unread: ["chart data: this chart type is not read"],
+    };
+    expect(
+      renderSlideBlock(slide([chartShape], [], read([["7", waterfall]])), copy),
+    ).toContain("- chart [chart] {256/7}: data not read");
+  });
+
+  it("keeps notes every read cuts as a flag kind, also where the round trip runs", () => {
+    const long = `${"Q3 was strong. ".repeat(400)}The end that no read shows.`;
+    expect(new TextEncoder().encode(long).length).toBeGreaterThan(6000);
+    const block = renderSlideBlock(
+      slide([], [], notes(long)),
+      ctx({ capabilities: MAC_COPY }),
+    );
+    expect(block).toContain(
+      "Speaker notes, read-only [speaker_notes] {256/notes} (cut: longer than any read shows, so only flags change them):",
+    );
+    expect(block).toMatch(/…\[cut: \d+ more characters\]/);
+    expect(block).not.toContain("writable with set_notes");
+  });
+
+  it("on Mac, keeps a slide's charts and hidden state as flags where its file shows no notes page", () => {
+    const copy = ctx({ capabilities: MAC_COPY });
+    const noPage: DeckSlideFile = {
+      state: "read",
+      route: "file",
+      current: false,
+      hidden: true,
+      notes: "",
+      notesPage: false,
+      saved: new Map([["7", embedded]]),
+    };
+    const block = renderSlideBlock(slide([chartShape], [], noPage), copy);
+    expect(block).toContain("- chart [chart] {256/7}: column");
+    expect(block.split("\n")[0]).toContain(
+      "hidden slide ([hidden]: the hidden state; its text is writable)",
+    );
+    expect(block).not.toContain("writable with");
+    // Windows: an export without a notes page means none, so the same slide is copied.
+    const windows = powerpointCapabilities(
+      powerpointReadSupport(requirementsUpTo("1.10"), {
+        fileApi: true,
+        platform: "PC",
+      }),
+      { roundTripOffered: true },
+    );
+    expect(
+      renderSlideBlock(
+        slide([chartShape], [], noPage),
+        ctx({ capabilities: windows }),
+      ),
+    ).toContain("- chart, writable with set_chart_data {256/7}: column");
+  });
+
+  it("keeps a slide with comments or links to other slides as flags on every host, and says why on the slide", () => {
+    const windows = powerpointCapabilities(
+      powerpointReadSupport(requirementsUpTo("1.10"), {
+        fileApi: true,
+        platform: "PC",
+      }),
+      { roundTripOffered: true },
+    );
+    for (const [field, reason] of [
+      ["comments", "it has comments, which a copy of the slide would not keep"],
+      [
+        "linksOut",
+        "it leads to other slides through zooms, action buttons or links, which a copy of the slide would lose",
+      ],
+    ] as const)
+      for (const caps of [MAC_COPY, windows]) {
+        const file = {
+          ...read([["7", embedded]]),
+          notes: "Lead with the West.",
+          [field]: true,
+        } as DeckSlideFile;
+        const block = renderSlideBlock(
+          slide([chartShape], [], file),
+          ctx({ capabilities: caps }),
+        );
+        expect(block).toContain("- chart [chart] {256/7}: column");
+        expect(block).toContain(
+          "Speaker notes, as last saved, read-only [speaker_notes]",
+        );
+        expect(block).toContain(
+          `- (speaker notes, chart data and the hidden state of this slide stay flags: ${reason})`,
+        );
+      }
+  });
+
+  it("names in the header what goes through a copy of the slide, and nothing fixed", () => {
+    const header = (capabilities = MAC_COPY) =>
+      renderHeader(
+        {
+          name: "Deck",
+          slideCount: 1,
+          key: "abc123",
+          support: FULL,
+          capabilities,
+          slideSize: null,
+          file: { kind: "read", current: true },
+          sections: null,
+          common: { footer: null, date: null },
+          extraLines: [],
+          profile: null,
+        },
+        1,
+        1,
+      );
+    const copy = header();
+    expect(copy).toContain(
+      "Written by replacing the slide with an updated copy: speaker notes (set_notes); the data, labels and titles of embedded charts (set_chart_data); whether a slide is hidden (hide_slide, unhide_slide).",
+    );
+    // The compare and swap: old is the notes or the chart as read.
+    expect(copy).toContain(
+      "set_notes and set_chart_data give in old the notes or the chart as this read shows them (dates as YYYY-MM-DD): where they changed since, the change is refused with what they hold now.",
+    );
+    // Mac: the per-slide rule is named once.
+    expect(copy).toContain(
+      "On a slide without speaker notes this PowerPoint's copy could lose notes it cannot see",
+    );
+    const notWritten = copy
+      .split("\n")
+      .find((line) => line.startsWith("Not written by the pane: "))!;
+    expect(notWritten).toContain("the data of linked charts");
+    expect(notWritten).not.toMatch(/speaker notes|whether a slide is hidden/);
+    const before = header(NO_COPY);
+    expect(before).not.toContain("Written by replacing the slide");
+    expect(before).toContain(
+      "Not written by the pane: speaker notes; chart data, labels and formatting;",
+    );
+    expect(header(WEB_READS)).toContain(
+      "This PowerPoint cannot change the presentation from the pane.",
+    );
+    for (const line of copy.split("\n"))
+      expect(
+        DECK_LINE_PREFIXES.some((prefix) => line.startsWith(prefix)),
+        line,
+      ).toBe(true);
   });
 });

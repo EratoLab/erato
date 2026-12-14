@@ -1,4 +1,13 @@
 import {
+  chartAccess,
+  hiddenAccess,
+  notesAccess,
+  powerpointNotWritable,
+  powerpointWrittenBySlideCopy,
+  SLIDE_COPY_BLOCK_TEXT,
+  slideCopyBlock,
+} from "./powerpointCapabilities";
+import {
   escapeDeckText,
   inlineDeckText,
   quotedDeckText,
@@ -15,12 +24,18 @@ import {
   hostCannot,
   isTitleRole,
   jsonBytes,
+  MAX_READ_NOTES_BYTES,
   normalizePowerPointText,
+  notesCutInReads,
   powerpointParagraphSpans,
   readingOrder,
 } from "./powerpointShapeRead";
-import { guardedTarget, powerpointNotWritable } from "./powerpointWriteGuard";
+import { guardedTarget } from "./powerpointWriteGuard";
 
+import type {
+  PowerPointAccess,
+  PowerPointCapabilities,
+} from "./powerpointCapabilities";
 import type { DeckSlide } from "./powerpointDeckSnapshot";
 import type { PptxShape } from "./powerpointPackage";
 import type { PowerPointReadSupport } from "./powerpointReadSupport";
@@ -39,7 +54,6 @@ export const DECK_PAGE_BYTES = 64 * 1024;
 /** A table or chart past this is cut by rows; a slide past a page is cut at a line by the pager. */
 const MAX_TABLE_BYTES = 48 * 1024;
 const MAX_SHAPE_CHARACTERS = 4000;
-const MAX_NOTES_BYTES = 4000;
 const MAX_HEADING_CHARACTERS = 80;
 const MAX_NAME_CHARACTERS = 80;
 const MAX_ALT_CHARACTERS = 200;
@@ -81,6 +95,8 @@ export function kindOf(shape: {
 
 export interface DeckRenderContext {
   support: PowerPointReadSupport;
+  /** What the pane writes on this host: notes and charts read as writable only where it does. */
+  capabilities: PowerPointCapabilities;
   /** The deck uses more than one master, so headings name it. */
   masters: boolean;
   /** Footer and date texts most slides share; the slides' lines refer to the header for them. */
@@ -100,6 +116,16 @@ const anchor = (key: string, ...parts: string[]) =>
 
 const kindTag = (kind: string | null) => (kind ? ` [${kind}]` : "");
 
+/**
+ * Content the capability matrix decides on: a kind in brackets where the pane does not write it on
+ * this host, else the operation that writes it. Never fixed wording: the same notes read
+ * "read-only [speaker_notes]" on the web and "writable with set_notes" where the round trip runs.
+ */
+const accessTag = (access: PowerPointAccess) =>
+  access.writable
+    ? `, writable with ${access.operation}`
+    : `, read-only [${access.kind}]`;
+
 /** The pane's notes can quote the file (a series name, a part name), so they are escaped too. */
 const notRead = (notes: readonly string[]) =>
   notes.length > 0
@@ -108,6 +134,24 @@ const notRead = (notes: readonly string[]) =>
 
 const sizeAt = ({ box }: PowerPointShapeOut) =>
   `${Math.round(box.width)}×${Math.round(box.height)} pt at ${Math.round(box.left)},${Math.round(box.top)}`;
+
+/** Why the slide round trip keeps this slide as it is, from what its file showed; null: it copies it. */
+const copyBlock = (slide: DeckSlide, caps: PowerPointCapabilities) =>
+  slideCopyBlock(
+    caps,
+    slide.file.state === "read"
+      ? {
+          notesPage: slide.file.notesPage,
+          notes: slide.file.notes,
+          comments: !!slide.file.comments,
+          linksOut: !!slide.file.linksOut,
+        }
+      : null,
+  );
+
+/** Whether the slide round trip can copy this slide (copyBlock). */
+const copyable = (slide: DeckSlide, caps: PowerPointCapabilities) =>
+  copyBlock(slide, caps) === null;
 
 /** Live notes the deck read states in its own words, or that only concern other reads' caps. */
 const HANDLED_NOTES = new Set<string>([
@@ -321,10 +365,16 @@ function tableLines(
 function chartLines(
   shape: PowerPointShapeOut,
   saved: PptxShape | undefined,
+  caps: PowerPointCapabilities,
+  slideCopy: boolean,
   indent: string,
   key: string,
 ): string[] {
-  const head = `${indent}- chart [chart] ${anchor(key, shape.id)}`;
+  // A linked chart, and a type the reads do not read (chartex: waterfall, funnel…), are charts the
+  // patch refuses; the check finds the rest (formula values) and keeps them as flags itself.
+  const refused = !!saved && (!!saved.chartLinked || !saved.chart);
+  const access = chartAccess(caps, { refused, copyable: slideCopy });
+  const head = `${indent}- chart${access.writable ? accessTag(access) : kindTag(access.kind)} ${anchor(key, shape.id)}`;
   const chart = saved?.chart;
   if (!saved) return [`${head}: data not in this read`];
   if (!chart) return [`${head}: data not read${notRead(saved.unread ?? [])}`];
@@ -498,7 +548,14 @@ function shapeLines(
     return { lines: tableLines(shape, indent, key), noText: [] };
   if (type === "Chart")
     return {
-      lines: chartLines(shape, saved, indent, key),
+      lines: chartLines(
+        shape,
+        saved,
+        ctx.capabilities,
+        copyable(slide, ctx.capabilities),
+        indent,
+        key,
+      ),
       noText: [],
     };
   if (type === "SmartArt" || type === "Diagram")
@@ -578,25 +635,37 @@ function notesLines(slide: DeckSlide, ctx: DeckRenderContext): string[] {
           `Speaker notes, chart data, SmartArt text and hidden flag of this slide: not read (${inlineDeckText(file.reason)})`,
         ];
   }
-  // "read-only" as in the measured layout: without it a cheaper model wrote notes 14 times in the
-  // benchmark (results-shipped.md). If the package ever offers set_notes, word this from the support.
+  // From the capability matrix: "read-only" where the pane does not write notes, as in the measured
+  // layout (without it a cheaper model wrote notes 14 times in the benchmark, results-shipped.md),
+  // and the operation where the slide round trip writes them.
+  const notesCut = file.notes !== null && notesCutInReads(file.notes);
+  const access = notesAccess(ctx.capabilities, {
+    copyable: copyable(slide, ctx.capabilities),
+    notesKnown: file.notes !== null,
+    notesCut,
+  });
   if (file.notes === null)
     return [
-      `Speaker notes, read-only [speaker_notes] ${at}: unknown (PowerPoint's slide export holds none; it may still have some)`,
+      `Speaker notes${accessTag(access)} ${at}: unknown (PowerPoint's slide export holds none; it may still have some)`,
     ];
   if (!file.notes.trim()) return [];
   const saved = file.route === "file" && !file.current ? ", as last saved" : "";
   return [
-    `Speaker notes${saved}, read-only [speaker_notes] ${at}:`,
-    ...capTextBytes(file.notes, MAX_NOTES_BYTES)
+    `Speaker notes${saved}${accessTag(access)} ${at}${notesCut ? " (cut: longer than any read shows, so only flags change them)" : ""}:`,
+    ...capTextBytes(file.notes, MAX_READ_NOTES_BYTES)
       .split(/\r\n|\r|\n|\v/)
       .filter((line) => line.trim())
       .map((line) => `> ${escapeDeckText(line)}`),
   ];
 }
 
-const HIDDEN_SLIDE =
-  "hidden slide ([hidden]: the hidden state; its text is writable)";
+/** The hidden state is named after the layout, with the matrix's access; the slide's text stays writable. */
+const hiddenSlide = (caps: PowerPointCapabilities, slideCopy: boolean) => {
+  const access = hiddenAccess(caps, slideCopy);
+  return access.writable
+    ? `hidden slide (the hidden state: ${access.operation} shows it; its text is writable)`
+    : `hidden slide ([${access.kind}]: the hidden state; its text is writable)`;
+};
 
 /** One slide: its heading, its shapes in reading order, footers, notes and the shapes without text. */
 export function renderSlideBlock(
@@ -616,7 +685,7 @@ export function renderSlideBlock(
     ctx.masters
       ? ` / ${inlineDeckText(cap(slide.master, MAX_NAME_CHARACTERS))}`
       : ""
-  }${hidden ? ` · ${HIDDEN_SLIDE}` : ""}`;
+  }${hidden ? ` · ${hiddenSlide(ctx.capabilities, copyable(slide, ctx.capabilities))}` : ""}`;
   const lines = [heading];
   const noText: string[] = [];
   if (slide.unread)
@@ -650,6 +719,16 @@ export function renderSlideBlock(
     if (footer) lines.push(footer);
   }
   lines.push(...notesLines(slide, ctx));
+  // Comments and links out keep a slide as it is on every host: said on the slide, as the kinds
+  // alone would not tell why. The notes page rule is in the header once.
+  const block =
+    ctx.capabilities.notes === "slide_copy"
+      ? copyBlock(slide, ctx.capabilities)
+      : null;
+  if (block === "comments" || block === "links_out")
+    lines.push(
+      `- (speaker notes, chart data and the hidden state of this slide stay flags: ${SLIDE_COPY_BLOCK_TEXT[block]})`,
+    );
   if (noText.length > 0) lines.push(`- no text: ${noText.join(" ")}`);
   return lines.join("\n");
 }
@@ -659,6 +738,7 @@ export interface DeckHeaderInfo {
   slideCount: number;
   key: string;
   support: PowerPointReadSupport;
+  capabilities: PowerPointCapabilities;
   slideSize: { width: number; height: number } | null;
   file:
     | { kind: "read"; current: boolean }
@@ -725,11 +805,21 @@ export function renderHeader(
         : " This PowerPoint cannot tell which shape is the title: a heading names the topmost placeholder with text, marked (title guessed)."
     }`,
   ];
-  if (support.writes)
+  const { capabilities } = info;
+  if (capabilities.slides === "operation") {
     lines.push(
-      `Not written by the pane: ${powerpointNotWritable(support).join("; ")}. A kind in brackets marks such content: put a change to it in flags with that kind, unless the user asked for exactly that change and powerpoint_submit_changes offers an operation for it.`,
+      `Not written by the pane: ${powerpointNotWritable(capabilities).join("; ")}. A kind in brackets marks such content: put a change to it in flags with that kind.`,
     );
-  else
+    const copied = powerpointWrittenBySlideCopy(capabilities);
+    if (copied.length > 0)
+      lines.push(
+        `Written by replacing the slide with an updated copy: ${copied.join("; ")}. Content marked "writable with" an operation takes that operation, also for a follow-on; the user approves it on the card with the other changes. set_notes and set_chart_data give in old the notes or the chart as this read shows them (dates as YYYY-MM-DD): where they changed since, the change is refused with what they hold now.${
+          capabilities.exportShowsNotes
+            ? ""
+            : " On a slide without speaker notes this PowerPoint's copy could lose notes it cannot see, so there notes, charts and the hidden state keep their kinds and stay flags."
+        }`,
+      );
+  } else
     lines.push("This PowerPoint cannot change the presentation from the pane.");
   switch (info.file.kind) {
     case "read":
@@ -861,6 +951,7 @@ export const DECK_LINE_PREFIXES = [
   "Slide text, ",
   "Anchors: ",
   "Not written by the pane: ",
+  "Written by replacing the slide ",
   "This PowerPoint cannot ",
   "From the presentation file",
   "Never readable here: ",

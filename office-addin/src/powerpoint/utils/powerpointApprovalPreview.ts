@@ -446,6 +446,12 @@ export function powerpointWarningText(warning: CardWarning): string {
             message:
               "PowerPoint does not show whether the slide has speaker notes, which a copy of the slide could lose, so its notes, chart data or hidden state are not changed from here.",
           });
+        case "links_out":
+          return t({
+            id: "officeAddin.powerpoint.card.warning.roundTripLinksOut",
+            message:
+              "The slide leads to other slides through a zoom, action button or link, which a copy of the slide would lose, so its notes, chart data or hidden state are not changed from here.",
+          });
       }
       break;
     case "chart_not_written": {
@@ -470,6 +476,16 @@ export function powerpointWarningText(warning: CardWarning): string {
           return t({
             id: "officeAddin.powerpoint.card.warning.chartLayout",
             message: `${shape}: its data is laid out in a way the pane cannot write, so it is not changed from here.`,
+          });
+        case "sheet":
+          return t({
+            id: "officeAddin.powerpoint.card.warning.chartSheet",
+            message: `${shape}: its data sheet holds other values than the slide shows, so its data is not changed from here.`,
+          });
+        case "too_large":
+          return t({
+            id: "officeAddin.powerpoint.card.warning.chartTooLarge",
+            message: `${shape}: it has too many points to edit safely, so its data is not changed from here.`,
           });
       }
     }

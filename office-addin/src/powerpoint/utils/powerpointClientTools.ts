@@ -1,6 +1,7 @@
 import { registerClientToolExecutor } from "@erato/frontend/library";
 
 import { createPowerPointApplyExecutor } from "./powerpointApplyCall";
+import { powerpointCapabilities } from "./powerpointCapabilities";
 import { createPowerPointSubmissionExecutor } from "./powerpointChangeSubmission";
 import { readPowerPointDeck } from "./powerpointDeckRead";
 import { readPowerPointLayouts } from "./powerpointLayouts";
@@ -56,8 +57,15 @@ export function registerPowerPointClientTools({
   listed,
   view,
   template,
+  roundTripOffered = () => false,
 }: {
   support: PowerPointReadSupport;
+  /**
+   * The package offers set_notes, set_chart_data, hide_slide and unhide_slide: it advertises the
+   * facet's write_support argument. The reads word notes, charts and the hidden state by the
+   * capability matrix of this host and that answer.
+   */
+  roundTripOffered?: () => boolean;
   /** The presentation is included right now. */
   readEnabled: () => boolean;
   /** The last send included the presentation, or it is included now. */
@@ -76,16 +84,20 @@ export function registerPowerPointClientTools({
     limits: () => TemplateFileUploadLimits;
   };
 }): () => void {
+  const capabilities = () =>
+    powerpointCapabilities(support, { roundTripOffered: roundTripOffered() });
   const tools: [string, boolean, ClientToolExecutor][] = [
     [
       POWERPOINT_READ_DECK_TOOL,
       support.slides,
-      (input, context) => readPowerPointDeck(support, input, context),
+      (input, context) =>
+        readPowerPointDeck(support, input, context, capabilities()),
     ],
     [
       POWERPOINT_READ_PRESENTATION_TOOL,
       support.slides,
-      (input, context) => readPowerPointPresentation(support, input, context),
+      (input, context) =>
+        readPowerPointPresentation(support, input, context, capabilities()),
     ],
     [
       POWERPOINT_READ_SLIDE_TOOL,

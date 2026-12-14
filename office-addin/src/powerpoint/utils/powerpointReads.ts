@@ -1,3 +1,10 @@
+import {
+  powerpointCapabilities,
+  powerpointNotWritable,
+  powerpointWrittenBySlideCopy,
+  SLIDE_COPY_BLOCK_TEXT,
+  slideCopyBlock,
+} from "./powerpointCapabilities";
 import { quotedDeckText } from "./powerpointDeckText";
 import {
   POWERPOINT_FILE_LIMITS,
@@ -14,7 +21,7 @@ import {
 } from "./powerpointFileContent";
 import { deckDateOut, deckFooterOut, footerKey } from "./powerpointFooterRule";
 import { heldDeckFileValue } from "./powerpointHeldDeckFile";
-import { officeFileId } from "./powerpointPackage";
+import { officeFileId, readPptxCopyFacts } from "./powerpointPackage";
 import { SLIDE_NUMBER, slideToRead } from "./powerpointRoundTrip";
 import { powerpointErrorText, runPowerPoint } from "./powerpointRun";
 import {
@@ -31,8 +38,8 @@ import {
   shapeLoadPaths,
 } from "./powerpointShapeRead";
 import { readDeclaredFooters } from "./powerpointTemplateFile";
-import { powerpointNotWritable } from "./powerpointWriteGuard";
 
+import type { PowerPointCapabilities } from "./powerpointCapabilities";
 import type { DeckFileReader } from "./powerpointDeckSnapshot";
 import type { PowerPointReadSupport } from "./powerpointReadSupport";
 import type { PowerPointShapeOut } from "./powerpointShapeRead";
@@ -91,9 +98,11 @@ function envelope(
   support: PowerPointReadSupport,
   overview = false,
   hiddenRead = false,
+  capabilities: PowerPointCapabilities = powerpointCapabilities(support),
 ) {
   const hostLimits = powerpointHostLimits(support);
   const fileRoute = hasFileRoute(support);
+  const bySlideCopy = powerpointWrittenBySlideCopy(capabilities);
   return {
     tier: support.tier,
     ...(hostLimits.length > 0
@@ -103,7 +112,10 @@ function envelope(
       ? POWERPOINT_NEVER_READABLE_WITH_FILE
       : POWERPOINT_NEVER_READABLE,
     ...(support.writes && overview
-      ? { notWritable: powerpointNotWritable(support) }
+      ? { notWritable: powerpointNotWritable(capabilities) }
+      : {}),
+    ...(overview && bySlideCopy.length > 0
+      ? { writtenByReplacingTheSlide: bySlideCopy }
       : {}),
     ...(fileRoute && overview
       ? {
@@ -118,8 +130,15 @@ function envelope(
 const DECK_FILE_NOTE =
   "The hidden flags, deckFooter and deckDate come from the presentation file as PowerPoint handed it over. That may be the last saved version: call them the version last saved.";
 
+type CopyFacts = Awaited<ReturnType<typeof readPptxCopyFacts>>;
+
 type DeckFile =
-  | { masters: Map<string, MasterFooter>; hidden: Set<string> }
+  | {
+      masters: Map<string, MasterFooter>;
+      hidden: Set<string>;
+      /** By sldId, where the overview read the file itself for the slide round trip. */
+      copy?: CopyFacts;
+    }
   | { unknown: string };
 
 /** The deck read's file reader for each master's footer and the hidden slides (`deckFootersReader`). */
@@ -139,6 +158,7 @@ const deckFileOf = (masters: Map<string, MasterFooter>): DeckFile => ({
 async function readDeckFile(
   support: PowerPointReadSupport,
   messageId: string | null,
+  copyFacts = false,
 ): Promise<DeckFile> {
   if (!support.templateFile)
     return {
@@ -148,12 +168,14 @@ async function readDeckFile(
   const held = heldDeckFileValue(support, messageId, DECK_FOOTERS_KEY);
   if (held instanceof Map) return deckFileOf(held as Map<string, MasterFooter>);
   try {
-    return deckFileOf(
-      await withPresentationFile(
-        Date.now() + POWERPOINT_FILE_LIMITS.fileDeadlineMs,
-        (zip) => readDeclaredFooters(zip, null),
-      ),
+    const read = await withPresentationFile(
+      Date.now() + POWERPOINT_FILE_LIMITS.fileDeadlineMs,
+      async (zip) => ({
+        masters: await readDeclaredFooters(zip, null),
+        copy: copyFacts ? await readPptxCopyFacts(zip) : undefined,
+      }),
     );
+    return { ...deckFileOf(read.masters), copy: read.copy };
   } catch (error) {
     return {
       unknown: `the presentation file was not read (${powerpointFileFailure(error)})`,
@@ -310,15 +332,36 @@ function selectedSlideList<T>(all: readonly T[]) {
   };
 }
 
+/**
+ * powerpoint_read_presentation. `capabilities` gives notWritable and what the slide round trip
+ * writes; without it, as with a package that does not offer the round trip's operations.
+ */
 export function readPowerPointPresentation(
   support: PowerPointReadSupport,
   rawInput: unknown,
   toolContext?: ClientToolCallContext,
+  capabilities?: PowerPointCapabilities,
 ): Promise<ClientToolExecutionResult> {
   const startSlide = optionalInteger(asInput(rawInput), "startSlide", 1);
   if (typeof startSlide !== "number") return Promise.resolve(startSlide);
   return guarded(async () => {
-    const file = await readDeckFile(support, toolContext?.messageId ?? null);
+    const caps = capabilities ?? powerpointCapabilities(support);
+    const file = await readDeckFile(
+      support,
+      toolContext?.messageId ?? null,
+      caps.notes === "slide_copy",
+    );
+    const copy = "copy" in file ? file.copy : undefined;
+    // Per slide, where the round trip would keep it as it is, as the deck read's kinds say.
+    const copyNote = (slideId: string) => {
+      const facts = copy?.get(officeFileId(slideId) ?? "");
+      const block = facts ? slideCopyBlock(caps, facts) : null;
+      return block
+        ? {
+            slideCopy: `notes, chart data and the hidden state stay flags: ${SLIDE_COPY_BLOCK_TEXT[block]}`,
+          }
+        : {};
+    };
     return runPowerPoint(async (context) => {
       const { presentation } = context;
       const slides = presentation.slides.load(
@@ -359,12 +402,13 @@ export function readPowerPointPresentation(
         master: slide.slideMaster.name,
         ...(hidden?.has(officeFileId(slide.id) ?? "") ? { hidden: true } : {}),
         ...(headings[i] ? { heading: headings[i] } : {}),
+        ...copyNote(slide.id),
       }));
 
       const selection =
         selected && !failed(selected) ? selectedSlideList(selected) : null;
       const result: Record<string, unknown> = {
-        ...envelope(support, true, !!hidden),
+        ...envelope(support, true, !!hidden, capabilities),
         slideCount: slides.items.length,
         ...deckFooterFields(file, slides.items),
         ...(hidden && !support.fileIsCurrent

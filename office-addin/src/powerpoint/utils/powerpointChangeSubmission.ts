@@ -29,6 +29,7 @@ import {
   predictedUndoSteps,
 } from "./powerpointChangeWrite";
 import {
+  MAX_CHART_POINTS,
   parsePowerPointChanges,
   powerpointChangeActions,
   powerpointRecovery,
@@ -167,6 +168,8 @@ const ROUND_TRIP_UNAVAILABLE: Record<RoundTripUnavailable, string> = {
     "it has comments, and the updated copy that would replace it keeps no comment thread",
   notes_unknown:
     "PowerPoint's export does not show whether it has speaker notes, which the updated copy that would replace it could lose",
+  links_out:
+    "it leads to other slides through a zoom, action button or link that a copy would lose",
 };
 
 const CHART_REASONS: Record<ChartNotWritten, string> = {
@@ -175,6 +178,9 @@ const CHART_REASONS: Record<ChartNotWritten, string> = {
     "PowerPoint keeps it out of reach (waterfall, funnel, treemap, sunburst, histogram, box, map and PivotCharts)",
   formulas: "formulas in the chart's data sheet calculate it",
   layout: "its data sheet is laid out in a way the pane cannot write",
+  sheet:
+    "its chart data sheet differs from what the slide shows, so a write could not keep both",
+  too_large: `it has more than ${MAX_CHART_POINTS} points, too large to edit safely`,
 };
 
 /** Slide ids in `changes` and `flags` that a round trip replaced, swapped for the copies' ids. */
@@ -577,9 +583,17 @@ export function createPowerPointSubmissionExecutor({
       targets = await readEditTargets(
         changes,
         new Set(deck.slides.map((slide) => slide.id)),
-        flagInputs.flatMap(({ slideId, shapeId }) =>
-          slideId && shapeId ? [{ slideId, shapeId }] : [],
-        ),
+        [
+          ...flagInputs.flatMap(({ slideId, shapeId }) =>
+            slideId && shapeId ? [{ slideId, shapeId }] : [],
+          ),
+          // A chart's slide is read too, so the card numbers alike charts by their place.
+          ...changes.flatMap((change) =>
+            change.op === "set_chart_data"
+              ? [{ slideId: change.slideId, shapeId: change.shapeId }]
+              : [],
+          ),
+        ],
       );
     } catch {
       return terminal(
@@ -791,6 +805,8 @@ export function createPowerPointSubmissionExecutor({
           const read = targets.slides.get(slideId);
           return read ? [...read.shapes, ...read.children] : null;
         },
+        chartTitleOf: (slideId, shapeId) =>
+          roundTrips.get(slideId)?.facts?.chartTitles.get(shapeId),
       }),
     );
     const preview = powerpointApprovalPreview({

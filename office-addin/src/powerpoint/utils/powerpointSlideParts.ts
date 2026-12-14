@@ -370,6 +370,30 @@ export interface SlideInventory {
   timing: boolean;
   transition: boolean;
   comments: boolean;
+  /**
+   * The slide leads to other slides: an action setting or link that jumps to a given slide or a
+   * custom show, a link to another slide, or a slide, section or summary zoom. A copy made from its
+   * one-slide export cannot keep those targets.
+   */
+  linksOut: boolean;
+}
+
+/** Actions that name a slide or a custom show; relative jumps (next, previous, first, last) survive. */
+const SLIDE_JUMP = /^ppaction:\/\/(hlinksldjump|customshow)/i;
+const ZOOM_URI = /\/powerpoint\/2016\/(slidezoom|sectionzoom|summaryzoom)$/;
+
+function leadsToOtherSlides(root: Element, types: Iterable<string>): boolean {
+  if ([...types].includes(OOXML_REL.slide)) return true;
+  const actions = [
+    ...descendants(root, A, "hlinkClick"),
+    ...descendants(root, A, "hlinkHover"),
+  ];
+  return (
+    actions.some((el) => SLIDE_JUMP.test(el.getAttribute("action") ?? "")) ||
+    descendants(root, A, "graphicData").some((el) =>
+      ZOOM_URI.test(el.getAttribute("uri") ?? ""),
+    )
+  );
 }
 
 export async function slideInventory(
@@ -390,6 +414,7 @@ export async function slideInventory(
     timing: !!child(root, P, "timing"),
     transition: descendants(root, P, "transition").length > 0,
     comments: [...relationships.keys()].some((type) => COMMENT_TYPES.has(type)),
+    linksOut: leadsToOtherSlides(root, relationships.keys()),
   };
 }
 

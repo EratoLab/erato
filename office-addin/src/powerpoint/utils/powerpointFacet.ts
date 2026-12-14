@@ -1,3 +1,8 @@
+import {
+  POWERPOINT_WRITE_SUPPORT_ARG,
+  powerpointCapabilities,
+  powerpointWriteSupportText,
+} from "./powerpointCapabilities";
 import { POWERPOINT_FILE_CONTENT, hasFileRoute } from "./powerpointFileContent";
 import { powerpointHostLimits } from "./powerpointReads";
 import { powerpointErrorText, runPowerPoint } from "./powerpointRun";
@@ -16,6 +21,27 @@ export const POWERPOINT_PRESENTATION_FACET_ID = "powerpoint_presentation";
  * `language`: powerpoint_submit_changes takes the conversation's language.
  */
 export const POWERPOINT_PANE_FEATURES = ["language"] as const;
+
+/**
+ * `notes_chart_write`: this pane writes speaker notes, chart data and the hidden state by replacing
+ * the slide with an updated copy (set_notes, set_chart_data, hide_slide, unhide_slide), and the
+ * host lets it (Windows and Mac; not the web, LTSC 2024 or iPad). Only then does the package show
+ * the operations and their rules. The write_support argument stays the informational write line
+ * on every host.
+ */
+export const POWERPOINT_NOTES_CHART_WRITE_FEATURE = "notes_chart_write";
+
+/** The pane_features tokens for this host: the fixed ones, and notes_chart_write where it applies. */
+export function powerpointPaneFeatures(
+  support: Pick<PowerPointReadSupport, "writes" | "roundTrip">,
+): string[] {
+  return [
+    ...POWERPOINT_PANE_FEATURES,
+    ...(support.writes && support.roundTrip
+      ? [POWERPOINT_NOTES_CHART_WRITE_FEATURE]
+      : []),
+  ];
+}
 
 const SELECTION_SUMMARY_TIMEOUT_MS = 1500;
 const MAX_LISTED = 12;
@@ -101,6 +127,17 @@ export function powerpointTierText(support: PowerPointReadSupport): string {
     : tier;
 }
 
+/**
+ * The package offers the slide round trip's operations (set_notes, set_chart_data, hide_slide,
+ * unhide_slide) where its presentation facet advertises write_support: they ship together.
+ */
+export const powerpointRoundTripOffered = (
+  availableFacetArgs: ReadonlyMap<string, ReadonlySet<string>>,
+): boolean =>
+  availableFacetArgs
+    .get(POWERPOINT_PRESENTATION_FACET_ID)
+    ?.has(POWERPOINT_WRITE_SUPPORT_ARG) ?? false;
+
 export function resolvePowerPointFacet(input: {
   support: PowerPointReadSupport;
   presentationName: string;
@@ -110,6 +147,9 @@ export function resolvePowerPointFacet(input: {
 }): ActionFacetRequest | undefined {
   if (!input.availableFacetIds.has(POWERPOINT_PRESENTATION_FACET_ID))
     return undefined;
+  const capabilities = powerpointCapabilities(input.support, {
+    roundTripOffered: powerpointRoundTripOffered(input.availableFacetArgs),
+  });
   return {
     id: POWERPOINT_PRESENTATION_FACET_ID,
     args: advertisedFacetArgs(
@@ -117,7 +157,9 @@ export function resolvePowerPointFacet(input: {
         presentation_name: input.presentationName || "Untitled presentation",
         read_tier: powerpointTierText(input.support),
         selection_summary: input.selectionSummary,
-        pane_features: POWERPOINT_PANE_FEATURES.join(" "),
+        [POWERPOINT_WRITE_SUPPORT_ARG]:
+          powerpointWriteSupportText(capabilities),
+        pane_features: powerpointPaneFeatures(input.support).join(" "),
       },
       input.availableFacetArgs.get(POWERPOINT_PRESENTATION_FACET_ID),
     ),

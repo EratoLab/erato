@@ -122,7 +122,13 @@ export type CardShapeItem = OnShape &
 export type CardSlideItem = { slide: number } & (
   | { kind: "add_table"; rows: number; columns: number; first?: string }
   | { kind: "add_text_box"; new: string }
-  | { kind: "notes"; old: string; new: string }
+  | {
+      kind: "notes";
+      old: string;
+      new: string;
+      /** How many paragraphs the new notes have, so a quote cut short is not taken for all. */
+      paragraphs?: number;
+    }
   | { kind: "hidden"; hidden: boolean }
   | { kind: "layout"; layout: string }
   | { kind: "delete_slide"; title?: string }
@@ -243,12 +249,15 @@ function cellSpans(
   };
 }
 
-/** A number as the card stores it: floating noise taken off. */
+/**
+ * A number as the card stores it: floating noise taken off, every digit a value can hold kept, so
+ * a change of 2 on 2.5 billion is a change on the card too.
+ */
 const stored = (value: number | null | undefined) =>
   value === null || value === undefined
     ? null
     : Number.isFinite(value)
-      ? Number(value.toPrecision(12))
+      ? Number(value.toPrecision(15))
       : null;
 
 function chartItems(
@@ -389,6 +398,7 @@ export function powerpointCardItems({
   titles,
   masters = new Map(),
   shapesOn = () => null,
+  chartTitleOf = () => undefined,
 }: {
   ops: readonly DraftOp[];
   before: readonly string[];
@@ -398,6 +408,14 @@ export function powerpointCardItems({
   masters?: ReadonlyMap<string, string>;
   /** A slide's shapes, groups' included, as read for the change; null where not read. */
   shapesOn?: (slideId: string) => readonly LiveShape[] | null;
+  /**
+   * A chart's title, by slide and shape id, where the pane read it from the slide's file: a live
+   * shape has none, and charts are labelled and numbered by their titles.
+   */
+  chartTitleOf?: (
+    slideId: string,
+    shapeId: string,
+  ) => string | null | undefined;
 }): CardItem[] {
   const masterOf = (masterId: string | undefined) => {
     const name = masterId ? masters.get(masterId) : undefined;
@@ -450,8 +468,15 @@ export function powerpointCardItems({
     const shapes = shapesOn(slideId);
     if (!shapes || !item || !("shape" in item)) return null;
     const key = labelKey(item.shape);
+    // A live chart has no title: the one read from the slide's file labels it as the card does.
+    const labelOf = (shape: LiveShape) => {
+      const title = chartTitleOf(slideId, shape.id);
+      return shapeLabel(
+        title === undefined ? shape : { ...shape, chartTitle: title },
+      );
+    };
     const same = shapes
-      .filter((shape) => labelKey(shapeLabel(shape)) === key)
+      .filter((shape) => labelKey(labelOf(shape)) === key)
       .sort((a, b) => a.box.top - b.box.top || a.box.left - b.box.left);
     const nth = same.findIndex((shape) => shape.id === ref) + 1;
     return nth > 0 && same.length > 1 ? { nth, of: same.length } : null;
@@ -539,13 +564,19 @@ export function powerpointCardItems({
           new: quoted(op.text),
         });
         break;
-      case "set_notes":
+      case "set_notes": {
+        // Every paragraph written counts, an empty one between two others too.
+        const paragraphs = op.paragraphs.some((text) => text.trim())
+          ? op.paragraphs.length
+          : 0;
         items.push({
           kind: "notes",
           slide: position(op.slideId),
           ...quotedChange(op.old, op.paragraphs.join("\n")),
+          ...(paragraphs > 0 ? { paragraphs } : {}),
         });
         break;
+      }
       case "hide_slide":
       case "unhide_slide":
         items.push({

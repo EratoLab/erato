@@ -1,6 +1,7 @@
 import {
   chartConsistency,
   chartSnapshot,
+  chartTitlesOf,
   ChartRefused,
   frameName,
   patchChart,
@@ -148,6 +149,8 @@ export interface ExportFacts {
     | { ok: true; name: string; snapshot: ChartSnapshot }
     | { ok: false; code: PatchRefusal; message: string }
   >;
+  /** The title of every chart on the slide, by shape id: the card numbers alike charts by place. */
+  chartTitles: Map<string, string | null>;
 }
 
 /** What a change's check needs to know of a slide export. */
@@ -168,7 +171,12 @@ export async function readExportFacts(
       if (!(error instanceof ChartRefused)) throw error;
       charts.set(id, { ok: false, code: error.code, message: error.message });
     }
-  return { sldId, state: await stateOf(pkg, slidePart, []), charts };
+  return {
+    sldId,
+    state: await stateOf(pkg, slidePart, []),
+    charts,
+    chartTitles: await chartTitlesOf(pkg, slidePart),
+  };
 }
 
 /**

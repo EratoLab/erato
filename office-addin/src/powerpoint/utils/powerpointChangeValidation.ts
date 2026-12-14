@@ -5,6 +5,8 @@ import {
   MAX_POWERPOINT_ISSUES,
   START,
 } from "./powerpointChanges";
+import { chartEditChangesNothing } from "./powerpointChartPatch";
+import { fromDeckRead } from "./powerpointDeckText";
 import { bytesToBase64, plainFileId } from "./powerpointGeneratedFile";
 import {
   placeholdersOf,
@@ -39,6 +41,8 @@ import {
   capText,
   CUT_MARK,
   failed,
+  MAX_READ_NOTES_BYTES,
+  notesCutInReads,
   normalizePowerPointText,
   readEach,
 } from "./powerpointShapeRead";
@@ -51,6 +55,7 @@ import type {
   PowerPointChangeCode,
   PowerPointChangeIssue,
 } from "./powerpointChanges";
+import type { ChartSnapshot } from "./powerpointChartPatch";
 import type { FileDownloader } from "./powerpointGeneratedFile";
 import type { Box, Size } from "./powerpointLayoutFrame";
 import type { LayoutAnalysis, LayoutPlaceholder } from "./powerpointLayouts";
@@ -546,19 +551,32 @@ export type ValidationWarning =
     };
 
 /** Why a chart's data stays a flag, as the card says it. */
-export type ChartNotWritten = "linked" | "chart_type" | "formulas" | "layout";
+export type ChartNotWritten =
+  | "linked"
+  | "chart_type"
+  | "formulas"
+  | "layout"
+  /** The data sheet holds other values than the slide shows: a write could not keep both. */
+  | "sheet"
+  /** More points than the reads show whole: old could not name them all. */
+  | "too_large";
 
 /**
  * Why a slide is not replaced by a copy: PowerPoint did not hand over its export, it has comments
  * (a copy keeps no comment thread), or its export has no notes page where exports may drop notes.
  */
-export type RoundTripUnavailable = "export" | "comments" | "notes_unknown";
+export type RoundTripUnavailable =
+  | "export"
+  | "comments"
+  | "notes_unknown"
+  | "links_out";
 
 const CHART_NOT_WRITTEN: Record<string, ChartNotWritten> = {
   chart_linked: "linked",
   chart_ex: "chart_type",
   chart_pivot: "chart_type",
   chart_formula_cells: "formulas",
+  chart_sheet_differs: "sheet",
 };
 
 export type ValidationResult =
@@ -579,12 +597,85 @@ const READ_OVERVIEW =
 const sentenceCase = (text: string) =>
   text.charAt(0).toUpperCase() + text.slice(1);
 
-/** The notes a change gives as old match the slide's, also where the read cut them. */
+/** The reads' cut mark anywhere in a text, not only at its end. */
+const CUT_MARK_ANYWHERE = /…\[cut: \d+ more characters\]/;
+
+/**
+ * The notes a change gives as old match the slide's, as any read shows them: the slide read's plain
+ * text or the deck read's escaped lines ("\{", "\}", <br>). A cut old never does: set_notes replaces
+ * the whole notes, so notes a read showed cut are refused before this (notesCutInReads).
+ */
 function notesAsRead(old: string, current: string): boolean {
-  if (sameNotes(old, current)) return true;
-  if (!CUT_MARK.test(old)) return false;
-  const flat = (text: string) => text.replace(/\s+/g, " ").trim();
-  return flat(current).startsWith(flat(old.replace(CUT_MARK, "")));
+  return (
+    !CUT_MARK_ANYWHERE.test(old) &&
+    (sameNotes(old, current) || sameNotes(fromDeckRead(old), current))
+  );
+}
+
+/** Notes the mismatch error quotes whole; longer ones are named, never cut (a cut quote copied back fails again). */
+const MAX_QUOTED_NOTES = 300;
+
+/**
+ * The error that refuses a set_chart_data whose old differs from the chart as it is now. The backend
+ * keeps 512 characters of an issue's message: the instruction comes first, then the chart as it is
+ * now, whole, for the series the change touches; where that does not fit, a request to read the
+ * slide again instead, never a cut list.
+ */
+export const MAX_ISSUE_MESSAGE_CHARACTERS = 512;
+
+/**
+ * An issue's message within the 512 characters the backend keeps: the instruction whole and first,
+ * then as much of the reason as fits.
+ */
+function withinIssue(instruction: string, reason: string): string {
+  const room = MAX_ISSUE_MESSAGE_CHARACTERS - instruction.length - 4;
+  if (room < 20) return `${instruction}.`;
+  const why =
+    reason.length > room ? `${reason.slice(0, room - 1).trimEnd()}…` : reason;
+  return `${instruction} (${why}).`;
+}
+
+const chartPoints = (snapshot: ChartSnapshot) =>
+  Math.max(
+    snapshot.categories.length,
+    ...snapshot.series.map((s) => s.values.length),
+  );
+
+function chartChangedMessage(
+  fullName: string,
+  position: number,
+  fullWhat: string,
+  now: ChartSnapshot,
+  indices: readonly number[],
+): string {
+  const name =
+    fullName.length > 60 ? `${fullName.slice(0, 59).trimEnd()}…` : fullName;
+  const what =
+    fullWhat.length > 120 ? `${fullWhat.slice(0, 119).trimEnd()}…` : fullWhat;
+  const head = `“${name}” on slide ${position} changed since your read (${what}): nothing was written. Give old as the chart is now, and the new values from it, keeping what changed unless the user asked to change it.`;
+  const series = [...new Set(indices)]
+    .filter((i) => now.series[i])
+    .map(
+      (i) =>
+        `series ${i} “${now.series[i].name ?? ""}” ${JSON.stringify(now.series[i].values)}`,
+    );
+  const data = [
+    `title ${JSON.stringify(now.title ?? "")}`,
+    ...(now.categoryAxisTitle
+      ? [`category axis ${JSON.stringify(now.categoryAxisTitle)}`]
+      : []),
+    ...(now.valueAxisTitle
+      ? [`value axis ${JSON.stringify(now.valueAxisTitle)}`]
+      : []),
+    `categories ${JSON.stringify(now.categories)}`,
+    ...series,
+  ].join("; ");
+  const whole = `${head} Now: ${data}.`;
+  if (whole.length <= MAX_ISSUE_MESSAGE_CHARACTERS) return whole;
+  const reread = `${head} Read slide ${position} again with powerpoint_read_slide for its data.`;
+  return reread.length <= MAX_ISSUE_MESSAGE_CHARACTERS
+    ? reread
+    : `“${name}” on slide ${position} changed since your read: nothing was written. Read slide ${position} again with powerpoint_read_slide, then give old as the chart is now and the new values from it, keeping what changed unless the user asked to change it.`;
 }
 
 const MAX_PROPOSAL_CHARACTERS = 2000;
@@ -1028,8 +1119,6 @@ export function validatePowerPointChanges({
     warn: (warning: ValidationWarning) => warnings.push(warning),
     flag: (flag: PowerPointFlag) => flags.push(flag),
   };
-  const oneLine = (text: string) =>
-    capText(text.replace(/\s+/g, " ").trim(), MAX_TITLE_CHARACTERS);
   const validateRoundTrip = (
     change: Extract<
       PowerPointChange,
@@ -1039,7 +1128,74 @@ export function validatePowerPointChanges({
   ): RoundTripDraftOp | null => {
     const path = `/changes/${index}`;
     if (!slideExists(change.slideId, `${path}/slideId`)) return null;
-    if (change.op === "set_chart_data") {
+    // A chart too large to edit safely is flagged below, whatever its old says: asking for parts
+    // of old first would only lead to that flag a call later.
+    const known =
+      change.op === "set_chart_data"
+        ? roundTrips.get(change.slideId)?.facts?.charts.get(change.shapeId)
+        : undefined;
+    if (
+      change.op === "set_chart_data" &&
+      !(known?.ok && chartPoints(known.snapshot) > MAX_CHART_POINTS)
+    ) {
+      // old must name every part the change rewrites, as the read showed it.
+      const missing: [string, string][] = [];
+      if (change.title !== null && change.old.title === null)
+        missing.push([
+          `${path}/old/title`,
+          'the chart title as read ("" for none)',
+        ]);
+      if (
+        change.categoryAxisTitle !== null &&
+        change.old.categoryAxisTitle === null
+      )
+        missing.push([
+          `${path}/old/categoryAxisTitle`,
+          'the category axis title as read ("" for none)',
+        ]);
+      if (change.valueAxisTitle !== null && change.old.valueAxisTitle === null)
+        missing.push([
+          `${path}/old/valueAxisTitle`,
+          'the value axis title as read ("" for none)',
+        ]);
+      if (
+        (change.categories ||
+          change.addSeries ||
+          change.series?.some((s) => s.values)) &&
+        change.old.categories === null
+      )
+        missing.push([`${path}/old/categories`, "the category labels as read"]);
+      const touched = [
+        ...(change.series ?? []).map((s) => ({
+          index: s.index,
+          values: !!s.values,
+        })),
+        // A label stands for its point's value: the values it labels are compared too.
+        ...(change.dataLabels ?? []).map((l) => ({
+          index: l.series,
+          values: true,
+        })),
+      ];
+      for (const t of touched) {
+        const entry = change.old.series.find((o) => o.index === t.index);
+        if (!entry)
+          missing.push([
+            `${path}/old/series`,
+            `series ${t.index} with its name${t.values ? " and values" : ""} as read`,
+          ]);
+        else if (t.values && !entry.values)
+          missing.push([
+            `${path}/old/series`,
+            `the values of series ${t.index} as read`,
+          ]);
+      }
+      for (const [at, what] of missing)
+        add(
+          at,
+          "invalid",
+          `Give in old ${what}: the pane compares it with the chart as it is now.`,
+        );
+      if (missing.length > 0) return null;
       const cut = [
         ...(change.categories ?? []).map(
           (label, i) => [`${path}/categories/${i}`, label] as const,
@@ -1084,13 +1240,17 @@ export function validatePowerPointChanges({
     const check = roundTrips.get(slideId);
     // A copy keeps no comment thread, and where exports may drop notes, one without a notes page
     // does not tell whether the slide has notes: such a slide stays as it is.
+    // A slide that leads to other slides (zooms, action buttons, links to a slide or a custom
+    // show) would lose those targets in a copy made from its one-slide export.
     const unavailable: RoundTripUnavailable | null = !check?.facts
       ? "export"
       : check.facts.state.inventory.comments || check.fileComments
         ? "comments"
         : !roundTrip.exportKeepsNotes && !check.facts.state.hasNotesPage
           ? "notes_unknown"
-          : null;
+          : check.facts.state.inventory.linksOut
+            ? "links_out"
+            : null;
     if (unavailable || !check?.facts) {
       if (
         !warnings.some(
@@ -1108,13 +1268,39 @@ export function validatePowerPointChanges({
     const tried = check.tries.get(index);
     switch (change.op) {
       case "set_notes": {
+        // Every read cuts notes this long, so the new notes could only drop their end, or carry
+        // the cut mark into the slide.
+        if (
+          notesCutInReads(state.notes) ||
+          CUT_MARK_ANYWHERE.test(change.old)
+        ) {
+          add(
+            `${path}/old`,
+            "invalid",
+            `These speaker notes are longer than a read shows (${MAX_READ_NOTES_BYTES} bytes), so set_notes would drop their end: leave this operation out and put the change in flags with kind speaker_notes, naming the words to change and their new wording.`,
+          );
+          return null;
+        }
+        const cutParagraph = change.paragraphs.findIndex((text) =>
+          CUT_MARK_ANYWHERE.test(text),
+        );
+        if (cutParagraph >= 0) {
+          add(
+            `${path}/paragraphs/${cutParagraph}`,
+            "invalid",
+            "This text holds the read's cut mark: give the whole text, without the mark.",
+          );
+          return null;
+        }
         if (!notesAsRead(change.old, state.notes)) {
           add(
             `${path}/old`,
             "notes_mismatch",
-            state.notes
-              ? `The speaker notes are now “${oneLine(state.notes)}”: give old as your latest read of the slide shows them.`
-              : `The slide has no speaker notes now: give old as "".`,
+            !state.notes
+              ? `The slide has no speaker notes now: give old as "".`
+              : state.notes.length <= MAX_QUOTED_NOTES
+                ? `The speaker notes are now “${state.notes.replace(/\s+/g, " ").trim()}”: give old as your latest read of the slide shows them.`
+                : "The speaker notes changed since your read: read the slide again with powerpoint_read_slide and give old as it shows them now.",
           );
           return null;
         }
@@ -1157,6 +1343,23 @@ export function validatePowerPointChanges({
         const fact = charts.get(change.shapeId);
         const refusal =
           fact && !fact.ok ? fact : tried && !tried.ok ? tried : null;
+        // More points than the reads show whole: old cannot name them all, so the change stays a
+        // flag, once, before anything else about it is refused, rather than a compare or a value
+        // count that could never pass.
+        if (fact?.ok && chartPoints(fact.snapshot) > MAX_CHART_POINTS) {
+          const label = shapeLabel({
+            name: fact.name,
+            type: "Chart",
+            chartTitle: fact.snapshot.title,
+          });
+          warnings.push({
+            kind: "chart_not_written",
+            slideId,
+            shape: label,
+            reason: "too_large",
+          });
+          return flag(label);
+        }
         if (refusal?.code === "chart_not_found") {
           add(
             `${path}/shapeId`,
@@ -1169,17 +1372,37 @@ export function validatePowerPointChanges({
           add(path, "invalid", `${sentenceCase(refusal.message)}.`);
           return null;
         }
-        const points = fact?.ok
-          ? Math.max(
-              fact.snapshot.categories.length,
-              ...fact.snapshot.series.map((s) => s.values.length),
-            )
-          : 0;
-        if (change.categories && points > MAX_CHART_POINTS) {
+        // A change that gives the chart what it holds already: nothing to approve, nothing to copy.
+        if (
+          fact?.ok &&
+          chartEditChangesNothing(chartEditOf(change), fact.snapshot)
+        ) {
           add(
-            `${path}/categories`,
+            path,
             "invalid",
-            `The chart has ${points} points and the reads show the first ${MAX_CHART_POINTS}, so its category list cannot be given whole: leave categories out.`,
+            "Nothing to change: this set_chart_data gives the chart what it holds already. Leave it out.",
+          );
+          return null;
+        }
+        // Compare and swap: old is the chart as read; where the chart differs now, nothing is
+        // written and the error gives the chart as it is now (or asks for a new read).
+        if (refusal?.code === "chart_changed" && fact?.ok) {
+          add(
+            `${path}/old`,
+            "chart_mismatch",
+            chartChangedMessage(
+              fact.name || `Chart ${change.shapeId}`,
+              position,
+              refusal.message.replace(
+                /^the chart changed since the read: /,
+                "",
+              ),
+              fact.snapshot,
+              [
+                ...change.old.series.map((s) => s.index),
+                ...(change.series ?? []).map((s) => s.index),
+              ],
+            ),
           );
           return null;
         }
@@ -1558,7 +1781,10 @@ export function validatePowerPointChanges({
       add(
         `/changes/${own[0].index}`,
         "invalid",
-        `This slide's changes cannot be made together (${check.combined.message}): send them in separate calls.`,
+        withinIssue(
+          "Send this slide's changes in separate calls: they cannot be made together",
+          check.combined.message,
+        ),
       );
     // Slides with comments stay flags; where no current file was read, comments an export drops
     // are unseen.

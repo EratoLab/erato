@@ -38,6 +38,8 @@ export interface FixtureChart {
   table?: boolean | "totals";
   /** Text in this cell of the sheet, outside the chart's data. */
   blockedCell?: string;
+  /** Outer category labels where a group starts (null inside it): multi-level categories. */
+  groups?: (string | null)[];
 }
 
 export interface FixtureExport {
@@ -186,9 +188,15 @@ export function chartWorkbook(chart: FixtureChart): Uint8Array {
 export function chartPartXml(chart: FixtureChart): string {
   const kind = chart.kind ?? "barChart";
   const n = chart.categories.length;
-  const cat = `<c:cat><c:strRef><c:f>Sheet1!$A$2:$A$${n + 1}</c:f><c:strCache><c:ptCount val="${n}"/>${chart.categories
-    .map((c, i) => `<c:pt idx="${i}"><c:v>${escape(c)}</c:v></c:pt>`)
-    .join("")}</c:strCache></c:strRef></c:cat>`;
+  const level = (labels: readonly (string | null)[]) =>
+    labels
+      .map((c, i) =>
+        c === null ? "" : `<c:pt idx="${i}"><c:v>${escape(c)}</c:v></c:pt>`,
+      )
+      .join("");
+  const cat = chart.groups
+    ? `<c:cat><c:multiLvlStrRef><c:f>Sheet1!$A$2:$A$${n + 1}</c:f><c:multiLvlStrCache><c:ptCount val="${n}"/><c:lvl>${level(chart.categories)}</c:lvl><c:lvl>${level(chart.groups)}</c:lvl></c:multiLvlStrCache></c:multiLvlStrRef></c:cat>`
+    : `<c:cat><c:strRef><c:f>Sheet1!$A$2:$A$${n + 1}</c:f><c:strCache><c:ptCount val="${n}"/>${level(chart.categories)}</c:strCache></c:strRef></c:cat>`;
   const series = chart.series
     .map((s, i) => {
       const col = column(i + 1);

@@ -27,6 +27,7 @@ import {
 } from "../powerpointFacet";
 import { powerpointReadSupport } from "../powerpointReadSupport";
 
+import type { PowerPointReadSupport } from "../powerpointReadSupport";
 import type { ClientToolExecutor } from "@erato/frontend/library";
 
 const mocks = vi.hoisted(() => ({
@@ -132,6 +133,35 @@ describe("PowerPoint client tool registration", () => {
       });
     }
     expect(host.runs).toBe(0);
+  });
+
+  it("words the overview by the capability matrix, with the package's offer read at call time", async () => {
+    installFakePowerPoint(DECK);
+    let offered = false;
+    registerPowerPointClientTools({
+      support: powerpointReadSupport(requirementsUpTo("1.10"), {
+        platform: "Mac",
+      }),
+      readEnabled: () => true,
+      listed: () => true,
+      roundTripOffered: () => offered,
+    });
+    const overview = async () =>
+      (
+        (await tool(POWERPOINT_READ_PRESENTATION_TOOL).executor(
+          { startSlide: null },
+          { messageId: "m1" } as never,
+        )) as { result: Record<string, unknown> }
+      ).result;
+    const before = await overview();
+    expect(before.notWritable).toContain("speaker notes");
+    expect(before).not.toHaveProperty("writtenByReplacingTheSlide");
+    offered = true;
+    const after = await overview();
+    expect(after.notWritable).not.toContain("speaker notes");
+    expect(after.writtenByReplacingTheSlide).toContain(
+      "speaker notes (set_notes)",
+    );
   });
 
   it("reads when included", async () => {
@@ -302,12 +332,53 @@ describe("PowerPoint facet", () => {
       });
     expect(facet(["presentation_name", "pane_features"])?.args).toEqual({
       presentation_name: "Q3",
-      pane_features: "language",
+      pane_features:
+        FULL.writes && FULL.roundTrip
+          ? "language notes_chart_write"
+          : "language",
     });
     // A package that does not list it gets none: an unlisted argument fails the whole request.
     expect(facet(["presentation_name"])?.args).not.toHaveProperty(
       "pane_features",
     );
+  });
+
+  it("declares notes_chart_write in pane_features only where this pane writes notes, chart data and the hidden state", () => {
+    const facet = (support: PowerPointReadSupport) =>
+      resolvePowerPointFacet({
+        support,
+        presentationName: "Q3",
+        selectionSummary: "",
+        availableFacetIds: available,
+        availableFacetArgs: new Map([
+          [
+            POWERPOINT_PRESENTATION_FACET_ID,
+            new Set(["pane_features", "write_support"]),
+          ],
+        ]),
+      })?.args;
+    const on = (platform: string) =>
+      powerpointReadSupport(requirementsUpTo("1.10"), {
+        platform,
+        fileApi: true,
+      });
+    // Mac and Windows: the slide round trip is there.
+    for (const platform of ["Mac", "PC"])
+      expect(facet(on(platform))?.pane_features).toBe(
+        "language notes_chart_write",
+      );
+    // The web: no token, so the package keeps notes and charts as flags.
+    expect(facet(on("OfficeOnline"))?.pane_features).toBe("language");
+    // No round trip or no writes at all: no token either.
+    expect(
+      facet({ ...on("Mac"), writes: true, roundTrip: false })?.pane_features,
+    ).toBe("language");
+    expect(
+      facet({ ...on("Mac"), writes: false, roundTrip: true })?.pane_features,
+    ).toBe("language");
+    // The write line stays informational on every host, the web included.
+    for (const platform of ["Mac", "OfficeOnline"])
+      expect(facet(on(platform))?.write_support).toEqual(expect.any(String));
   });
 
   it("summarises the selection by position, id and shape name", async () => {

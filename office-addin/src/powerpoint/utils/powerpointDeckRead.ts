@@ -10,6 +10,7 @@ import { deckFootersReader, invalid } from "./powerpointReads";
 import { powerpointErrorText } from "./powerpointRun";
 import { jsonBytes } from "./powerpointShapeRead";
 
+import type { PowerPointCapabilities } from "./powerpointCapabilities";
 import type {
   DeckFileReader,
   DeckSnapshot,
@@ -50,11 +51,14 @@ async function waitForWrites(signal?: AbortSignal): Promise<boolean> {
 /**
  * powerpoint_read_deck: the whole deck as one anchored Markdown view from one snapshot, in pages
  * of about 64 KB that never split a slide. `cursor` is the previous page's nextCursor.
+ * `capabilities`, what the pane writes on this host with this package, words notes, charts and the
+ * hidden state; without it they read as a package that does not offer the round trip sees them.
  */
 export async function readPowerPointDeck(
   support: PowerPointReadSupport,
   rawInput: unknown,
   context?: ClientToolCallContext,
+  capabilities?: PowerPointCapabilities,
 ): Promise<ClientToolExecutionResult> {
   const start = Date.now();
   const input =
@@ -83,7 +87,7 @@ export async function readPowerPointDeck(
       getDeckSnapshot(
         support,
         { messageId: context?.messageId ?? null, signal },
-        { cursor, readers, start },
+        { cursor, readers, start, capabilities },
       );
     let got: DeckSnapshotResult = await read();
     let mixed: string | null = null;

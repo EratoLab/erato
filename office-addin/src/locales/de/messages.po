@@ -1715,6 +1715,11 @@ msgstr "Sprechernotizen: „{to}“"
 
 #. js-lingui-explicit-id
 #: src/powerpoint/utils/powerpointCardText.ts
+msgid "officeAddin.powerpoint.card.addNotesParagraphs"
+msgstr "{count, plural, one {Sprechernotizen (# Absatz): „{to}“} other {Sprechernotizen (# Absätze): „{to}“}}"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointCardText.ts
 msgid "officeAddin.powerpoint.card.addRows"
 msgstr "{count, plural, =1 {# Zeile über Zeile {at} einfügen} other {# Zeilen über Zeile {at} einfügen}}"
 
@@ -2030,6 +2035,11 @@ msgstr "Sprechernotizen: „{from}“ → „{to}“"
 
 #. js-lingui-explicit-id
 #: src/powerpoint/utils/powerpointCardText.ts
+msgid "officeAddin.powerpoint.card.notesParagraphs"
+msgstr "{count, plural, one {Sprechernotizen (# Absatz): „{from}“ → „{to}“} other {Sprechernotizen (# Absätze): „{from}“ → „{to}“}}"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointCardText.ts
 msgid "officeAddin.powerpoint.card.notMadeHeading"
 msgstr "Nicht vorgenommen"
 
@@ -2190,6 +2200,16 @@ msgstr "{shape}: Die Daten stammen aus einer Arbeitsmappe außerhalb der Präsen
 
 #. js-lingui-explicit-id
 #: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.card.warning.chartSheet"
+msgstr "{shape}: Das Datenblatt enthält andere Werte, als die Folie zeigt, daher werden die Daten von hier aus nicht geändert."
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.card.warning.chartTooLarge"
+msgstr "{shape}: Das Diagramm hat zu viele Punkte, um es sicher zu bearbeiten, daher werden die Daten von hier aus nicht geändert."
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
 msgid "officeAddin.powerpoint.card.warning.chartType"
 msgstr "{shape}: PowerPoint gibt die Daten für den Bereich nicht frei, daher werden sie von hier aus nicht geändert."
 
@@ -2282,6 +2302,11 @@ msgstr "Sprechernotizen, Kommentare, Animationen, Übergänge und der Ausgeblend
 #: src/powerpoint/utils/powerpointApprovalPreview.ts
 msgid "officeAddin.powerpoint.card.warning.roundTripComments"
 msgstr "Die Folie hat Kommentare, die eine Kopie der Folie nicht behalten würde, daher werden ihre Notizen, Diagrammdaten oder ihr Ausgeblendet-Status von hier aus nicht geändert."
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.card.warning.roundTripLinksOut"
+msgstr "Die Folie führt über einen Zoom, eine interaktive Schaltfläche oder einen Link zu anderen Folien, was eine Kopie der Folie verlieren würde, daher werden ihre Notizen, Diagrammdaten oder ihr Ausgeblendet-Status von hier aus nicht geändert."
 
 #. js-lingui-explicit-id
 #: src/powerpoint/utils/powerpointApprovalPreview.ts
@@ -2947,6 +2972,11 @@ msgstr "{steps, plural, =1 {Zum Rückgängigmachen: auf die Folie klicken, dann 
 #: src/powerpoint/utils/powerpointApprovalPreview.ts
 #~ msgid "officeAddin.powerpoint.changes.warning.copyRiskComments"
 #~ msgstr "Folie {position}: Kommentare darauf kommen möglicherweise nicht mit in die Kopie."
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
+#~ msgid "officeAddin.powerpoint.changes.warning.copyRiskCommentsMany"
+#~ msgstr "Folien {slides}: Kommentare darauf kommen möglicherweise nicht mit in die Kopien."
 
 #. js-lingui-explicit-id
 #: src/powerpoint/utils/powerpointApprovalPreview.ts
