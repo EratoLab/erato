@@ -20,6 +20,7 @@ import { registerPowerPointClientTools } from "../utils/powerpointClientTools";
 import {
   currentPowerPointPresentationName,
   POWERPOINT_PRESENTATION_FACET_ID,
+  powerpointRoundTripOffered,
   readPowerPointSelectionSummary,
   resolvePowerPointFacet,
 } from "../utils/powerpointFacet";
@@ -98,6 +99,8 @@ export function PowerPointChatInput({
     () =>
       registerPowerPointClientTools({
         support,
+        roundTripOffered: () =>
+          powerpointRoundTripOffered(facetsRef.current.availableFacetArgs),
         readEnabled: () => readEnabledRef.current,
         listed: () => lastSendIncludedRef.current || readEnabledRef.current,
         view: {

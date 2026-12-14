@@ -1,3 +1,8 @@
+import {
+  powerpointCapabilities,
+  powerpointNotWritable,
+  powerpointWrittenBySlideCopy,
+} from "./powerpointCapabilities";
 import { quotedDeckText } from "./powerpointDeckText";
 import {
   POWERPOINT_FILE_LIMITS,
@@ -31,8 +36,8 @@ import {
   shapeLoadPaths,
 } from "./powerpointShapeRead";
 import { readDeclaredFooters } from "./powerpointTemplateFile";
-import { powerpointNotWritable } from "./powerpointWriteGuard";
 
+import type { PowerPointCapabilities } from "./powerpointCapabilities";
 import type { DeckFileReader } from "./powerpointDeckSnapshot";
 import type { PowerPointReadSupport } from "./powerpointReadSupport";
 import type { PowerPointShapeOut } from "./powerpointShapeRead";
@@ -91,9 +96,11 @@ function envelope(
   support: PowerPointReadSupport,
   overview = false,
   hiddenRead = false,
+  capabilities: PowerPointCapabilities = powerpointCapabilities(support),
 ) {
   const hostLimits = powerpointHostLimits(support);
   const fileRoute = hasFileRoute(support);
+  const bySlideCopy = powerpointWrittenBySlideCopy(capabilities);
   return {
     tier: support.tier,
     ...(hostLimits.length > 0
@@ -103,7 +110,10 @@ function envelope(
       ? POWERPOINT_NEVER_READABLE_WITH_FILE
       : POWERPOINT_NEVER_READABLE,
     ...(support.writes && overview
-      ? { notWritable: powerpointNotWritable(support) }
+      ? { notWritable: powerpointNotWritable(capabilities) }
+      : {}),
+    ...(overview && bySlideCopy.length > 0
+      ? { writtenByReplacingTheSlide: bySlideCopy }
       : {}),
     ...(fileRoute && overview
       ? {
@@ -310,10 +320,15 @@ function selectedSlideList<T>(all: readonly T[]) {
   };
 }
 
+/**
+ * powerpoint_read_presentation. `capabilities` gives notWritable and what the slide round trip
+ * writes; without it, as with a package that does not offer the round trip's operations.
+ */
 export function readPowerPointPresentation(
   support: PowerPointReadSupport,
   rawInput: unknown,
   toolContext?: ClientToolCallContext,
+  capabilities?: PowerPointCapabilities,
 ): Promise<ClientToolExecutionResult> {
   const startSlide = optionalInteger(asInput(rawInput), "startSlide", 1);
   if (typeof startSlide !== "number") return Promise.resolve(startSlide);
@@ -364,7 +379,7 @@ export function readPowerPointPresentation(
       const selection =
         selected && !failed(selected) ? selectedSlideList(selected) : null;
       const result: Record<string, unknown> = {
-        ...envelope(support, true, !!hidden),
+        ...envelope(support, true, !!hidden, capabilities),
         slideCount: slides.items.length,
         ...deckFooterFields(file, slides.items),
         ...(hidden && !support.fileIsCurrent

@@ -21,6 +21,10 @@ import {
   resetPowerPointApplyForTests,
 } from "../powerpointApplyCall";
 import {
+  powerpointCapabilities,
+  powerpointNotWritable,
+} from "../powerpointCapabilities";
+import {
   createPowerPointSubmissionExecutor,
   POWERPOINT_NOTHING_TO_APPLY_NOTE,
 } from "../powerpointChangeSubmission";
@@ -30,10 +34,7 @@ import {
   readPowerPointPresentation,
   readPowerPointSlide,
 } from "../powerpointReads";
-import {
-  POWERPOINT_NOT_WRITABLE,
-  powerpointNotWritable,
-} from "../powerpointWriteGuard";
+import { POWERPOINT_NOT_WRITABLE } from "../powerpointWriteGuard";
 
 import type { FakeDeck } from "../../../test/mocks/powerpoint/fakePowerPoint";
 import type { PowerPointApplyResult } from "../powerpointChangeWrite";
@@ -509,18 +510,35 @@ describe("PowerPoint write guard", () => {
 
   it("lists what cannot be written in the overview where the pane writes, and nowhere else", async () => {
     installFakePowerPoint(guardDeck());
-    const overview = await readPowerPointPresentation(MAC, {});
-    const notWritable = (overview as { result: { notWritable: string[] } })
-      .result.notWritable;
-    expect(notWritable).toEqual(powerpointNotWritable(MAC));
-    expect(notWritable).not.toContain("speaker notes");
-    // The round trip's operations reach the model only once the package lists them.
-    expect(notWritable[0]).toBe(
-      "speaker notes, chart data and whether a slide is hidden, unless powerpoint_submit_changes offers set_notes, set_chart_data, hide_slide and unhide_slide",
+    // A package that offers the round trip's operations (it advertises write_support).
+    const offered = powerpointCapabilities(MAC, { roundTripOffered: true });
+    const overview = await readPowerPointPresentation(
+      MAC,
+      {},
+      undefined,
+      offered,
     );
-    expect(powerpointNotWritable({ roundTrip: false })).toEqual(
-      POWERPOINT_NOT_WRITABLE,
+    const result = (
+      overview as {
+        result: { notWritable: string[]; writtenByReplacingTheSlide: string[] };
+      }
+    ).result;
+    expect(result.notWritable).toEqual(powerpointNotWritable(offered));
+    expect(result.notWritable).not.toContain("speaker notes");
+    expect(result.notWritable[0]).toBe(
+      "chart formatting, and the data of linked charts, of charts whose values are formulas, and of waterfall, funnel, treemap, sunburst, histogram, box and map charts",
     );
+    expect(result.writtenByReplacingTheSlide).toEqual([
+      "speaker notes (set_notes)",
+      "the data, labels and titles of embedded charts (set_chart_data)",
+      "whether a slide is hidden (hide_slide, unhide_slide)",
+    ]);
+    // Without that package, Mac lists notes, chart data and the hidden state as not written.
+    const before = (await readPowerPointPresentation(MAC, {})) as {
+      result: Record<string, unknown>;
+    };
+    expect(before.result.notWritable).toEqual(POWERPOINT_NOT_WRITABLE);
+    expect(before.result).not.toHaveProperty("writtenByReplacingTheSlide");
     const slide = await readPowerPointSlide(MAC, {
       slideId: S2,
       startShape: null,

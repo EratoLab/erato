@@ -1,0 +1,190 @@
+import { POWERPOINT_NOT_WRITABLE } from "./powerpointWriteGuard";
+
+import type { PowerPointReadSupport } from "./powerpointReadSupport";
+import type { PowerPointFlagTarget } from "./powerpointWriteGuard";
+
+/**
+ * The facet argument a configuration package advertises once its powerpoint_submit_changes offers
+ * set_notes, set_chart_data, hide_slide and unhide_slide; the pane sends this host's write line in
+ * it. A package that does not advertise it does not offer those operations, so the reads keep notes,
+ * chart data and the hidden state as flags on every host.
+ */
+export const POWERPOINT_WRITE_SUPPORT_ARG = "write_support";
+
+/** How the pane changes one kind of content on this host. */
+export type PowerPointWriteRoute =
+  /** powerpoint_submit_changes writes it in place. */
+  | "operation"
+  /** An operation that replaces the slide with an updated copy (the slide round trip). */
+  | "slide_copy"
+  /** The pane takes no change to it: where it writes at all, a change to it is a flag. */
+  | "none";
+
+/**
+ * What the pane changes on this host, by kind of content: the reads, the facet's write line and the
+ * write guard's wording all come from here, never from fixed "read-only" text. Built from the read
+ * support's flags (`writes`, `roundTrip`, `exportKeepsNotes`) and whether the package offers the
+ * round trip's operations.
+ */
+export interface PowerPointCapabilities {
+  /** Slides, shapes, text, tables, formats, alt text and links. */
+  slides: "operation" | "none";
+  notes: "slide_copy" | "none";
+  /** The data, labels and titles of embedded charts; the patch refuses some charts (see below). */
+  chartData: "slide_copy" | "none";
+  hidden: "slide_copy" | "none";
+  /**
+   * A one-slide export without a notes page means the slide has none. Elsewhere such a slide's notes
+   * are unknown, and the pane keeps a change to them as a flag (exportKeepsNotes).
+   */
+  exportShowsNotes: boolean;
+}
+
+export function powerpointCapabilities(
+  support: Pick<
+    PowerPointReadSupport,
+    "writes" | "roundTrip" | "exportKeepsNotes"
+  >,
+  { roundTripOffered = false }: { roundTripOffered?: boolean } = {},
+): PowerPointCapabilities {
+  const copy = support.writes && support.roundTrip && roundTripOffered;
+  return {
+    slides: support.writes ? "operation" : "none",
+    notes: copy ? "slide_copy" : "none",
+    chartData: copy ? "slide_copy" : "none",
+    hidden: copy ? "slide_copy" : "none",
+    exportShowsNotes: support.exportKeepsNotes,
+  };
+}
+
+/** The same matrix, as a key: a deck read built for one matrix is not served for another. */
+export const capabilitiesKey = (caps: PowerPointCapabilities): string =>
+  [
+    caps.slides,
+    caps.notes,
+    caps.chartData,
+    caps.hidden,
+    caps.exportShowsNotes,
+  ].join("/");
+
+/** Charts whose data no patch writes: they stay flags where chart data is otherwise written. */
+const REFUSED_CHARTS =
+  "chart formatting, and the data of linked charts, of charts whose values are formulas, and of waterfall, funnel, treemap, sunburst, histogram, box and map charts";
+
+const COPY_WRITES: {
+  key: "notes" | "chartData" | "hidden";
+  what: string;
+  notWritable: string;
+  written: string;
+}[] = [
+  {
+    key: "notes",
+    what: "speaker notes",
+    notWritable: "speaker notes",
+    written: "speaker notes (set_notes)",
+  },
+  {
+    key: "chartData",
+    what: "chart data",
+    notWritable: "chart data, labels and formatting",
+    written: "the data, labels and titles of embedded charts (set_chart_data)",
+  },
+  {
+    key: "hidden",
+    what: "whether a slide is hidden",
+    notWritable: "whether a slide is hidden",
+    written: "whether a slide is hidden (hide_slide, unhide_slide)",
+  },
+];
+
+/**
+ * What the pane does not write on this host, for the overview's notWritable and the deck read's
+ * header: where the slide round trip writes notes, chart data or the hidden state, they leave the
+ * list and only the charts the patch refuses stay.
+ */
+export function powerpointNotWritable(caps: PowerPointCapabilities): string[] {
+  const copied = COPY_WRITES.filter((item) => caps[item.key] === "slide_copy");
+  const left = POWERPOINT_NOT_WRITABLE.filter(
+    (what) => !copied.some((item) => item.notWritable === what),
+  );
+  return caps.chartData === "slide_copy" ? [REFUSED_CHARTS, ...left] : left;
+}
+
+/** What the pane writes by replacing the slide with an updated copy, each with its operation. */
+export function powerpointWrittenBySlideCopy(
+  caps: PowerPointCapabilities,
+): string[] {
+  return COPY_WRITES.filter((item) => caps[item.key] === "slide_copy").map(
+    (item) => item.written,
+  );
+}
+
+/**
+ * How one piece of content reads in the deck read: `kind`, the flag kind a change to it becomes,
+ * where the pane does not write it; else `operation`, the operation that writes it.
+ */
+export type PowerPointAccess =
+  | { writable: true; operation: string }
+  | { writable: false; kind: PowerPointFlagTarget };
+
+/**
+ * Speaker notes. `known` is false where an export without a notes page leaves them unknown (hosts
+ * without exportShowsNotes): the pane's check keeps set_notes on such a slide as a flag, so the read
+ * says so too.
+ */
+export function notesAccess(
+  caps: PowerPointCapabilities,
+  known: boolean,
+): PowerPointAccess {
+  return caps.notes === "slide_copy" && known
+    ? { writable: true, operation: "set_notes" }
+    : { writable: false, kind: "speaker_notes" };
+}
+
+/**
+ * A chart's data. `refused` names what the read already shows the patch would refuse (a linked
+ * chart, a type the reads do not read); the rest the pane finds when it checks the change, and keeps
+ * as a flag with the reason.
+ */
+export function chartAccess(
+  caps: PowerPointCapabilities,
+  refused: boolean,
+): PowerPointAccess {
+  return caps.chartData === "slide_copy" && !refused
+    ? { writable: true, operation: "set_chart_data" }
+    : { writable: false, kind: "chart" };
+}
+
+/** A hidden slide's hidden state. */
+export function hiddenAccess(caps: PowerPointCapabilities): PowerPointAccess {
+  return caps.hidden === "slide_copy"
+    ? { writable: true, operation: "unhide_slide" }
+    : { writable: false, kind: "hidden" };
+}
+
+/** One line for the facet's write_support: what the pane changes in this PowerPoint, and how. */
+export function powerpointWriteSupportText(
+  caps: PowerPointCapabilities,
+): string {
+  if (caps.slides === "none")
+    return "nothing: this PowerPoint cannot change the presentation from the pane";
+  const copied = COPY_WRITES.filter((item) => caps[item.key] === "slide_copy");
+  const flagged = COPY_WRITES.filter((item) => caps[item.key] !== "slide_copy");
+  const parts = [
+    "slides, their text, tables and shapes, in place",
+    ...(copied.length > 0
+      ? [
+          `${joinWords(copied.map((item) => item.written))}, each by replacing the slide with an updated copy`,
+        ]
+      : []),
+    ...(flagged.length > 0
+      ? [`${joinWords(flagged.map((item) => item.what))} only as flags`]
+      : []),
+  ];
+  return parts.join("; ");
+}
+
+const joinWords = (words: readonly string[]): string =>
+  words.length <= 1
+    ? (words[0] ?? "")
+    : `${words.slice(0, -1).join(", ")} and ${words.at(-1)}`;

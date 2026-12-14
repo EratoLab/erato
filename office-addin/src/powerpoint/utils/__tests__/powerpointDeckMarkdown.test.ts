@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { requirementsUpTo } from "../../../test/mocks/powerpoint/fakePowerPoint";
+import { powerpointCapabilities } from "../powerpointCapabilities";
 import {
   DECK_LINE_PREFIXES,
   kindOf,
@@ -35,8 +36,18 @@ const FULL = powerpointReadSupport(requirementsUpTo("1.10"), {
   platform: "Mac",
 });
 
+/** Mac with a package that does not offer the round trip's operations, as before them. */
+const NO_COPY = powerpointCapabilities(FULL);
+/** Mac with a package that offers set_notes, set_chart_data, hide_slide and unhide_slide. */
+const MAC_COPY = powerpointCapabilities(FULL, { roundTripOffered: true });
+const WEB_READS = powerpointCapabilities(
+  powerpointReadSupport(requirementsUpTo("1.10"), { platform: "OfficeOnline" }),
+  { roundTripOffered: true },
+);
+
 const ctx = (over: Partial<DeckRenderContext> = {}): DeckRenderContext => ({
   support: FULL,
+  capabilities: NO_COPY,
   masters: false,
   common: { footer: null, date: null },
   wholeFileFailed: false,
@@ -421,6 +432,7 @@ describe("header and pages", () => {
     slideCount: 3,
     key: "abc123",
     support: FULL,
+    capabilities: NO_COPY,
     slideSize: null,
     file: { kind: "none" },
     sections: null,
@@ -480,7 +492,7 @@ describe("header and pages", () => {
       "New paragraph text never holds <br>: each change covers one paragraph.",
     );
     expect(first).toContain(
-      "put a change to it in flags with that kind, unless the user asked for exactly that change and powerpoint_submit_changes offers an operation for it.",
+      "A kind in brackets marks such content: put a change to it in flags with that kind.",
     );
     expect(first).toContain(
       'A slide without a "Speaker notes" block had none when the file was last saved',
@@ -540,5 +552,121 @@ describe("header and pages", () => {
     expect(
       new TextEncoder().encode(JSON.stringify(only)).length,
     ).toBeLessThanOrEqual(1000);
+  });
+});
+
+describe("the capability matrix in the deck read", () => {
+  const notes = (text: string | null): DeckSlideFile => ({
+    state: "read",
+    route: "export",
+    current: true,
+    hidden: false,
+    notes: text,
+    saved: new Map(),
+  });
+  const chartShape = shape("7", "Chart");
+  const embedded: PptxShape = {
+    id: "7",
+    name: "Chart 7",
+    type: "Chart",
+    chart: { type: "column", series: [] },
+  };
+
+  it("words notes, charts and the hidden state as writable only where the round trip writes them", () => {
+    const copy = ctx({ capabilities: MAC_COPY });
+    expect(renderSlideBlock(slide([], [], notes("One")), copy)).toContain(
+      "Speaker notes, writable with set_notes {256/notes}:\n> One",
+    );
+    expect(
+      renderSlideBlock(slide([chartShape], [], read([["7", embedded]])), copy),
+    ).toContain("- chart, writable with set_chart_data {256/7}: column");
+    const hidden = { ...notes(""), hidden: true };
+    expect(
+      renderSlideBlock(slide([], [], hidden), copy).split("\n")[0],
+    ).toContain(
+      "hidden slide (the hidden state: unhide_slide shows it; its text is writable)",
+    );
+    // The same content where the package does not offer the operations: kinds, never an operation.
+    for (const caps of [NO_COPY, WEB_READS]) {
+      const block = renderSlideBlock(
+        slide([chartShape], [], {
+          state: "read",
+          route: "file",
+          current: false,
+          hidden: false,
+          notes: "One",
+          saved: new Map([["7", embedded]]),
+        }),
+        ctx({ capabilities: caps }),
+      );
+      expect(block).toContain(
+        "Speaker notes, as last saved, read-only [speaker_notes]",
+      );
+      expect(block).toContain("- chart [chart] {256/7}: column");
+      expect(block).not.toContain("writable with");
+    }
+  });
+
+  it("keeps a kind on what the round trip cannot write: unknown notes, linked charts, unread chart types", () => {
+    const copy = ctx({ capabilities: MAC_COPY });
+    expect(renderSlideBlock(slide([], [], notes(null)), copy)).toContain(
+      "Speaker notes, read-only [speaker_notes] {256/notes}: unknown",
+    );
+    const linked = { ...embedded, chartLinked: true };
+    expect(
+      renderSlideBlock(slide([chartShape], [], read([["7", linked]])), copy),
+    ).toContain("- chart [chart] {256/7}: column, linked to an Excel file");
+    const waterfall: PptxShape = {
+      id: "7",
+      name: "Chart 7",
+      type: "Chart",
+      unread: ["chart data: this chart type is not read"],
+    };
+    expect(
+      renderSlideBlock(slide([chartShape], [], read([["7", waterfall]])), copy),
+    ).toContain("- chart [chart] {256/7}: data not read");
+  });
+
+  it("names in the header what goes through a copy of the slide, and nothing fixed", () => {
+    const header = (capabilities = MAC_COPY) =>
+      renderHeader(
+        {
+          name: "Deck",
+          slideCount: 1,
+          key: "abc123",
+          support: FULL,
+          capabilities,
+          slideSize: null,
+          file: { kind: "read", current: true },
+          sections: null,
+          common: { footer: null, date: null },
+          extraLines: [],
+          profile: null,
+        },
+        1,
+        1,
+      );
+    const copy = header();
+    expect(copy).toContain(
+      "Written by replacing the slide with an updated copy: speaker notes (set_notes); the data, labels and titles of embedded charts (set_chart_data); whether a slide is hidden (hide_slide, unhide_slide).",
+    );
+    const notWritten = copy
+      .split("\n")
+      .find((line) => line.startsWith("Not written by the pane: "))!;
+    expect(notWritten).toContain("the data of linked charts");
+    expect(notWritten).not.toMatch(/speaker notes|whether a slide is hidden/);
+    const before = header(NO_COPY);
+    expect(before).not.toContain("Written by replacing the slide");
+    expect(before).toContain(
+      "Not written by the pane: speaker notes; chart data, labels and formatting;",
+    );
+    expect(header(WEB_READS)).toContain(
+      "This PowerPoint cannot change the presentation from the pane.",
+    );
+    for (const line of copy.split("\n"))
+      expect(
+        DECK_LINE_PREFIXES.some((prefix) => line.startsWith(prefix)),
+        line,
+      ).toBe(true);
   });
 });

@@ -134,6 +134,35 @@ describe("PowerPoint client tool registration", () => {
     expect(host.runs).toBe(0);
   });
 
+  it("words the overview by the capability matrix, with the package's offer read at call time", async () => {
+    installFakePowerPoint(DECK);
+    let offered = false;
+    registerPowerPointClientTools({
+      support: powerpointReadSupport(requirementsUpTo("1.10"), {
+        platform: "Mac",
+      }),
+      readEnabled: () => true,
+      listed: () => true,
+      roundTripOffered: () => offered,
+    });
+    const overview = async () =>
+      (
+        (await tool(POWERPOINT_READ_PRESENTATION_TOOL).executor(
+          { startSlide: null },
+          { messageId: "m1" } as never,
+        )) as { result: Record<string, unknown> }
+      ).result;
+    const before = await overview();
+    expect(before.notWritable).toContain("speaker notes");
+    expect(before).not.toHaveProperty("writtenByReplacingTheSlide");
+    offered = true;
+    const after = await overview();
+    expect(after.notWritable).not.toContain("speaker notes");
+    expect(after.writtenByReplacingTheSlide).toContain(
+      "speaker notes (set_notes)",
+    );
+  });
+
   it("reads when included", async () => {
     installFakePowerPoint(DECK);
     registerPowerPointClientTools({

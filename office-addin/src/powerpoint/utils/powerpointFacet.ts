@@ -1,3 +1,8 @@
+import {
+  POWERPOINT_WRITE_SUPPORT_ARG,
+  powerpointCapabilities,
+  powerpointWriteSupportText,
+} from "./powerpointCapabilities";
 import { POWERPOINT_FILE_CONTENT, hasFileRoute } from "./powerpointFileContent";
 import { powerpointHostLimits } from "./powerpointReads";
 import { powerpointErrorText, runPowerPoint } from "./powerpointRun";
@@ -93,6 +98,17 @@ export function powerpointTierText(support: PowerPointReadSupport): string {
     : tier;
 }
 
+/**
+ * The package offers the slide round trip's operations (set_notes, set_chart_data, hide_slide,
+ * unhide_slide) where its presentation facet advertises write_support: they ship together.
+ */
+export const powerpointRoundTripOffered = (
+  availableFacetArgs: ReadonlyMap<string, ReadonlySet<string>>,
+): boolean =>
+  availableFacetArgs
+    .get(POWERPOINT_PRESENTATION_FACET_ID)
+    ?.has(POWERPOINT_WRITE_SUPPORT_ARG) ?? false;
+
 export function resolvePowerPointFacet(input: {
   support: PowerPointReadSupport;
   presentationName: string;
@@ -102,6 +118,9 @@ export function resolvePowerPointFacet(input: {
 }): ActionFacetRequest | undefined {
   if (!input.availableFacetIds.has(POWERPOINT_PRESENTATION_FACET_ID))
     return undefined;
+  const capabilities = powerpointCapabilities(input.support, {
+    roundTripOffered: powerpointRoundTripOffered(input.availableFacetArgs),
+  });
   return {
     id: POWERPOINT_PRESENTATION_FACET_ID,
     args: advertisedFacetArgs(
@@ -109,6 +128,8 @@ export function resolvePowerPointFacet(input: {
         presentation_name: input.presentationName || "Untitled presentation",
         read_tier: powerpointTierText(input.support),
         selection_summary: input.selectionSummary,
+        [POWERPOINT_WRITE_SUPPORT_ARG]:
+          powerpointWriteSupportText(capabilities),
       },
       input.availableFacetArgs.get(POWERPOINT_PRESENTATION_FACET_ID),
     ),

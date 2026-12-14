@@ -1,3 +1,7 @@
+import {
+  capabilitiesKey,
+  powerpointCapabilities,
+} from "./powerpointCapabilities";
 import { currentPowerPointIdentity } from "./powerpointChangeSubmission";
 import {
   DECK_PAGE_BYTES,
@@ -40,6 +44,7 @@ import {
 } from "./powerpointStyleProfile";
 import { hash53 } from "../../utils/hash53";
 
+import type { PowerPointCapabilities } from "./powerpointCapabilities";
 import type {
   DeckHeaderInfo,
   DeckRenderContext,
@@ -580,6 +585,8 @@ export interface DeckReadStats {
 
 interface BuildInput {
   support: PowerPointReadSupport;
+  /** What the pane writes on this host with this package: the read words notes and charts so. */
+  capabilities: PowerPointCapabilities;
   messageId: string | null;
   signal?: AbortSignal;
   start: number;
@@ -641,9 +648,10 @@ function finish(
     scope: BuildScope;
   },
 ): DeckSnapshot {
-  const { support } = input;
+  const { support, capabilities } = input;
   const render: DeckRenderContext = {
     support,
+    capabilities,
     masters: new Set(parts.order.map((ref) => ref.master)).size > 1,
     common: {
       footer: commonText(parts.slides, "Footer"),
@@ -662,6 +670,7 @@ function finish(
     slideCount: parts.order.length,
     key: parts.key,
     support,
+    capabilities,
     slideSize: parts.slideSize,
     file: !deckFileRoute(support)
       ? { kind: "none" }
@@ -994,6 +1003,8 @@ export function getDeckSnapshot(
     cursor?: { key: string; page: number } | null;
     readers?: DeckFileReader[];
     start?: number;
+    /** Default: this host's matrix with a package that does not offer the round trip's operations. */
+    capabilities?: PowerPointCapabilities;
   } = {},
 ): Promise<DeckSnapshotResult> {
   const start = opts.start ?? Date.now();
@@ -1009,10 +1020,12 @@ async function snapshotFor(
   opts: {
     cursor?: { key: string; page: number } | null;
     readers?: DeckFileReader[];
+    capabilities?: PowerPointCapabilities;
   },
   start: number,
   arrived: number,
 ): Promise<DeckSnapshotResult> {
+  const capabilities = opts.capabilities ?? powerpointCapabilities(support);
   const stats: DeckReadStats = {
     slides: 0,
     reused: 0,
@@ -1027,6 +1040,7 @@ async function snapshotFor(
     light?: ReadonlyMap<string, string>,
   ): BuildInput => ({
     support,
+    capabilities,
     messageId: ctx.messageId,
     signal: ctx.signal,
     start,
@@ -1054,7 +1068,9 @@ async function snapshotFor(
         ? "another presentation is open now"
         : prior.version !== deckVersion()
           ? "a change was applied since the earlier page"
-          : prior.support !== support
+          : prior.support !== support ||
+              capabilitiesKey(prior.render.capabilities) !==
+                capabilitiesKey(capabilities)
             ? "the earlier page belongs to another request"
             : null;
   if (!prior || scopeProblem) {
