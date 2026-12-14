@@ -542,6 +542,28 @@ describe("lines the change re-sorts and renumbers with set_paragraph", () => {
   });
 });
 
+describe("a removal the check does not confirm", () => {
+  it("does not make its shape written text: its numbers are read as the change left them", async () => {
+    const deck = titleNoteDeck(
+      "Revenue: see slide 2\rOrders: see slide 3\rOutlook: see slide 4",
+    );
+    Object.assign(deck.slides[0].shapes.at(-1)!, {
+      bulletsUnread: true,
+      paragraphs: [1, 2, 3].map(() => ({ level: 1, bullet: "•" })),
+    });
+    const { result } = await stageAndApply(deck, [
+      { op: "delete_slide", slideId: S2 },
+      setParagraph(0, "Revenue: see slide 2", ""),
+    ]);
+    expect(result.left_out).toEqual([expect.stringContaining("not confirmed")]);
+    expect(noteText(deck)).toBe("Orders: see slide 3\rOutlook: see slide 4");
+    expect(result.dependents?.map(({ text, why }) => [text, why])).toEqual([
+      ["slide 3", "names slide 3, which is now slide 2"],
+      ["slide 4", "names slide 4, which is now slide 3"],
+    ]);
+  });
+});
+
 describe("re-sorted lines, one of them reworded", () => {
   it("pairs a reworded line with the line at its place only where nothing was re-sorted", async () => {
     // The reworded revenue line sits where the orders line was; slide 4 is now the orders slide.

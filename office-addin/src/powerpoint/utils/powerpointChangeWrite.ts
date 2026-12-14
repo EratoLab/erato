@@ -211,9 +211,14 @@ function movers(ops: readonly DraftOp[], id: (key: string) => string) {
   );
 }
 
-/** The text as checked of the shapes the change writes, and of the ones it adds (""), by key. */
+/**
+ * The text as checked of the shapes the change writes, and of the ones it adds (""), by key. A
+ * shape whose operations the check found not made is not written text; a removal not made still
+ * says where its paragraph may have gone.
+ */
 function writtenTexts(
   ops: readonly DraftOp[],
+  notMade: ReadonlySet<number>,
   added: readonly PowerPointNewShape[],
   order: readonly string[],
 ): ReadonlyMap<string, WrittenText> {
@@ -221,10 +226,18 @@ function writtenTexts(
     string,
     { raw: string; order?: number[]; removed?: number[] }
   >();
-  for (const op of ops) {
-    if (!isShapeDraftOp(op) || op.shape.raw === null) continue;
+  const shapeOps = ops.flatMap((op) =>
+    isShapeDraftOp(op) && op.shape.raw !== null ? [op] : [],
+  );
+  const made = new Set(
+    shapeOps.flatMap((op) =>
+      notMade.has(op.index) ? [] : [shapeKey(op.slideId, op.shape.id)],
+    ),
+  );
+  for (const op of shapeOps) {
     const key = shapeKey(op.slideId, op.shape.id);
-    const text = texts.get(key) ?? { raw: op.shape.raw };
+    if (!made.has(key)) continue;
+    const text = texts.get(key) ?? { raw: op.shape.raw ?? "" };
     texts.set(key, text);
     if (op.op === "reorder_paragraphs") text.order = op.order;
     if (op.op === "set_paragraph" && op.removal)
@@ -1685,7 +1698,12 @@ async function verify(
             : [];
         }),
       ),
-      written: writtenTexts(ops, added.newShapes, order),
+      written: writtenTexts(
+        ops,
+        new Set([...edited.missed, ...edited.unconfirmed]),
+        added.newShapes,
+        order,
+      ),
     });
   } catch (error) {
     // The change stands; its result says the list of what it left out of date is missing.
