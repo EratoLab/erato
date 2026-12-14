@@ -304,6 +304,18 @@ describe("a host's own card in the decision place", () => {
     expect(screen.getByText("Deny")).toBeInTheDocument();
   });
 
+  it("keeps the decisions disabled while the host card says it is not drawn yet", () => {
+    registerApplyExecutor();
+    hostCard = (props) => props.renderDefault({ note: "…", busy: true });
+    const { unmount } = renderCard(chainedRequest());
+    expect(screen.getByText("Allow once").closest("button")).toBeDisabled();
+    expect(screen.getByText("Deny").closest("button")).toBeDisabled();
+    unmount();
+    hostCard = (props) => props.renderDefault({ note: "…", busy: false });
+    renderCard(chainedRequest());
+    expect(screen.getByText("Allow once").closest("button")).toBeEnabled();
+  });
+
   it("offers no approval where the change's tool cannot run, and still lets it be denied", async () => {
     hostCard = () => <div data-testid="host-card" />;
     const continueToolApproval = vi.fn().mockResolvedValue(undefined);
