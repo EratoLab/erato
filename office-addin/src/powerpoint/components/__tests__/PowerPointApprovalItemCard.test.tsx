@@ -224,6 +224,33 @@ describe("PowerPointApplyOutcomeNote", () => {
     ]);
   });
 
+  it("words a bullet a removal changed itself, naming only the shape", () => {
+    answer({
+      status: "applied",
+      flags: [
+        {
+          from: "/changes/0",
+          slide: 2,
+          kind: "other",
+          shape: "Decisions",
+          proposed: "",
+          check: "bullet_changed",
+        },
+      ],
+    });
+    render(
+      <PowerPointApplyOutcomeNote
+        messageId="answer"
+        outcome={outcome("applied")}
+      />,
+    );
+    expect(
+      screen.getAllByRole("listitem").map((item) => item.textContent),
+    ).toEqual([
+      "Slide 2: Other “Decisions”: removing a paragraph changed the bullet of the line next to it. Set it back by hand (Home > Bullets).",
+    ]);
+  });
+
   it("falls back to the receipt's flags, and shows nothing for a change not made or another tool", () => {
     answer({ status: "applied" });
     const { unmount } = render(

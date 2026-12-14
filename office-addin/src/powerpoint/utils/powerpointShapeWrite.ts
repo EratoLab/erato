@@ -645,6 +645,10 @@ export interface ShapeVerification {
   followUp: boolean;
   /** What no operation can set, for the user to fix by hand: a bullet a merge took or added. */
   flags: PowerPointFlag[];
+  /** Operations, by their index, that the checks did not find as intended. */
+  missed: number[];
+  /** Operations, by their index, written but not confirmed: the checks could not read them back. */
+  unconfirmed: number[];
 }
 
 /**
@@ -675,6 +679,8 @@ export async function verifyShapes(
     reports: [],
     followUp: false,
     flags: [],
+    missed: [],
+    unconfirmed: [],
   };
   if (ops.length === 0) return out;
   const slideIds = [...new Set(ops.map((op) => op.slideId))];
@@ -762,6 +768,10 @@ export async function verifyShapes(
           ? `${where(item.slideId)}: text of “${name}” not as intended: ${plural(count, "paragraph")} where ${intended} were planned`
           : `${where(item.slideId)}: text of “${name}” not as intended`,
       );
+      // The shape's text is written as one: none of its text operations is confirmed.
+      for (const op of ops)
+        if (shapeKey(op.slideId, op.shape.id) === key)
+          out.missed.push(op.index);
     }
     if (read === null) return;
     // New where a place holds more than before; the indices are the text's now, counted from 0.
@@ -914,10 +924,38 @@ async function verifyKept(
     out: ShapeVerification;
   },
 ) {
-  for (const op of shapeOps(draft))
+  const ops = shapeOps(draft);
+  const removal = (op: ShapeDraftOp) => {
+    const text = op.op === "set_paragraph" ? (op.removal?.text ?? "") : "";
+    return text.trim()
+      ? `removal of “${excerpt(text)}” from “${op.shape.name}”`
+      : `removal of a blank line from “${op.shape.name}”`;
+  };
+  // A removal the check does not confirm is not counted as made: its shape's text leaves the
+  // changes unless another of its text operations stands.
+  const notMade = (op: ShapeDraftOp, list: number[], line: string) => {
+    list.push(op.index);
+    out.leftOut.push(`${where(op.slideId)}: ${removal(op)} ${line}`);
+    const key = opKey(op);
+    const open = new Set([...out.missed, ...out.unconfirmed]);
+    const stands = ops.some(
+      (other) =>
+        opKey(other) === key &&
+        !open.has(other.index) &&
+        (other.op === "replace_text" ||
+          (other.op === "set_paragraph" && other.rewrite) ||
+          other.op === "reorder_paragraphs"),
+    );
+    const entry = `${where(op.slideId)}: text of “${op.shape.name}”`;
+    if (!stands && out.changed.includes(entry))
+      out.changed.splice(out.changed.indexOf(entry), 1);
+  };
+  for (const op of ops)
     if (op.op === "set_paragraph" && op.removal?.unchecked)
-      out.leftOut.push(
-        `${where(op.slideId)}: level, alignment and bullet of the lines next to the removed “${excerpt(op.removal.text)}” in “${op.shape.name}” not checked: PowerPoint did not hand them over`,
+      notMade(
+        op,
+        out.unconfirmed,
+        "not confirmed: PowerPoint did not hand over the level, alignment and bullet of the lines next to it",
       );
   const checked = kept.filter(
     ({ op, at }) =>
@@ -951,8 +989,10 @@ async function verifyKept(
       (op.shape.raw ?? "").slice(keeps.start, keeps.start + keeps.length),
     );
     if (lost.length > 0)
-      out.leftOut.push(
-        `${where(op.slideId)}: ${lost.join(" and ")} of “${text}” in “${op.shape.name}” not kept`,
+      notMade(
+        op,
+        out.missed,
+        `not as intended: ${lost.join(" and ")} of “${text}” not kept`,
       );
     if (failed(read) || keeps.bullet === null) return;
     const shown = read.bullet === keeps.bullet;
@@ -962,6 +1002,7 @@ async function verifyKept(
     out.warnings.push(
       `${where(op.slideId)}: the bullet of “${text}” in “${op.shape.name}” changed with the removal; no operation sets bullets, so it is listed for the user under "Check this".`,
     );
+    // Named by its shape, as flags are; the card words it from the check, in its own language.
     out.flags.push({
       path: `/changes/${op.index}`,
       slideId: op.slideId,
@@ -969,14 +1010,10 @@ async function verifyKept(
       shapeId: op.shape.id,
       shape: op.shape.name,
       target: "other",
-      old: text,
-      proposed: !shown
-        ? keeps.bullet
-          ? "Turn the bullet of this line back on (Home > Bullets)."
-          : "Turn off the bullet this line got (Home > Bullets)."
-        : "Give this line back the bullet it had before, like its list (Home > Bullets).",
-      reason:
-        "Removing the paragraph next to it changed its bullet, and the pane cannot set bullets.",
+      old: null,
+      proposed: "",
+      reason: null,
+      check: "bullet_changed",
     });
   });
 }

@@ -2528,6 +2528,11 @@ msgstr "Damit Erato Layout, Diagramme und Bilder sieht"
 
 #. js-lingui-explicit-id
 #: src/powerpoint/components/PowerPointApprovalItemCard.tsx
+msgid "officeAddin.powerpoint.flags.bulletChanged"
+msgstr "das Entfernen eines Absatzes hat das Aufzählungszeichen der Zeile daneben geändert. Bitte von Hand zurücksetzen (Start > Aufzählungszeichen)."
+
+#. js-lingui-explicit-id
+#: src/powerpoint/components/PowerPointApprovalItemCard.tsx
 msgid "officeAddin.powerpoint.flags.heading"
 msgstr "Bitte prüfen"
 

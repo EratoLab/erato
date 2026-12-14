@@ -2254,6 +2254,11 @@ msgstr "让 Erato 查看布局、图表和图片"
 
 #. js-lingui-explicit-id
 #: src/powerpoint/components/PowerPointApprovalItemCard.tsx
+msgid "officeAddin.powerpoint.flags.bulletChanged"
+msgstr "删除段落后，旁边一行的项目符号发生了变化。请手动恢复（开始 > 项目符号）。"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/components/PowerPointApprovalItemCard.tsx
 msgid "officeAddin.powerpoint.flags.heading"
 msgstr "请检查"
 
