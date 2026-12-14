@@ -122,22 +122,10 @@ pub const USER_PICKS: &str = "user_picks";
 /// Largest `client_confirmation` a decision may carry, as JSON.
 pub const MAX_CLIENT_CONFIRMATION_BYTES: usize = 4096;
 const MAX_REASON_CHARS: usize = 64;
-/// The short summary over the card's list: the intent and what the items add
-/// up to. It no longer carries the list itself, so this bound never cuts a
-/// change off the card; the items have their own bounds below.
+/// The short summary over a card, counted from its items. The card lists the items themselves
+/// from the receipt the message stores, so this bound never cuts a change off the card.
 const MAX_SUMMARY_CHARS: usize = 500;
 const MAX_DRAFT_ID_CHARS: usize = 128;
-/// Items of a change the card lists, kept as data and rendered by the host in
-/// `language`: one per cell, text or slide, so a large change has many.
-const MAX_ITEMS: usize = 400;
-/// The items as JSON at most; past it, the rest are left out, and the host
-/// still lists them from its own receipt.
-const MAX_ITEMS_BYTES: usize = 64 * 1024;
-/// A text within an item: old and new texts arrive already cut to the part
-/// that changes.
-const MAX_ITEM_TEXT_CHARS: usize = 400;
-/// A BCP 47 tag such as `de` or `en-GB`.
-const MAX_LANGUAGE_CHARS: usize = 35;
 
 const SUBMISSION_NOTE: &str = "The checked change was accepted. Its result is shortened here; the result of applying it follows.";
 pub const DECLINED_REMAINING_CHANGES_NOTE: &str = "The user cancelled this change and the remaining changes of this answer. Do not make or plan any more changes. Tell the user briefly which changes were made in this answer and which were not. No tools are available.";
@@ -170,14 +158,6 @@ pub struct ChainedApplyState {
     pub title: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub summary: Option<String>,
-    /// The conversation's language, which the host shows the items in.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub language: Option<String>,
-    /// Every change the user approves, as data: rendered when shown, never
-    /// stored as finished text, so they follow `language` and not the
-    /// language the receipt was written in.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub items: Vec<Value>,
     /// How many chained applies the answer had made before this one.
     #[serde(default)]
     pub order: u32,
@@ -204,8 +184,6 @@ pub struct ApplyPreview {
     pub summary: Option<String>,
     pub actions: Vec<String>,
     pub decide_on_screen: bool,
-    pub language: Option<String>,
-    pub items: Vec<Value>,
 }
 
 /// Reads `approval_preview` of an accepted submission's result. Actions the
@@ -240,81 +218,7 @@ pub fn read_preview(result: &Value, apply: &ClientToolConfig) -> ApplyPreview {
         summary: text("summary", MAX_SUMMARY_CHARS),
         actions,
         decide_on_screen: preview.get("decide_on_screen") == Some(&Value::Bool(true)),
-        language: preview
-            .get("language")
-            .and_then(Value::as_str)
-            .filter(|tag| is_language_tag(tag))
-            .map(str::to_owned),
-        items: preview_items(preview.get("items")),
     }
-}
-
-/// A BCP 47 tag as the receipt names the conversation's language: a two or
-/// three letter language, then subtags of letters and digits.
-fn is_language_tag(tag: &str) -> bool {
-    let mut parts = tag.split('-');
-    let language = parts.next().unwrap_or_default();
-    tag.chars().count() <= MAX_LANGUAGE_CHARS
-        && (2..=3).contains(&language.len())
-        && language.chars().all(|c| c.is_ascii_alphabetic())
-        && parts.all(|part| {
-            (1..=8).contains(&part.len()) && part.chars().all(|c| c.is_ascii_alphanumeric())
-        })
-}
-
-/// An item's values as the card may show them: texts cleaned of hidden and
-/// control characters and bounded, nested values likewise.
-fn bounded_item_value(value: &Value, depth: usize) -> Option<Value> {
-    match value {
-        Value::String(text) => Some(Value::String(
-            sanitize_display_text(text, MAX_ITEM_TEXT_CHARS).text,
-        )),
-        Value::Array(values) if depth < 3 => Some(Value::Array(
-            values
-                .iter()
-                .take(MAX_ITEMS)
-                .filter_map(|value| bounded_item_value(value, depth + 1))
-                .collect(),
-        )),
-        Value::Object(map) if depth < 3 => Some(Value::Object(
-            map.iter()
-                .filter(|(key, _)| key.len() <= 32)
-                .filter_map(|(key, value)| {
-                    bounded_item_value(value, depth + 1).map(|value| (key.clone(), value))
-                })
-                .collect(),
-        )),
-        Value::Null | Value::Bool(_) | Value::Number(_) => Some(value.clone()),
-        _ => None,
-    }
-}
-
-/// The receipt's items: objects with a `kind`, cleaned and bounded, in order,
-/// while they fit MAX_ITEMS and MAX_ITEMS_BYTES.
-fn preview_items(items: Option<&Value>) -> Vec<Value> {
-    let mut kept = Vec::new();
-    let mut bytes = 0usize;
-    for item in items.and_then(Value::as_array).into_iter().flatten() {
-        if kept.len() == MAX_ITEMS {
-            break;
-        }
-        let Some(object) = item.as_object() else {
-            continue;
-        };
-        if !object.get("kind").is_some_and(Value::is_string) {
-            continue;
-        }
-        let Some(bounded) = bounded_item_value(item, 0) else {
-            continue;
-        };
-        let size = bounded.to_string().len();
-        if bytes + size > MAX_ITEMS_BYTES {
-            break;
-        }
-        bytes += size;
-        kept.push(bounded);
-    }
-    kept
 }
 
 /// Whether an accepted submission's receipt stages nothing to apply.
@@ -1117,91 +1021,33 @@ mod tests {
     }
 
     #[test]
-    fn the_preview_keeps_items_and_language_as_data_not_as_finished_text() {
+    fn the_preview_keeps_no_copy_of_the_cards_items() {
+        // The card reads its items and their language from the receipt the message stores;
+        // nothing reads a copy here, so none is kept, and none could be cut short unseen.
         let preview = read_preview(
             &json!({"approval_preview": {
-                "title": "Change “Vorstand Q3”",
-                "summary": "Umsatz korrigieren. 3 Änderungen auf 1 Folie.",
+                "title": "Change “Board review”",
+                "summary": "Fix the table. 2 changes on 1 slide.",
                 "language": "de",
-                "items": [
-                    {"kind": "cell", "slide": 3, "shape": {"kind": "table", "text": "Region | GJ2026"},
-                     "row": {"index": 1, "header": "Nordamerika"}, "column": {"index": 2},
-                     "old": "172,4", "new": "176,0"},
-                    {"kind": "move", "slide": null, "from": 25, "to": 21, "count": 2},
-                    {"slide": 2, "old": "no kind"},
-                    "not an object",
-                    {"kind": "text", "slide": 4, "shape": {"kind": "title"},
-                     "old": "Alt\u{202e}", "new": "Neu"},
-                ],
+                "items": [{"kind": "cell", "slide": 3, "old": "1", "new": "2"}],
             }}),
             &apply_tool(),
         );
-        assert_eq!(preview.language.as_deref(), Some("de"));
         assert_eq!(
-            preview.summary.as_deref(),
-            Some("Umsatz korrigieren. 3 Änderungen auf 1 Folie.")
+            preview,
+            ApplyPreview {
+                title: Some("Change “Board review”".into()),
+                summary: Some("Fix the table. 2 changes on 1 slide.".into()),
+                actions: vec![],
+                decide_on_screen: false,
+            }
         );
-        assert_eq!(preview.items.len(), 3);
-        assert_eq!(preview.items[0]["row"]["header"], json!("Nordamerika"));
-        assert_eq!(
-            preview.items[1],
-            json!({"kind": "move", "slide": null, "from": 25, "to": 21, "count": 2})
-        );
-        // Hidden and control characters go, as in the summary.
-        assert_eq!(preview.items[2]["old"], json!("Alt"));
-    }
-
-    #[test]
-    fn the_preview_bounds_items_and_refuses_a_language_that_is_no_tag() {
-        let many: Vec<Value> = (0..MAX_ITEMS + 50)
-            .map(|i| json!({"kind": "text", "slide": 1, "old": "a", "new": i.to_string()}))
-            .collect();
-        let preview = read_preview(
-            &json!({"approval_preview": {"items": many, "language": "German, please"}}),
-            &apply_tool(),
-        );
-        assert_eq!(preview.items.len(), MAX_ITEMS);
-        assert_eq!(preview.language, None);
-        let long = "x".repeat(MAX_ITEM_TEXT_CHARS * 3);
-        let big: Vec<Value> = (0..MAX_ITEMS)
-            .map(|_| json!({"kind": "text", "slide": 1, "old": long, "new": long}))
-            .collect();
-        let preview = read_preview(&json!({"approval_preview": {"items": big}}), &apply_tool());
-        assert!(preview.items.len() < MAX_ITEMS);
-        assert!(Value::Array(preview.items.clone()).to_string().len() <= MAX_ITEMS_BYTES + 2);
-        assert_eq!(
-            preview.items[0]["old"].as_str().unwrap().chars().count(),
-            MAX_ITEM_TEXT_CHARS
-        );
-        for tag in ["de", "en-GB", "zh-Hant-TW", "pt-BR"] {
-            assert!(is_language_tag(tag), "{tag}");
-        }
-        for tag in ["", "d", "deutsch", "de_DE", "de-", "en-GB-x-verylongsubtag"] {
-            assert!(!is_language_tag(tag), "{tag}");
-        }
-    }
-
-    #[test]
-    fn the_state_keeps_items_and_language_and_reads_older_rows_without_them() {
-        let state = ChainedApplyState {
-            summary: Some("Fix it. 1 change on 1 slide.".into()),
-            language: Some("de".into()),
-            items: vec![json!({"kind": "delete_slide", "slide": 2})],
+        let state = serde_json::to_value(ChainedApplyState {
+            summary: preview.summary,
             ..Default::default()
-        };
-        let stored = serde_json::to_value(&state).unwrap();
-        assert_eq!(stored["language"], json!("de"));
-        assert_eq!(
-            serde_json::from_value::<ChainedApplyState>(stored).unwrap(),
-            state
-        );
-        let older: ChainedApplyState = serde_json::from_value(
-            json!({"submission_call_id": "c", "submission_tool": "s", "apply_tool": "a"}),
-        )
+        })
         .unwrap();
-        assert_eq!(older.language, None);
-        assert!(older.items.is_empty());
-        assert!(serde_json::to_value(&older).unwrap().get("items").is_none());
+        assert!(state.get("items").is_none() && state.get("language").is_none());
     }
 
     #[test]
