@@ -275,6 +275,45 @@ export function powerpointFlagsText(count: number): string {
 }
 
 /** A warning under its slide on the card, in the active language. */
+/** The warnings about a slide's copy that say the same for every slide replaced by one. */
+export type SharedWarningKind = "copy_losses" | "copy_risk" | "copy_links";
+
+/** A copy warning that several slides share, said once for all of them. */
+export function powerpointSharedWarningText(
+  kind: SharedWarningKind,
+  slides: readonly number[],
+): string {
+  const list = slideList([...slides].sort((a, b) => a - b));
+  switch (kind) {
+    case "copy_losses":
+      return t({
+        id: "officeAddin.powerpoint.card.warningShared.copyLosses",
+        message: `The copies of slides ${list} may lack their speaker notes and comments.`,
+      });
+    case "copy_risk":
+      return t({
+        id: "officeAddin.powerpoint.card.warningShared.copyRisk",
+        message: `Comments on slides ${list} may not come along to the copies.`,
+      });
+    case "copy_links":
+      return t({
+        id: "officeAddin.powerpoint.card.warningShared.copyLinksUnknown",
+        message: `Links, zooms and custom shows that lead to slides ${list} will no longer reach them once the copies replace them.`,
+      });
+  }
+}
+
+/** Which shared copy warning a warning is, if any. */
+export function sharedWarningKind(
+  warning: CardWarning,
+): SharedWarningKind | null {
+  if (warning.kind === "copy_losses" || warning.kind === "copy_risk")
+    return warning.kind;
+  return warning.kind === "copy_links" && !warning.references
+    ? "copy_links"
+    : null;
+}
+
 export function powerpointWarningText(warning: CardWarning): string {
   switch (warning.kind) {
     case "replace_losses":

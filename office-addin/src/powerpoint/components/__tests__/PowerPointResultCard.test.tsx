@@ -650,6 +650,34 @@ describe("the approval card's list", () => {
     expect(await showResult(receipt, result)).toContain("Form (2 von 2)");
   });
 
+  it("lists alike shapes in their order on the slide, whatever the change's order", async () => {
+    const chart = (ref: string, nth: number, to: number) => ({
+      kind: "chart",
+      slide: 5,
+      shape: { kind: "chart" },
+      ref,
+      nth,
+      of: 2,
+      what: "value",
+      name: "Umsatz",
+      at: "Q1",
+      from: 1,
+      to,
+    });
+    stored(receiptWith([chart("12", 2, 3), chart("11", 1, 2)]));
+    const { container } = render(
+      <PowerPointApprovalItemCard {...approvalProps()} />,
+    );
+    await screen.findByTestId("powerpoint-change-list");
+    expect(lines(container).slice(1, 6)).toEqual([
+      "Slide 5",
+      "Chart (1 of 2)",
+      "Umsatz · Q1: 1 → 2",
+      "Chart (2 of 2)",
+      "Umsatz · Q1: 1 → 3",
+    ]);
+  });
+
   it("shows deck text as text: no markup, no links, nothing reordered", async () => {
     stored(
       receiptWith([

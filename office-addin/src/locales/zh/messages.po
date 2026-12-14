@@ -2021,6 +2021,21 @@ msgstr ""
 
 #. js-lingui-explicit-id
 #: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.card.warningShared.copyLinksUnknown"
+msgstr ""
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.card.warningShared.copyLosses"
+msgstr ""
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.card.warningShared.copyRisk"
+msgstr ""
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
 #~ msgid "officeAddin.powerpoint.changes.add"
 #~ msgstr "{place}添加“{0}”（版式：{layout}）"
 

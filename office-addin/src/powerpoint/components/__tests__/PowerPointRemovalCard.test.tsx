@@ -54,7 +54,7 @@ vi.mock("@erato/frontend/library", async () => {
   });
 });
 
-const [S1, S2, , S4] = BOARD;
+const [S1, S2, S3, S4] = BOARD;
 
 beforeAll(() => activateEnglish());
 beforeEach(() => {
@@ -334,6 +334,50 @@ describe("a removed paragraph on the cards", () => {
   });
 });
 
+describe("a removal not made next to a renumbered reference", () => {
+  it("lists the renumbering as made and only the removal as not made", async () => {
+    // Slide 3 goes, so the old slide 4 is slide 3: the first line goes, the second is renumbered.
+    // PowerPoint keeps the removed line's break: the removal is not made, the renumbering is.
+    const deck = boardDeck();
+    deck.slides[0].shapes.push({
+      id: "21",
+      name: "Note",
+      type: "TextBox",
+      text: "Intro\rDetails: see slide 3\rDetails: see slide 4",
+      left: 60,
+      top: 330,
+      width: 600,
+      height: 40,
+      breaksStay: true,
+    });
+    const { receipt, result } = await run(
+      deck,
+      [
+        { op: "delete_slide", slideId: S3 },
+        remove(S1, 1, "Details: see slide 3"),
+        {
+          op: "replace_text",
+          slideId: S1,
+          shapeId: "21",
+          find: "see slide 4",
+          replace: "see slide 3",
+          occurrence: null,
+        },
+      ],
+      "en",
+    );
+    expect(result).toMatchObject({ status: "partial", not_made_items: [1] });
+    const shown = await resultLines(receipt, result);
+    const notMade = shown.indexOf("Not made");
+    expect(notMade).toBeGreaterThan(0);
+    expect(shown.slice(0, notMade)).toContain("“see slide 4” → “see slide 3”");
+    expect(shown.slice(notMade)).toEqual(
+      expect.arrayContaining(["Remove the paragraph “Details: see slide 3”"]),
+    );
+    expect(shown.slice(notMade)).not.toContain("“see slide 4” → “see slide 3”");
+  });
+});
+
 describe("one name per shape on the result card", () => {
   it("names a reference's shape as its changes are named, not by its text after the change", async () => {
     const deck = boardDeck();
@@ -360,6 +404,33 @@ describe("one name per shape on the result card", () => {
     expect(references.length).toBeGreaterThan(0);
     for (const line of references)
       expect(line.startsWith(`Folie 1: ${label}`)).toBe(true);
+  });
+});
+
+describe("copy warnings several slides share", () => {
+  it("says each once for all of them, and one a single slide has under it", () => {
+    const receipt: CardReceipt = {
+      language: "en",
+      items: [],
+      notes: [],
+      warnings: [
+        { kind: "copy_risk", slide: 3 },
+        { kind: "copy_links", slide: 3, references: null },
+        { kind: "copy_risk", slide: 2 },
+        { kind: "copy_links", slide: 2, references: null },
+        { kind: "copy_losses", slide: 4 },
+      ],
+      undoSteps: 0,
+      mac: false,
+    };
+    const view = powerpointCardView(receipt, [], 0);
+    expect(view.groups.map((group) => [group.slide, group.warnings])).toEqual([
+      [4, ["The copy may lack the slide's speaker notes and comments."]],
+    ]);
+    expect(view.tail).toEqual([
+      "Comments on slides 2, 3 may not come along to the copies.",
+      "Links, zooms and custom shows that lead to slides 2, 3 will no longer reach them once the copies replace them.",
+    ]);
   });
 });
 

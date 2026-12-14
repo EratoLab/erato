@@ -2295,6 +2295,21 @@ msgstr "PowerPoint did not hand over the slide, so its notes, chart data or hidd
 
 #. js-lingui-explicit-id
 #: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.card.warningShared.copyLinksUnknown"
+msgstr "Links, zooms and custom shows that lead to slides {list} will no longer reach them once the copies replace them."
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.card.warningShared.copyLosses"
+msgstr "The copies of slides {list} may lack their speaker notes and comments."
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.card.warningShared.copyRisk"
+msgstr "Comments on slides {list} may not come along to the copies."
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
 #~ msgid "officeAddin.powerpoint.changes.add"
 #~ msgstr "add “{0}” {place} (layout {layout})"
 

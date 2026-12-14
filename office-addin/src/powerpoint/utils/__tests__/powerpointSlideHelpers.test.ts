@@ -98,9 +98,10 @@ describe("duplicate_slide", () => {
       [
         "Slide 2",
         "Copy this slide (“Revenue”) after slide 4",
-        "The copy may lack the slide's speaker notes and comments.",
         "Slide 3",
         "Copy this slide (“Order intake”) right after it",
+        // Both copies share the warning: said once, for both.
+        "The copies of slides 2, 3 may lack their speaker notes and comments.",
       ].join("\n"),
     );
     expect(receipt.undo_steps).toBe(2);

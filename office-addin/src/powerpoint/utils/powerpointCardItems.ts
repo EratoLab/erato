@@ -785,10 +785,33 @@ export function cardGroups(
     }
   }
   return [...groups.values()]
-    .map(({ slide, entries }) => ({ slide, entries }))
+    .map(({ slide, entries }) => ({ slide, entries: inReadingOrder(entries) }))
     .sort((a, b) =>
       a.slide === null ? -1 : b.slide === null ? 1 : a.slide - b.slide,
     );
+}
+
+/**
+ * Shapes named alike in their order on the slide ("(1 of 2)" before "(2 of 2)"), where the first of
+ * them comes; the other entries keep the order of the change.
+ */
+function inReadingOrder(entries: CardEntry[]): CardEntry[] {
+  const alike = new Map<string, CardEntry[]>();
+  for (const entry of entries)
+    if (entry.of && entry.shape) {
+      const key = labelKey(entry.shape);
+      alike.set(key, [...(alike.get(key) ?? []), entry]);
+    }
+  const placed = new Set<string>();
+  return entries.flatMap((entry) => {
+    if (!entry.of || !entry.shape) return [entry];
+    const key = labelKey(entry.shape);
+    if (placed.has(key)) return [];
+    placed.add(key);
+    return [...(alike.get(key) ?? [])].sort(
+      (a, b) => (a.nth ?? 0) - (b.nth ?? 0),
+    );
+  });
 }
 
 /**
