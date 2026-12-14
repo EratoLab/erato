@@ -4,6 +4,7 @@ use crate::models::message::{
 };
 use crate::policy::engine::PolicyEngine;
 use crate::policy::types::Subject;
+use crate::server::api::v1beta::file_resolution::TOOL_FILES_NOTICE;
 use crate::services::display_text::{MAX_DISPLAY_NAME_CHARS, sanitize_display_text};
 use crate::services::file_storage::FileStorage;
 use crate::services::prompt_composition::replay_policy::MAX_RECEIPT_FIELD_BYTES;
@@ -746,9 +747,15 @@ fn validate_mcp_result_files(
 
 /// A result's output beside the files its content blocks carried. Like the
 /// wrapper `resolve_client_tool_files` builds: the tool's own output under
-/// `result`, and each file under the reference a marked input field takes.
-fn output_beside_block_files(output: Value, files: &[StoredMcpFile], left_out: bool) -> Value {
-    json!({
+/// `result`, each file under the reference a marked input field takes, and,
+/// when the result stored any file, how the user gets one.
+fn output_beside_block_files(
+    output: Value,
+    files: &[StoredMcpFile],
+    left_out: bool,
+    stored_any: bool,
+) -> Value {
+    let mut wrapper = json!({
         "result": output,
         "files": files
             .iter()
@@ -761,13 +768,18 @@ fn output_beside_block_files(output: Value, files: &[StoredMcpFile], left_out: b
             })
             .collect::<Vec<_>>(),
         "filesTruncated": left_out,
-    })
+    });
+    if stored_any {
+        wrapper["filesNotice"] = TOOL_FILES_NOTICE.into();
+    }
+    wrapper
 }
 
 /// Names the stored files in the result's output: a marked field holds its
-/// file's reference in place of the Base64, and the files of content blocks
-/// are listed beside the output. Returns where the output then holds the
-/// structured content the marked fields were taken out of.
+/// file's reference in place of the Base64, and once any file is stored the
+/// output moves under `result`, beside the content blocks' files and how the
+/// user gets a file. Returns where the output then holds the structured
+/// content the marked fields were taken out of.
 fn name_stored_mcp_files(
     marked_output: Option<Value>,
     marked_fields: &[ExtractedFileField],
@@ -797,12 +809,13 @@ fn name_stored_mcp_files(
         *output_value = Some(output_json);
         changed = true;
     }
-    if !block_files.is_empty() || blocks_left_out {
+    if !stored.is_empty() || blocks_left_out {
         let output = output_value.take().unwrap_or(Value::Null);
         *output_value = Some(output_beside_block_files(
             output,
             block_files,
             blocks_left_out,
+            !stored.is_empty(),
         ));
         structured_content_pointer = structured_content_pointer.map(|_| "/result");
         changed = true;
@@ -2478,6 +2491,7 @@ mod tests {
                      "filename": "report.pdf", "mimeType": "application/pdf"},
                 ],
                 "filesTruncated": false,
+                "filesNotice": TOOL_FILES_NOTICE,
             })
         );
         // The model reads the stored output, which carries no bytes.
@@ -2519,7 +2533,7 @@ mod tests {
         assert_eq!(
             named.output,
             json!({"result": {"rows": 2}, "files": [file_entry(&named.stored[0])],
-                   "filesTruncated": false})
+                   "filesTruncated": false, "filesNotice": TOOL_FILES_NOTICE})
         );
         assert!(!named.content.contains("x,y"), "{}", named.content);
     }
@@ -2559,7 +2573,7 @@ mod tests {
         assert_eq!(
             named.output,
             json!({"result": "Done.", "files": [file_entry(&named.stored[0])],
-                   "filesTruncated": false})
+                   "filesTruncated": false, "filesNotice": TOOL_FILES_NOTICE})
         );
         for unread in ["d29ybGQ=", "world", "SYNTHETIC-RESOURCE", "report.pdf"] {
             assert!(!named.content.contains(unread), "{}", named.content);
@@ -2920,8 +2934,9 @@ mod tests {
              "data_base64": "aGVsbG8="}
         ]});
 
-        // Marked fields alone: the output is the structured content with the
-        // reference in place of the Base64, as before.
+        // Marked fields alone: the structured content with the reference in
+        // place of the Base64 goes under `result`, beside how the user gets
+        // the file; the view still gets the structured content alone.
         let result = CallToolResult::structured(structured.clone());
         let named = name_files(Some(&schema), &result).unwrap();
         assert_eq!(
@@ -2934,10 +2949,14 @@ mod tests {
         );
         let mut replaced = structured.clone();
         replaced["files"][0]["data_base64"] = json!(format!("erato-file://{}", named.stored[0].id));
-        assert_eq!(named.output, replaced);
+        assert_eq!(
+            named.output,
+            json!({"result": replaced, "files": [], "filesTruncated": false,
+                   "filesNotice": TOOL_FILES_NOTICE})
+        );
         assert_eq!(
             serde_json::from_str::<Value>(&named.content).unwrap(),
-            replaced
+            named.output
         );
         assert_eq!(
             structured_content_for_view(
@@ -2997,7 +3016,7 @@ mod tests {
             named.output,
             json!({"result": replaced,
                    "files": [file_entry(&named.stored[1]), file_entry(&named.stored[2])],
-                   "filesTruncated": false})
+                   "filesTruncated": false, "filesNotice": TOOL_FILES_NOTICE})
         );
         assert!(!named.content.contains("aGVsbG8="), "{}", named.content);
         // The view gets the structured content alone, naming its file.

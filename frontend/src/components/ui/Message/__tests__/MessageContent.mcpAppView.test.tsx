@@ -136,7 +136,7 @@ describe("MessageContent with a tool call's view", () => {
     );
   });
 
-  it("chips only the call's images: another file it returned stays in the message's attachments and the call's details", () => {
+  it("chips only the call's images: another file it returned stays in the call's details until the answer links it", () => {
     const call = callWithView() as ContentPart & {
       output: { files: unknown[] };
     };
@@ -165,7 +165,7 @@ describe("MessageContent with a tool call's view", () => {
         role: "assistant",
         content,
       } as UiChatMessage),
-    ).toEqual([CSV_ID]);
+    ).toEqual([]);
   });
 
   it("shows an image of the call's file in the answer as the same chip once the view shows", () => {
