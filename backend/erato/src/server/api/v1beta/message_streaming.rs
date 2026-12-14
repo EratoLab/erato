@@ -11179,6 +11179,8 @@ async fn stream_generate_chat_completion<'a>(
                             reparked: false,
                             title: preview.title,
                             summary: preview.summary,
+                            language: preview.language,
+                            items: preview.items,
                             order,
                             submission_outcome: Some(accepted),
                         },
