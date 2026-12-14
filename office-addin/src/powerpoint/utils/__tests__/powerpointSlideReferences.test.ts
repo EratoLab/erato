@@ -331,6 +331,15 @@ function titleNoteDeck(text: string): FakeDeck {
   return deck;
 }
 
+const [S5, S6] = ["260#1005", "261#1006"];
+
+/** Six slides, the last two the risks and the appendix, with a note on slide 1. */
+function sixSlideDeck(text: string): FakeDeck {
+  const deck = titleNoteDeck(text);
+  deck.slides.push(boardSlide(S5, "Risks"), boardSlide(S6, "Appendix"));
+  return deck;
+}
+
 const noteText = (deck: FakeDeck) =>
   deck.slides[0].shapes.find((shape) => shape.id === "21")?.text;
 
@@ -418,7 +427,124 @@ describe("paragraphs the change emptied, reworded or merged", () => {
   });
 });
 
+describe("lines the change re-sorts and renumbers with set_paragraph", () => {
+  const LINES = "Revenue – slide 2\rOrder intake – slide 3\rOutlook – slide 4";
+  const resort = (texts: string[]) => [
+    { op: "move_slide", slideId: S4, afterSlideId: S1 },
+    setParagraph(0, "Revenue – slide 2", texts[0]),
+    setParagraph(1, "Order intake – slide 3", texts[1]),
+    setParagraph(2, "Outlook – slide 4", texts[2]),
+  ];
+
+  it("lists nothing when each line keeps its words and names its slide", async () => {
+    const deck = titleNoteDeck(LINES);
+    const { result } = await stageAndApply(
+      deck,
+      resort([
+        "Outlook – slide 2",
+        "Revenue – slide 3",
+        "Order intake – slide 4",
+      ]),
+    );
+    expect(deck.slides.map((slide) => slide.id)).toEqual([S1, S4, S2, S3]);
+    expect(result.dependents).toBeUndefined();
+  });
+
+  it("lists the lines whose numbers moved with them, with the number each needs", async () => {
+    const { result } = await stageAndApply(
+      titleNoteDeck(LINES),
+      resort([
+        "Outlook – slide 2",
+        "Revenue – slide 2",
+        "Order intake – slide 3",
+      ]),
+    );
+    expect(result.dependents?.map(({ text, why }) => [text, why])).toEqual([
+      ["slide 2", "names slide 2, which is now slide 3"],
+      ["slide 3", "names slide 3, which is now slide 4"],
+    ]);
+  });
+
+  it("lists the line that names the slide the line before it names, not that one", async () => {
+    const { result } = await stageAndApply(
+      titleNoteDeck("Revenue: see slide 2\rOutlook: Folie 4"),
+      [
+        { op: "move_slide", slideId: S4, afterSlideId: S1 },
+        setParagraph(0, "Revenue: see slide 2", "Outlook: Folie 2"),
+        setParagraph(1, "Outlook: Folie 4", "Revenue: see slide 2"),
+      ],
+    );
+    expect(result.dependents?.map(({ text, why }) => [text, why])).toEqual([
+      ["slide 2", "names slide 2, which is now slide 3"],
+    ]);
+  });
+});
+
+describe("re-sorted lines, one of them reworded", () => {
+  it("pairs a reworded line with the line at its place only where nothing was re-sorted", async () => {
+    // The reworded revenue line sits where the orders line was; slide 4 is now the orders slide.
+    const { result } = await stageAndApply(
+      titleNoteDeck(
+        "Revenue: see slide 2\rOrders: see slide 3\rOutlook: see slide 4",
+      ),
+      [
+        { op: "move_slide", slideId: S4, afterSlideId: S1 },
+        setParagraph(0, "Revenue: see slide 2", "Outlook: see slide 2"),
+        setParagraph(1, "Orders: see slide 3", "The revenue is on slide 4"),
+        setParagraph(2, "Outlook: see slide 4", "Order intake: slide 4"),
+      ],
+    );
+    expect(listed(result).map(({ text }) => text)).toEqual([
+      "slide 4",
+      "slide 4",
+    ]);
+  });
+});
+
+describe("a new reference counted in the old order", () => {
+  it("is listed, though the reference beside it matches", async () => {
+    // After slide 3 is deleted the risks are slide 4; slide 5 is the appendix.
+    const { result } = await stageAndApply(
+      sixSlideDeck("Revenue grew strongly (see slide 2) in all regions."),
+      [
+        { op: "delete_slide", slideId: S3 },
+        replace(
+          S1,
+          "21",
+          "in all regions.",
+          "in all regions; risks are on slide 5.",
+        ),
+      ],
+    );
+    expect(result.dependents).toEqual([
+      expect.objectContaining({
+        text: "slide 5",
+        why: "names slide 5 in text the change rewrote: check this reference",
+      }),
+    ]);
+  });
+});
+
 describe("reworded text that cannot be matched to the text as checked", () => {
+  it("says to check a number it cannot match, not how to change it", async () => {
+    const { result } = await stageAndApply(
+      titleNoteDeck("Compare revenue (slide 2) with the outlook (slide 4)"),
+      [
+        { op: "move_slide", slideId: S4, afterSlideId: S1 },
+        replace(
+          S1,
+          "21",
+          "Compare revenue (slide 2) with the outlook (slide 4)",
+          "Outlook first (slide 2), then revenue (slide 3)",
+        ),
+      ],
+    );
+    expect(result.dependents?.map(({ why }) => why)).toEqual([
+      "names slide 2 in text the change rewrote: check this reference",
+      "names slide 3 in text the change rewrote: check this reference",
+    ]);
+  });
+
   it("keeps the warning, but not for a slide the change inserts", async () => {
     const deck = titleNoteDeck("Details: see slide 4");
     const { result } = await stageAndApply(deck, [
@@ -438,7 +564,7 @@ describe("reworded text that cannot be matched to the text as checked", () => {
     expect(result.dependents).toEqual([
       expect.objectContaining({
         text: "slide 5",
-        why: "names slide 5 in text the change reworded, so the slide it should name is not known",
+        why: "names slide 5 in text the change rewrote: check this reference",
       }),
     ]);
   });
@@ -532,10 +658,64 @@ describe("lists and ranges of slides", () => {
     expect(result.dependents).toEqual([
       expect.objectContaining({
         text: "slides 1–3",
-        why: "names slide 3, which is now slide 2",
+        why: "names slide 2, which was deleted",
       }),
     ]);
   });
+
+  it("takes a range the change left as right while it covers the same slides", async () => {
+    const same = await stageAndApply(titleNoteDeck("Details on slides 2–4"), [
+      { op: "move_slide", slideId: S4, afterSlideId: S1 },
+    ]);
+    expect(same.result.dependents).toBeUndefined();
+    const other = await stageAndApply(
+      titleNoteDeck("Details on slides 2 and 4"),
+      [{ op: "move_slide", slideId: S4, afterSlideId: S1 }],
+    );
+    expect(other.result.dependents?.map(({ why }) => why)).toEqual([
+      "names slide 2, which is now slide 3",
+    ]);
+  });
+
+  it.each([
+    ["slide 2–4", "en"],
+    ["Folie 2–4", "de"],
+    ["slide 2 to 4", "en"],
+  ])(
+    "checks both ends of a singular range %s, left or written",
+    async (range) => {
+      // Slide 4 of six names the risks slide after slide 3 is deleted.
+      const left = await stageAndApply(sixSlideDeck(`Details on ${range}`), [
+        { op: "delete_slide", slideId: S3 },
+      ]);
+      expect(listed(left.result).map(({ text }) => text)).toEqual([range]);
+      const written = await stageAndApply(
+        sixSlideDeck(`Details on ${range}. Intro.`),
+        [
+          { op: "delete_slide", slideId: S3 },
+          replace(S1, "21", "Intro.", "Introduction."),
+        ],
+      );
+      expect(listed(written.result).map(({ text }) => text)).toEqual([range]);
+    },
+  );
+
+  it.each([
+    ["slides 2–4", "slides 2–3", S2],
+    ["slides 2, 3 and 4", "slides 2 and 3", S2],
+    ["Folien 3 bis 5", "Folien 3 bis 4", S3],
+  ])(
+    "takes %s renumbered to %s right when the slide at its end is deleted",
+    async (from, to, gone) => {
+      const deck = sixSlideDeck(`Details on ${from}`);
+      const { result } = await stageAndApply(deck, [
+        { op: "delete_slide", slideId: gone },
+        replace(S1, "21", from, to),
+      ]);
+      expect(result).toMatchObject({ status: "applied", verified: true });
+      expect(result.dependents).toBeUndefined();
+    },
+  );
 });
 
 describe("references the change adds", () => {
@@ -557,7 +737,7 @@ describe("references the change adds", () => {
     expect(result.dependents).toBeUndefined();
   });
 
-  it("reads a text box the change adds in the new order", async () => {
+  it("lists a reference in a text box the change adds unless its number names one slide in both orders", async () => {
     const box = (paragraphs: string[]) => ({
       op: "add_text_box",
       slideId: S1,
@@ -567,11 +747,17 @@ describe("references the change adds", () => {
       width: 300,
       height: 40,
     });
-    const right = await stageAndApply(titleNoteDeck("Unrelated"), [
+    // Whether "slide 2" counts the outlook after the move or the revenue before it cannot be told.
+    const ambiguous = await stageAndApply(titleNoteDeck("Unrelated"), [
       { op: "move_slide", slideId: S4, afterSlideId: S1 },
-      box(["Outlook: see slide 2", "Revenue: see slide 3"]),
+      box(["Outlook: see slide 2", "Board review: see slide 1"]),
     ]);
-    expect(right.result.dependents).toBeUndefined();
+    expect(ambiguous.result.dependents).toEqual([
+      expect.objectContaining({
+        text: "slide 2",
+        why: "names slide 2 in text the change rewrote: check this reference",
+      }),
+    ]);
     const missing = await stageAndApply(titleNoteDeck("Unrelated"), [
       { op: "move_slide", slideId: S4, afterSlideId: S1 },
       box(["Outlook: see slide 9"]),
@@ -588,35 +774,38 @@ describe("references the change adds", () => {
 describe("continuedReferences", () => {
   const BEFORE = ["s1", "s2", "s3", "s4"];
   const twins = "Details: see slide 3\rDetails: see slide 4";
+  const continuing = (written: dependentsModule.WrittenText, raw: string) =>
+    continuedReferences(written, raw, BEFORE).reads.map(({ was }) => was);
 
   it("takes a paragraph the change emptied as gone when the text has one paragraph fewer", () => {
-    const { reads, left } = continuedReferences(
-      { raw: twins, emptied: [0] },
-      "Details: see slide 3",
-      BEFORE,
-    );
-    expect(reads.map(({ named }) => named)).toEqual([
-      [{ number: 4, slideId: "s4" }],
-    ]);
-    expect([...left]).toEqual(["s3"]);
+    expect(
+      continuing({ raw: twins, emptied: [0] }, "Details: see slide 3"),
+    ).toEqual([[4]]);
+    expect([
+      ...continuedReferences({ raw: twins, emptied: [0] }, "x", BEFORE).left,
+    ]).toEqual(["s3", "s4"]);
   });
 
-  it("pairs paragraphs by their words, in order, when the count changed otherwise", () => {
-    const { reads } = continuedReferences(
-      { raw: "Orders: slide 2\rRevenue: slide 3\rOutlook: slide 4" },
-      "Revenue: slide 2\rOutlook: slide 3",
-      BEFORE,
-    );
-    expect(reads.map(({ named }) => named[0]?.slideId)).toEqual(["s3", "s4"]);
+  it("pairs paragraphs by their words in any order, also when the count changed", () => {
+    expect(
+      continuing(
+        { raw: "Orders: slide 2\rRevenue: slide 3\rOutlook: slide 4" },
+        "Outlook: slide 2\rRevenue: slide 3",
+      ),
+    ).toEqual([[4], [3]]);
   });
 
-  it("follows reorder_paragraphs' order", () => {
-    const { reads } = continuedReferences(
-      { raw: "Revenue: slide 2\rOutlook: slide 4", order: [1, 0] },
-      "Outlook: slide 2\rRevenue: slide 3",
-      BEFORE,
-    );
-    expect(reads.map(({ named }) => named[0]?.slideId)).toEqual(["s4", "s2"]);
+  it("follows reorder_paragraphs' order for paragraphs worded alike", () => {
+    const raw = "Details: slide 2\rDetails: slide 4";
+    const moved = "Details: slide 4\rDetails: slide 2";
+    expect(continuing({ raw, order: [1, 0] }, moved)).toEqual([[4], [2]]);
+    expect(continuing({ raw }, moved)).toEqual([[2], [4]]);
+  });
+
+  it("covers every slide of a range", () => {
+    expect(
+      continuing({ raw: "See slide 2–4" }, "See slides 2 to 3 and 5"),
+    ).toEqual([[2, 3, 4]]);
   });
 });
 

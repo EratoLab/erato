@@ -31,15 +31,30 @@ export interface PowerPointDependent {
 
 /**
  * The words before a slide number in a reference, English and German as a small base; matched
- * case-insensitively before the number. After the plural, a list or range of numbers.
+ * case-insensitively before the number. A range may follow ("slide 2–4"), and after the plural a
+ * list ("slides 2, 3 and 5").
  */
-const NUMBERS = String.raw`\d{1,3}(?:\s*(?:[-–—]|,(?:\s*(?:and|und|or|oder))?|&|and|und|or|oder|to|bis)\s*\d{1,3})*`;
+const TO = String.raw`\s*(?:[-–—]|to|bis)\s*`;
+const LIST = String.raw`\d{1,3}(?:\s*(?:[-–—]|,(?:\s*(?:and|und|or|oder))?|&|and|und|or|oder|to|bis)\s*\d{1,3})*`;
 const REFERENCE = new RegExp(
-  String.raw`\b(?:(?:slides|folien)\s+(${NUMBERS})|(?:slide|folie)\s+(\d{1,3}))\b`,
+  String.raw`\b(?:(?:slides|folien)\s+(${LIST})|(?:slide|folie)\s+(\d{1,3}(?:${TO}\d{1,3})?))\b`,
   "gi",
 );
+const MAX_RANGE = 50;
+/** The slides a reference covers, by number: "slides 2–4" covers 2, 3 and 4. */
 const numbersOf = (match: RegExpMatchArray) =>
-  (match[1] ?? match[2] ?? "").match(/\d{1,3}/g)?.map(Number) ?? [];
+  [
+    ...(match[1] ?? match[2] ?? "").matchAll(
+      new RegExp(String.raw`(\d{1,3})(?:${TO}(\d{1,3}))?`, "gi"),
+    ),
+  ].flatMap((ends) => {
+    const from = Number(ends[1]);
+    const to = ends[2] === undefined ? from : Number(ends[2]);
+    if (to === from) return [from];
+    return to > from && to - from <= MAX_RANGE
+      ? Array.from({ length: to - from + 1 }, (_, i) => from + i)
+      : [from, to];
+  });
 const MAX_DEPENDENTS = 10;
 /** A number typed at the start of a line, as "1." or "2)". */
 const TYPED_NUMBER = /^\s*\d{1,2}[.)]/;
@@ -132,25 +147,15 @@ export interface WrittenText {
   emptied?: readonly number[];
 }
 
-/** Each paragraph's partner as checked, in order, by its text with the numbers left out. */
-function alignByText(was: readonly string[], is: readonly string[]) {
-  const keys = was.map(unnumbered);
-  let from = 0;
-  return is.map((paragraph) => {
-    const at = keys.indexOf(unnumbered(paragraph), from);
-    if (at < 0) return undefined;
-    from = at + 1;
-    return at;
-  });
-}
-
 /**
- * The references in text the change wrote, each number with the number as checked it continues
- * where that is clear, and the slides that references as checked named and nothing continues.
- * A paragraph continues the one at its place as checked (or where reorder_paragraphs or an
- * emptied paragraph puts it), else the next with the same text but for its numbers. In it, a
- * reference continues the one with the same words around it, else the only one left on either
- * side.
+ * The references in text the change wrote, each with the slide numbers of the reference as checked
+ * it continues where that is clear, and the slides that references as checked covered and nothing
+ * continues.
+ * A paragraph with references continues one as checked with the same words but for its numbers,
+ * the one at its place first, else the one at its place (or where reorder_paragraphs or an emptied
+ * paragraph puts it). In it, a reference continues the one with the same words around it, else the
+ * only one left on either side, unless the paragraphs were re-sorted and it stands at its place
+ * only.
  */
 export function continuedReferences(
   written: WrittenText,
@@ -159,19 +164,47 @@ export function continuedReferences(
 ) {
   const was = paragraphsOf(written.raw);
   const is = paragraphsOf(raw);
+  const wasReferences = was.map(referencesIn);
+  const isReferences = is.map(referencesIn);
   const kept = was.flatMap((_, j) => (written.emptied?.includes(j) ? [] : [j]));
-  const source: (number | undefined)[] =
+  const place: (number | undefined)[] =
     is.length === was.length
       ? is.map((_, i) =>
           written.order?.length === is.length ? written.order[i] : i,
         )
       : is.length === kept.length
         ? kept
-        : alignByText(was, is);
-  const wasReferences = was.map(referencesIn);
+        : [];
+  const source: (number | undefined)[] = is.map(() => undefined);
+  const taken = new Set<number>();
+  const pair = (i: number, j: number) => {
+    source[i] = j;
+    taken.add(j);
+  };
+  const named = (i: number) => isReferences[i].length > 0;
+  const sameWords = (i: number, j: number) =>
+    wasReferences[j].length > 0 && unnumbered(is[i]) === unnumbered(was[j]);
+  is.forEach((_, i) => {
+    const j = place[i];
+    if (named(i) && j !== undefined && sameWords(i, j)) pair(i, j);
+  });
+  is.forEach((_, i) => {
+    if (!named(i) || source[i] !== undefined) return;
+    const j = was.findIndex((_, j) => !taken.has(j) && sameWords(i, j));
+    if (j >= 0) pair(i, j);
+  });
+  const resorted = source.some((j, i) => j !== undefined && j !== place[i]);
+  const byPlace = new Set<number>();
+  is.forEach((_, i) => {
+    const j = place[i];
+    if (!named(i) || source[i] !== undefined || j === undefined || taken.has(j))
+      return;
+    pair(i, j);
+    byPlace.add(i);
+  });
+
   const used = wasReferences.map((references) => references.map(() => false));
-  const reads = is.flatMap((paragraph, i) => {
-    const references = referencesIn(paragraph);
+  const reads = isReferences.flatMap((references, i) => {
     const j = source[i];
     const theirs = j === undefined ? [] : wasReferences[j];
     const partner: (number | undefined)[] = references.map(() => undefined);
@@ -190,19 +223,16 @@ export function continuedReferences(
         partner[k] === undefined ? [k] : [],
       );
       const free = theirs.flatMap((_, m) => (used[j][m] ? [] : [m]));
-      if (open.length === 1 && free.length === 1) take(open[0], free[0]);
+      if (
+        open.length === 1 &&
+        free.length === 1 &&
+        !(resorted && byPlace.has(i))
+      )
+        take(open[0], free[0]);
     }
     return references.map((reference, k) => {
-      const other = partner[k] === undefined ? null : theirs[partner[k]];
-      return {
-        reference,
-        named: reference.numbers.map((_, n): Named | null => {
-          const number = other?.numbers[n];
-          return number === undefined
-            ? null
-            : { number, slideId: before[number - 1] };
-        }),
-      };
+      const m = partner[k];
+      return { reference, was: m === undefined ? null : theirs[m].numbers };
     });
   });
   const left = new Set(
@@ -282,23 +312,48 @@ export async function findDependents(
       ? `names slide ${number}, but the slide it named was deleted`
       : `names slide ${number}, but the slide it named is now slide ${now(meant.slideId) + 1}`;
   };
+  /** The slide a number names now, by its id before the change. */
+  const namedNow = (number: number) => {
+    const at = order[number - 1];
+    return at && (replacedBy.get(at) ?? at);
+  };
   /**
-   * A number the change wrote that continues none as checked: new where no reference as checked
-   * is left over, or where it names a slide the change made; else it cannot be told right.
+   * A number the change wrote that continues none as checked. It passes where it names a slide
+   * the change made, or one that keeps its number and that no reference left over named else.
    */
-  const newNumber = (
-    number: number,
-    at: string | undefined,
-    left: ReadonlySet<string>,
-  ) => {
+  const newNumber = (number: number, left: ReadonlySet<string>) => {
+    const at = order[number - 1];
     if (!at)
       return `names slide ${number}, which the presentation does not have`;
-    if (created.has(at) || left.size === 0) return null;
-    const was = before[number - 1];
-    return was && left.has(was)
-      ? staleNumber(number, was)
-      : `names slide ${number} in text the change reworded, so the slide it should name is not known`;
+    if (created.has(at)) return null;
+    const id = namedNow(number);
+    return id === before[number - 1] && (left.size === 0 || left.has(id))
+      ? null
+      : `names slide ${number} in text the change rewrote: check this reference`;
   };
+  /**
+   * Whether a list or range now covers the slides it covered as checked, less deleted ones;
+   * slides the change made may join it.
+   */
+  const sameSlides = (was: readonly number[], numbers: readonly number[]) => {
+    const meant = new Set(
+      was.flatMap((number) => {
+        const id = before[number - 1];
+        return id && !deleted.has(id) ? [id] : [];
+      }),
+    );
+    if (numbers.some((number) => !order[number - 1])) return false;
+    const covered = new Set(
+      numbers.flatMap((number) =>
+        created.has(order[number - 1]) ? [] : [namedNow(number)],
+      ),
+    );
+    return (
+      covered.size === meant.size && [...covered].every((id) => meant.has(id))
+    );
+  };
+  const otherSlides = (text: string) =>
+    `${text} no longer covers the slides it covered before the change`;
 
   const slides = order.map((id) => context.presentation.slides.getItem(id));
   const lists = await readShapes(
@@ -415,34 +470,37 @@ export async function findDependents(
     ) {
       // The change wrote this text in the new order.
       const { reads, left } = continuedReferences(asChecked, raw, before);
-      for (const {
-        reference: { text, numbers },
-        named,
-      } of reads)
+      for (const { reference, was } of reads) {
+        const { text, numbers } = reference;
         listReference(
           text,
-          numbers
-            .map((number, n) => {
-              const at = order[number - 1];
-              const id = at && (replacedBy.get(at) ?? at);
-              return named[n]
-                ? wrongNumber(number, named[n], id)
-                : newNumber(number, at, left);
-            })
-            .find(Boolean),
+          was === null
+            ? numbers.map((number) => newNumber(number, left)).find(Boolean)
+            : was.length === 1 && numbers.length === 1
+              ? wrongNumber(
+                  numbers[0],
+                  { number: was[0], slideId: before[was[0] - 1] },
+                  namedNow(numbers[0]),
+                )
+              : sameSlides(was, numbers)
+                ? null
+                : otherSlides(text),
         );
+      }
       return;
     }
-    for (const match of normalizePowerPointText(raw).matchAll(REFERENCE))
+    for (const match of normalizePowerPointText(raw).matchAll(REFERENCE)) {
+      const numbers = numbersOf(match).filter((number) => before[number - 1]);
+      const stale = numbers
+        .map((number) => staleNumber(number, before[number - 1]))
+        .find(Boolean);
       listReference(
         match[0],
-        numbersOf(match)
-          .map((number) => {
-            const target = before[number - 1];
-            return target ? staleNumber(number, target) : null;
-          })
-          .find(Boolean),
+        numbers.length > 1 && sameSlides(numbers, numbers)
+          ? null
+          : (stale ?? (numbers.length > 1 ? otherSlides(match[0]) : null)),
       );
+    }
   });
   return out;
 }
