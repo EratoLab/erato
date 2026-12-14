@@ -149,3 +149,61 @@ export function installChunkLoadRecovery({
     if (onUpdateWaiting === updateWaiting) onUpdateWaiting = null;
   };
 }
+
+/** How often a long-running page looks for a newer build. */
+export const UPDATE_CHECK_INTERVAL_MS = 30 * 60 * 1000;
+
+let requestUpdateCheck: (() => Promise<void>) | null = null;
+
+/**
+ * A page that stays open for days (an Office pane) learns of a newer build before a newer server
+ * needs it: it looks when it gets focus or becomes visible again, every 30 minutes, and when asked
+ * (`checkForNewerBuild`, as after it refused a field the server sent). A newer build is announced
+ * once with `updateAvailable`, which offers the reload; nothing reloads on its own.
+ */
+export function installUpdateCheck({
+  win = window,
+  updateAvailable,
+  intervalMs = UPDATE_CHECK_INTERVAL_MS,
+  fetchImpl,
+}: {
+  win?: Window;
+  /** Says a newer version is there, with a way to reload. */
+  updateAvailable: () => void;
+  intervalMs?: number;
+  fetchImpl?: typeof fetch;
+}): () => void {
+  let running: Promise<void> | null = null;
+  let announced: string | null = null;
+  const check = () => {
+    running ??= (async () => {
+      const build = await findNewerBuild(win, fetchImpl);
+      if (build && build !== announced) {
+        announced = build;
+        updateAvailable();
+      }
+    })().finally(() => {
+      running = null;
+    });
+    return running;
+  };
+  const onFocus = () => void check();
+  const onVisible = () => {
+    if (win.document.visibilityState === "visible") void check();
+  };
+  win.addEventListener("focus", onFocus);
+  win.document.addEventListener("visibilitychange", onVisible);
+  const timer = setInterval(onFocus, intervalMs);
+  requestUpdateCheck = check;
+  return () => {
+    win.removeEventListener("focus", onFocus);
+    win.document.removeEventListener("visibilitychange", onVisible);
+    clearInterval(timer);
+    if (requestUpdateCheck === check) requestUpdateCheck = null;
+  };
+}
+
+/** Looks for a newer build now, where `installUpdateCheck` runs. */
+export function checkForNewerBuild(): Promise<void> {
+  return requestUpdateCheck?.() ?? Promise.resolve();
+}
