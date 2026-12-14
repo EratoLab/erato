@@ -2181,8 +2181,18 @@ msgstr "{placed}, turned to {degrees}°"
 
 #. js-lingui-explicit-id
 #: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.removeBlankLine"
+msgstr "on slide {position} remove a blank line"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
 msgid "officeAddin.powerpoint.changes.removeNotes"
 msgstr "remove the speaker notes of slide {position}"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.removeParagraph"
+msgstr "on slide {position} remove the paragraph “{removed}”"
 
 #. js-lingui-explicit-id
 #: src/powerpoint/utils/powerpointApprovalPreview.ts

@@ -116,7 +116,10 @@ export interface EditTargets {
   /** Null where PowerPoint refused the slide's shapes. */
   slides: Map<string, LiveSlideShapes | null>;
   ranges: Map<string, RangeRead | null>;
-  /** Per paragraph of a shape whose paragraphs are reordered, by shape key; null where unread. */
+  /**
+   * Per paragraph of a shape whose paragraphs are reordered or removed, by shape key; null where
+   * unread.
+   */
   paragraphs?: Map<string, ParagraphLook[] | null>;
   /** How many links a shape has on the whole shape, where a change removes them; null where unread. */
   shapeLinks?: Map<string, number | null>;
@@ -128,6 +131,37 @@ export interface ParagraphLook {
   /** Its font properties and bullet, as one comparable string; null where they are mixed. */
   look: string | null;
   links: number;
+  /** Whether its bullet shows; null where PowerPoint did not tell. */
+  bullet: boolean | null;
+}
+
+/**
+ * A set_paragraph with empty text in a shape of several paragraphs: the paragraph goes with one
+ * neighbouring break, so no blank line stays.
+ */
+export interface ParagraphRemoval {
+  /** The paragraph's index and raw text, as checked. */
+  paragraph: number;
+  text: string;
+  /** Every paragraph's look as checked; null where PowerPoint did not hand them over. */
+  looks: ParagraphLook[] | null;
+  /**
+   * The paragraph next to it that stays and takes up the merge, whose level and bullet must stay;
+   * null where none stays, it is empty, paragraphs of the shape move, or its look is unknown. Set
+   * on one removal per such paragraph.
+   */
+  keeps: (Span & ParagraphKept) | null;
+}
+
+export interface ParagraphKept {
+  paragraph: number;
+  level: number;
+  bullet: boolean | null;
+  /**
+   * A removed paragraph beside it sits at another level, or another operation sets its level: the
+   * level is written again after the text.
+   */
+  restore: boolean;
 }
 
 export type ShapeChange = Exclude<
@@ -186,6 +220,11 @@ export type ShapeDraftOp =
       level: number | null;
       /** The text changes; false for a change of level alone. */
       rewrite: boolean;
+      /**
+       * Set where the paragraph goes: then start, length and old cover the paragraph and the
+       * break the call writes away with it.
+       */
+      removal: ParagraphRemoval | null;
     })
   | (ShapeOpBase & {
       op: "set_format";
@@ -317,6 +356,10 @@ function sameOld(
   );
 }
 
+/** A set_paragraph with empty text removes its paragraph wherever the shape has more than one. */
+const removesParagraph = (text: string, raw: string) =>
+  text === "" && powerpointParagraphSpans(raw).length > 1;
+
 /** Where a text operation writes in the raw text; null where it cannot be told. */
 function locate(
   change: ShapeChange,
@@ -340,7 +383,15 @@ function locate(
       ? change.paragraph
       : null;
   if (paragraph !== null) {
-    const span = powerpointParagraphSpans(raw)[paragraph];
+    const spans = powerpointParagraphSpans(raw);
+    const span = spans[paragraph];
+    // A removal reads the paragraph with the break that goes along.
+    if (
+      span &&
+      change.op === "set_paragraph" &&
+      removesParagraph(change.text, raw)
+    )
+      return removalCut(spans, paragraph, false);
     return span && span.length > 0 ? span : null;
   }
   if (change.op === "set_format" && raw.length > 0)
@@ -711,7 +762,9 @@ async function readParagraphLooks(
       shape.raw !== null &&
       changes.some(
         (change) =>
-          change.op === "reorder_paragraphs" &&
+          (change.op === "reorder_paragraphs" ||
+            (change.op === "set_paragraph" &&
+              removesParagraph(change.text, shape.raw!))) &&
           change.slideId === slideId &&
           change.shapeId === shape.id,
       ),
@@ -747,6 +800,7 @@ async function readParagraphLooks(
           ? null
           : JSON.stringify(values),
         links: links.value,
+        bullet: bullet.visible,
       };
     };
   });
@@ -1248,6 +1302,38 @@ export function validateShapeChange(
         );
         return null;
       }
+      if (removesParagraph(change.text, raw)) {
+        if (change.level !== null) {
+          add(
+            `${path}/level`,
+            "invalid",
+            "A removed paragraph takes no indent level: leave level null.",
+          );
+          return null;
+        }
+        // The break before it, or after it for the first: joinRemovals settles runs of removals.
+        const cut = removalCut(spans, change.paragraph, false);
+        rangeChecks(raw, cut.start, cut.length, `${path}/old`);
+        if (!ok) return null;
+        const looks = ctx.targets.paragraphs?.get(
+          shapeKey(change.slideId, shape.id),
+        );
+        return {
+          ...base,
+          op: "set_paragraph",
+          ...cut,
+          old: raw.slice(cut.start, cut.start + cut.length),
+          text: "",
+          level: null,
+          rewrite: true,
+          removal: {
+            paragraph: change.paragraph,
+            text: raw.slice(span.start, span.start + span.length),
+            looks: looks?.length === spans.length ? looks : null,
+            keeps: null,
+          },
+        };
+      }
       if (span.length === 0) {
         add(
           `${path}/paragraph`,
@@ -1303,6 +1389,7 @@ export function validateShapeChange(
         text: change.text,
         level: change.level,
         rewrite,
+        removal: null,
       };
     }
     case "set_format":
@@ -2319,6 +2406,142 @@ function formats(op: ShapeDraftOp): Span[] {
 
 const overlaps = (a: Span, b: Span) =>
   a.start < b.start + b.length && b.start < a.start + a.length;
+
+/**
+ * A removed paragraph with one neighbouring break: the break before it, or the break after it
+ * where it leads (the first paragraph, or one of a run of removed paragraphs from the first). The
+ * last paragraph of a run that removes every paragraph takes no break.
+ */
+function removalCut(
+  spans: readonly Span[],
+  paragraph: number,
+  leading: boolean,
+): Span {
+  const span = spans[paragraph];
+  if (leading || paragraph === 0) {
+    const end = spans[paragraph + 1]?.start ?? span.start + span.length;
+    return { start: span.start, length: end - span.start };
+  }
+  const before = spans[paragraph - 1];
+  const start = before.start + before.length;
+  return { start, length: span.start + span.length - start };
+}
+
+type RemovalOp = Extract<ShapeDraftOp, { op: "set_paragraph" }> & {
+  removal: ParagraphRemoval;
+};
+
+/**
+ * Settles the removals of each shape together, before the conflict check: a run of removed
+ * paragraphs from the first takes the break after each, so no break goes twice. Each run's
+ * neighbour that stays takes up the merge: its level and bullet as checked go on one removal, for
+ * the write to keep and the check after it to read back.
+ */
+export function joinRemovals(ops: readonly ShapeDraftOp[]): void {
+  const byShape = new Map<string, RemovalOp[]>();
+  for (const op of ops)
+    if (op.op === "set_paragraph" && op.removal) {
+      const key = shapeKey(op.slideId, op.shape.id);
+      byShape.set(key, [...(byShape.get(key) ?? []), op as RemovalOp]);
+    }
+  for (const [key, removals] of byShape) {
+    const raw = removals[0].shape.raw ?? "";
+    const spans = powerpointParagraphSpans(raw);
+    const removed = new Set(removals.map((op) => op.removal.paragraph));
+    let leading = 0;
+    while (removed.has(leading)) leading += 1;
+    for (const op of removals) {
+      const cut = removalCut(
+        spans,
+        op.removal.paragraph,
+        op.removal.paragraph < leading,
+      );
+      op.start = cut.start;
+      op.length = cut.length;
+      op.old = raw.slice(cut.start, cut.start + cut.length);
+    }
+    const looks = removals[0].removal.looks;
+    const others = ops.filter(
+      (op) =>
+        shapeKey(op.slideId, op.shape.id) === key &&
+        !(op.op === "set_paragraph" && op.removal),
+    );
+    // Paragraphs that move or a whole new text leave no neighbour to compare.
+    if (
+      !looks ||
+      others.some(
+        (op) => op.op === "reorder_paragraphs" || rewrites(op) === null,
+      )
+    )
+      continue;
+    const kept = new Map<number, { op: RemovalOp; restore: boolean }>();
+    for (const op of [...removals].sort(
+      (a, b) => a.removal.paragraph - b.removal.paragraph,
+    )) {
+      const at = op.removal.paragraph;
+      // A run's first paragraph names its neighbour: after the run where it leads, else before it.
+      if (removed.has(at - 1)) continue;
+      let end = at;
+      while (removed.has(end + 1)) end += 1;
+      const neighbour = at < leading ? end + 1 : at - 1;
+      if (neighbour >= spans.length) continue;
+      const restore = Array.from(
+        { length: end - at + 1 },
+        (_, k) => looks[at + k].level,
+      ).some((level) => level !== looks[neighbour].level);
+      const known = kept.get(neighbour);
+      kept.set(neighbour, {
+        op: known?.op ?? op,
+        restore: restore || !!known?.restore,
+      });
+    }
+    for (const [paragraph, { op, restore }] of kept) {
+      const span = spans[paragraph];
+      if (span.length === 0) continue;
+      // A level another operation sets for it is the one to keep through the merge.
+      const leveled = others.find(
+        (other) =>
+          other.op === "set_paragraph" &&
+          other.level !== null &&
+          other.start === span.start &&
+          other.length === span.length,
+      );
+      const level =
+        leveled?.op === "set_paragraph" && leveled.level !== null
+          ? leveled.level
+          : looks[paragraph].level;
+      op.removal.keeps = {
+        ...span,
+        paragraph,
+        level,
+        bullet: looks[paragraph].bullet,
+        restore: restore || level !== looks[paragraph].level,
+      };
+    }
+  }
+}
+
+/**
+ * Where a span of the checked text lies once the call's rewrites of its shape are written: edits
+ * before it move it, edits inside it change its length.
+ */
+export function spanAfter(
+  edits: readonly { start: number; length: number; text: string }[],
+  span: Span,
+): Span {
+  const inside = edits.filter(
+    (edit) =>
+      edit.start >= span.start &&
+      edit.start + edit.length <= span.start + span.length,
+  );
+  return {
+    start: shiftedStart(edits, span.start),
+    length: inside.reduce(
+      (length, edit) => length + edit.text.length - edit.length,
+      span.length,
+    ),
+  };
+}
 
 export function shapeConflicts(
   ops: readonly ShapeDraftOp[],

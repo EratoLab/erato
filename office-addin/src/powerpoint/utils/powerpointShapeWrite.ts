@@ -16,11 +16,13 @@ import {
   readShapeLinks,
   shapeKey,
   shiftedStart,
+  spanAfter,
   zonesOf,
 } from "./powerpointShapeChanges";
 import {
   failed,
   normalizePowerPointText,
+  powerpointParagraphSpans,
   readEach,
   samePowerPointText,
 } from "./powerpointShapeRead";
@@ -38,8 +40,10 @@ import type { Box, Size } from "./powerpointLayoutFrame";
 import type { ShapeRead } from "./powerpointLayouts";
 import type {
   FontWrite,
+  ParagraphKept,
   PlannedText,
   ShapeDraftOp,
+  Span,
 } from "./powerpointShapeChanges";
 
 const SAME_BOX_PT = 1;
@@ -360,7 +364,8 @@ export function queueShapeWrites(
   targets: ShapeTargets,
 ): number {
   let queued = queueInPlace(draft, targets);
-  for (const item of plannedTexts(draft.ops)) {
+  const planned = plannedTexts(draft.ops);
+  for (const item of planned) {
     const proxy = targets.proxies.get(shapeKey(item.slideId, item.shape.id));
     if (!proxy) continue;
     const range = proxy.textFrame.textRange;
@@ -372,6 +377,16 @@ export function queueShapeWrites(
       range.getSubstring(edit.start, edit.length).text = edit.text;
       queued += 1;
     }
+  }
+  // A merge may hand the paragraph a removal joins onto the level of the one that went.
+  for (const { op, keeps, at } of keptParagraphs(draft, planned)) {
+    const proxy = targets.proxies.get(opKey(op));
+    if (!proxy || !keeps.restore) continue;
+    proxy.textFrame.textRange.getSubstring(
+      at.start,
+      at.length,
+    ).paragraphFormat.indentLevel = keeps.level;
+    queued += 1;
   }
   for (const op of shapeOps(draft)) {
     const proxy = targets.proxies.get(opKey(op));
@@ -412,6 +427,44 @@ export function queueShapeWrites(
   }
   return queued;
 }
+
+/** The paragraphs the call's removals join onto, and where each lies once the text is written. */
+function keptParagraphs(
+  draft: PowerPointAcceptedChange,
+  planned: readonly PlannedText[],
+): { op: ShapeDraftOp; keeps: Span & ParagraphKept; at: Span }[] {
+  return shapeOps(draft).flatMap((op) => {
+    const keeps = op.op === "set_paragraph" ? op.removal?.keeps : null;
+    if (!keeps) return [];
+    const edits =
+      planned.find(
+        (item) => item.slideId === op.slideId && item.shape.id === op.shape.id,
+      )?.edits ?? [];
+    return [{ op, keeps, at: spanAfter(edits, keeps) }];
+  });
+}
+
+const LONE_BULLET = /^[\s•◦▪▫‣⁃∙·●○■□►▸➢✓✔*–—-]+$/u;
+
+/**
+ * A text's blank lines: empty paragraphs, and paragraphs that hold only spaces or a typed bullet,
+ * which PowerPoint shows as a lone bullet. A text without any other text has none.
+ */
+function blankLines(raw: string): { empty: number; lone: number } {
+  const texts = powerpointParagraphSpans(raw).map(({ start, length }) =>
+    raw.slice(start, start + length),
+  );
+  if (texts.every((text) => text.trim() === "")) return { empty: 0, lone: 0 };
+  return {
+    empty: texts.filter((text) => text === "").length,
+    lone: texts.filter((text) => text !== "" && LONE_BULLET.test(text)).length,
+  };
+}
+
+const excerpt = (text: string) => {
+  const flat = normalizePowerPointText(text).replace(/\n+/g, " ");
+  return flat.length > 40 ? `${flat.slice(0, 40)}…` : flat;
+};
 
 const Z_ORDER: Record<PowerPointZOrder, PowerPoint.ShapeZOrder> = {
   front: "BringToFront" as PowerPoint.ShapeZOrder,
@@ -638,19 +691,45 @@ export async function verifyShapes(
   planned.forEach((item, i) => {
     const text = texts[i];
     const key = shapeKey(item.slideId, item.shape.id);
-    if (
-      text !== null &&
-      !failed(text) &&
-      samePowerPointText(text, item.after)
-    ) {
-      textAfter.set(key, normalizePowerPointText(text));
-      out.changed.push(`${where(item.slideId)}: text of “${item.shape.name}”`);
-    } else
+    const read = text !== null && !failed(text) ? text : null;
+    const name = item.shape.name;
+    if (read !== null && samePowerPointText(read, item.after)) {
+      textAfter.set(key, normalizePowerPointText(read));
+      out.changed.push(`${where(item.slideId)}: text of “${name}”`);
+    } else {
+      // Each paragraph a removal planned away must be gone, and no other one.
+      const count =
+        read === null ? null : powerpointParagraphSpans(read).length;
+      const intended = powerpointParagraphSpans(item.after).length;
       out.leftOut.push(
-        `${where(item.slideId)}: text of “${item.shape.name}” not as intended`,
+        count !== null && count !== intended
+          ? `${where(item.slideId)}: text of “${name}” not as intended: ${plural(count, "paragraph")} where ${intended} were planned`
+          : `${where(item.slideId)}: text of “${name}” not as intended`,
       );
+    }
+    if (read === null) return;
+    const now = blankLines(read);
+    const was = blankLines(item.shape.raw ?? "");
+    if (now.empty > was.empty) {
+      out.warnings.push(
+        `${where(item.slideId)}: “${name}” has ${plural(now.empty - was.empty, "new empty paragraph")}, a blank line between or after its lines.`,
+      );
+      out.followUp = true;
+    }
+    if (now.lone > was.lone) {
+      out.warnings.push(
+        `${where(item.slideId)}: “${name}” has ${plural(now.lone - was.lone, "new paragraph")} that only show${now.lone - was.lone === 1 ? "s" : ""} a bullet.`,
+      );
+      out.followUp = true;
+    }
   });
   await verifyInPlace(context, ops, planned, after, where, out);
+  await verifyKept(context, keptParagraphs(draft, planned), {
+    after,
+    textAfter,
+    where,
+    out,
+  });
 
   const turned = ops.filter(
     (op) =>
@@ -751,6 +830,59 @@ export async function verifyShapes(
     });
   });
   return out;
+}
+
+/**
+ * R3 for removals: the paragraph each one joins onto keeps its level and bullet, which a merge may
+ * otherwise take from the paragraph that went. Read only where the shape's text is as planned.
+ */
+async function verifyKept(
+  context: PowerPoint.RequestContext,
+  kept: ReturnType<typeof keptParagraphs>,
+  {
+    after,
+    textAfter,
+    where,
+    out,
+  }: {
+    after: ReadonlyMap<string, ShapeRead>;
+    textAfter: ReadonlyMap<string, string>;
+    where: (slideId: string) => string;
+    out: ShapeVerification;
+  },
+) {
+  const checked = kept.filter(
+    ({ op, at }) =>
+      after.has(opKey(op)) && textAfter.has(opKey(op)) && at.length > 0,
+  );
+  const reads = await readEach(context, checked, ({ op, at }) => {
+    const format = after
+      .get(opKey(op))!
+      .proxy.getTextFrameOrNullObject()
+      .textRange.getSubstring(at.start, at.length)
+      .paragraphFormat.load("indentLevel");
+    const bullet = format.bulletFormat.load("visible");
+    return () => ({ level: format.indentLevel, bullet: bullet.visible });
+  });
+  checked.forEach(({ op, keeps }, i) => {
+    const read = reads[i];
+    const lost = failed(read)
+      ? ["indent level", "bullet"]
+      : [
+          ...(read.level !== keeps.level ? ["indent level"] : []),
+          ...(keeps.bullet !== null && read.bullet !== keeps.bullet
+            ? ["bullet"]
+            : []),
+        ];
+    if (lost.length === 0) return;
+    const text = (op.shape.raw ?? "").slice(
+      keeps.start,
+      keeps.start + keeps.length,
+    );
+    out.leftOut.push(
+      `${where(op.slideId)}: ${lost.join(" and ")} of “${excerpt(text)}” in “${op.shape.name}” not kept`,
+    );
+  });
 }
 
 /** front and back: past every other shape; forward and backward: past more or fewer than before. */
