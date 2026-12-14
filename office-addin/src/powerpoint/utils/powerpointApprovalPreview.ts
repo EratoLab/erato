@@ -830,14 +830,15 @@ function phrase(
       if (op.removal) {
         const text = op.removal.text.replace(/[\r\n\v]+/g, " ");
         const removed = quote(text);
-        return text
+        const name = quote(op.shape.name);
+        return text.trim()
           ? t({
               id: "officeAddin.powerpoint.changes.removeParagraph",
               message: `on slide ${position} remove the paragraph “${removed}”`,
             })
           : t({
               id: "officeAddin.powerpoint.changes.removeBlankLine",
-              message: `on slide ${position} remove a blank line`,
+              message: `on slide ${position} remove a blank line in “${name}”`,
             });
       }
       const from = quote(op.old.replace(/[\r\n\v]+/g, " "));

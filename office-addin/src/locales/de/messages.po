@@ -2182,7 +2182,7 @@ msgstr "{placed}, gedreht auf {degrees}°"
 #. js-lingui-explicit-id
 #: src/powerpoint/utils/powerpointApprovalPreview.ts
 msgid "officeAddin.powerpoint.changes.removeBlankLine"
-msgstr "auf Folie {position} eine Leerzeile entfernen"
+msgstr "auf Folie {position} eine Leerzeile in „{name}“ entfernen"
 
 #. js-lingui-explicit-id
 #: src/powerpoint/utils/powerpointApprovalPreview.ts

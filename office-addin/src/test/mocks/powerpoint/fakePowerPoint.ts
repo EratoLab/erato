@@ -30,8 +30,12 @@ export interface FakeShape {
   mergeKeeps?: "first" | "last";
   /** A text write leaves the paragraph breaks of the range it replaces: a paragraph empties, stays. */
   breaksStay?: boolean;
-  /** Writes of indentLevel change nothing. */
-  levelsStay?: boolean;
+  /** Writes of indentLevel and horizontalAlignment change nothing. */
+  paragraphFormatsStay?: boolean;
+  /** getSubstring of no characters fails its batch, as some hosts refuse an empty range. */
+  emptyRangesFail?: boolean;
+  /** Reading a paragraph's bulletFormat fails its batch. */
+  bulletsUnread?: boolean;
   z?: number;
   rotation?: number;
   visible?: boolean;
@@ -556,7 +560,7 @@ export function installFakePowerPoint(deck: FakeDeck): FakePowerPointHost {
         (key: "level" | "align", name: string) => (value: unknown) => {
           host.paragraphWrites.push({ shapeId: spec.id, key: name, value });
           queueWrite("paragraph", () => {
-            if (key === "level" && spec.levelsStay) return;
+            if (spec.paragraphFormatsStay) return;
             spec.paragraphs ??= [];
             for (const index of paragraphsIn(start, length))
               spec.paragraphs[index] = {
@@ -626,6 +630,8 @@ export function installFakePowerPoint(deck: FakeDeck): FakePowerPointHost {
           getSubstring: (offset: number, count: number) => {
             if (offset < 0 || offset + count > length)
               fail("getSubstring out of range");
+            if (count === 0 && spec.emptyRangesFail)
+              fail("getSubstring of no characters");
             return range(start + offset, count);
           },
           paragraphFormat: fake(
@@ -636,24 +642,30 @@ export function installFakePowerPoint(deck: FakeDeck): FakePowerPointHost {
                 paragraphFormat(paragraphAt(start)).align ?? "Left",
             },
             {
-              bulletFormat: fake(
-                state,
-                {
-                  visible: () => !!paragraphFormat(paragraphAt(start)).bullet,
-                  type: () =>
-                    paragraphFormat(paragraphAt(start)).bullet
-                      ? "Unnumbered"
-                      : "None",
-                  style: () =>
-                    paragraphFormat(paragraphAt(start)).bullet ?? "Unsupported",
-                },
-                {},
-                {
-                  visible: () => {
-                    throw new Error("fake: bulletFormat.visible is never set");
+              get bulletFormat() {
+                if (spec.bulletsUnread) fail("bulletFormat not supported");
+                return fake(
+                  state,
+                  {
+                    visible: () => !!paragraphFormat(paragraphAt(start)).bullet,
+                    type: () =>
+                      paragraphFormat(paragraphAt(start)).bullet
+                        ? "Unnumbered"
+                        : "None",
+                    style: () =>
+                      paragraphFormat(paragraphAt(start)).bullet ??
+                      "Unsupported",
                   },
-                },
-              ),
+                  {},
+                  {
+                    visible: () => {
+                      throw new Error(
+                        "fake: bulletFormat.visible is never set",
+                      );
+                    },
+                  },
+                );
+              },
             },
             {
               indentLevel: setParagraph("level", "indentLevel"),

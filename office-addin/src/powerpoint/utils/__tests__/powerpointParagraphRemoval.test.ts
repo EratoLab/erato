@@ -198,18 +198,142 @@ describe("set_paragraph with empty text removes the paragraph", () => {
     expect(result).toMatchObject({ verified: true, needs_follow_up: false });
   });
 
-  it("removes an empty paragraph, a blank line the deck already had", async () => {
-    const deck = listDeck("\r", {}, [
-      { text: "Approve budget", level: 1 },
+  for (const blank of ["", " "])
+    it(`removes a blank line the deck already had (${JSON.stringify(blank)})`, async () => {
+      const deck = listDeck("\r", {}, [
+        { text: "Approve budget", level: 1 },
+        { text: blank, level: 1 },
+        { text: "Note risks", level: 1 },
+      ]);
+      const { receipt, result } = await stageAndApply(deck, [remove(1, blank)]);
+      expect(list(deck).text).toBe("Approve budget\rNote risks");
+      expect(receipt.approval_preview.summary).toContain(
+        "on slide 2 remove a blank line in “Decisions”.",
+      );
+      expect(result).toMatchObject({ verified: true, needs_follow_up: false });
+    });
+
+  // The neighbour's text may get longer than the whole text as checked, or shorter: its look is
+  // written back on offsets that hold in that text too.
+  for (const [what, text] of [
+    [
+      "longer",
+      "Capex of 24 m for line 3 over two years, in two phases, the second one subject to a board decision in spring",
+    ],
+    ["shorter", "Capex"],
+  ] as const) {
+    it(`keeps the level of a neighbour the same call rewrites ${what}, joined from above`, async () => {
+      const deck = listDeck("\r");
+      const { result } = await stageAndApply(deck, [
+        remove(0),
+        {
+          op: "set_paragraph",
+          slideId: S2,
+          shapeId: "21",
+          paragraph: 1,
+          old: "Capex of 24 m",
+          text,
+          level: 1,
+        },
+      ]);
+      expect(list(deck).text).toBe(`${text}\rLaunch wave 2\rNote risks`);
+      expect(list(deck).paragraphs?.map((p) => p.level)).toEqual([1, 1, 2]);
+      expect(result).toMatchObject({
+        status: "applied",
+        verified: true,
+        needs_follow_up: false,
+        left_out: [],
+      });
+    });
+
+    it(`keeps the level of a neighbour the same call rewrites ${what}, joined from below`, async () => {
+      const deck = listDeck("\n", { mergeKeeps: "last" });
+      const { result } = await stageAndApply(deck, [
+        remove(2),
+        {
+          op: "set_paragraph",
+          slideId: S2,
+          shapeId: "21",
+          paragraph: 1,
+          old: "Capex of 24 m",
+          text,
+          level: null,
+        },
+      ]);
+      expect(list(deck).text).toBe(`Approve budget\n${text}\nNote risks`);
+      expect(list(deck).paragraphs?.map((p) => p.level)).toEqual([1, 2, 2]);
+      expect(result).toMatchObject({
+        status: "applied",
+        verified: true,
+        left_out: [],
+      });
+    });
+  }
+
+  it("keeps the alignment a removed lead-in line would hand to the next one", async () => {
+    const deck = listDeck("\r", {
+      paragraphs: [
+        { level: 1, bullet: "•", align: "Center" },
+        { level: 2, bullet: "•" },
+        { level: 1, bullet: "•" },
+        { level: 2, bullet: "•" },
+      ],
+    });
+    const { result } = await stageAndApply(deck, [remove(0)]);
+    expect(list(deck).paragraphs?.[0]).toEqual({
+      level: 2,
+      bullet: "•",
+      align: "Left",
+    });
+    expect(result).toMatchObject({ verified: true, left_out: [] });
+  });
+
+  it("reads the looks around a spacer on a host that refuses empty ranges", async () => {
+    const deck = listDeck("\r", { emptyRangesFail: true }, [
+      { text: "Lead-in", level: 1 },
+      { text: "Capex of 24 m", level: 2 },
       { text: "", level: 1 },
-      { text: "Note risks", level: 1 },
+      { text: "Launch wave 2", level: 1 },
     ]);
-    const { receipt, result } = await stageAndApply(deck, [remove(1, "")]);
-    expect(list(deck).text).toBe("Approve budget\rNote risks");
-    expect(receipt.approval_preview.summary).toContain(
-      "on slide 2 remove a blank line",
+    const { result } = await stageAndApply(deck, [remove(0, "Lead-in")]);
+    expect(list(deck).paragraphs?.map((p) => p.level)).toEqual([2, 1, 1]);
+    expect(result).toMatchObject({ verified: true, left_out: [] });
+
+    // The spacer itself, whose look the merge may hand to the line above it.
+    const spacer = listDeck(
+      "\r",
+      {
+        emptyRangesFail: true,
+        mergeKeeps: "last",
+        paragraphs: [
+          { level: 1, bullet: "•" },
+          { level: 2 },
+          { level: 1, bullet: "•" },
+        ],
+      },
+      [
+        { text: "Approve budget", level: 1 },
+        { text: "", level: 2 },
+        { text: "Note risks", level: 1 },
+      ],
     );
-    expect(result).toMatchObject({ verified: true, needs_follow_up: false });
+    const removed = await stageAndApply(spacer, [remove(1, "")]);
+    expect(list(spacer).text).toBe("Approve budget\rNote risks");
+    expect(list(spacer).paragraphs?.[0].level).toBe(1);
+    expect(removed.result.flags).toHaveLength(1);
+  });
+
+  it("refuses a removal beside a reorder of the same shape's paragraphs", async () => {
+    const { answer } = await submitChange(listDeck("\r"), [
+      remove(3),
+      {
+        op: "reorder_paragraphs",
+        slideId: S2,
+        shapeId: "21",
+        order: [1, 0, 2, 3],
+      },
+    ]);
+    expect(issueCodes(answer)).toEqual([["/changes/1", "conflict"]]);
   });
 
   it("still empties the only paragraph of a shape", async () => {
@@ -256,7 +380,7 @@ describe("the check after a removal", () => {
         "slide 2: text of “Decisions” not as intended: 4 paragraphs where 3 were planned",
       ],
       warnings: [
-        "slide 2: “Decisions” has 1 new empty paragraph, a blank line between or after its lines.",
+        'slide 2: “Decisions” has a new blank line between its lines: paragraph 2 is empty (counted from 0). set_paragraph with old "" and text "" removes it, unless the user wants it.',
       ],
     });
   });
@@ -280,7 +404,24 @@ describe("the check after a removal", () => {
       verified: true,
       needs_follow_up: true,
       warnings: [
-        "slide 2: “Decisions” has 1 new empty paragraph, a blank line between or after its lines.",
+        'slide 2: “Decisions” has a new blank line at its end: paragraph 3 is empty (counted from 0). set_paragraph with old "" and text "" removes it, unless the user wants it.',
+      ],
+    });
+  });
+
+  it("reports a blank line a removal leaves at the top, above a spacer", async () => {
+    const deck = listDeck("\r", {}, [
+      { text: "Lead-in", level: 1 },
+      { text: "", level: 1 },
+      { text: "Capex of 24 m", level: 2 },
+    ]);
+    const { result } = await stageAndApply(deck, [remove(0, "Lead-in")]);
+    expect(list(deck).text).toBe("\rCapex of 24 m");
+    expect(result).toMatchObject({
+      verified: true,
+      needs_follow_up: true,
+      warnings: [
+        'slide 2: “Decisions” has a new blank line at its start: paragraph 0 is empty (counted from 0). set_paragraph with old "" and text "" removes it, unless the user wants it.',
       ],
     });
   });
@@ -302,12 +443,12 @@ describe("the check after a removal", () => {
       verified: true,
       needs_follow_up: true,
       warnings: [
-        "slide 2: “Decisions” has 1 new paragraph that only shows a bullet.",
+        'slide 2: “Decisions” has a new line that only shows a bullet: paragraph 2 (counted from 0). set_paragraph with text "" removes it, unless the user wants it.',
       ],
     });
   });
 
-  it("reports a bullet the merge took away, which the pane does not write", async () => {
+  it("lists a bullet the merge took away for the user, since no operation sets bullets", async () => {
     // A lead-in line without a bullet: removing it hands its look to the first item.
     const deck = listDeck("\r", {
       paragraphs: [
@@ -320,20 +461,59 @@ describe("the check after a removal", () => {
     const { result } = await stageAndApply(deck, [remove(0)]);
     expect(list(deck).paragraphs?.[0]).toEqual({ level: 2 });
     expect(result).toMatchObject({
-      verified: false,
-      needs_follow_up: true,
-      left_out: ["slide 2: bullet of “Capex of 24 m” in “Decisions” not kept"],
+      verified: true,
+      needs_follow_up: false,
+      left_out: [],
+      warnings: [
+        "1 change is not written but listed for the user to check by hand: other on slide 2.",
+      ],
+      flags: [
+        {
+          from: "/changes/0",
+          slide: 2,
+          kind: "other",
+          shape: "Decisions",
+          excerpt: "Capex of 24 m",
+          proposed: "Turn the bullet of this line back on (Home > Bullets).",
+          reason:
+            "Removing the paragraph next to it changed its bullet, and the pane cannot set bullets.",
+        },
+      ],
     });
   });
 
-  it("reports a level the host did not write back", async () => {
-    const deck = listDeck("\r", { levelsStay: true });
+  it("reports a level and an alignment the host did not write back", async () => {
+    const deck = listDeck("\r", {
+      paragraphFormatsStay: true,
+      paragraphs: [
+        { level: 1, bullet: "•", align: "Center" },
+        { level: 2, bullet: "•" },
+        { level: 1, bullet: "•" },
+        { level: 2, bullet: "•" },
+      ],
+    });
     const { result } = await stageAndApply(deck, [remove(0)]);
-    expect(list(deck).paragraphs?.[0].level).toBe(1);
+    expect(list(deck).paragraphs?.[0]).toMatchObject({
+      level: 1,
+      align: "Center",
+    });
     expect(result).toMatchObject({
       verified: false,
       left_out: [
-        "slide 2: indent level of “Capex of 24 m” in “Decisions” not kept",
+        "slide 2: indent level and alignment of “Capex of 24 m” in “Decisions” not kept",
+      ],
+    });
+  });
+
+  it("never reports a removal verified where PowerPoint did not hand over the looks", async () => {
+    const deck = listDeck("\r", { bulletsUnread: true });
+    const { result } = await stageAndApply(deck, [remove(2)]);
+    expect(list(deck).text).toBe("Approve budget\rCapex of 24 m\rNote risks");
+    expect(result).toMatchObject({
+      verified: false,
+      needs_follow_up: true,
+      left_out: [
+        "slide 2: level, alignment and bullet of the lines next to the removed “Launch wave 2” in “Decisions” not checked: PowerPoint did not hand them over",
       ],
     });
   });

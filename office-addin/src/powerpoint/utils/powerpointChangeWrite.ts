@@ -1679,7 +1679,7 @@ async function verify(
   const undoSteps = committed + (landed ? 1 : 0);
   const verified = leftOut.length === 0 && !writeError;
   // The card named the slides as they were; the result names them where they are now.
-  const flags = (draft.flags ?? []).map((flag) =>
+  const flags = [...(draft.flags ?? []), ...edited.flags].map((flag) =>
     flag.slideId && byId.has(flag.slideId)
       ? { ...flag, position: position(flag.slideId) }
       : flag,

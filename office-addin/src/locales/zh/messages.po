@@ -1908,7 +1908,7 @@ msgstr "{placed}，旋转到 {degrees}°"
 #. js-lingui-explicit-id
 #: src/powerpoint/utils/powerpointApprovalPreview.ts
 msgid "officeAddin.powerpoint.changes.removeBlankLine"
-msgstr "删除第 {position} 张幻灯片上的一个空行"
+msgstr "删除第 {position} 张幻灯片上“{name}”中的一个空行"
 
 #. js-lingui-explicit-id
 #: src/powerpoint/utils/powerpointApprovalPreview.ts

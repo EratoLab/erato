@@ -2182,7 +2182,7 @@ msgstr "{placed}, turned to {degrees}°"
 #. js-lingui-explicit-id
 #: src/powerpoint/utils/powerpointApprovalPreview.ts
 msgid "officeAddin.powerpoint.changes.removeBlankLine"
-msgstr "on slide {position} remove a blank line"
+msgstr "on slide {position} remove a blank line in “{name}”"
 
 #. js-lingui-explicit-id
 #: src/powerpoint/utils/powerpointApprovalPreview.ts

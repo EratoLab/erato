@@ -118,9 +118,9 @@ export interface EditTargets {
   ranges: Map<string, RangeRead | null>;
   /**
    * Per paragraph of a shape whose paragraphs are reordered or removed, by shape key; null where
-   * unread.
+   * unread. An empty paragraph is not read (some hosts refuse an empty range): its entry is null.
    */
-  paragraphs?: Map<string, ParagraphLook[] | null>;
+  paragraphs?: Map<string, (ParagraphLook | null)[] | null>;
   /** How many links a shape has on the whole shape, where a change removes them; null where unread. */
   shapeLinks?: Map<string, number | null>;
 }
@@ -133,6 +133,8 @@ export interface ParagraphLook {
   links: number;
   /** Whether its bullet shows; null where PowerPoint did not tell. */
   bullet: boolean | null;
+  /** Its horizontal alignment as PowerPoint names it; null where mixed. */
+  alignment: string | null;
 }
 
 /**
@@ -143,25 +145,30 @@ export interface ParagraphRemoval {
   /** The paragraph's index and raw text, as checked. */
   paragraph: number;
   text: string;
-  /** Every paragraph's look as checked; null where PowerPoint did not hand them over. */
-  looks: ParagraphLook[] | null;
+  /** Every paragraph's look as checked (null for an empty one); null where PowerPoint did not hand them over. */
+  looks: (ParagraphLook | null)[] | null;
   /**
-   * The paragraph next to it that stays and takes up the merge, whose level and bullet must stay;
-   * null where none stays, it is empty, paragraphs of the shape move, or its look is unknown. Set
-   * on one removal per such paragraph.
+   * The paragraph next to it that stays and takes up the merge, whose level, alignment and bullet
+   * must stay; null where none stays or it is empty. Set on one removal per such paragraph.
    */
   keeps: (Span & ParagraphKept) | null;
+  /** The looks were not handed over: the check after the write cannot confirm the merge. */
+  unchecked: boolean;
 }
 
 export interface ParagraphKept {
   paragraph: number;
   level: number;
+  /** As PowerPoint names it; null where unread. */
+  alignment: string | null;
   bullet: boolean | null;
   /**
-   * A removed paragraph beside it sits at another level, or another operation sets its level: the
-   * level is written again after the text.
+   * What is written again after the text: where a removed paragraph beside it differs, or another
+   * operation of the call sets it.
    */
-  restore: boolean;
+  restore: { level: boolean; alignment: boolean };
+  /** Every paragraph above it goes: it becomes the first, and the merge reaches it from above. */
+  first: boolean;
 }
 
 export type ShapeChange = Exclude<
@@ -770,16 +777,17 @@ async function readParagraphLooks(
       ),
   );
   const items = shapes.flatMap((located) =>
-    powerpointParagraphSpans(located.shape.raw!).map((span) => ({
-      located,
-      span,
-    })),
+    powerpointParagraphSpans(located.shape.raw!).flatMap((span, index) =>
+      span.length > 0 ? [{ located, span, index }] : [],
+    ),
   );
   const reads = await readEach(context, items, ({ located, span }) => {
     const range = located.proxy
       .getTextFrameOrNullObject()
       .textRange.getSubstring(span.start, span.length);
-    const format = range.paragraphFormat.load("indentLevel");
+    const format = range.paragraphFormat.load(
+      "indentLevel,horizontalAlignment",
+    );
     const bullet = format.bulletFormat.load("visible,style");
     const font = range.font.load("name,size,color,bold,italic,underline");
     const links = range.hyperlinks.getCount();
@@ -801,18 +809,23 @@ async function readParagraphLooks(
           : JSON.stringify(values),
         links: links.value,
         bullet: bullet.visible,
+        alignment: format.horizontalAlignment ?? null,
       };
     };
   });
   targets.paragraphs ??= new Map();
   for (const { slideId, shape } of shapes) {
-    const own = items.flatMap((item, i) =>
-      item.located.shape === shape ? [reads[i]] : [],
-    );
-    targets.paragraphs.set(
-      shapeKey(slideId, shape.id),
-      own.some(failed) ? null : (own as ParagraphLook[]),
-    );
+    const looks: (ParagraphLook | null)[] = powerpointParagraphSpans(
+      shape.raw!,
+    ).map(() => null);
+    let ok = true;
+    items.forEach((item, i) => {
+      if (item.located.shape !== shape) return;
+      const read = reads[i];
+      if (failed(read)) ok = false;
+      else looks[item.index] = read;
+    });
+    targets.paragraphs.set(shapeKey(slideId, shape.id), ok ? looks : null);
   }
 }
 
@@ -1331,6 +1344,7 @@ export function validateShapeChange(
             text: raw.slice(span.start, span.start + span.length),
             looks: looks?.length === spans.length ? looks : null,
             keeps: null,
+            unchecked: false,
           },
         };
       }
@@ -1655,7 +1669,12 @@ function reorderParagraphs(
   rangeChecks(raw, 0, last.start + last.length, `${path}/order`);
   if (!ok()) return null;
   const looks = ctx.targets.paragraphs?.get(shapeKey(change.slideId, shape.id));
-  if (!looks || looks.length !== spans.length) {
+  // Only paragraphs with text move, and each of those was read.
+  if (
+    !looks ||
+    looks.length !== spans.length ||
+    moved.some((to) => !looks[to] || !looks[order[to]])
+  ) {
     add(
       `${path}/shapeId`,
       "unsupported_text",
@@ -1663,14 +1682,14 @@ function reorderParagraphs(
     );
     return null;
   }
+  const look = (i: number) => looks[i]!;
   const textOf = (i: number) =>
     raw.slice(spans[i].start, spans[i].start + spans[i].length);
   // A mixed paragraph has no one look: its runs take the look of the place it moves to.
   if (
     moved.some(
       (to) =>
-        looks[order[to]].look === null ||
-        looks[order[to]].look !== looks[to].look,
+        look(order[to]).look === null || look(order[to]).look !== look(to).look,
     )
   )
     ctx.warn({
@@ -1678,7 +1697,7 @@ function reorderParagraphs(
       slideId: change.slideId,
       shape: shape.name,
     });
-  if (moved.some((to) => looks[to].links > 0))
+  if (moved.some((to) => look(to).links > 0))
     ctx.warn({
       kind: "link_removed",
       slideId: change.slideId,
@@ -1696,13 +1715,13 @@ function reorderParagraphs(
       text: textOf(order[to]),
     })),
     levels: moved.flatMap((to) =>
-      looks[order[to]].level === looks[to].level
+      look(order[to]).level === look(to).level
         ? []
         : [
             {
               ...spans[to],
               textLength: spans[order[to]].length,
-              level: looks[order[to]].level,
+              level: look(order[to]).level,
             },
           ],
     ),
@@ -2431,11 +2450,16 @@ type RemovalOp = Extract<ShapeDraftOp, { op: "set_paragraph" }> & {
   removal: ParagraphRemoval;
 };
 
+/** An alignment as PowerPoint names it, from set_format's. */
+const hostAlignment = (alignment: string) =>
+  `${alignment[0].toUpperCase()}${alignment.slice(1)}`;
+
 /**
  * Settles the removals of each shape together, before the conflict check: a run of removed
  * paragraphs from the first takes the break after each, so no break goes twice. Each run's
- * neighbour that stays takes up the merge: its level and bullet as checked go on one removal, for
- * the write to keep and the check after it to read back.
+ * neighbour that stays takes up the merge: its level, alignment and bullet as checked go on one
+ * removal, for the write to keep and the check after it to read back. Where the looks were not
+ * handed over, the removals are marked unchecked.
  */
 export function joinRemovals(ops: readonly ShapeDraftOp[]): void {
   const byShape = new Map<string, RemovalOp[]>();
@@ -2461,20 +2485,16 @@ export function joinRemovals(ops: readonly ShapeDraftOp[]): void {
       op.old = raw.slice(cut.start, cut.start + cut.length);
     }
     const looks = removals[0].removal.looks;
+    if (!looks) {
+      for (const op of removals) op.removal.unchecked = true;
+      continue;
+    }
     const others = ops.filter(
       (op) =>
         shapeKey(op.slideId, op.shape.id) === key &&
         !(op.op === "set_paragraph" && op.removal),
     );
-    // Paragraphs that move or a whole new text leave no neighbour to compare.
-    if (
-      !looks ||
-      others.some(
-        (op) => op.op === "reorder_paragraphs" || rewrites(op) === null,
-      )
-    )
-      continue;
-    const kept = new Map<number, { op: RemovalOp; restore: boolean }>();
+    const kept = new Map<number, { op: RemovalOp; joined: number[] }>();
     for (const op of [...removals].sort(
       (a, b) => a.removal.paragraph - b.removal.paragraph,
     )) {
@@ -2485,20 +2505,19 @@ export function joinRemovals(ops: readonly ShapeDraftOp[]): void {
       while (removed.has(end + 1)) end += 1;
       const neighbour = at < leading ? end + 1 : at - 1;
       if (neighbour >= spans.length) continue;
-      const restore = Array.from(
-        { length: end - at + 1 },
-        (_, k) => looks[at + k].level,
-      ).some((level) => level !== looks[neighbour].level);
+      const run = Array.from({ length: end - at + 1 }, (_, k) => at + k);
       const known = kept.get(neighbour);
       kept.set(neighbour, {
         op: known?.op ?? op,
-        restore: restore || !!known?.restore,
+        joined: [...(known?.joined ?? []), ...run],
       });
     }
-    for (const [paragraph, { op, restore }] of kept) {
+    for (const [paragraph, { op, joined }] of kept) {
       const span = spans[paragraph];
-      if (span.length === 0) continue;
-      // A level another operation sets for it is the one to keep through the merge.
+      const own = looks[paragraph];
+      // An empty paragraph shows neither level nor bullet.
+      if (span.length === 0 || !own) continue;
+      // A level or alignment another operation sets for it is the one to keep through the merge.
       const leveled = others.find(
         (other) =>
           other.op === "set_paragraph" &&
@@ -2506,16 +2525,36 @@ export function joinRemovals(ops: readonly ShapeDraftOp[]): void {
           other.start === span.start &&
           other.length === span.length,
       );
+      const aligned = others.find(
+        (other) =>
+          other.op === "set_format" &&
+          other.alignment !== null &&
+          other.paragraphs.some((item) => item.start === span.start),
+      );
       const level =
         leveled?.op === "set_paragraph" && leveled.level !== null
           ? leveled.level
-          : looks[paragraph].level;
+          : own.level;
+      const alignment =
+        aligned?.op === "set_format" && aligned.alignment !== null
+          ? hostAlignment(aligned.alignment)
+          : own.alignment;
+      // A removed paragraph unread (an empty one) may differ: write the look again.
+      const differs = (get: (look: ParagraphLook) => unknown) =>
+        joined.some((i) => !looks[i] || get(looks[i]) !== get(own));
       op.removal.keeps = {
         ...span,
         paragraph,
         level,
-        bullet: looks[paragraph].bullet,
-        restore: restore || level !== looks[paragraph].level,
+        alignment,
+        bullet: own.bullet,
+        restore: {
+          level: level !== own.level || differs((look) => look.level),
+          alignment:
+            alignment !== null &&
+            (alignment !== own.alignment || differs((look) => look.alignment)),
+        },
+        first: leading > 0 && paragraph === leading,
       };
     }
   }
@@ -2569,6 +2608,13 @@ function conflictOf(
       : null;
   if (same.some((other) => other.op === "delete_shape"))
     return "Another operation of this change deletes this shape: leave this one out.";
+  const removes = (item: ShapeDraftOp) =>
+    item.op === "set_paragraph" && item.removal !== null;
+  if (
+    (removes(op) && same.some((other) => other.op === "reorder_paragraphs")) ||
+    (op.op === "reorder_paragraphs" && same.some(removes))
+  )
+    return "Another operation of this change reorders or removes this shape's paragraphs: remove the paragraph in a call of its own.";
   const written = rewrites(op);
   const formatted = formats(op);
   if (written !== undefined || formatted.length > 0) {
