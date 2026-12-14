@@ -164,9 +164,11 @@ import {
   drawsComposerBarHighlights,
   drawsComposerBarMute,
   offersComposerBar,
+  tellsComposerBarKeyboard,
   useComposerBar,
   useComposerBarColors,
 } from "@/lib/shell/composer/useComposerBar";
+import { useComposerKeyboardLift } from "@/lib/shell/composer/useComposerKeyboardLift";
 import { useComposerSlot } from "@/lib/shell/composer/useComposerSlot";
 import { COMPOSER_ICONS } from "@/lib/shell/icons/composerIcons";
 import { compactChatLabel } from "@/lib/shell/menus/addMenuTexts";
@@ -4709,6 +4711,10 @@ export const ChatInput = ({
       (!barColors || !barAddMenu || !barSlot || barDescription !== null),
   );
   useKeyboardCoversPage(composerBar.active && centered);
+  useComposerKeyboardLift(
+    composerShellRef,
+    composerBar.active && !centered && tellsComposerBarKeyboard(),
+  );
   const focusBarInstead = (event: ReactFocusEvent) => {
     if (event.target instanceof HTMLElement) event.target.blur();
     void composerBar.focus();
@@ -4951,7 +4957,10 @@ export const ChatInput = ({
               in-flow anchor would add a row of spacing to every composer.
               Flex, so the anchor sits on the shell's top edge, not a baseline. */}
           {canMentionAssistants && (
-            <div className="pointer-events-none absolute inset-x-0 top-0 flex h-0">
+            <div
+              className="pointer-events-none absolute inset-x-0 top-0 flex h-0"
+              data-keyboard-lifted=""
+            >
               <AssistantMentionPopover
                 ref={mentionPopoverRef}
                 isOpen={isMentionPickerOpen}

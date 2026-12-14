@@ -1,0 +1,70 @@
+import { useEffect, useLayoutEffect, useState } from "react";
+
+import { useKeyboardCoversPage } from "@/hooks/ui/useVirtualKeyboardViewport";
+
+import { appKeyboard, barLift, setKeyboardLift } from "./keyboardLift";
+
+import type { RefObject } from "react";
+
+const editable = (element: Element | null): boolean =>
+  element instanceof HTMLElement &&
+  (element.isContentEditable ||
+    element.tagName === "INPUT" ||
+    element.tagName === "TEXTAREA" ||
+    element.tagName === "SELECT");
+
+/** Whether a field of the page has the keyboard, not the app's bar. */
+function usePageFieldFocused(): boolean {
+  const [focused, setFocused] = useState(() =>
+    editable(document.activeElement),
+  );
+  useEffect(() => {
+    const update = () => setFocused(editable(document.activeElement));
+    document.addEventListener("focusin", update);
+    document.addEventListener("focusout", update);
+    return () => {
+      document.removeEventListener("focusin", update);
+      document.removeEventListener("focusout", update);
+    };
+  }, []);
+  return focused;
+}
+
+/**
+ * While `wanted`, the page keeps its size under the app's keyboard and lifts
+ * what stands with the composer as the bar is lifted, starting as the
+ * keyboard does: WebKit reports the keyboard only after it has stopped. A
+ * field of the page takes the keyboard back to the page's own resizing.
+ */
+export function useComposerKeyboardLift(
+  slot: RefObject<HTMLElement | null>,
+  wanted: boolean,
+): void {
+  const pageField = usePageFieldFocused();
+  const lifting = wanted && !pageField;
+  useKeyboardCoversPage(lifting);
+
+  useLayoutEffect(() => {
+    const element = slot.current;
+    if (!lifting || !element) return;
+    const update = (duration: number) => {
+      const { overlap } = appKeyboard.get();
+      const bottom = element.getBoundingClientRect().bottom;
+      setKeyboardLift({
+        lift: barLift(bottom, window.innerHeight, overlap),
+        duration,
+      });
+    };
+    update(0);
+    const stop = appKeyboard.subscribe(() =>
+      update(appKeyboard.get().duration),
+    );
+    const moved = new ResizeObserver(() => update(0));
+    moved.observe(element);
+    return () => {
+      stop();
+      moved.disconnect();
+      setKeyboardLift({ lift: 0, duration: 0 });
+    };
+  }, [lifting, slot]);
+}

@@ -766,7 +766,9 @@ body {
   html[data-system-glass]
     [data-ui="chat-conversation-shell"]:has(> [data-ui="welcome-below"]:empty)
     [data-ui="chat-body"] {
-    scroll-padding-bottom: var(--chat-composer-overlap);
+    scroll-padding-bottom: calc(
+      var(--chat-composer-overlap) + var(--chat-keyboard-lift, 0px)
+    );
   }
 
   html[data-system-glass]
@@ -1394,6 +1396,18 @@ body:has(.app-viewport) {
   position: relative;
   top: var(--visual-viewport-page-top, 0px);
   height: var(--visual-viewport-height, 100dvh);
+}
+
+/* The app's keyboard (composerBar 5, useComposerKeyboardLift): the page keeps
+   its size, and what stands with the composer rides up with the app's bar. */
+:root[data-keyboard-lift] [data-ui="delegated-runs-section"] {
+  transform: translateY(calc(-1 * var(--chat-keyboard-lift, 0px)));
+  transition: transform var(--chat-keyboard-lift-duration, 0s)
+    cubic-bezier(0.38, 0.7, 0.125, 1);
+}
+
+:root[data-keyboard-lift] [data-keyboard-lifted] {
+  transform: translateY(calc(-1 * var(--chat-keyboard-lift, 0px)));
 }
 
 :root[data-virtual-keyboard="covers"]

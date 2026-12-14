@@ -54,7 +54,8 @@ export type AppMessage =
   | ChipActionEventMessage
   | NoticeActionEventMessage
   | NoticeDismissedEventMessage
-  | HeightEventMessage;
+  | HeightEventMessage
+  | KeyboardEventMessage;
 
 export interface SetRequest {
   method: "composerBar.set";
@@ -417,4 +418,15 @@ export interface HeightEventMessage {
  */
 export interface HeightEvent {
   height: number;
+}
+export interface KeyboardEventMessage {
+  event: "composerBar.keyboard";
+  payload: KeyboardEvent;
+}
+/**
+ * From version 5: what the keyboard will cover of the page's viewport, in CSS pixels, once the move that starts now ends `duration` seconds later (0 for no move). Sent as the keyboard starts to move while a bar is shown, whichever field has it, and once when a bar is first drawn. The bar then stands 8 points above the keyboard where that is above its slot.
+ */
+export interface KeyboardEvent {
+  overlap: number;
+  duration: number;
 }
