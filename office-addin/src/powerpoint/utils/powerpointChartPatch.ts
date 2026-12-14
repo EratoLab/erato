@@ -47,6 +47,8 @@ export interface ChartEdit {
 /** The chart as read, as set_chart_data's old gives it (PowerPointChartOld). */
 export interface ChartOld {
   title: string | null;
+  categoryAxisTitle?: string | null;
+  valueAxisTitle?: string | null;
   categories: string[] | null;
   series: { index: number; name: string; values: (number | null)[] | null }[];
 }
@@ -56,6 +58,9 @@ export interface ChartSnapshot {
   categories: string[];
   series: { name: string | null; values: (number | null)[] }[];
   title: string | null;
+  /** The axis titles as the reads place them; absent where the chart has none. */
+  categoryAxisTitle?: string | null;
+  valueAxisTitle?: string | null;
 }
 
 export type ChartRefusal =
@@ -74,6 +79,8 @@ export type ChartRefusal =
   | "chart_shape_mismatch"
   /** The chart differs from the old the change gives: it changed since the model's read. */
   | "chart_changed"
+  /** The data sheet holds other values than the chart shows: a write could not keep both. */
+  | "chart_sheet_differs"
   | "stale";
 
 export class ChartRefused extends Error {
@@ -198,7 +205,42 @@ function serialDate(serial: number, date1904: boolean): string {
 }
 
 /** Category labels as the reads show them: a date axis's serials as ISO dates. */
+/** Multi-level categories as the reads show them: "outer / inner", outer labels carried over their group. */
+function multiLevelLabels(cache: Element): string[] {
+  const levels = children(cache, C, "lvl").map((lvl) => {
+    const points: (string | null)[] = [];
+    for (const pt of children(lvl, C, "pt")) {
+      const idx = Number(pt.getAttribute("idx"));
+      if (Number.isInteger(idx) && idx >= 0)
+        points[idx] = child(pt, C, "v")?.textContent ?? null;
+    }
+    return points;
+  });
+  const count = Math.max(
+    Number(child(cache, C, "ptCount")?.getAttribute("val") ?? 0) || 0,
+    ...levels.map((points) => points.length),
+  );
+  const carried = levels.map((points) => {
+    let last: string | null = null;
+    return Array.from({ length: count }, (_, i) => {
+      last = points[i] ?? last;
+      return last;
+    });
+  });
+  return Array.from({ length: count }, (_, i) =>
+    carried
+      .map((level) => level[i])
+      .filter((label): label is string => !!label)
+      .reverse()
+      .join(" / "),
+  );
+}
+
 function categoryLabels(ref: DataRef | null, date1904: boolean): string[] {
+  if (ref?.el.localName === "multiLvlStrRef") {
+    const cache = descendants(ref.el, C, "multiLvlStrCache")[0];
+    return cache ? multiLevelLabels(cache) : [];
+  }
   const asDates = !!ref?.numeric && isDateFormat(ref.formatCode);
   return cachedPoints(ref).map((point) => {
     if (point === null) return "";
@@ -221,7 +263,19 @@ function snapshotOf(space: Element): ChartSnapshot {
       child(chart, C, "autoTitleDeleted")?.getAttribute("val") === "1"
         ? null
         : richText(child(chart, C, "title")),
+    ...axisTitlesOf(child(chart, C, "plotArea")),
   };
+}
+
+function axisTitlesOf(plot: Element | null) {
+  if (!plot) return {};
+  const of = (which: "category" | "value") => {
+    const axis = axisOf(plot, which);
+    return axis && child(axis, C, "delete")?.getAttribute("val") !== "1"
+      ? richText(child(axis, C, "title"))
+      : null;
+  };
+  return { categoryAxisTitle: of("category"), valueAxisTitle: of("value") };
 }
 
 function isDateFormat(format: string | null) {
@@ -537,6 +591,16 @@ export function oldDiffers(old: ChartOld, now: ChartSnapshot): string[] {
   if (old.title !== null && flat(old.title) !== flat(now.title))
     out.push("the title");
   if (
+    old.categoryAxisTitle != null &&
+    flat(old.categoryAxisTitle) !== flat(now.categoryAxisTitle)
+  )
+    out.push("the category axis title");
+  if (
+    old.valueAxisTitle != null &&
+    flat(old.valueAxisTitle) !== flat(now.valueAxisTitle)
+  )
+    out.push("the value axis title");
+  if (
     old.categories !== null &&
     (old.categories.length !== now.categories.length ||
       old.categories.some(
@@ -698,27 +762,33 @@ export async function patchChart(
 
   if (edit.old) {
     const differs = oldDiffers(edit.old, snapshotOf(space));
-    // The data sheet is what PowerPoint shows once it refreshes the chart: where it holds other
-    // values than the caches for a series the change rewrites, the chart changed too.
+    // old is what the slide shows (the caches). The data sheet must hold the same values for every
+    // series the change rewrites, numbers kept as text included; where it holds others, a write
+    // could not keep both, and the change stays a flag (no compare loop).
+    if (differs.length > 0)
+      throw new ChartRefused(
+        "chart_changed",
+        `the chart changed since the read: ${differs.join("; ")}`,
+      );
     if (workbook)
       for (const o of edit.old.series) {
         const range = series[o.index]?.val?.range;
         if (!o.values || !range || !workbook.hasSheet(range.sheet)) continue;
         const sheet = rangeCells(range).map(([r, c]) => {
           const value = workbook.get(range.sheet, r, c).value;
-          return typeof value === "number" ? value : null;
+          if (typeof value === "number") return value;
+          const text = typeof value === "string" ? value.trim() : "";
+          return text !== "" && Number.isFinite(Number(text))
+            ? Number(text)
+            : null;
         });
         const cached = numbers(cachedPoints(series[o.index].val));
         if (!sameValues(sheet, cached))
-          differs.push(
-            `the data sheet of “${seriesName(series[o.index]) ?? `series ${o.index + 1}`}” holds other values than the chart shows`,
+          throw new ChartRefused(
+            "chart_sheet_differs",
+            `the data sheet of “${seriesName(series[o.index]) ?? `series ${o.index + 1}`}” holds other values than the slide shows`,
           );
       }
-    if (differs.length > 0)
-      throw new ChartRefused(
-        "chart_changed",
-        `the chart changed since the read: ${differs.join("; ")}`,
-      );
   }
 
   if (edit.expect) {

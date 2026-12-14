@@ -91,3 +91,144 @@ describe("the card of a change that copies several slides", () => {
     );
   });
 });
+
+/** A chart change on `slideId` that gives `changed` points of series "2026" new values. */
+const chartOp = (
+  slideId: string,
+  index: number,
+  name: string,
+  changed: number,
+): DraftOp => {
+  const categories = ["Q1", "Q2", "Q3", "Q4", "Q5", "Q6"];
+  const before = categories.map((_, i) => 10 + 2 * i);
+  return {
+    op: "set_chart_data",
+    index,
+    slideId,
+    chart: { id: "4", name },
+    edit: {
+      shapeId: "4",
+      series: [
+        {
+          index: 1,
+          values: before.map((value, i) => (i < changed ? value + 1 : value)),
+        },
+      ],
+    },
+    before: {
+      title: null,
+      categories,
+      series: [
+        { name: "2025", values: before.map(() => 1) },
+        { name: "2026", values: before },
+      ],
+    },
+  };
+};
+
+const notesOp = (slideId: string, index: number): DraftOp => ({
+  op: "set_notes",
+  index,
+  slideId,
+  old: "",
+  paragraphs: [
+    "Open with the regional pipeline and the West's lead over the plan.",
+    "Then the outlook.",
+  ],
+});
+
+const card = (cardOps: DraftOp[], intent: string, cardWarnings = warnings) =>
+  powerpointApprovalPreview({
+    intent,
+    ops: cardOps,
+    deck,
+    warnings: cardWarnings,
+    undoSteps: 6,
+    flags: 1,
+    actions: ["powerpoint.replace_slides"],
+    presentationName: "Board review",
+    mac: true,
+    notes: [{ kind: "copies", slides: [1, 2, 3] }],
+  }).preview.summary;
+
+const LONG_INTENT =
+  "Bring the regional pipeline slides up to date for the board, as the chair asked in her note, with the new quarter's figures, a short speaker note on each and the backup slide hidden from the slide show, keeping the layout as it is";
+
+describe("the card names every notes, chart and hidden-state change", () => {
+  it("shortens the intent, never the list of those changes", () => {
+    const summary = card(
+      [
+        notesOp(ids[0], 0),
+        chartOp(ids[1], 1, "Pipeline by region", 5),
+        { op: "hide_slide", index: 2, slideId: ids[2] },
+      ],
+      LONG_INTENT,
+    );
+    expect(summary.length).toBeLessThanOrEqual(500);
+    expect(summary).not.toMatch(/and \d+ more(?! value)/);
+    expect(summary).toMatch(
+      /speaker notes of slide 1|slide 1 the speaker notes/,
+    );
+    expect(summary).toContain("on slide 2 change “Pipeline by region”:");
+    expect(summary).toContain("2026 · Q1: 10 → 11");
+    expect(summary).toContain("hide slide 3 in the slide show");
+    // The intent gave way: it is cut, not the changes.
+    expect(summary).not.toContain(LONG_INTENT);
+    expect(summary).toMatch(
+      /To undo: click on the slide, then press ⌘Z 6 times\.$/,
+    );
+  });
+
+  it("falls back to one line per slide, never to a count, where every phrase is too long", () => {
+    const many: DraftOp[] = [];
+    for (const slideId of ids.slice(0, 3)) {
+      many.push(notesOp(slideId, many.length));
+      for (let k = 0; k < 4; k++)
+        many.push(
+          chartOp(slideId, many.length, `Regional pipeline chart ${k + 1}`, 6),
+        );
+      many.push({ op: "hide_slide", index: many.length, slideId });
+    }
+    const summary = card(many, LONG_INTENT);
+    expect(summary.length).toBeLessThanOrEqual(500);
+    for (const position of [1, 2, 3])
+      expect(summary).toContain(
+        `slide ${position}: speaker notes, data of 4 charts, hidden in the slide show`,
+      );
+    expect(summary).not.toMatch(/and \d+ more/);
+    expect(summary).toMatch(
+      /To undo: click on the slide, then press ⌘Z 6 times\.$/,
+    );
+  });
+
+  it("lists each changed chart point as series · category: old → new, a few, then a count", () => {
+    const summary = card(
+      [chartOp(ids[1], 0, "Pipeline by region", 5)],
+      "Update Q1 to Q5.",
+      [],
+    );
+    expect(summary).toContain(
+      "on slide 2 change “Pipeline by region”: 2026 · Q1: 10 → 11, 2026 · Q2: 12 → 13, 2026 · Q3: 14 → 15, 2 more values",
+    );
+    // An unchanged point is not listed.
+    expect(summary).not.toContain("Q6");
+    const added = card(
+      [
+        {
+          ...(chartOp(ids[1], 0, "Pipeline by region", 0) as Extract<
+            DraftOp,
+            { op: "set_chart_data" }
+          >),
+          edit: {
+            shapeId: "4",
+            categories: ["Q1", "Q2", "Q3", "Q4", "Q5", "Q6", "Q7"],
+            series: [{ index: 1, values: [10, 12, 14, 16, 18, 20, 23.5] }],
+          },
+        },
+      ],
+      "Add Q7.",
+      [],
+    );
+    expect(added).toContain("2026 · Q7: – → 23.5");
+  });
+});

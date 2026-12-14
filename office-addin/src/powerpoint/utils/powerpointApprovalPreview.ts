@@ -1,6 +1,6 @@
 import { plural, t } from "@lingui/core/macro";
 
-import { END, START } from "./powerpointChanges";
+import { END, isRoundTripOp, START } from "./powerpointChanges";
 
 import type {
   DeckState,
@@ -367,29 +367,92 @@ export function powerpointWarningText(
             id: "officeAddin.powerpoint.changes.warning.chartLayout",
             message: `Slide ${position}: the data of “${shape}” is laid out in a way the pane cannot write, so it is not changed from here.`,
           });
+        case "sheet":
+          return t({
+            id: "officeAddin.powerpoint.changes.warning.chartSheet",
+            message: `Slide ${position}: the data sheet of “${shape}” holds other values than the slide shows, so its data is not changed from here.`,
+          });
+        case "too_large":
+          return t({
+            id: "officeAddin.powerpoint.changes.warning.chartTooLarge",
+            message: `Slide ${position}: “${shape}” has too many points to edit safely, so its data is not changed from here.`,
+          });
       }
     }
   }
 }
 
-/** What a chart change touches, in the card's words. */
-function chartParts(op: Extract<DraftOp, { op: "set_chart_data" }>): string {
+/** The chart points a card lists one by one; the rest are counted. */
+const MAX_CHART_POINTS_LISTED = 3;
+
+const pointValue = (value: number | null | undefined) =>
+  value === null || value === undefined
+    ? "–"
+    : String(Number(value.toPrecision(12)));
+
+/** Each point the change gives another value, as "series · category: old → new". */
+export function chartPointChanges(
+  op: Extract<DraftOp, { op: "set_chart_data" }>,
+): string[] {
+  const { edit, before } = op;
+  const categories = edit.categories ?? before.categories;
+  const out: string[] = [];
+  for (const s of edit.series ?? []) {
+    if (!s.values) continue;
+    const old = before.series[s.index]?.values ?? [];
+    const name = quote(
+      (before.series[s.index]?.name ?? String(s.index + 1)).replace(
+        /\s+/g,
+        " ",
+      ),
+    );
+    for (let i = 0; i < Math.max(old.length, s.values.length); i++) {
+      const from = old[i] ?? null;
+      const to = s.values[i] ?? null;
+      if (
+        from === to ||
+        (from !== null &&
+          to !== null &&
+          Math.abs(from - to) <= 1e-9 * Math.max(1, Math.abs(from)))
+      )
+        continue;
+      const category = quote(
+        (categories[i] ?? String(i + 1)).replace(/\s+/g, " "),
+      );
+      out.push(
+        `${name} · ${category}: ${pointValue(from)} → ${pointValue(to)}`,
+      );
+    }
+  }
+  return out;
+}
+
+/** What a chart change touches, in the card's words: each changed point, up to a few, then a count. */
+function chartParts(
+  op: Extract<DraftOp, { op: "set_chart_data" }>,
+  listed = MAX_CHART_POINTS_LISTED,
+): string {
   const { edit, before } = op;
   const parts: string[] = [];
-  const valued = (edit.series ?? []).filter((s) => s.values);
-  if (valued.length > 0) {
-    const names = valued
-      .slice(0, 3)
-      .map(
-        (s) =>
-          `“${quote(before.series[s.index]?.name ?? String(s.index + 1))}”`,
-      )
-      .join(", ");
+  const points = chartPointChanges(op);
+  if (points.length > 0) {
+    const shown = points.slice(0, listed);
+    const left = points.length - shown.length;
     parts.push(
-      t({
-        id: "officeAddin.powerpoint.changes.chart.values",
-        message: `values of ${names}`,
-      }),
+      [
+        ...shown,
+        ...(left > 0
+          ? [
+              t({
+                id: "officeAddin.powerpoint.changes.chart.morePoints",
+                message: plural(left, {
+                  one: "# more value",
+                  other: "# more values",
+                }),
+              }),
+            ]
+          : []),
+      ].join(", "),
     );
   }
   if (edit.categories) {
@@ -1105,7 +1168,7 @@ function phrase(
     case "set_chart_data": {
       const position = positions.get(op.slideId) ?? 0;
       const name = quote(op.chart.name);
-      const parts = chartParts(op);
+      const parts = chartParts(op, short ? 1 : MAX_CHART_POINTS_LISTED);
       return t({
         id: "officeAddin.powerpoint.changes.chartData",
         message: `on slide ${position} change “${name}”: ${parts}`,
@@ -1145,6 +1208,74 @@ function phrase(
       });
     }
   }
+}
+
+/**
+ * The last resort for a summary that cannot name every notes, chart and hidden-state operation:
+ * one line per slide that says what is written there ("slide 3: speaker notes, data of 2 charts,
+ * hidden"), on the first of its operations; the others on that slide add nothing.
+ */
+function slideLines(
+  ops: readonly DraftOp[],
+  phrases: readonly string[],
+  positions: ReadonlyMap<string, number>,
+): string[] {
+  const first = new Map<string, number>();
+  const parts = new Map<string, string[]>();
+  ops.forEach((op, i) => {
+    if (!isRoundTripOp(op.op) || !("slideId" in op)) return;
+    if (!first.has(op.slideId)) first.set(op.slideId, i);
+    parts.set(op.slideId, [...(parts.get(op.slideId) ?? []), op.op]);
+  });
+  return phrases.map((text, i) => {
+    const op = ops[i];
+    if (!isRoundTripOp(op.op) || !("slideId" in op)) return text;
+    if (first.get(op.slideId) !== i) return "";
+    const kinds = parts.get(op.slideId) ?? [];
+    const charts = kinds.filter((kind) => kind === "set_chart_data").length;
+    const what = [
+      ...(kinds.includes("set_notes")
+        ? [
+            t({
+              id: "officeAddin.powerpoint.changes.slideLine.notes",
+              message: "speaker notes",
+            }),
+          ]
+        : []),
+      ...(charts > 0
+        ? [
+            t({
+              id: "officeAddin.powerpoint.changes.slideLine.charts",
+              message: plural(charts, {
+                one: "data of # chart",
+                other: "data of # charts",
+              }),
+            }),
+          ]
+        : []),
+      ...(kinds.includes("hide_slide")
+        ? [
+            t({
+              id: "officeAddin.powerpoint.changes.slideLine.hidden",
+              message: "hidden in the slide show",
+            }),
+          ]
+        : []),
+      ...(kinds.includes("unhide_slide")
+        ? [
+            t({
+              id: "officeAddin.powerpoint.changes.slideLine.shown",
+              message: "shown in the slide show again",
+            }),
+          ]
+        : []),
+    ].join(", ");
+    const position = positions.get(op.slideId) ?? 0;
+    return t({
+      id: "officeAddin.powerpoint.changes.slideLine",
+      message: `slide ${position}: ${what}`,
+    });
+  });
 }
 
 /** Existing slides the change names, and the new slides it makes. */
@@ -1244,16 +1375,21 @@ export function powerpointApprovalPreview({
 }): { preview: PowerPointApprovalPreview; shown: ValidationWarning[] } {
   const positions = new Map(deck.slides.map((slide, i) => [slide.id, i + 1]));
   const titles = new Map(deck.slides.map((slide) => [slide.id, slide.title]));
-  const intentText = sentence(
-    cap(intent.replace(/\s+/g, " "), MAX_INTENT_CHARACTERS),
-  );
-  const head = `${intentText} ${t({
+  const intentLine = intent.replace(/\s+/g, " ").trim();
+  const countText = t({
     id: "officeAddin.powerpoint.changes.count",
     message: plural(changedSlideCount(ops), {
       one: "Change # slide:",
       other: "Change # slides:",
     }),
-  })}`;
+  });
+  // The intent gives way first: it is cut, down to nothing, before any operation that must stay
+  // goes unnamed.
+  let intentRoom = MAX_INTENT_CHARACTERS;
+  const headOf = (room: number) =>
+    room >= 8 && intentLine
+      ? `${sentence(cap(intentLine, room))} ${countText}`
+      : countText;
   const entries = warningEntries(warnings, positions);
   const ranked = entries.map((entry) => entry.warnings[0]);
   const warningTexts = entries.map((entry) => entry.text);
@@ -1273,7 +1409,7 @@ export function powerpointApprovalPreview({
     withUndo = true,
   ) => {
     const left = phrases.length - kept.size;
-    const listed = phrases.filter((_, i) => kept.has(i)).join("; ");
+    const listed = phrases.filter((text, i) => kept.has(i) && text).join("; ");
     const more =
       left > 0
         ? `${listed ? "; " : ""}${t({
@@ -1298,15 +1434,41 @@ export function powerpointApprovalPreview({
     ]
       .filter(Boolean)
       .join(" ");
-    return `${head} ${listed}${more}. ${tail}`;
+    return `${headOf(intentRoom)} ${listed}${more}. ${tail}`;
   };
   const fits = (text: string) => text.length <= MAX_SUMMARY_CHARACTERS;
-  const goes = ops.flatMap((op, i) => (GOES.has(op.op) ? [i] : []));
-  let kept = new Set(goes);
+  // Notes, chart data and the hidden state are named, every one, whatever else gives way: the
+  // intent, then the warnings, then the long phrases, then deletes and replacements, then the
+  // phrases themselves, which shrink to one line per slide.
+  const always = ops.flatMap((op, i) => (isRoundTripOp(op.op) ? [i] : []));
+  const goes = ops.flatMap((op, i) =>
+    GOES.has(op.op) && !isRoundTripOp(op.op) ? [i] : [],
+  );
+  let kept = new Set([...always, ...goes]);
   let shown = Math.min(1, ranked.length);
-  const phrases = fits(compose(full, kept, shown)) ? full : short;
+  let phrases: readonly string[] = fits(compose(full, kept, shown))
+    ? full
+    : short;
+  const shrinkIntent = () => {
+    while (!fits(compose(phrases, kept, shown)) && intentRoom >= 8)
+      intentRoom = intentRoom > 40 ? intentRoom - 10 : intentRoom - 1;
+  };
+  shrinkIntent();
+  if (!fits(compose(phrases, kept, shown))) {
+    shown = 0;
+    shrinkIntent();
+  }
+  if (!fits(compose(phrases, kept, shown)) && phrases === full) {
+    phrases = short;
+    intentRoom = MAX_INTENT_CHARACTERS;
+    shrinkIntent();
+  }
   while (!fits(compose(phrases, kept, shown)) && goes.length > 0)
     kept.delete(goes.pop()!);
+  if (!fits(compose(phrases, kept, shown)))
+    phrases = slideLines(ops, phrases, positions);
+  intentRoom = MAX_INTENT_CHARACTERS;
+  shrinkIntent();
   // The shortest phrases first, so a long chart phrase does not hide the notes or the text change
   // after it; they are listed in the change's order all the same.
   const byLength = ops

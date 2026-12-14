@@ -136,6 +136,9 @@ export interface PowerPointNewSeries {
 export interface PowerPointChartOld {
   /** The chart title as read ("" for none); given where the change sets the title. */
   title: string | null;
+  /** The axis titles as read ("" for none); given where the change sets them. */
+  categoryAxisTitle: string | null;
+  valueAxisTitle: string | null;
   /** The category labels as read (dates as YYYY-MM-DD); given where categories or values change. */
   categories: string[] | null;
   /** Each series the change touches, by index: its name as read, and its values where they change. */
@@ -1083,29 +1086,42 @@ function field(
         issues.add(
           path,
           "invalid",
-          "old is the chart as your read shows it: title, categories and series.",
+          "old is the chart as your read shows it: title, categoryAxisTitle, valueAxisTitle, categories and series.",
         );
         return undefined;
       }
-      issues.unknownFields(value, ["title", "categories", "series"], path);
-      const title =
-        value.title === undefined || value.title === null
-          ? null
-          : typeof value.title === "string"
-            ? value.title
-            : undefined;
-      if (title === undefined)
+      issues.unknownFields(
+        value,
+        [
+          "title",
+          "categoryAxisTitle",
+          "valueAxisTitle",
+          "categories",
+          "series",
+        ],
+        path,
+      );
+      // Text as the reads show it: escapes undone, <br> a line break (compared with spaces).
+      const textOf = (name: string): string | null | undefined => {
+        const raw = value[name];
+        if (raw === undefined || raw === null) return null;
+        if (typeof raw === "string") return decodeDeckText(raw, "\n").text;
         issues.add(
-          `${path}/title`,
+          `${path}/${name}`,
           "invalid",
-          "old.title is a string or null.",
+          `old.${name} is a string or null.`,
         );
+        return undefined;
+      };
+      const title = textOf("title");
+      const categoryAxisTitle = textOf("categoryAxisTitle");
+      const valueAxisTitle = textOf("valueAxisTitle");
       const categories =
         value.categories === undefined || value.categories === null
           ? null
           : Array.isArray(value.categories) &&
               value.categories.every((label) => typeof label === "string")
-            ? value.categories.map((label) => decodeDeckText(label).text)
+            ? value.categories.map((label) => decodeDeckText(label, "\n").text)
             : undefined;
       if (categories === undefined)
         issues.add(
@@ -1123,7 +1139,7 @@ function field(
           const index = field("index", item.index, `${itemPath}/index`, issues);
           const name =
             typeof item.name === "string"
-              ? decodeDeckText(item.name).text
+              ? decodeDeckText(item.name, "\n").text
               : item.name === null
                 ? ""
                 : undefined;
@@ -1158,9 +1174,11 @@ function field(
         },
       );
       return title !== undefined &&
+        categoryAxisTitle !== undefined &&
+        valueAxisTitle !== undefined &&
         categories !== undefined &&
         series !== undefined
-        ? { title, categories, series }
+        ? { title, categoryAxisTitle, valueAxisTitle, categories, series }
         : undefined;
     }
     case "labelsOrNull": {

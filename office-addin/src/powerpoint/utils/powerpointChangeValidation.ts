@@ -547,7 +547,15 @@ export type ValidationWarning =
     };
 
 /** Why a chart's data stays a flag, as the card says it. */
-export type ChartNotWritten = "linked" | "chart_type" | "formulas" | "layout";
+export type ChartNotWritten =
+  | "linked"
+  | "chart_type"
+  | "formulas"
+  | "layout"
+  /** The data sheet holds other values than the slide shows: a write could not keep both. */
+  | "sheet"
+  /** More points than the reads show whole: old could not name them all. */
+  | "too_large";
 
 /**
  * Why a slide is not replaced by a copy: PowerPoint did not hand over its export, it has comments
@@ -564,6 +572,7 @@ const CHART_NOT_WRITTEN: Record<string, ChartNotWritten> = {
   chart_ex: "chart_type",
   chart_pivot: "chart_type",
   chart_formula_cells: "formulas",
+  chart_sheet_differs: "sheet",
 };
 
 export type ValidationResult =
@@ -603,31 +612,54 @@ function notesAsRead(old: string, current: string): boolean {
 const MAX_QUOTED_NOTES = 300;
 
 /**
- * The chart as it is now, for an error that refuses a set_chart_data whose old differs: whole, so
- * the model can give old and new values from it; where that does not fit an error, a request to read
- * the slide again, never a cut list.
+ * The error that refuses a set_chart_data whose old differs from the chart as it is now. The backend
+ * keeps 512 characters of an issue's message: the instruction comes first, then the chart as it is
+ * now, whole, for the series the change touches; where that does not fit, a request to read the
+ * slide again instead, never a cut list.
  */
-const MAX_CURRENT_CHART_CHARACTERS = 420;
+export const MAX_ISSUE_MESSAGE_CHARACTERS = 512;
 
-function currentChartText(
+const chartPoints = (snapshot: ChartSnapshot) =>
+  Math.max(
+    snapshot.categories.length,
+    ...snapshot.series.map((s) => s.values.length),
+  );
+
+function chartChangedMessage(
+  fullName: string,
+  position: number,
+  fullWhat: string,
   now: ChartSnapshot,
   indices: readonly number[],
-  position: number,
 ): string {
+  const name =
+    fullName.length > 60 ? `${fullName.slice(0, 59).trimEnd()}…` : fullName;
+  const what =
+    fullWhat.length > 120 ? `${fullWhat.slice(0, 119).trimEnd()}…` : fullWhat;
+  const head = `“${name}” on slide ${position} changed since your read (${what}): nothing was written. Give old as the chart is now, and the new values from it, keeping what changed unless the user asked to change it.`;
   const series = [...new Set(indices)]
     .filter((i) => now.series[i])
     .map(
       (i) =>
         `series ${i} “${now.series[i].name ?? ""}” ${JSON.stringify(now.series[i].values)}`,
     );
-  const text = [
+  const data = [
     `title ${JSON.stringify(now.title ?? "")}`,
+    ...(now.categoryAxisTitle
+      ? [`category axis ${JSON.stringify(now.categoryAxisTitle)}`]
+      : []),
+    ...(now.valueAxisTitle
+      ? [`value axis ${JSON.stringify(now.valueAxisTitle)}`]
+      : []),
     `categories ${JSON.stringify(now.categories)}`,
     ...series,
   ].join("; ");
-  return text.length <= MAX_CURRENT_CHART_CHARACTERS
-    ? `It is now: ${text}.`
-    : `Its data is too long to give here: read slide ${position} again with powerpoint_read_slide.`;
+  const whole = `${head} Now: ${data}.`;
+  if (whole.length <= MAX_ISSUE_MESSAGE_CHARACTERS) return whole;
+  const reread = `${head} Read slide ${position} again with powerpoint_read_slide for its data.`;
+  return reread.length <= MAX_ISSUE_MESSAGE_CHARACTERS
+    ? reread
+    : `“${name}” on slide ${position} changed since your read: nothing was written. Read slide ${position} again with powerpoint_read_slide, then give old as the chart is now and the new values from it, keeping what changed unless the user asked to change it.`;
 }
 
 const MAX_PROPOSAL_CHARACTERS = 2000;
@@ -1080,13 +1112,35 @@ export function validatePowerPointChanges({
   ): RoundTripDraftOp | null => {
     const path = `/changes/${index}`;
     if (!slideExists(change.slideId, `${path}/slideId`)) return null;
-    if (change.op === "set_chart_data") {
+    // A chart too large to edit safely is flagged below, whatever its old says: asking for parts
+    // of old first would only lead to that flag a call later.
+    const known =
+      change.op === "set_chart_data"
+        ? roundTrips.get(change.slideId)?.facts?.charts.get(change.shapeId)
+        : undefined;
+    if (
+      change.op === "set_chart_data" &&
+      !(known?.ok && chartPoints(known.snapshot) > MAX_CHART_POINTS)
+    ) {
       // old must name every part the change rewrites, as the read showed it.
       const missing: [string, string][] = [];
       if (change.title !== null && change.old.title === null)
         missing.push([
           `${path}/old/title`,
           'the chart title as read ("" for none)',
+        ]);
+      if (
+        change.categoryAxisTitle !== null &&
+        change.old.categoryAxisTitle === null
+      )
+        missing.push([
+          `${path}/old/categoryAxisTitle`,
+          'the category axis title as read ("" for none)',
+        ]);
+      if (change.valueAxisTitle !== null && change.old.valueAxisTitle === null)
+        missing.push([
+          `${path}/old/valueAxisTitle`,
+          'the value axis title as read ("" for none)',
         ]);
       if (
         (change.categories ||
@@ -1100,9 +1154,10 @@ export function validatePowerPointChanges({
           index: s.index,
           values: !!s.values,
         })),
+        // A label stands for its point's value: the values it labels are compared too.
         ...(change.dataLabels ?? []).map((l) => ({
           index: l.series,
-          values: false,
+          values: true,
         })),
       ];
       for (const t of touched) {
@@ -1284,19 +1339,18 @@ export function validatePowerPointChanges({
           add(path, "invalid", `${sentenceCase(refusal.message)}.`);
           return null;
         }
-        const points = fact?.ok
-          ? Math.max(
-              fact.snapshot.categories.length,
-              ...fact.snapshot.series.map((s) => s.values.length),
-            )
-          : 0;
-        if (change.categories && points > MAX_CHART_POINTS) {
-          add(
-            `${path}/categories`,
-            "invalid",
-            `The chart has ${points} points and the reads show the first ${MAX_CHART_POINTS}, so its category list cannot be given whole: leave categories out.`,
-          );
-          return null;
+        const points = fact?.ok ? chartPoints(fact.snapshot) : 0;
+        // More points than the reads show whole: old cannot name them all, so the change stays a
+        // flag, once, rather than a compare that could never pass.
+        if (points > MAX_CHART_POINTS) {
+          const shape = fact?.ok ? fact.name : "";
+          warnings.push({
+            kind: "chart_not_written",
+            slideId,
+            shape: shape || `Chart ${change.shapeId}`,
+            reason: "too_large",
+          });
+          return flag(shape || null);
         }
         // Compare and swap: old is the chart as read; where the chart differs now, nothing is
         // written and the error gives the chart as it is now (or asks for a new read).
@@ -1304,14 +1358,19 @@ export function validatePowerPointChanges({
           add(
             `${path}/old`,
             "chart_mismatch",
-            `“${fact.name || `Chart ${change.shapeId}`}” on slide ${position} changed since your read (${refusal.message.replace(/^the chart changed since the read: /, "")}). ${currentChartText(
+            chartChangedMessage(
+              fact.name || `Chart ${change.shapeId}`,
+              position,
+              refusal.message.replace(
+                /^the chart changed since the read: /,
+                "",
+              ),
               fact.snapshot,
               [
                 ...change.old.series.map((s) => s.index),
                 ...(change.series ?? []).map((s) => s.index),
               ],
-              position,
-            )} Give old as the chart is now and the new values from it, keeping what changed unless the user asked to change it.`,
+            ),
           );
           return null;
         }

@@ -1796,6 +1796,11 @@ msgstr "data labels"
 
 #. js-lingui-explicit-id
 #: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.chart.morePoints"
+msgstr "{left, plural, one {# more value} other {# more values}}"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
 msgid "officeAddin.powerpoint.changes.chart.names"
 msgstr "series names"
 
@@ -1816,8 +1821,8 @@ msgstr "the title “{title}”"
 
 #. js-lingui-explicit-id
 #: src/powerpoint/utils/powerpointApprovalPreview.ts
-msgid "officeAddin.powerpoint.changes.chart.values"
-msgstr "values of {names}"
+#~ msgid "officeAddin.powerpoint.changes.chart.values"
+#~ msgstr "values of {names}"
 
 #. js-lingui-explicit-id
 #: src/powerpoint/utils/powerpointApprovalPreview.ts
@@ -2247,6 +2252,31 @@ msgstr "replace the speaker notes of slide {position} with {count} paragraphs, s
 
 #. js-lingui-explicit-id
 #: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.slideLine"
+msgstr "slide {position}: {what}"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.slideLine.charts"
+msgstr "{charts, plural, one {data of # chart} other {data of # charts}}"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.slideLine.hidden"
+msgstr "hidden in the slide show"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.slideLine.notes"
+msgstr "speaker notes"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.slideLine.shown"
+msgstr "shown in the slide show again"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
 msgid "officeAddin.powerpoint.changes.splitCell"
 msgstr "on slide {position} split the cell in row {row}, column {column} of “{name}” into {rows} × {columns} cells"
 
@@ -2310,6 +2340,16 @@ msgstr "Slide {position}: the data of “{shape}” is laid out in a way the pan
 #: src/powerpoint/utils/powerpointApprovalPreview.ts
 msgid "officeAddin.powerpoint.changes.warning.chartLinked"
 msgstr "Slide {position}: “{shape}” takes its data from a workbook outside the presentation, so its data is not changed from here."
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.warning.chartSheet"
+msgstr "Slide {position}: the data sheet of “{shape}” holds other values than the slide shows, so its data is not changed from here."
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.warning.chartTooLarge"
+msgstr "Slide {position}: “{shape}” has too many points to edit safely, so its data is not changed from here."
 
 #. js-lingui-explicit-id
 #: src/powerpoint/utils/powerpointApprovalPreview.ts

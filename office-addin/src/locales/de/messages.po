@@ -1796,6 +1796,11 @@ msgstr "Datenbeschriftungen"
 
 #. js-lingui-explicit-id
 #: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.chart.morePoints"
+msgstr "{left, plural, one {# weiterer Wert} other {# weitere Werte}}"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
 msgid "officeAddin.powerpoint.changes.chart.names"
 msgstr "Namen der Datenreihen"
 
@@ -1816,8 +1821,8 @@ msgstr "Titel „{title}“"
 
 #. js-lingui-explicit-id
 #: src/powerpoint/utils/powerpointApprovalPreview.ts
-msgid "officeAddin.powerpoint.changes.chart.values"
-msgstr "Werte von {names}"
+#~ msgid "officeAddin.powerpoint.changes.chart.values"
+#~ msgstr "Werte von {names}"
 
 #. js-lingui-explicit-id
 #: src/powerpoint/utils/powerpointApprovalPreview.ts
@@ -2247,6 +2252,31 @@ msgstr "die Sprechernotizen von Folie {position} durch {count} Absätze ersetzen
 
 #. js-lingui-explicit-id
 #: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.slideLine"
+msgstr "Folie {position}: {what}"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.slideLine.charts"
+msgstr "{charts, plural, one {Daten von # Diagramm} other {Daten von # Diagrammen}}"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.slideLine.hidden"
+msgstr "in der Bildschirmpräsentation ausgeblendet"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.slideLine.notes"
+msgstr "Sprechernotizen"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.slideLine.shown"
+msgstr "in der Bildschirmpräsentation wieder eingeblendet"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
 msgid "officeAddin.powerpoint.changes.splitCell"
 msgstr "auf Folie {position} die Zelle in Zeile {row}, Spalte {column} von „{name}“ in {rows} × {columns} Zellen teilen"
 
@@ -2310,6 +2340,16 @@ msgstr "Folie {position}: Die Daten von „{shape}“ sind so angelegt, dass der
 #: src/powerpoint/utils/powerpointApprovalPreview.ts
 msgid "officeAddin.powerpoint.changes.warning.chartLinked"
 msgstr "Folie {position}: „{shape}“ bezieht seine Daten aus einer Arbeitsmappe außerhalb der Präsentation, daher werden sie von hier aus nicht geändert."
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.warning.chartSheet"
+msgstr "Folie {position}: Das Datenblatt von „{shape}“ enthält andere Werte, als die Folie zeigt, daher werden seine Daten von hier aus nicht geändert."
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.warning.chartTooLarge"
+msgstr "Folie {position}: „{shape}“ hat zu viele Punkte, um es sicher zu bearbeiten, daher werden seine Daten von hier aus nicht geändert."
 
 #. js-lingui-explicit-id
 #: src/powerpoint/utils/powerpointApprovalPreview.ts

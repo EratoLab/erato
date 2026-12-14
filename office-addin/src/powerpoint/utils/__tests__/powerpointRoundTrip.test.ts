@@ -76,6 +76,7 @@ const PIPELINE: FixtureChart = {
 /** PIPELINE as a read shows it, for set_chart_data's old. */
 const PIPELINE_OLD = {
   title: null,
+  valueAxisTitle: "Value",
   categories: ["North", "South", "West"],
   series: [
     { index: 0, name: "2025", values: [12, 9, 15] },
@@ -640,7 +641,7 @@ describe("set_chart_data through the slide round trip", () => {
     expect(receipt.undo_steps).toBe(2);
     // Every change the user approves is named: the chart and the notes alike.
     expect(receipt.approval_preview.summary).toContain(
-      "on slide 2 change “Chart 3”: values of “2025”, “2026”, categories (3 → 4), axis titles; give slide 2 the speaker notes “East is new this year.”",
+      "on slide 2 change “Chart 3”: 2025 · East: – → 7, 2026 · East: – → 9, categories (3 → 4), axis titles; give slide 2 the speaker notes “East is new this year.”",
     );
     expect(receipt.approval_preview.summary).not.toMatch(/and \d+ more/);
     expect(host.inserts).toHaveLength(1);
@@ -683,12 +684,19 @@ describe("set_chart_data through the slide round trip", () => {
       expect(issueCodes(stale.answer)).toEqual([
         ["/changes/0/old", "chart_mismatch"],
       ]);
-      const message = JSON.stringify(stale.answer);
+      const message = (
+        stale.answer as { validationErrors: { message: string }[] }
+      ).validationErrors[0].message;
       expect(message).toContain("the values of “2026”");
-      // The whole chart as it is now, for the series the change touches.
-      expect(message).toContain(
-        'It is now: title \\"Pipeline by region\\"; categories [\\"North\\",\\"South\\",\\"West\\"]; series 1 “2026” [14,11,18].',
+      // The instruction first, then the whole chart as it is now, for the series the change
+      // touches, within the 512 characters the backend keeps.
+      expect(message).toMatch(
+        /^“Chart 3” on slide 2 changed since your read .*: nothing was written\. Give old as the chart is now/,
       );
+      expect(message).toContain(
+        'Now: title "Pipeline by region"; value axis "Value"; categories ["North","South","West"]; series 1 “2026” [14,11,18].',
+      );
+      expect(message.length).toBeLessThanOrEqual(512);
       expect(stale.host.writeSyncs).toEqual([]);
     }
     // Built on the chart as it is now: written.
@@ -698,14 +706,14 @@ describe("set_chart_data through the slide round trip", () => {
 
   it("compares with the chart's data sheet too, where it holds other values than the chart shows", async () => {
     const deck = roundTripDeck();
-    const archive = CFB.read(deck.slideExports![S2] as Uint8Array, {
+    const archive = CFB.read(deck.slideExports![S2], {
       type: "array",
     });
     const embedded = archive.FullPaths.find((name) =>
       /embeddings\/.*\.xlsx$/.test(name),
     )!;
     const entry = CFB.find(archive, embedded)!;
-    const book = CFB.read(entry.content as Uint8Array, { type: "array" });
+    const book = CFB.read(entry.content, { type: "array" });
     const sheet = CFB.find(book, "Root Entry/xl/worksheets/sheet1.xml")!;
     // 2026 West: 18 in the chart's cache, 19 in its data sheet.
     const xml = new TextDecoder()
@@ -722,7 +730,211 @@ describe("set_chart_data through the slide round trip", () => {
     deck.slideExports![S2] = new Uint8Array(
       CFB.write(archive, { type: "array", fileType: "zip" }) as number[],
     );
-    const { answer } = await submitChange(deck, [
+    const change = [
+      {
+        op: "set_chart_data",
+        slideId: S2,
+        shapeId: "4",
+        series: [{ index: 1, name: null, values: [14, 12, 18] }],
+        old: PIPELINE_OLD,
+      },
+    ];
+    // old is the chart as the slide shows it (the cache): it matches, and the sheet cannot be kept
+    // in step, so the change is a flag at once, with its reason: no compare loop.
+    const { answer, host } = await submitChange(deck, change);
+    const result = receiptOf(answer);
+    expect(result).toMatchObject({ nothing_to_apply: true });
+    expect(result.warnings).toContain(
+      "Slide 2: the data of “Chart 3” is flagged, not written: its chart data sheet differs from what the slide shows, so a write could not keep both.",
+    );
+    expect(result.flags).toEqual([
+      expect.objectContaining({ slide: 2, kind: "chart", shape: "Chart 3" }),
+    ]);
+    expect(host.writeSyncs).toEqual([]);
+    // Given old as the sheet holds it instead, the change is refused as built on another state.
+    const sheetOld = await submitChange(deck, [
+      {
+        ...change[0],
+        old: {
+          ...PIPELINE_OLD,
+          series: [{ index: 1, name: "2026", values: [14, 11, 19] }],
+        },
+      },
+    ]);
+    expect(issueCodes(sheetOld.answer)).toEqual([
+      ["/changes/0/old", "chart_mismatch"],
+    ]);
+  });
+
+  it("compares multi-level categories and labels with line breaks as the reads show them", async () => {
+    const deck = roundTripDeck();
+    deck.slideExports![S2] = buildSlideExport({
+      sldId: 257,
+      notes: ["Lead with the West."],
+      charts: [
+        {
+          ...PIPELINE,
+          categories: ["Q1", "Q2", "Q1"],
+          groups: ["Plan\nyear", null, "2026"],
+          series: [
+            { name: "2025\nactual", values: [12, 9, 15] },
+            { name: "2026", values: [14, 11, 18] },
+          ],
+        },
+      ],
+    });
+    // old as the read gives it: the labels the reads show, line breaks as <br>.
+    const read = (await exportedSlide(deck.slideExports![S2])).shapes.find(
+      (shape) => shape.id === "4",
+    )!.chart!;
+    expect(read.categories).toEqual([
+      "Plan\nyear / Q1",
+      "Plan\nyear / Q2",
+      "2026 / Q1",
+    ]);
+    const asRead = (text: string) => text.replace(/\n/g, "<br>");
+    const { result } = await stageAndApply(deck, [
+      {
+        op: "set_chart_data",
+        slideId: S2,
+        shapeId: "4",
+        series: [{ index: 0, name: null, values: [12, 10, 15] }],
+        old: {
+          title: null,
+          categories: read.categories!.map(asRead),
+          series: [
+            {
+              index: 0,
+              name: asRead(read.series[0].name!),
+              values: [12, 9, 15],
+            },
+          ],
+        },
+      },
+    ]);
+    expect(result.status).toBe("applied");
+    // Another grouping than the chart has is a change since the read.
+    const other = await submitChange(roundTripDeck(), [
+      {
+        op: "set_chart_data",
+        slideId: S2,
+        shapeId: "4",
+        series: [{ index: 0, name: null, values: [12, 10, 15] }],
+        old: {
+          ...PIPELINE_OLD,
+          categories: ["2025 / North", "2025 / South", "2025 / West"],
+          series: [{ index: 0, name: "2025", values: [12, 9, 15] }],
+        },
+      },
+    ]);
+    expect(issueCodes(other.answer)).toEqual([
+      ["/changes/0/old", "chart_mismatch"],
+    ]);
+  });
+
+  it("compares the axis titles and the labelled values a change rewrites", async () => {
+    // An axis title needs its old, and a stale one is refused.
+    const missing = await submitChange(roundTripDeck(), [
+      {
+        op: "set_chart_data",
+        slideId: S2,
+        shapeId: "4",
+        valueAxisTitle: "EUR m",
+        old: { title: null, categories: null, series: [] },
+      },
+    ]);
+    expect(issueCodes(missing.answer)).toEqual([
+      ["/changes/0/old/valueAxisTitle", "invalid"],
+    ]);
+    const stale = await submitChange(roundTripDeck(), [
+      {
+        op: "set_chart_data",
+        slideId: S2,
+        shapeId: "4",
+        valueAxisTitle: "EUR m",
+        old: {
+          title: null,
+          valueAxisTitle: "Units",
+          categories: null,
+          series: [],
+        },
+      },
+    ]);
+    expect(issueCodes(stale.answer)).toEqual([
+      ["/changes/0/old", "chart_mismatch"],
+    ]);
+    expect(JSON.stringify(stale.answer)).toContain("the value axis title");
+    const fresh = await stageAndApply(roundTripDeck(), [
+      {
+        op: "set_chart_data",
+        slideId: S2,
+        shapeId: "4",
+        valueAxisTitle: "EUR m",
+        old: {
+          title: null,
+          valueAxisTitle: "Value",
+          categories: null,
+          series: [],
+        },
+      },
+    ]);
+    expect(fresh.result.status).toBe("applied");
+    // A data label stands for its point's value: the values it labels are needed and compared.
+    const label = (values: number[] | null) => [
+      {
+        op: "set_chart_data",
+        slideId: S2,
+        shapeId: "4",
+        dataLabels: [{ series: 1, point: 2, text: "Record: 18" }],
+        old: {
+          title: null,
+          categories: null,
+          series: [{ index: 1, name: "2026", values }],
+        },
+      },
+    ];
+    expect(
+      issueCodes((await submitChange(roundTripDeck(), label(null))).answer),
+    ).toEqual([["/changes/0/old/series", "invalid"]]);
+    expect(
+      issueCodes(
+        (await submitChange(roundTripDeck(), label([14, 11, 15]))).answer,
+      ),
+    ).toEqual([["/changes/0/old", "chart_mismatch"]]);
+    const labelled = await stageAndApply(roundTripDeck(), label([14, 11, 18]));
+    expect(labelled.result.status).toBe("applied");
+  });
+
+  it("reads numbers the data sheet keeps as text as the numbers they are", async () => {
+    const deck = roundTripDeck();
+    const archive = CFB.read(deck.slideExports![S2], {
+      type: "array",
+    });
+    const embedded = archive.FullPaths.find((name) =>
+      /embeddings\/.*\.xlsx$/.test(name),
+    )!;
+    const entry = CFB.find(archive, embedded)!;
+    const book = CFB.read(entry.content, { type: "array" });
+    const sheet = CFB.find(book, "Root Entry/xl/worksheets/sheet1.xml")!;
+    // 2026 West: 18 in the cache, the text "18" in the sheet.
+    const xml = new TextDecoder()
+      .decode(sheet.content as Uint8Array)
+      .replace(
+        '<c r="C4"><v>18</v></c>',
+        '<c r="C4" t="inlineStr"><is><t> 18 </t></is></c>',
+      );
+    expect(xml).toContain('t="inlineStr"');
+    sheet.content = new TextEncoder().encode(xml);
+    sheet.size = sheet.content.length;
+    const bookBytes = new Uint8Array(
+      CFB.write(book, { type: "array", fileType: "zip" }) as number[],
+    );
+    entry.content = bookBytes;
+    entry.size = bookBytes.length;
+    deck.slideExports![S2] = new Uint8Array(
+      CFB.write(archive, { type: "array", fileType: "zip" }) as number[],
+    );
+    const { result } = await stageAndApply(deck, [
       {
         op: "set_chart_data",
         slideId: S2,
@@ -731,10 +943,11 @@ describe("set_chart_data through the slide round trip", () => {
         old: PIPELINE_OLD,
       },
     ]);
-    expect(issueCodes(answer)).toEqual([["/changes/0/old", "chart_mismatch"]]);
-    expect(JSON.stringify(answer)).toContain(
-      "the data sheet of “2026” holds other values than the chart shows",
-    );
+    expect(result.status).toBe("applied");
+    const copy = await exportedSlide(deck.slides[1].exported!);
+    expect(
+      copy.shapes.find((shape) => shape.id === "4")?.chart?.series[1].values,
+    ).toEqual([14, 12, 18]);
   });
 
   it("refuses a change that would rename back a series renamed since the read", async () => {
@@ -819,10 +1032,51 @@ describe("set_chart_data through the slide round trip", () => {
     ]);
     const message = (big.answer as { validationErrors: { message: string }[] })
       .validationErrors[0].message;
+    // The instruction stays whole; the data that does not fit becomes a request to read again.
     expect(message).toContain(
-      "Its data is too long to give here: read slide 2 again with powerpoint_read_slide.",
+      "Give old as the chart is now, and the new values from it",
     );
-    expect(message.length).toBeLessThan(512);
+    expect(message).toContain(
+      "Read slide 2 again with powerpoint_read_slide for its data.",
+    );
+    expect(message).not.toContain("Now: ");
+    expect(message.length).toBeLessThanOrEqual(512);
+  });
+
+  it("keeps a refusal within 512 characters, the instruction whole, whatever the chart's names", async () => {
+    const deck = roundTripDeck();
+    const long = "Pipeline ".repeat(40).trim();
+    deck.slideExports![S2] = buildSlideExport({
+      sldId: 257,
+      notes: ["Lead with the West."],
+      charts: [
+        {
+          ...PIPELINE,
+          name: long,
+          series: PIPELINE.series.map((s) => ({
+            ...s,
+            name: `${long} ${s.name}`,
+          })),
+        },
+      ],
+    });
+    const { answer } = await submitChange(deck, [
+      {
+        op: "set_chart_data",
+        slideId: S2,
+        shapeId: "4",
+        series: [{ index: 1, name: null, values: [14, 12, 18] }],
+        old: {
+          ...PIPELINE_OLD,
+          series: [{ index: 1, name: `${long} 2026`, values: [1, 2, 3] }],
+        },
+      },
+    ]);
+    const message = (answer as { validationErrors: { message: string }[] })
+      .validationErrors[0].message;
+    expect(message.length).toBeLessThanOrEqual(512);
+    expect(message).toContain("Read slide 2 again with powerpoint_read_slide");
+    expect(message).toContain("Give old as the chart is now");
   });
 
   it("reads, compares and writes date categories as dates, a month added included", async () => {
@@ -969,9 +1223,26 @@ describe("set_chart_data through the slide round trip", () => {
         },
       },
     ]);
-    expect(issueCodes(cut.answer)).toEqual([
-      ["/changes/0/categories", "invalid"],
+    // Too large to edit safely: a flag, once, with its reason, not a compare that cannot pass.
+    const flagged = receiptOf(cut.answer);
+    expect(flagged).toMatchObject({ nothing_to_apply: true });
+    expect(flagged.warnings).toContain(
+      "Slide 2: the data of “Chart 3” is flagged, not written: it has more than 200 points, too large to edit safely.",
+    );
+    const again = await submitChange(deck, [
+      {
+        op: "set_chart_data",
+        slideId: S2,
+        shapeId: "4",
+        series: [{ index: 0, name: null, values: [1] }],
+        old: {
+          title: null,
+          categories: null,
+          series: [{ index: 0, name: "2025", values: [0] }],
+        },
+      },
     ]);
+    expect(receiptOf(again.answer).flags).toHaveLength(1);
     const marked = await submitChange(roundTripDeck(), [
       {
         op: "set_chart_data",
