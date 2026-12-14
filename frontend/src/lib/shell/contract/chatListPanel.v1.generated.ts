@@ -90,6 +90,7 @@ export interface Panel {
    * The page lays itself out wide (from version 3): the app draws the panel as a column at the window's left, over the page's left edge, instead of a panel the page is pushed aside for. It opens and closes by `open`, `close` and the swipe from the left edge, never by a tap on the page, and stays open after a pick; while open it tells its width with `chatListPanel.column`. With `covered` the column is dimmed and takes no touches instead of closing. Switching between the arrangements closes the panel.
    */
   beside?: true;
+  divider?: Divider;
 }
 /**
  * The theme's colours for the panel.
@@ -268,6 +269,19 @@ export interface RowMenu {
 export interface Swipe {
   leading?: SwipeEntries;
   trailing?: SwipeEntries;
+}
+/**
+ * The line the page's own sidebar draws at its right edge when laid out wide, as the theme shows it now (from version 4): the column draws it at its trailing edge, not the panel the page is pushed aside for. Left out where the theme draws none (no border, none wide, or one the sidebar's background hides).
+ */
+export interface Divider {
+  /**
+   * Its colour over the panel's background.
+   */
+  color: Color;
+  /**
+   * In CSS pixels.
+   */
+  width: number;
 }
 /**
  * Slides the panel in, as the page's own button would open its web panel.

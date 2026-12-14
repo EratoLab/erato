@@ -145,6 +145,11 @@ export interface ChatListPanelState {
    * The page lays itself out wide: a column beside it (`chatListPanel: 3`).
    */
   beside?: boolean;
+  /**
+   * The line the sidebar draws at its right edge as the theme shows it, for
+   * an app that draws it (`chatListPanel: 4`); sent beside the page only.
+   */
+  divider?: { color: string; width: number };
 }
 
 const STATUS_KIND = {
@@ -229,6 +234,7 @@ export function describeChatListPanel(
   if (announcement) panel.announcement = announcement;
   if (state.covered) panel.covered = true;
   if (state.beside) panel.beside = true;
+  if (state.beside && state.divider) panel.divider = { ...state.divider };
   return panel;
 }
 

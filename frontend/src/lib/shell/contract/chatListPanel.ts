@@ -27,6 +27,11 @@ export const CHAT_LIST_PANEL_ACCOUNT_BUTTON_VERSION = 2;
  * out wide (`beside`) and tells its width (`chatListPanel.column`).
  */
 export const CHAT_LIST_PANEL_BESIDE_VERSION = 3;
+/**
+ * From this version the column draws the line the page's sidebar draws at
+ * its right edge (`divider`).
+ */
+export const CHAT_LIST_PANEL_DIVIDER_VERSION = 4;
 
 export const CHAT_LIST_PANEL_METHOD = {
   set: "chatListPanel.set",

@@ -56,7 +56,10 @@ vi.mock("@/lib/generated/v1betaApi/v1betaApiComponents", () => ({
   }),
 }));
 vi.mock("@/lib/shellHaptics", () => ({ playHaptic: vi.fn() }));
-vi.mock("@/lib/shell/colors", () => ({ themeColor: () => undefined }));
+vi.mock("@/lib/shell/colors", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/shell/colors")>()),
+  themeColor: () => undefined,
+}));
 vi.mock("@/lib/shell/icons/drawShellIcon", () => ({
   ICON_WAIT_MS: 0,
   drawnShellIcon: () => ({ png: "iVBORw0KGgo" }),
@@ -136,6 +139,17 @@ const offered = () =>
 const offeredWithColumn = () =>
   installHostShell(
     { chatListPanel: 3, systemMenus: 1 },
+    shellAnswers({
+      "chatListPanel.set": { set: true },
+      "chatListPanel.close": null,
+      "chatListPanel.open": null,
+      "systemMenus.confirm": { chosen: "confirm" },
+    }),
+  );
+
+const offeredWithLine = () =>
+  installHostShell(
+    { chatListPanel: 4, systemMenus: 1 },
     shellAnswers({
       "chatListPanel.set": { set: true },
       "chatListPanel.close": null,
@@ -457,6 +471,46 @@ describe("useNativeChatListPanel", () => {
       ).toBe("");
       hook.unmount();
       expect(document.documentElement.style.length).toBe(0);
+    });
+
+    it("sends the line the sidebar draws to an app that draws it", async () => {
+      const sidebar = document.createElement("aside");
+      sidebar.setAttribute("data-ui", "sidebar");
+      Object.assign(sidebar.style, {
+        backgroundColor: "rgb(247, 246, 243)",
+        borderRightStyle: "solid",
+        borderRightWidth: "1px",
+        borderRightColor: "rgb(197, 196, 194)",
+      });
+      document.body.append(sidebar);
+      const lineOf = async (request: ReturnType<typeof offered>) => {
+        const hook = renderHook(() =>
+          useNativeChatListPanel(input({ beside: true })),
+        );
+        await waitFor(() =>
+          expect(
+            request.mock.calls.some(
+              ([method]) => method === "chatListPanel.set",
+            ),
+          ).toBe(true),
+        );
+        const sets = request.mock.calls.filter(
+          ([method]) => method === "chatListPanel.set",
+        ) as [string, { divider?: unknown; colors: { background: string } }][];
+        const [, panel] = sets[sets.length - 1];
+        hook.unmount();
+        removeHostShell();
+        return panel;
+      };
+      try {
+        const withLine = await lineOf(offeredWithLine());
+        await waitFor(() => expect(withLine.colors.background).toBe("#f7f6f3"));
+        const latest = await lineOf(offeredWithLine());
+        expect(latest.divider).toEqual({ color: "#c5c4c2", width: 1 });
+        expect((await lineOf(offeredWithColumn())).divider).toBeUndefined();
+      } finally {
+        sidebar.remove();
+      }
     });
 
     it("leaves the column open for a dialog of the page's", async () => {
