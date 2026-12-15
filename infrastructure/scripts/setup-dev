@@ -8,6 +8,7 @@
 # ///
 
 import argparse
+from concurrent.futures import ThreadPoolExecutor
 import os
 import subprocess
 import sys
@@ -539,7 +540,7 @@ def install_telepresence(config: ScriptConfig, instance=None):
         print("Skipping Telepresence installation (use --with-telepresence to enable)")
 
 
-def install_cnpg():
+def install_cnpg(*, direct=False):
     """Install CNPG operator."""
     if not helm_release_exists("cnpg-system", "cnpg"):
         print("Installing CNPG operator...")
@@ -547,7 +548,8 @@ def install_cnpg():
             "helm", "upgrade", "--install", "cnpg",
             "--namespace", "cnpg-system",
             "--create-namespace",
-            "cnpg/cloudnative-pg"
+            *(["cloudnative-pg", "--repo", "https://raw.githubusercontent.com/cloudnative-pg/charts/gh-pages"]
+              if direct else ["cnpg/cloudnative-pg"])
         ])
     else:
         print("CNPG operator already installed, skipping...")
@@ -868,12 +870,15 @@ def main():
         "--vind", choices=["prepare", "restore"],
         help="Deploy to the current CI vind context, installing controllers only during preparation",
     )
+    parser.add_argument("--ci-app-digest", help="Use the CI k3d setup with a digest-pinned backend")
     add_selection(parser)
     for port in ("ingress", "dex", "api"):
         add_port(parser, port)
 
     args = parser.parse_args()
     
+    if args.ci_app_digest and (args.instance or args.build_local or args.with_telepresence or args.vind):
+        parser.error("--ci-app-digest requires a dedicated k3d runner")
     if args.vind and (args.instance or args.build_local or args.with_telepresence):
         parser.error("--vind cannot be combined with k3d instance, build or Telepresence options")
 
@@ -946,7 +951,9 @@ def main():
     wait_for_cluster()
     wait_for_coredns()
     
-    if args.vind != "restore" or config.chart_dep_update:
+    if args.ci_app_digest:
+        print(f"CI timing: node ready at {int(time.time())}", flush=True)
+    elif args.vind != "restore" or config.chart_dep_update:
         add_helm_repos()
         update_chart_dependencies(config, cluster_config)
     
@@ -1122,7 +1129,28 @@ def main():
         if args.vind == "restore":
             helm_args.extend(["--set", f"erato.backend.podAnnotations.vind-scenario={config.test_scenario}"])
 
-    if args.vind != "restore":
+    if args.ci_app_digest:
+        helm_args.extend([
+            "--set-string", f"erato.backend.image.digest={args.ci_app_digest}",
+            "--set", "erato.backend.image.pullPolicy=IfNotPresent",
+            "--set", "erato.backend.migrations.waitForDatabase=true",
+        ])
+
+        def install(name, operation):
+            start = time.monotonic()
+            operation()
+            print(f"CI timing: {name} installed in {time.monotonic() - start:.1f}s", flush=True)
+
+        # The three controllers use distinct namespaces and release names.
+        with ThreadPoolExecutor(max_workers=3) as pool:
+            installs = [
+                pool.submit(install, "ingress", install_nginx_ingress),
+                pool.submit(install, "cnpg", lambda: install_cnpg(direct=True)),
+                pool.submit(install, "reloader", install_reloader),
+            ]
+            for task in installs:
+                task.result()
+    elif args.vind != "restore":
         install_nginx_ingress(vind=args.vind)
         install_telepresence(config, instance)
         install_cnpg()

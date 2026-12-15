@@ -1,0 +1,81 @@
+#!/usr/bin/env bash
+# Run in infrastructure/ on an ephemeral Blacksmith runner.
+set -euo pipefail
+
+node=k3d-erato-dev-server-0
+namespace=erato-local-ns
+repository="$REGISTRY/$COMBINED_IMAGE_NAME"
+[[ $E2E_APP_DIGEST =~ ^sha256:[a-f0-9]{64}$ ]]
+image="$repository@$E2E_APP_DIGEST"
+
+timing() {
+  echo "CI timing: $* at $(date +%s) (+$(($(date +%s) - E2E_START))s)"
+}
+
+prepare_charts() {
+  # Only packages go on the PR-scoped disk. Never copy generated chart secrets.
+  local key cache
+  key=$(sha256sum {charts/erato,k3d/erato-local}/Chart.{yaml,lock} | sha256sum | cut -d' ' -f1)
+  cache="/tmp/k3d-image-cache/charts/$key"
+  if [[ -f $cache/complete ]]; then
+    mkdir -p charts/erato/charts
+    cp "$cache"/main/*.tgz charts/erato/charts/
+    cp "$cache"/local/*.tgz k3d/erato-local/charts/
+    timing "locked chart cache hit"
+    return
+  fi
+  helm repo add seaweedfs https://seaweedfs.github.io/seaweedfs/helm
+  helm dependency build --skip-refresh charts/erato
+  helm dependency build --skip-refresh k3d/erato-local
+  mkdir -p "$cache"/{main,local}
+  cp charts/erato/charts/*.tgz "$cache/main/"
+  cp k3d/erato-local/charts/*.tgz "$cache/local/"
+  touch "$cache/complete"
+  timing "locked charts built"
+}
+
+prefetch() {
+  # Start while k3d still waits for the API. Pass auth via stdin, never argv.
+  timeout 90 bash -c 'until docker exec "$1" k3s crictl info >/dev/null 2>&1; do sleep 1; done' _ "$node"
+  timing "starting node pull $image"
+  jq -er --arg host "$REGISTRY" '.auths[$host].auth' "${DOCKER_CONFIG:-$HOME/.docker}/config.json" |
+    timeout 150 docker exec -i "$node" sh -ec '
+      read -r CRICTL_AUTH
+      export CRICTL_AUTH
+      k3s crictl pull "$1"
+    ' _ "$image"
+  timing "node pull complete"
+}
+
+# K3s reads kubelet drop-ins before it starts the kubelet.
+cat > "$RUNNER_TEMP/20-pulls.conf" <<CONFIG
+apiVersion: kubelet.config.k8s.io/v1beta1
+kind: KubeletConfiguration
+serializeImagePulls: false
+maxParallelImagePulls: $E2E_PULL_LIMIT
+CONFIG
+yq -i '.volumes = [{"volume": (strenv(RUNNER_TEMP) + "/20-pulls.conf:/var/lib/rancher/k3s/agent/etc/kubelet.conf.d/20-pulls.conf:ro"), "nodeFilters":["server:*"]}]' k3d/cluster-config.yaml
+
+prepare_charts &
+charts=$!
+./scripts/setup-ci-registry-mirrors
+timing "mirrors ready"
+prefetch &
+pull=$!
+wait "$charts"
+./scripts/setup-dev --wait --scenario "$1" --ci-app-digest "$E2E_APP_DIGEST" \
+  --erato-image-repository "$repository" --erato-image-tag "$SHA_TAG-amd64"
+
+curl -kfsS --retry 20 --retry-delay 1 --retry-all-errors --max-time 5 \
+  https://app.erato.internal:8443/health -o /dev/null
+timing "HTTPS ready"
+if ! wait "$pull"; then
+  echo "::warning::Early pull failed, relying on the kubelet pull"
+fi
+kubectl get --raw "/api/v1/nodes/$node/proxy/configz" |
+  jq -e --argjson limit "$E2E_PULL_LIMIT" '.kubeletconfig | .serializeImagePulls == false and .maxParallelImagePulls == $limit'
+kubectl -n "$namespace" get deployment erato-local-erato-app \
+  -o jsonpath='{.spec.template.spec.containers[0].image}' | grep -Fx "$image"
+docker exec "$node" k3s crictl inspecti "$image" | jq -e --arg image "$image" '.status.repoDigests | index($image) != null'
+kubectl -n "$namespace" logs deployment/erato-local-erato-app -c run-migrations |
+  grep -E '^(PostgreSQL ready|Migrations complete) at'
