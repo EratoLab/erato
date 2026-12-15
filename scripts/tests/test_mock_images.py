@@ -202,17 +202,19 @@ class Reuse(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             directory = Path(tmp)
             mapping = directory / "mapping.json"
-            with self.assertRaisesRegex(ValueError, "only main"):
-                ci.record("mcp", directory)
-            os.environ.update(
-                GITHUB_REF="refs/heads/main", KEY="mcp", AMD64=digests["amd64"], ARM64=digests["arm64"]
-            )
-            metadata = {"containerimage.descriptor": {"digest": digests["index"]}}
-            (directory / "manifest.json").write_text(json.dumps(metadata))
-            with patch.dict(registry.data, clear=True), self.assertRaises(KeyError):
-                ci.record("mcp", directory)
+            os.environ.update(KEY="mcp", AMD64=digests["amd64"], ARM64=digests["arm64"])
+            ci.assemble("mcp", directory)
             self.assertFalse(mapping.exists())
-            ci.record("mcp", directory)
+            self.assertEqual(registry.tags, {"abc": digests["index"]})
+            with patch.dict(os.environ, GITHUB_REF_TYPE="tag", RELEASE_VERSION="1.2.3"):
+                ci.assemble("mcp", directory)
+                self.assertEqual(registry.tags["1.2.3"], digests["index"])
+                self.assertFalse(mapping.exists())
+            os.environ["GITHUB_REF"] = "refs/heads/main"
+            with patch.dict(registry.data, clear=True), self.assertRaises(KeyError):
+                ci.assemble("mcp", directory)
+            self.assertFalse(mapping.exists())
+            ci.assemble("mcp", directory)
             self.assertEqual(
                 json.loads(mapping.read_text()), {"key": "mcp", "revision": "abc", "digests": digests}
             )

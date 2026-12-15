@@ -126,7 +126,7 @@ class Registry:
         require(self.get(tag) == data, f"verification failed for {tag}")
 
 
-def verified_indexes(registry, digests):
+def verified_indexes(registry, digests, *, assemble=False):
     def read_index(arch):
         ref = digests[arch]
         require(re.fullmatch(r"sha256:[a-f0-9]{64}", ref), "invalid digest")
@@ -139,7 +139,7 @@ def verified_indexes(registry, digests):
         require(len(body) == entry["size"] and sha(body) == entry["digest"], "missing or corrupt child")
 
     with ThreadPoolExecutor(max_workers=4) as pool:
-        keys = (*ARCHES, "index")
+        keys = ARCHES if assemble else (*ARCHES, "index")
         raw = dict(zip(keys, pool.map(read_index, keys)))
 
     children = []
@@ -169,6 +169,8 @@ def verified_indexes(registry, digests):
         children.extend(entries)
     with ThreadPoolExecutor(max_workers=4) as pool:
         list(pool.map(check_child, children))
+    if assemble:
+        raw["index"] = json.dumps({"mediaType": INDEX, "schemaVersion": 2, "manifests": children}).encode()
     return raw
 
 
@@ -210,14 +212,19 @@ def resolve(server):
     return "hit", f"{key} from {origin} {digests}"
 
 
-def record(server, directory=Path(".")):
-    require(ENV["GITHUB_REF"] == "refs/heads/main", "only main can record")
+def assemble(server, directory=Path(".")):
+    registry = Registry(server)
     digests = {arch: ENV[arch.upper()] for arch in ARCHES}
-    metadata = json.loads((directory / "manifest.json").read_text())
-    digests["index"] = metadata["containerimage.descriptor"]["digest"]
-    verified_indexes(Registry(server), digests)
-    mapping = {"key": ENV["KEY"], "revision": ENV["GITHUB_SHA"], "digests": digests}
-    (directory / "mapping.json").write_text(json.dumps(mapping))
+    index = verified_indexes(registry, digests, assemble=True)["index"]
+    registry.publish(ENV["GITHUB_SHA"], index)
+    if ENV["GITHUB_REF_TYPE"] == "tag":
+        registry.publish(ENV["RELEASE_VERSION"], index)
+    if ENV["GITHUB_REF"] == "refs/heads/main":
+        registry.publish("latest", index)
+        if ENV["KEY"]:
+            digests["index"] = sha(index)
+            mapping = {"key": ENV["KEY"], "revision": ENV["GITHUB_SHA"], "digests": digests}
+            (directory / "mapping.json").write_text(json.dumps(mapping))
 
 
 def report(server):
@@ -231,10 +238,10 @@ def report(server):
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("--record", choices=["llm", "mcp"])
-    server = parser.parse_args().record
+    parser.add_argument("--assemble", choices=["llm", "mcp"])
+    server = parser.parse_args().assemble
     if server:
-        record(server)
+        assemble(server)
         return
     with ThreadPoolExecutor(max_workers=2) as pool:
         list(pool.map(report, ("llm", "mcp")))

@@ -1377,8 +1377,18 @@ jobs:
     runs-on: blacksmith-4vcpu-ubuntu-2404 # blacksmith-4vcpu-ubuntu-2404
     steps:
       - uses: actions/checkout@v7.0.1
-        if: github.ref == 'refs/heads/main' && env.KEY != ''
+        if: vars.DISABLE_MOCK_REUSE != 'true'
+        with:
+          sparse-checkout: scripts/ci
+      - name: Assemble verified native indexes and publish tags
+        if: vars.DISABLE_MOCK_REUSE != 'true'
+        env:
+          REGISTRY_USER: ${{ secrets.ERATOLABS_REGISTRY_USERNAME }}
+          REGISTRY_PASSWORD: ${{ secrets.ERATOLABS_REGISTRY_PASSWORD }}
+        run: python3 scripts/ci/mock_images.py --assemble llm
+
       - name: Log in to Erato Labs registry
+        if: vars.DISABLE_MOCK_REUSE == 'true'
         uses: docker/login-action@v4.8.0
         with:
           registry: registry.eratolabs.com
@@ -1386,9 +1396,11 @@ jobs:
           password: ${{ secrets.ERATOLABS_REGISTRY_PASSWORD }}
 
       - name: Set up Docker Buildx
+        if: vars.DISABLE_MOCK_REUSE == 'true'
         uses: docker/setup-buildx-action@v4.4.1
 
       - name: Create and push Mock LLM Server manifests
+        if: vars.DISABLE_MOCK_REUSE == 'true'
         run: |
           image="$REGISTRY/$MOCK_LLM_SERVER_IMAGE_NAME"
           tags=(-t "$image:$SHA_TAG")
@@ -1398,17 +1410,8 @@ jobs:
           if [[ -n "$RELEASE_VERSION" ]]; then
             tags+=(-t "$image:$RELEASE_VERSION")
           fi
-          docker buildx imagetools create --metadata-file manifest.json "${tags[@]}" "$image@$AMD64" "$image@$ARM64"
-          digest=$(jq -er '.["containerimage.descriptor"].digest' manifest.json)
-          docker buildx imagetools inspect --raw "$image:$SHA_TAG" > index.json
-          echo "${digest#sha256:}  index.json" | sha256sum --check
+          docker buildx imagetools create "${tags[@]}" "$image@$AMD64" "$image@$ARM64"
 
-      - name: Verify native indexes and prepare main mapping
-        if: github.ref == 'refs/heads/main' && env.KEY != ''
-        env:
-          REGISTRY_USER: ${{ secrets.ERATOLABS_REGISTRY_USERNAME }}
-          REGISTRY_PASSWORD: ${{ secrets.ERATOLABS_REGISTRY_PASSWORD }}
-        run: python3 scripts/ci/mock_images.py --record llm
       - uses: actions/upload-artifact@v7.0.2
         if: github.ref == 'refs/heads/main' && env.KEY != ''
         with:
@@ -1528,8 +1531,18 @@ jobs:
     runs-on: blacksmith-4vcpu-ubuntu-2404 # blacksmith-4vcpu-ubuntu-2404
     steps:
       - uses: actions/checkout@v7.0.1
-        if: github.ref == 'refs/heads/main' && env.KEY != ''
+        if: vars.DISABLE_MOCK_REUSE != 'true'
+        with:
+          sparse-checkout: scripts/ci
+      - name: Assemble verified native indexes and publish tags
+        if: vars.DISABLE_MOCK_REUSE != 'true'
+        env:
+          REGISTRY_USER: ${{ secrets.ERATOLABS_REGISTRY_USERNAME }}
+          REGISTRY_PASSWORD: ${{ secrets.ERATOLABS_REGISTRY_PASSWORD }}
+        run: python3 scripts/ci/mock_images.py --assemble mcp
+
       - name: Log in to Erato Labs registry
+        if: vars.DISABLE_MOCK_REUSE == 'true'
         uses: docker/login-action@v4.8.0
         with:
           registry: registry.eratolabs.com
@@ -1537,9 +1550,11 @@ jobs:
           password: ${{ secrets.ERATOLABS_REGISTRY_PASSWORD }}
 
       - name: Set up Docker Buildx
+        if: vars.DISABLE_MOCK_REUSE == 'true'
         uses: docker/setup-buildx-action@v4.4.1
 
       - name: Create and push Mock MCP Server manifests
+        if: vars.DISABLE_MOCK_REUSE == 'true'
         run: |
           image="$REGISTRY/$MOCK_MCP_SERVER_IMAGE_NAME"
           tags=(-t "$image:$SHA_TAG")
@@ -1549,17 +1564,8 @@ jobs:
           if [[ -n "$RELEASE_VERSION" ]]; then
             tags+=(-t "$image:$RELEASE_VERSION")
           fi
-          docker buildx imagetools create --metadata-file manifest.json "${tags[@]}" "$image@$AMD64" "$image@$ARM64"
-          digest=$(jq -er '.["containerimage.descriptor"].digest' manifest.json)
-          docker buildx imagetools inspect --raw "$image:$SHA_TAG" > index.json
-          echo "${digest#sha256:}  index.json" | sha256sum --check
+          docker buildx imagetools create "${tags[@]}" "$image@$AMD64" "$image@$ARM64"
 
-      - name: Verify native indexes and prepare main mapping
-        if: github.ref == 'refs/heads/main' && env.KEY != ''
-        env:
-          REGISTRY_USER: ${{ secrets.ERATOLABS_REGISTRY_USERNAME }}
-          REGISTRY_PASSWORD: ${{ secrets.ERATOLABS_REGISTRY_PASSWORD }}
-        run: python3 scripts/ci/mock_images.py --record mcp
       - uses: actions/upload-artifact@v7.0.2
         if: github.ref == 'refs/heads/main' && env.KEY != ''
         with:
