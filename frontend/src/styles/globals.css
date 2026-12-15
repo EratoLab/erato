@@ -1531,19 +1531,30 @@ body:has(.app-viewport) {
   /* How far the system's own bottom bars reach into the bottom safe area. */
   --bottom-bar-safe-area-overlap: 6px;
   width: auto;
-  margin-inline: calc(
-    max(
-        var(--chat-composer-gutter),
-        env(safe-area-inset-bottom, 0px) - var(--bottom-bar-safe-area-overlap)
-      ) -
-      var(--chat-composer-gutter)
-  );
   margin-bottom: calc(
     max(
         var(--chat-composer-gutter),
         var(--safe-area-bottom) - var(--bottom-bar-safe-area-overlap)
       ) -
       var(--safe-area-bottom) - var(--chat-composer-gutter)
+  );
+}
+
+/* The side gap follows the screen's corners, except under the column of
+   messages that the app's wide arrangement puts it in (data-app-layout,
+   postcss/appLayout.mjs): there it keeps the messages' edges. */
+:where(:root:not([data-app-layout="wide"]))
+  :where(
+    :not([data-ui="chat-empty-state-centered-shell"])
+      > [data-ui="composer-cluster"]
+  )
+  [data-ui="chat-input-shell"]:where([data-layout="one-line"]) {
+  margin-inline: calc(
+    max(
+        var(--chat-composer-gutter),
+        env(safe-area-inset-bottom, 0px) - var(--bottom-bar-safe-area-overlap)
+      ) -
+      var(--chat-composer-gutter)
   );
 }
 
