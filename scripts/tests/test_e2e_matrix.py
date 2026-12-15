@@ -43,9 +43,10 @@ class E2EMatrix(unittest.TestCase):
                     ],
                 )
                 shards = [j for j in jobs if j["scenario"] == "many-models"]
-                self.assertEqual([j["shard"] for j in shards], ["1/2", "2/2"])
-                self.assertEqual(len({j["shard_name"] for j in shards}), 2)
-                self.assertEqual(len(jobs), 7 if fast else 9)
+                expected = ["1/3", "2/3", "3/3"] if fast else ["1/2", "2/2"]
+                self.assertEqual([j["shard"] for j in shards], expected)
+                self.assertEqual(len({j["shard_name"] for j in shards}), len(expected))
+                self.assertEqual(len(jobs), 8 if fast else 9)
 
     def test_runner_sizes_and_workers(self):
         for fast in (False, True):
@@ -53,7 +54,7 @@ class E2EMatrix(unittest.TestCase):
             workers = {"basic": 2, "many-models": 2}
             if fast:
                 small.add("entra_id")
-                workers.update({"basic": 3, "many-models": 4, "approvals": 2})
+                workers.update({"basic": 3, "many-models": 3, "approvals": 2})
             for job in matrix(fast_k3d=fast)["include"]:
                 scenario = job["scenario"]
                 with self.subTest(fast=fast, scenario=scenario):

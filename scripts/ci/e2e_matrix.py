@@ -5,7 +5,9 @@ import os
 
 
 def matrix(*, fast_k3d: bool) -> dict:
-    shards = 2
+    # Two equal shards put every Firefox case on one runner. A third shard
+    # splits that work without running four browsers alongside k3d per job.
+    shards = 3 if fast_k3d else 2
     jobs = []
 
     def add(scenario: str, *, small=False, workers=1, **options):
@@ -31,7 +33,7 @@ def matrix(*, fast_k3d: bool) -> dict:
     for number in range(1, shards + 1):
         add(
             "many-models",
-            workers=4 if fast_k3d else 2,
+            workers=3 if fast_k3d else 2,
             shard=f"{number}/{shards}",
             shard_name=f"-{number}of{shards}",
         )
