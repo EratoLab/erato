@@ -167,7 +167,7 @@ describe("citation chips", () => {
     );
 
     const kept = [...container.querySelectorAll("span.whitespace-nowrap")];
-    expect(kept.map((span) => span.textContent?.trim())).toEqual([
+    expect(kept.map((span) => span.textContent.trim())).toEqual([
       "way",
       "2 August 2026",
     ]);
