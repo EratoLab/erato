@@ -1,0 +1,78 @@
+#!/usr/bin/env bash
+# Run from infrastructure/ on an ephemeral Blacksmith runner.
+set -euo pipefail
+
+[[ ${GITHUB_ACTIONS:-} == true ]] || { echo "CI runners only" >&2; exit 1; }
+disk=/tmp/erato-vind
+archive="$disk/basic.tar.gz"
+namespace=erato-local-ns
+cluster=erato-e2e
+cli_sha=a27849d95f6565fb0eaf452f593b17628116201dd054cde6d83354afac6f89e5
+tag="${SHA_TAG}-amd64"
+app="$REGISTRY/$COMBINED_IMAGE_NAME"
+
+# Keeping the CLI config here also shares vind's Kubernetes and vCluster binary
+# caches. Each consumer gets a writable clone which is never committed.
+vind() {
+  "$disk/vcluster" --config "$disk/config.json" "$@" --driver docker
+}
+
+deploy() {
+  local mode=$1 scenario=$2
+  shift 2
+  ./scripts/setup-dev --vind "$mode" --wait --scenario "$scenario" \
+    --erato-image-repository "$app" --erato-image-tag "$tag" "$@"
+  kubectl -n "$namespace" rollout status deployment/erato-local-erato-app --timeout=120s
+  curl -kfsS --retry 30 --retry-delay 2 --retry-all-errors --max-time 5 \
+    https://app.erato.internal:8443/health -o /dev/null
+}
+
+case "$1" in
+  prepare)
+    curl -fsSL --retry 3 https://github.com/loft-sh/vcluster/releases/download/v0.38.0/vcluster-linux-amd64 \
+      -o "$disk/vcluster"
+    echo "$cli_sha  $disk/vcluster" | sha256sum --check
+    chmod +x "$disk/vcluster"
+    vind create "$cluster" --add=false -f vind/cluster.yaml
+
+    kubectl wait --for=condition=Ready nodes --all --timeout=120s
+    # Exercise basic including the scenario data server, without putting any
+    # live API keys or tenant credentials in Kubernetes or Helm history.
+    printf 'openai_api_key = "vind-placeholder"\nvertex_ai_api_key = "vind-placeholder"\n' \
+      > k3d/erato-local/config/e2e-secrets.toml
+    ./scripts/setup-e2e-secrets apply
+
+    # Multi-replica adds Traefik to the union of images used by basic.
+    image=$(yq -r '.backend.loadBalancer.image | .repository + ":" + .tag' charts/erato/values.yaml)
+    kubectl run warm-traefik --image="$image" --restart=Never -- version
+    deploy prepare basic --chart-dep-update
+    kubectl wait pod/warm-traefik --for=jsonpath='{.status.phase}'=Succeeded --timeout=90s
+    kubectl delete pod warm-traefik
+
+    # Save only downloaded chart dependencies. The scenario files are generated
+    # afresh in the consumer checkout, including the Entra OAuth overrides.
+    tar cf "$disk/deps.tar" charts/erato/charts/*.tgz k3d/erato-local/charts/*.tgz
+    kubectl -n "$namespace" create configmap vind-source --from-literal=tag="$tag"
+    echo "Basic ready in ${SECONDS}s" >> "$GITHUB_STEP_SUMMARY"
+    start=$SECONDS
+    vind snapshot create "$cluster" "$archive"
+    echo "Snapshot took $((SECONDS-start))s, $(du -h "$archive" | cut -f1) compressed" >> "$GITHUB_STEP_SUMMARY"
+    ;;
+  restore)
+    echo "$cli_sha  $disk/vcluster" | sha256sum --check
+    tar xf "$disk/deps.tar"
+    vind restore "$cluster" "$archive"
+    test "$(kubectl -n "$namespace" get configmap vind-source -o jsonpath='{.data.tag}')" = "$tag"
+    kubectl -n "$namespace" create configmap vind-consumer --from-literal=job="$GITHUB_JOB-$2"
+    echo "Restored vind in ${SECONDS}s" >> "$GITHUB_STEP_SUMMARY"
+    ;;
+  scenario)
+    deploy restore "$2"
+    images=$(kubectl -n "$namespace" get deployments -o json |
+      jq -r '.items[].spec.template.spec | (.initContainers[]?, .containers[]) | .image')
+    for name in "$COMBINED_IMAGE_NAME" "$SQITCH_MIGRATOR_IMAGE_NAME" "$MOCK_LLM_SERVER_IMAGE_NAME" "$MOCK_MCP_SERVER_IMAGE_NAME"; do
+      grep -Fx "$REGISTRY/$name:$tag" <<<"$images"
+    done
+    ;;
+  *) exit 2 ;;
+esac

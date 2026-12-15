@@ -35,6 +35,9 @@ on:
       - 'e2e-tests/**'
       - 'infrastructure/charts/**'
       - 'infrastructure/k3d/**'
+      - 'infrastructure/vind/**'
+      - 'infrastructure/scripts/ci-vind'
+      - 'infrastructure/scripts/setup-dev'
       - 'Dockerfile.combined'
       - '.hadolint.yaml'
       - '**/Dockerfile'
@@ -60,6 +63,9 @@ on:
       - 'e2e-tests/**'
       - 'infrastructure/charts/**'
       - 'infrastructure/k3d/**'
+      - 'infrastructure/vind/**'
+      - 'infrastructure/scripts/ci-vind'
+      - 'infrastructure/scripts/setup-dev'
       - 'Dockerfile.combined'
       - '.hadolint.yaml'
       - '**/Dockerfile'
@@ -745,6 +751,46 @@ jobs:
             python3 scripts/ci/mock_images.py
           fi
 
+  prepare-vind:
+    name: Prepare basic E2E snapshot
+    # Opt in only on same-repository draft PRs during the experiment.
+    if: >-
+      github.event.pull_request.draft && github.event.pull_request.head.repo.full_name == github.repository &&
+      contains(github.event.pull_request.title, '[vind]') &&
+      !cancelled() && needs.resolve-mock-images.result == 'success' &&
+      needs.build-and-push-amd64.result == 'success' &&
+      ((needs.resolve-mock-images.outputs.llm == 'hit' && needs.build-and-push-mock-llm-server-amd64.result == 'skipped') ||
+       (needs.resolve-mock-images.outputs.llm == 'miss' && needs.build-and-push-mock-llm-server-amd64.result == 'success')) &&
+      ((needs.resolve-mock-images.outputs.mcp == 'hit' && needs.build-and-push-mock-mcp-server-amd64.result == 'skipped') ||
+       (needs.resolve-mock-images.outputs.mcp == 'miss' && needs.build-and-push-mock-mcp-server-amd64.result == 'success'))
+    needs: [resolve-mock-images, build-and-push-amd64, build-and-push-mock-llm-server-amd64, build-and-push-mock-mcp-server-amd64]
+    runs-on: blacksmith-4vcpu-ubuntu-2404
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    outputs:
+      disk: ${{ steps.snapshot.outputs.disk }}
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - uses: astral-sh/setup-uv@v10.4.2
+      # The archive includes Kubernetes PKI. Never publish it as a PR artifact.
+      - uses: useblacksmith/stickydisk@v1.8.0
+        with:
+          key: vind-${{ github.run_id }}-${{ github.run_attempt }}
+          path: /tmp/erato-vind
+      - name: Boot basic, warm matrix images and snapshot vind
+        id: snapshot
+        working-directory: ./infrastructure
+        run: |
+          ./scripts/ci-vind prepare
+          echo "disk=vind-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT" >> "$GITHUB_OUTPUT"
+      - name: Diagnose vind preparation
+        if: failure()
+        run: |
+          docker ps -a
+          kubectl get pods,storageclass,pvc -A -o wide
+          kubectl get events -A --sort-by=.lastTimestamp | tail -60
+
   test-e2e:
     if: >-
       !cancelled() && needs.resolve-mock-images.result == 'success' &&
@@ -754,7 +800,7 @@ jobs:
       ((needs.resolve-mock-images.outputs.mcp == 'hit' && needs.build-and-push-mock-mcp-server-amd64.result == 'skipped') ||
        (needs.resolve-mock-images.outputs.mcp == 'miss' && needs.build-and-push-mock-mcp-server-amd64.result == 'success'))
     name: "test e2e (${{ matrix.scenario }}${{ matrix.shard_name || '' }})"
-    needs: [resolve-mock-images, build-and-push-amd64, build-and-push-mock-llm-server-amd64, build-and-push-mock-mcp-server-amd64]
+    needs: [resolve-mock-images, build-and-push-amd64, build-and-push-mock-llm-server-amd64, build-and-push-mock-mcp-server-amd64, prepare-vind]
     runs-on: ${{ matrix.runner || 'blacksmith-4vcpu-ubuntu-2404' }} # blacksmith-8vcpu-ubuntu-2404
     timeout-minutes: 30
     strategy:
@@ -798,10 +844,39 @@ jobs:
     permissions:
       contents: read
     steps:
+      - name: Record E2E start
+        run: echo "E2E_START=$(date +%s)" >> "$GITHUB_ENV"
       - name: Checkout repository
         uses: actions/checkout@v7.0.1
 
+      - name: Clone basic E2E snapshot
+        id: clone
+        if: needs.prepare-vind.result == 'success'
+        continue-on-error: true
+        uses: useblacksmith/stickydisk@v1.8.0
+        with:
+          key: ${{ needs.prepare-vind.outputs.disk }}
+          path: /tmp/erato-vind
+          commit: false
+
+      - name: Restore isolated vind cluster
+        id: restore
+        if: steps.clone.outcome == 'success'
+        continue-on-error: true
+        timeout-minutes: 5
+        working-directory: ./infrastructure
+        run: ./scripts/ci-vind restore "${{ matrix.scenario }}${{ matrix.shard_name }}"
+
+      - name: Fall back to k3d
+        if: needs.prepare-vind.result != 'skipped' && steps.restore.outcome != 'success'
+        run: |
+          echo "::warning::Using k3d because the vind snapshot was unavailable"
+          echo "Fell back to k3d" >> "$GITHUB_STEP_SUMMARY"
+          # Release ingress ports if restore failed partway through.
+          docker ps -q --filter network=vcluster.erato-e2e | xargs -r docker stop
+
       - name: Log in to Erato Labs registry
+        if: steps.restore.outcome != 'success'
         uses: docker/login-action@v4.8.0
         with:
           registry: ${{ env.REGISTRY }}
@@ -809,6 +884,7 @@ jobs:
           password: ${{ secrets.ERATOLABS_REGISTRY_PASSWORD }}
 
       - name: Install k3d
+        if: steps.restore.outcome != 'success'
         run: |
           curl --fail --silent --show-error --location \
             "https://raw.githubusercontent.com/k3d-io/k3d/${K3D_VERSION}/install.sh" |
@@ -835,6 +911,7 @@ jobs:
           ../../../scripts/setup-e2e-secrets check
 
       - name: Mount k3d registry cache
+        if: steps.restore.outcome != 'success'
         uses: useblacksmith/stickydisk@v1.8.0
         with:
           key: k3d-registry-amd64-${{ env.DOCKER_CACHE_SCOPE }}
@@ -843,16 +920,23 @@ jobs:
           commit: ${{ matrix.scenario == 'basic' }}
 
       - name: Configure k3d registry mirrors
+        if: steps.restore.outcome != 'success'
         working-directory: ./infrastructure
         run: ./scripts/setup-ci-registry-mirrors
 
       - name: Spin up k3d cluster for tests
+        if: steps.restore.outcome != 'success'
         working-directory: ./infrastructure
         run: |
           ./scripts/setup-dev --wait --chart-dep-update \
             --erato-image-repository ${{ env.REGISTRY }}/${{ env.COMBINED_IMAGE_NAME }} \
             --erato-image-tag ${{ env.SHA_TAG }}-amd64 \
             --scenario ${{ matrix.scenario }}
+
+      - name: Apply scenario to restored vind cluster and check HTTPS
+        if: steps.restore.outcome == 'success'
+        working-directory: ./infrastructure
+        run: ./scripts/ci-vind scenario "${{ matrix.scenario }}"
 
       - name: Install pnpm
         uses: pnpm/action-setup@v6.1.1
@@ -919,6 +1003,7 @@ jobs:
         env:
           PW_WORKERS: ${{ matrix.workers || 1 }}
         run: |
+          echo "Playwright ready after $(($(date +%s)-E2E_START))s (vind restore ${{ steps.restore.outcome }})" >> "$GITHUB_STEP_SUMMARY"
           pnpm exec playwright test ${{ matrix.projects }} ${{ matrix.shard && format('--shard={0}', matrix.shard) || '' }} --retries 2 --trace on-first-retry --grep-invert "@no-ci"
 
       - name: Upload blob report
@@ -930,7 +1015,7 @@ jobs:
           retention-days: 30
 
       - name: Stop registry mirrors before the cache snapshot
-        if: always()
+        if: always() && steps.restore.outcome != 'success'
         run: |
           for mirror in mirror-ghcr-io mirror-registry-eratolabs-com; do
             if docker container inspect "$mirror" >/dev/null 2>&1; then

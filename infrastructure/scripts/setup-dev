@@ -105,9 +105,9 @@ def run_command(cmd: list[str], check: bool = True, capture_output: bool = False
         sys.exit(1)
 
 
-def check_prerequisites():
+def check_prerequisites(vind=False):
     """Check if required commands are available."""
-    required_commands = ["k3d", "kubectl", "helm"]
+    required_commands = ["kubectl", "helm"] if vind else ["k3d", "kubectl", "helm"]
     for cmd in required_commands:
         result = run_command(["which", cmd], check=False, capture_output=True)
         if result.returncode != 0:
@@ -501,15 +501,21 @@ def helm_release_exists(namespace: str, release_name: str) -> bool:
     return False
 
 
-def install_nginx_ingress():
+def install_nginx_ingress(vind=False):
     """Install nginx ingress controller."""
     print("Installing nginx ingress controller...")
     if not helm_release_exists("ingress-nginx", "ingress-nginx"):
         print("Installing nginx ingress controller...")
+        # vind publishes these NodePorts directly on the runner's loopback interface.
+        ports = [
+            "--set", "controller.service.type=NodePort",
+            "--set", "controller.service.nodePorts.http=30080",
+            "--set", "controller.service.nodePorts.https=30443",
+        ] if vind else []
         run_command([
             "helm", "upgrade", "--install", "ingress-nginx", "ingress-nginx",
             "--repo", "https://kubernetes.github.io/ingress-nginx",
-            "--namespace", "ingress-nginx", "--create-namespace"
+            "--namespace", "ingress-nginx", "--create-namespace", *ports
         ])
     else:
         print("nginx ingress controller already installed, skipping...")
@@ -858,12 +864,19 @@ def main():
         dest="file_storage_config_source",
         help="Source file for file storage config (e.g., 'config/erato.file-storage.toml')"
     )
+    parser.add_argument(
+        "--vind", choices=["prepare", "restore"],
+        help="Deploy to the current CI vind context, installing controllers only during preparation",
+    )
     add_selection(parser)
     for port in ("ingress", "dex", "api"):
         add_port(parser, port)
 
     args = parser.parse_args()
     
+    if args.vind and (args.instance or args.build_local or args.with_telepresence):
+        parser.error("--vind cannot be combined with k3d instance, build or Telepresence options")
+
     # Validate scenario
     if not validate_scenario(args.scenario):
         print(f"Error: Invalid scenario '{args.scenario}'", file=sys.stderr)
@@ -911,7 +924,7 @@ def main():
         sys.exit(1)
     
     # Execute setup steps
-    check_prerequisites()
+    check_prerequisites(args.vind)
 
     # Check E2E secrets configuration
     if not check_e2e_secrets():
@@ -920,20 +933,22 @@ def main():
         print("   See: infrastructure/k3d/erato-local/config/e2e-secrets.template.toml")
         print()
 
-    create_or_use_cluster(cluster_config, instance, args)
+    if not args.vind:
+        create_or_use_cluster(cluster_config, instance, args)
     
     # Switch kubectl context
     if instance:
         instance.refresh_kubeconfig()
         urls = instance.endpoints(args.ingress_port, args.dex_port, args.api_port)
-    else:
+    elif not args.vind:
         run_command(["kubectl", "config", "use-context", f"k3d-{cluster_config.cluster_name}"])
     
     wait_for_cluster()
     wait_for_coredns()
     
-    add_helm_repos()
-    update_chart_dependencies(config, cluster_config)
+    if args.vind != "restore" or config.chart_dep_update:
+        add_helm_repos()
+        update_chart_dependencies(config, cluster_config)
     
     # Configure Helm arguments
     helm_args = configure_helm_args(config)
@@ -1098,10 +1113,20 @@ def main():
         helm_args.extend(["--set", "erato.ingress.enabled=false"])
 
     # Install components
-    install_nginx_ingress()
-    install_telepresence(config, instance)
-    install_cnpg()
-    install_reloader()
+    if args.vind:
+        # All four images are tagged with this run's commit and cached on the node.
+        for component in ("erato.backend", "erato.backend.migrations", "mockLlmServer", "mockMcpServer"):
+            helm_args.extend(["--set", f"{component}.image.pullPolicy=IfNotPresent"])
+        # The backend mounts configuration via subPath. Force a new pod even for
+        # basic, where only the contents of the scenario Secret change.
+        if args.vind == "restore":
+            helm_args.extend(["--set", f"erato.backend.podAnnotations.vind-scenario={config.test_scenario}"])
+
+    if args.vind != "restore":
+        install_nginx_ingress(vind=args.vind)
+        install_telepresence(config, instance)
+        install_cnpg()
+        install_reloader()
     
     # Wait for webhooks
     wait_for_webhook("ingress-nginx", "ingress-nginx-controller-admission", "NGINX admission webhook")
