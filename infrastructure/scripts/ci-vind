@@ -52,6 +52,17 @@ case "$1" in
     vind create "$cluster" --add=false -f vind/cluster.yaml
 
     kubectl wait --for=condition=Ready nodes --all --timeout=120s
+    # vind snapshots /var, but the default local-path directory under /opt
+    # belongs to the disposable container layer. Change it before the first PVC.
+    kubectl -n local-path-storage wait --for=create configmap/local-path-config --timeout=90s
+    kubectl -n local-path-storage patch configmap local-path-config --type merge --patch '
+      data:
+        config.json: |
+          {"nodePathMap":[{"node":"DEFAULT_PATH_FOR_NON_LISTED_NODES","paths":["/var/lib/local-path-provisioner"]}]}
+    '
+    kubectl -n local-path-storage rollout restart deployment/local-path-provisioner
+    kubectl -n local-path-storage rollout status deployment/local-path-provisioner --timeout=90s
+
     # Exercise basic including the scenario data server, without putting any
     # live API keys or tenant credentials in Kubernetes or Helm history.
     printf 'openai_api_key = "vind-placeholder"\nvertex_ai_api_key = "vind-placeholder"\n' \
@@ -70,7 +81,8 @@ case "$1" in
     tar cf "$disk/deps.tar" charts/erato/charts/*.tgz k3d/erato-local/charts/*.tgz
     kubectl -n "$namespace" create configmap vind-source --from-literal=tag="$tag"
     echo "Basic ready in ${SECONDS}s" | tee -a "$GITHUB_STEP_SUMMARY"
-    kubectl get pv -o custom-columns=NAME:.metadata.name,PATH:.spec.hostPath.path
+    pv=$(kubectl -n "$namespace" get pvc erato-local-postgres-1 -o jsonpath='{.spec.volumeName}')
+    kubectl get pv "$pv" -o jsonpath='{.spec.hostPath.path}' | grep '^/var/'
     start=$SECONDS
     vind snapshot create "$cluster" "$archive"
     echo "Snapshot took $((SECONDS-start))s, $(du -h "$archive" | cut -f1) compressed" | tee -a "$GITHUB_STEP_SUMMARY"
