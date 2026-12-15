@@ -21,7 +21,7 @@ use std::path::Path;
 use std::process::Command;
 use std::time::Duration;
 
-const TEST_ENCRYPTION_KEY: &str = "MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY=";
+pub(crate) const TEST_ENCRYPTION_KEY: &str = "MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY=";
 
 #[sqlx::test(migrator = "MIGRATOR")]
 async fn internationalization_hot_reloads_in_the_running_server(pool: Pool<Postgres>) {
@@ -98,7 +98,7 @@ translation_po_compilation_mode = "just_in_time"
 default_language = "de"
 language_detection_priority = ["browser_accept_language", "id_token_any"]
 "#;
-    replace_admin_i18n(&app_state, &pool, Some(saved), false).await;
+    replace_admin_config(&app_state, &pool, Some(saved), false).await;
 
     let log_path = test_dir.path().join("erato.log");
     let log_file = fs::File::create(&log_path).unwrap();
@@ -169,7 +169,7 @@ translation_po_compilation_mode = "unknown"
 default_language = "es"
 language_detection_priority = []
 "#;
-    replace_admin_i18n(&app_state, &pool, Some(invalid), true).await;
+    replace_admin_config(&app_state, &pool, Some(invalid), true).await;
     wait_for_reload(&log_path, 2).await;
     assert_profile("fr").await;
     assert_jit_catalog().await;
@@ -185,7 +185,7 @@ language_detection_priority = []
 
     // Clear the override, then restore that revision using the same write
     // and notification contract as the panel's configuration-history revert.
-    replace_admin_i18n(&app_state, &pool, None, false).await;
+    replace_admin_config(&app_state, &pool, None, false).await;
     wait_for_reload(&log_path, 3).await;
     assert_profile("pl").await;
     let precompiled = catalog().send().await.unwrap().error_for_status().unwrap();
@@ -195,7 +195,7 @@ language_detection_priority = []
         "Precompiled"
     );
 
-    replace_admin_i18n(&app_state, &pool, Some(saved), false).await;
+    replace_admin_config(&app_state, &pool, Some(saved), false).await;
     wait_for_reload(&log_path, 4).await;
     assert_profile("fr").await;
     let jit = catalog()
@@ -220,7 +220,7 @@ translation_po_compilation_mode = "just_in_time"
 default_language = "fr"
 language_detection_priority = []
 "#;
-    replace_admin_i18n(&app_state, &pool, Some(empty_priority), false).await;
+    replace_admin_config(&app_state, &pool, Some(empty_priority), false).await;
     wait_for_reload(&log_path, 5).await;
     assert_eq!(get_json(profile("de")).await["preferred_language"], "fr");
     assert_eq!(
@@ -280,7 +280,7 @@ async fn get_json(request: reqwest::RequestBuilder) -> Value {
         .unwrap()
 }
 
-async fn replace_admin_i18n(
+async fn replace_admin_config(
     app_state: &erato::state::AppState,
     pool: &Pool<Postgres>,
     toml: Option<&str>,
@@ -606,7 +606,7 @@ async fn reloaded_mcp_servers_and_permissions_reach_the_next_request(pool: Pool<
 transport_type = "streamable_http"
 url = "http://127.0.0.1:1/mcp"
 "#;
-    replace_admin_i18n(&app_state, &pool, Some(docs), false).await;
+    replace_admin_config(&app_state, &pool, Some(docs), false).await;
     let reloaded = ReloadableAppState::load(&app_state).await.unwrap();
     *app_state.reloadable.write().await = reloaded;
     assert_eq!(listed().await, ["docs"]);
@@ -619,7 +619,7 @@ mcp_server_ids = ["docs"]
 groups = ["a-group-the-test-user-is-not-in"]
 "#
     );
-    replace_admin_i18n(&app_state, &pool, Some(&with_rule), false).await;
+    replace_admin_config(&app_state, &pool, Some(&with_rule), false).await;
     let reloaded = ReloadableAppState::load(&app_state).await.unwrap();
     assert!(
         reloaded
@@ -833,11 +833,28 @@ url = "https://admin.example.test/mcp"
 #[sqlx::test(migrator = "MIGRATOR")]
 async fn release_notes_reload_the_admin_markdown_catalogue(pool: Pool<Postgres>) {
     let state = app_state_with_encryption(pool.clone()).await;
-    replace_admin_i18n(
-        &state,
-        &pool,
-        Some(
-            r###"
+    let server = create_test_server(state.clone());
+    let inbox = || {
+        server
+            .get("/api/v1beta/browser-inbox")
+            .with_bearer_token(TEST_JWT_TOKEN)
+    };
+    inbox().await.assert_status_not_found();
+    let policy =
+        json!({"audiences":{"Staff":{"id":"staff","subjects":[{"subject_type":"organization"}]}}});
+    RuntimeConfiguration::insert(runtime_configuration::ActiveModel {
+        source_service: Set(ADMIN_PANEL_SOURCE_SERVICE.into()),
+        source_type: Set(
+            erato::models::runtime_configuration::EXPERIENCE_POLICY_SOURCE_TYPE.into(),
+        ),
+        source_filename: Set(Some("experience/policy.json".into())),
+        config: Set(state.encrypt(&policy.to_string()).unwrap()),
+        ..Default::default()
+    })
+    .exec(&state.db)
+    .await
+    .unwrap();
+    let catalogue = r###"
 [release_notes]
 enabled=true
 [[release_notes.entries]]
@@ -847,16 +864,302 @@ created_at="2026-11-30T10:00:00Z"
 body="## News\n\nRead **this**."
 enabled=true
 audience_ids=["staff"]
-"###,
-        ),
-        false,
-    )
-    .await;
-    let live = ReloadableAppState::load(&state).await.unwrap();
-    assert!(live.release_notes.enabled);
-    assert_eq!(
-        live.release_notes.entries[0].body,
-        "## News\n\nRead **this**."
+"###;
+    reload_admin_config(&state, &pool, catalogue).await;
+    let first = inbox().await.json::<Value>();
+    assert_eq!(first[0]["body"], "## News\n\nRead **this**.");
+    let edited = catalogue
+        .replace("Update", "Edited")
+        .replace("News", "Details");
+    reload_admin_config(&state, &pool, &edited).await;
+    let second = inbox().await.json::<Value>();
+    assert_eq!(second[0]["id"], first[0]["id"]);
+    assert_eq!(second[0]["title"], "Edited");
+    assert_eq!(second[0]["body"], "## Details\n\nRead **this**.");
+    for hidden in [
+        edited.replace("staff", "other"),
+        edited.replace("enabled=true\naudience_ids", "enabled=false\naudience_ids"),
+    ] {
+        reload_admin_config(&state, &pool, &hidden).await;
+        assert_eq!(inbox().await.json::<Value>(), json!([]));
+    }
+    reload_admin_config(&state, &pool, &edited.replace("000001", "000002")).await;
+    let new_note = inbox().await.json::<Value>();
+    assert_eq!(new_note.as_array().unwrap().len(), 1);
+    assert_ne!(new_note[0]["id"], first[0]["id"]);
+    reload_admin_config(&state, &pool, "[release_notes]\nenabled=false").await;
+    inbox().await.assert_status_not_found();
+}
+
+pub(crate) async fn reload_admin_config(
+    state: &erato::state::AppState,
+    pool: &Pool<Postgres>,
+    toml: &str,
+) {
+    replace_admin_config(state, pool, Some(toml), false).await;
+    let loaded = ReloadableAppState::load(state).await.unwrap();
+    *state.reloadable.write().await = loaded;
+}
+
+#[sqlx::test(migrator = "MIGRATOR")]
+async fn reload_updates_mcp_approval_wait_and_app_views(pool: Pool<Postgres>) {
+    let state = app_state_with_encryption(pool.clone()).await;
+    let server = create_test_server(state.clone());
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    let mock = tokio::spawn(axum::serve(listener, mock_mcp_server::app()).into_future());
+    let files = format!(
+        r#"
+[mcp_servers.docs]
+transport_type = "streamable_http"
+url = "http://{addr}/mcp/stateless/file"
+allow_tools = ["read_file"]
+[mcp_servers.docs.override_tool_annotations]
+read_only_hint = false
+destructive_hint = false
+"#
     );
-    assert_eq!(live.release_notes.entries[0].audience_ids, ["staff"]);
+    let tools = || async {
+        let response = server
+            .get("/api/v1beta/me/mcp_servers/docs/tools")
+            .with_bearer_token(TEST_JWT_TOKEN)
+            .await;
+        response.assert_status_ok();
+        let body = response.json::<Value>();
+        assert_eq!(body["tools"][0]["name"], "read_file");
+        body
+    };
+    reload_admin_config(&state, &pool, &files).await;
+    let before = tools().await;
+    assert_eq!(before["ask_available"], false);
+    assert_eq!(before["allow_always"], false);
+    assert_eq!(before["tools"][0]["is_wait_tool"], false);
+
+    let policy = format!(
+        r#"{files}
+[mcp_servers_global]
+enable_wait = true
+max_wait_seconds = 17
+[mcp_servers_global.approval]
+enabled = true
+allow_always = true
+preset = "permissive"
+"#
+    );
+    reload_admin_config(&state, &pool, &policy).await;
+    let after = tools().await;
+    assert_eq!(after["ask_available"], true);
+    assert_eq!(after["allow_always"], true);
+    assert_eq!(after["tools"][0]["is_wait_tool"], true);
+    assert_eq!(after["tools"][0]["policy"], "auto");
+    let limit = state
+        .mcp_state()
+        .await
+        .config
+        .mcp_servers_global
+        .max_wait_seconds;
+    let wait = erato::services::mcp_wait::build_wait_tool(limit, false);
+    assert_eq!(wait.schema.unwrap()["properties"]["seconds"]["maximum"], 17);
+
+    reload_admin_config(&state, &pool, &policy.replace("permissive", "restrictive")).await;
+    assert_eq!(tools().await["tools"][0]["policy"], "ask");
+    let consent = policy
+        .replace("enable_wait = true", "enable_wait = false")
+        .replace(
+            "allow_tools =",
+            "approval_argument = 'path'\nwait_tools = ['read_file']\nallow_tools =",
+        );
+    reload_admin_config(&state, &pool, &consent).await;
+    let after = tools().await;
+    assert_eq!(after["tools"][0]["policy"], "ask");
+    assert_eq!(after["tools"][0]["is_wait_tool"], true);
+
+    let view = || {
+        server
+            .get("/api/v1beta/me/mcp_servers/docs/app_view")
+            .add_query_param("uri", mock_mcp_server::COUNTER_VIEW_URI)
+            .with_bearer_token(TEST_JWT_TOKEN)
+    };
+    view().await.assert_status_not_found();
+    for host in ["one.example.org", "two.example.org"] {
+        let apps = format!(
+            r#"
+[mcp_servers.docs]
+transport_type = "streamable_http"
+url = "http://{addr}/mcp/stateless/apps"
+[mcp_servers.docs.mcp_apps]
+enabled = true
+sandbox_origin = "https://{host}"
+"#
+        );
+        reload_admin_config(&state, &pool, &apps).await;
+        let response = view().await;
+        response.assert_status_ok();
+        assert_eq!(
+            response.json::<Value>()["sandbox_origin"],
+            format!("https://{host}")
+        );
+    }
+    mock.abort();
+}
+
+#[sqlx::test(migrator = "MIGRATOR")]
+async fn reload_updates_mcp_call_display_and_spoken_glossary(pool: Pool<Postgres>) {
+    let state = app_state_with_encryption(pool.clone()).await;
+    let tool = rmcp::model::Tool::new("create_record", "Creates a record.", serde_json::Map::new());
+    for name in ["First", "Second"] {
+        let config = format!(
+            r#"
+[mcp_servers.records]
+transport_type = "streamable_http"
+url = "http://127.0.0.1:1/mcp"
+display_name = "{name} server"
+[mcp_servers.records.tools.create_record]
+title = "{name} title"
+[mcp_servers.records.glossary]
+field_names.prio = "{name} priority"
+choice_labels.prio.2 = "{name} high"
+vocabularies = ["{name}"]
+[spoken_vocabularies.{name}.de.field_names]
+statecode = "{name} status"
+"#
+        );
+        reload_admin_config(&state, &pool, &config).await;
+        let display = erato::services::tool_display::mcp_tool_call_display(
+            &state.mcp_state().await.config,
+            "records",
+            &tool,
+            &json!({"tablename":"t","item":{"prio":2,"statecode":1}}),
+            None,
+            &Default::default(),
+        );
+        assert_eq!(display.title, format!("{name} title"));
+        assert_eq!(display.server_name.unwrap(), format!("{name} server"));
+        let label = display.label.unwrap();
+        assert_eq!(
+            label.spoken_names["de"].fields["statecode"],
+            format!("{name} status")
+        );
+        let change = label.change.unwrap();
+        let priority = change
+            .effects
+            .iter()
+            .find(|e| e.raw_name == "prio")
+            .unwrap();
+        assert_eq!(priority.name, format!("{name} priority (prio)"));
+        assert_eq!(
+            priority.values[0].meaning.as_ref().unwrap().label,
+            format!("{name} high")
+        );
+    }
+}
+
+#[sqlx::test(migrator = "MIGRATOR")]
+async fn reload_updates_mcp_oauth_on_new_authorizations(pool: Pool<Postgres>) {
+    use axum::{
+        Json, Router,
+        http::HeaderMap,
+        routing::{get, post},
+    };
+    use base64::{Engine as _, engine::general_purpose::STANDARD};
+
+    let state = app_state_with_encryption(pool.clone()).await;
+    let server = create_test_server(state.clone());
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let base = format!("http://{}", listener.local_addr().unwrap());
+    // Omit advertised scopes so the provider uses the operator's defaults.
+    let metadata = json!({
+        "issuer":base, "authorization_endpoint":format!("{base}/authorize"),
+        "registration_endpoint":format!("{base}/register"), "token_endpoint":format!("{base}/token"),
+        "response_types_supported":["code"], "code_challenge_methods_supported":["S256"],
+        "token_endpoint_auth_methods_supported":["client_secret_basic"]
+    });
+    let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
+    let issuer = base.clone();
+    let routes = Router::new()
+        .route(
+            "/.well-known/oauth-authorization-server",
+            get(async move || Json(metadata)),
+        )
+        .route(
+            "/.well-known/oauth-protected-resource",
+            get(async move || Json(json!({"resource":issuer,"authorization_servers":[issuer]}))),
+        )
+        .route(
+            "/register",
+            post(async |Json(body): Json<Value>| {
+                Json(json!({
+                    "client_id":body["client_name"], "redirect_uris":body["redirect_uris"]
+                }))
+            }),
+        )
+        .route(
+            "/token",
+            post(move |headers: HeaderMap| {
+                tx.send(headers).unwrap();
+                async {
+                    Json(json!({"access_token":"mock","token_type":"Bearer","expires_in":3600}))
+                }
+            }),
+        );
+    let mock = tokio::spawn(axum::serve(listener, routes).into_future());
+    let endpoint = "/api/v1beta/me/mcp_servers/docs/oauth";
+    let start = || async {
+        let response = server
+            .post(&format!("{endpoint}/start"))
+            .add_header(axum::http::header::HOST, "erato.example.com")
+            .with_bearer_token(TEST_JWT_TOKEN)
+            .await;
+        response.assert_status_ok();
+        reqwest::Url::parse(
+            response.json::<Value>()["authorization_url"]
+                .as_str()
+                .unwrap(),
+        )
+        .unwrap()
+        .query_pairs()
+        .into_owned()
+        .collect::<std::collections::HashMap<_, _>>()
+    };
+    let config = format!(
+        r#"
+[mcp_servers.docs]
+transport_type = "streamable_http"
+url = "{base}/mcp"
+[mcp_servers.docs.authentication]
+mode = "oauth2"
+[mcp_servers.docs.authentication.oauth2]
+client_name = "dynamic"
+"#
+    );
+    reload_admin_config(&state, &pool, &config).await;
+    assert_eq!(start().await["client_id"], "dynamic");
+    let updated = format!(
+        r#"{config}
+client_id = "static"
+client_secret = "fixture"
+resource = "https://docs.example.org"
+scopes = ["docs.read"]
+authorization_params.prompt = "consent"
+"#
+    );
+    reload_admin_config(&state, &pool, &updated).await;
+    let params = start().await;
+    assert_eq!(params["client_id"], "static");
+    assert_eq!(params["resource"], "https://docs.example.org");
+    assert_eq!(params["scope"], "docs.read");
+    assert_eq!(params["prompt"], "consent");
+    let response = server
+        .get(&format!("{endpoint}/callback"))
+        .add_query_param("code", "fixture-code")
+        .add_query_param("state", &params["state"])
+        .add_header(axum::http::header::HOST, "erato.example.com")
+        .with_bearer_token(TEST_JWT_TOKEN)
+        .await;
+    response.assert_status_ok();
+    assert_eq!(
+        rx.try_recv().unwrap()["authorization"],
+        format!("Basic {}", STANDARD.encode("static:fixture"))
+    );
+    mock.abort();
 }

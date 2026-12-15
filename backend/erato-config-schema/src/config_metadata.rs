@@ -8,6 +8,15 @@ use crate::config_facet_attrs::Attr;
 
 #[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
+pub(crate) enum RuntimeReloadable {
+    Unreviewed,
+    Implemented,
+    NotImplementedYet,
+    NotImplementedIntentional,
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
 pub(crate) enum Stability {
     Unreviewed,
     Stable,
@@ -43,6 +52,7 @@ pub(crate) enum DefaultValueSecurity {
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(crate) struct ConfigMetadata {
+    pub runtime_reloadable: Option<RuntimeReloadable>,
     pub stability: Option<Stability>,
     pub introduced_in: Option<String>,
     pub security_relevance: SecurityRelevance,
@@ -60,6 +70,7 @@ impl ConfigMetadata {
 
     fn for_attributes(&self, attributes: &[facet::Attr], key: &str) -> Result<Self> {
         let mut result = self.clone();
+        let mut runtime_reloadable = None;
         let mut stability = None;
         let mut introduced_in = None;
         let mut security_relevance = None;
@@ -67,6 +78,26 @@ impl ConfigMetadata {
         let mut deprecated = false;
         for attr in attributes {
             match attr.get_as::<Attr>() {
+                Some(Attr::RuntimeReloadable(value)) => {
+                    let status =
+                        serde_json::from_value(serde_json::json!(value.status)).map_err(|err| {
+                            eyre!("Config key '{key}' has invalid runtime_reloadable: {err}")
+                        })?;
+                    if status == RuntimeReloadable::NotImplementedIntentional
+                        && value.reason.is_none_or(|reason| reason.trim().is_empty())
+                    {
+                        bail!(
+                            "Config key '{key}': intentional runtime_reloadable exclusion requires a reason"
+                        );
+                    }
+                    select(
+                        &mut runtime_reloadable,
+                        status,
+                        value.under,
+                        key,
+                        "runtime_reloadable",
+                    )?;
+                }
                 Some(Attr::Stability(value)) => {
                     let level = serde_json::from_value(serde_json::json!(value.level))
                         .map_err(|err| eyre!("Config key '{key}': {err}"))?;
@@ -116,6 +147,9 @@ impl ConfigMetadata {
                 Some(Attr::Deprecated(_)) => deprecated = true,
                 _ => {}
             }
+        }
+        if let Some((_, value)) = runtime_reloadable {
+            result.runtime_reloadable = Some(value);
         }
         if let Some((_, value)) = stability {
             result.stability = Some(value);

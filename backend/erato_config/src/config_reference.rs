@@ -276,6 +276,12 @@ mod tests {
             assert_eq!(value["hide_in_docs"], true, "{field}");
             assert_eq!(value["stability"], "unstable", "{field}");
             assert_eq!(value["introduced_in"], "0.9.0", "{field}");
+            let expected = if field == ".client_secret" {
+                "not_implemented_intentional"
+            } else {
+                "implemented"
+            };
+            assert_eq!(value["runtime_reloadable"], expected, "{field}");
         }
     }
 
