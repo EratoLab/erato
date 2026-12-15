@@ -803,73 +803,53 @@ jobs:
        (needs.resolve-mock-images.outputs.llm == 'miss' && needs.build-and-push-mock-llm-server-amd64.result == 'success')) &&
       ((needs.resolve-mock-images.outputs.mcp == 'hit' && needs.build-and-push-mock-mcp-server-amd64.result == 'skipped') ||
        (needs.resolve-mock-images.outputs.mcp == 'miss' && needs.build-and-push-mock-mcp-server-amd64.result == 'success'))
-    name: "test e2e (${{ matrix.scenario }}${{ matrix.shard_name || '' }})"
+    name: "test e2e (${{ matrix.scenario }}${{ matrix.shard.name || '' }})"
     needs: [resolve-mock-images, build-and-push-amd64, build-and-push-mock-llm-server-amd64, build-and-push-mock-mcp-server-amd64, prepare-vind]
     runs-on: ${{ matrix.runner || 'blacksmith-4vcpu-ubuntu-2404' }} # blacksmith-8vcpu-ubuntu-2404
     timeout-minutes: 30
     env:
-      FAST_K3D: ${{ github.event.pull_request.draft && github.event.pull_request.head.repo.full_name == github.repository && contains(github.event.pull_request.title, '[k3d]') && needs.prepare-vind.result == 'skipped' }}
+      FAST_K3D: ${{ needs.build-and-push-amd64.outputs.fast_k3d }}
       E2E_APP_DIGEST: ${{ needs.build-and-push-amd64.outputs.digest }}
-      DELIVERY: ${{ matrix.delivery }}
       E2E_PULL_LIMIT: ${{ matrix.runner == 'blacksmith-2vcpu-ubuntu-2404' && 2 || 3 }}
     strategy:
       fail-fast: false
       matrix:
-        # many-models dominates the e2e critical path, so it runs sharded and
-        # with 2 Playwright workers per shard. The other scenarios keep a
-        # single sequential worker: entra_id talks to a real AAD tenant and
-        # tight-budget consumes a shared per-user budget, and the remaining
-        # jobs are too short for parallelism to pay off.
+        # Only many-models is sharded. An empty shard creates one standalone
+        # job per remaining scenario. Keep shared budgets and Entra sequential.
+        shard: >-
+          ${{ fromJSON(
+            needs.build-and-push-amd64.outputs.fast_k3d == 'true'
+            && '[{"part":"1/4","name":"-1of4"},{"part":"2/4","name":"-2of4"},{"part":"3/4","name":"-3of4"},{"part":"4/4","name":"-4of4"}]'
+            || '[{"part":"1/2","name":"-1of2"},{"part":"2/2","name":"-2of2"}]') }}
         include:
+          - scenario: many-models
+            projects: "--project chromium-many-models --project firefox-many-models"
+            workers: 2
           - scenario: basic
-            delivery: pull
+            shard: {}
             projects: "--project chromium-basic --project firefox-basic"
             workers: 2
           - scenario: tight-budget
-            delivery: oci
+            shard: {}
             projects: "--project chromium-tight-budget --project firefox-tight-budget"
             runner: blacksmith-2vcpu-ubuntu-2404
           - scenario: tight-budget-enforced
-            delivery: seed
+            shard: {}
             projects: "--project chromium-tight-budget-enforced --project firefox-tight-budget-enforced"
             runner: blacksmith-2vcpu-ubuntu-2404
           - scenario: assistants
-            delivery: pull
+            shard: {}
             projects: "--project chromium-assistants --project firefox-assistants"
             runner: blacksmith-2vcpu-ubuntu-2404
           - scenario: approvals
-            delivery: seed
+            shard: {}
             projects: "--project chromium-approvals --project firefox-approvals"
-          - scenario: many-models
-            projects: "--project chromium-many-models --project firefox-many-models"
-            shard: "1/4"
-            shard_name: "-1of4"
-            workers: 2
-            delivery: oci
-          - scenario: many-models
-            projects: "--project chromium-many-models --project firefox-many-models"
-            shard: "2/4"
-            shard_name: "-2of4"
-            workers: 2
-            delivery: seed
-          - scenario: many-models
-            projects: "--project chromium-many-models --project firefox-many-models"
-            shard: "3/4"
-            shard_name: "-3of4"
-            workers: 2
-            delivery: pull
-          - scenario: many-models
-            projects: "--project chromium-many-models --project firefox-many-models"
-            shard: "4/4"
-            shard_name: "-4of4"
-            workers: 2
-            delivery: oci
           - scenario: multi-replica
-            delivery: oci
+            shard: {}
             projects: "--project chromium-multi-replica --project firefox-multi-replica"
             runner: blacksmith-2vcpu-ubuntu-2404
           - scenario: entra_id
-            delivery: seed
+            shard: {}
             projects: "--project chromium-entra-id --project firefox-entra-id"
     permissions:
       contents: read
@@ -895,7 +875,7 @@ jobs:
         continue-on-error: true
         timeout-minutes: 5
         working-directory: ./infrastructure
-        run: ./scripts/ci-vind restore "${{ matrix.scenario }}${{ matrix.shard_name }}"
+        run: ./scripts/ci-vind restore "${{ matrix.scenario }}${{ matrix.shard.name }}"
 
       - name: Fall back to k3d
         if: needs.prepare-vind.result != 'skipped' && steps.restore.outcome != 'success'
@@ -950,7 +930,7 @@ jobs:
           commit: ${{ matrix.scenario == 'basic' }}
 
       - name: Clone build image disk
-        if: env.FAST_K3D == 'true' && matrix.delivery != 'pull' && needs.build-and-push-amd64.outputs.disk != ''
+        if: env.FAST_K3D == 'true' && needs.build-and-push-amd64.outputs.disk != ''
         uses: useblacksmith/stickydisk@v1.8.0
         continue-on-error: true
         with:
@@ -1060,13 +1040,13 @@ jobs:
           PW_WORKERS: ${{ matrix.workers || 1 }}
         run: |
           echo "Playwright ready after $(($(date +%s)-E2E_START))s (vind restore ${{ steps.restore.outcome }})" >> "$GITHUB_STEP_SUMMARY"
-          pnpm exec playwright test --reporter=blob,./scripts/startup-reporter.ts ${{ matrix.projects }} ${{ matrix.shard && format('--shard={0}', matrix.shard) || '' }} --retries 2 --trace on-first-retry --grep-invert "@no-ci"
+          pnpm exec playwright test --reporter=blob,./scripts/startup-reporter.ts ${{ matrix.projects }} ${{ matrix.shard.part && format('--shard={0}', matrix.shard.part) || '' }} --retries 2 --trace on-first-retry --grep-invert "@no-ci"
 
       - name: Upload blob report
         uses: actions/upload-artifact@v7.0.2
         if: always()
         with:
-          name: e2e-blob-report-${{ matrix.scenario }}${{ matrix.shard_name || '' }}
+          name: e2e-blob-report-${{ matrix.scenario }}${{ matrix.shard.name || '' }}
           path: e2e-tests/blob-report/
           retention-days: 30
 
@@ -1314,11 +1294,13 @@ jobs:
     runs-on: blacksmith-4vcpu-ubuntu-2404 # blacksmith-8vcpu-ubuntu-2404
     needs: [build-native-amd64, build-frontend]
     env:
+      FAST_K3D: ${{ github.event.pull_request.draft && github.event.pull_request.head.repo.full_name == github.repository && contains(github.event.pull_request.title, '[k3d]') && !contains(github.event.pull_request.title, '[vind]') }}
       ARCH: amd64
     permissions:
       contents: read
 
     outputs:
+      fast_k3d: ${{ env.FAST_K3D }}
       digest: ${{ steps.publish.outputs.digest || steps.combined.outputs.digest }}
       disk: ${{ steps.publish.outputs.disk }}
     steps: &combined-steps
@@ -1339,7 +1321,7 @@ jobs:
 
       - name: Prepare image export disk
         id: export
-        if: env.ARCH == 'amd64' && github.event.pull_request.draft && github.event.pull_request.head.repo.full_name == github.repository && contains(github.event.pull_request.title, '[k3d]')
+        if: env.ARCH == 'amd64' && env.FAST_K3D == 'true'
         uses: useblacksmith/stickydisk@v1.8.0
         continue-on-error: true
         with:
@@ -1366,11 +1348,11 @@ jobs:
             BACKEND_IMAGE=${{ env.BACKEND_IMAGE_NAME }}:${{ env.SHA_TAG }}-${{ env.ARCH }}
             FRONTEND_IMAGE=${{ env.FRONTEND_IMAGE_NAME }}@${{ needs.build-frontend.outputs.digest }}
 
-      - name: Verify native manifest and seed the registry
+      - name: Verify and publish the AMD64 OCI archive
         if: steps.export.outcome == 'success'
         id: publish
         continue-on-error: true
-        run: ./scripts/ci/seed-e2e-images
+        run: ./scripts/ci/export-e2e-image
 
   build-and-push-arm64:
     runs-on: blacksmith-8vcpu-ubuntu-2404-arm # blacksmith-8vcpu-ubuntu-2404-arm

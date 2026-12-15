@@ -8,18 +8,14 @@ docker network create "$network"
 # Only image data goes on the sticky disk. Each proxy tracks its own upstream.
 for registry in ghcr.io registry.eratolabs.com; do
   name="mirror-${registry//./-}"
-  data="$cache_dir/$registry"
-  if [[ $registry == registry.eratolabs.com && -n ${E2E_SEEDED_REGISTRY:-} ]]; then
-    data=$E2E_SEEDED_REGISTRY
-  fi
-  mkdir -p "$data"
-  du -sh "$data"
+  mkdir -p "$cache_dir/$registry"
+  du -sh "$cache_dir/$registry"
   ports=()
   if [[ "$registry" == ghcr.io ]]; then
     ports=(--publish 127.0.0.1:5001:5000)
   fi
   docker run --detach --name "$name" --network "$network" "${ports[@]}" \
-    --volume "$data:/var/lib/registry" \
+    --volume "$cache_dir/$registry:/var/lib/registry" \
     --env "REGISTRY_PROXY_REMOTEURL=https://$registry" registry:2
   if ! timeout 45 bash -c 'until docker exec "$1" wget -qO /dev/null http://127.0.0.1:5000/v2/; do sleep 1; done' _ "$name"; then
     docker logs --tail 20 "$name" >&2

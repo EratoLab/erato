@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Compare two ways of distributing the same AMD64 build to isolated k3d nodes.
+# Publish only the runner-native image for isolated k3d nodes.
 set -euo pipefail
 
 disk=/tmp/erato-images
@@ -20,15 +20,3 @@ du -h "$disk/app.tar"
 echo "$digest" > "$disk/oci"
 echo "disk=e2e-images-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT" >> "$GITHUB_OUTPUT"
 echo "OCI verified after ${SECONDS}s"
-
-# Run an ordinary registry only on loopback. Consumers reopen its data directory
-# in proxy mode so they can still fetch the migrator, mocks and third-party layers.
-docker run -d --name seed -p 127.0.0.1:5002:5000 -v "$disk/registry:/var/lib/registry" registry:2
-trap 'docker stop seed' EXIT
-docker run --rm --network host -v "$layout:/layout:ro" \
-  quay.io/skopeo/stable@sha256:af4f4c401fa480b83d92e3aea873b944a4a79b357fadebf89c59f0f8cc1aef0b \
-  copy --retry-times 2 --preserve-digests --dest-tls-verify=false oci:/layout "docker://127.0.0.1:5002/$COMBINED_IMAGE_NAME:$SHA_TAG-amd64"
-curl -fsS -H 'Accept: application/vnd.oci.image.manifest.v1+json' \
-  "http://127.0.0.1:5002/v2/$COMBINED_IMAGE_NAME/manifests/$digest" | sha256sum --check <(echo "${digest#sha256:}  -")
-echo "$digest" > "$disk/seed"
-echo "Registry seeded after ${SECONDS}s"
