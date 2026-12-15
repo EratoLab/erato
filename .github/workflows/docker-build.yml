@@ -1007,6 +1007,7 @@ jobs:
           PW_WORKERS: ${{ matrix.workers || 1 }}
           PW_SHARD: ${{ matrix.shard }}
           PW_SHARD_NAME: ${{ matrix.shard_name }}
+          PW_BROWSER: ${{ matrix.browser }}
         run: |
           echo "Playwright ready after $(($(date +%s)-E2E_START))s (vind restore ${{ steps.restore.outcome }})" >> "$GITHUB_STEP_SUMMARY"
           ../scripts/ci/run-e2e ${{ matrix.scenario }} ${{ matrix.followups }}

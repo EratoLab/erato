@@ -33,11 +33,15 @@ for scenario in "$@"; do
     fi
   fi
   project=${scenario//_/-}
+  projects=(--project "chromium-$project" --project "firefox-$project")
+  if [[ -n ${PW_BROWSER:-} ]]; then
+    projects=(--project "$PW_BROWSER-$project")
+  fi
   # The blob reporter clears its output directory on every invocation.
   export PLAYWRIGHT_BLOB_OUTPUT_FILE="$RUNNER_TEMP/e2e-blob/$scenario${PW_SHARD_NAME:-}.zip"
   start=$SECONDS
   PW_WORKERS="$workers" pnpm exec playwright test --reporter="$reporter" \
-    --project "chromium-$project" --project "firefox-$project" ${PW_SHARD:+"--shard=$PW_SHARD"} \
+    "${projects[@]}" ${PW_SHARD:+"--shard=$PW_SHARD"} \
     --retries 2 --trace on-first-retry --grep-invert "@no-ci" || status=$?
   mv "$PLAYWRIGHT_BLOB_OUTPUT_FILE" blob-report/
   echo "CI timing: $scenario tests in $((SECONDS-start))s"

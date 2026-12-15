@@ -5,9 +5,6 @@ import os
 
 
 def matrix(*, fast_k3d: bool) -> dict:
-    # Two equal shards put every Firefox case on one runner. A third shard
-    # splits that work without running four browsers alongside k3d per job.
-    shards = 3 if fast_k3d else 2
     jobs = []
 
     def add(scenario: str, *, small=False, workers=1, **options):
@@ -30,14 +27,19 @@ def matrix(*, fast_k3d: bool) -> dict:
         add("tight-budget-enforced", small=True)
     add("assistants", small=True)
     add("approvals", workers=2 if fast_k3d else 1)
-    for number in range(1, shards + 1):
+    if fast_k3d:
+        # Size each browser independently of Playwright's test ordering.
+        add("many-models", workers=4, browser="chromium", shard_name="-chromium")
         add(
             "many-models",
-            workers=3 if fast_k3d else 2,
-            shard=f"{number}/{shards}",
-            shard_name=f"-{number}of{shards}",
+            workers=4,
+            browser="firefox",
+            shard_name="-firefox",
+            runner="blacksmith-8vcpu-ubuntu-2404",
         )
-    if not fast_k3d:
+    else:
+        for number in (1, 2):
+            add("many-models", workers=2, shard=f"{number}/2", shard_name=f"-{number}of2")
         add("multi-replica", small=True)
     # Keep the real tenant on a dedicated, single-worker job.
     add("entra_id", small=fast_k3d)

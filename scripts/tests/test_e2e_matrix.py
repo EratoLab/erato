@@ -43,10 +43,15 @@ class E2EMatrix(unittest.TestCase):
                     ],
                 )
                 shards = [j for j in jobs if j["scenario"] == "many-models"]
-                expected = ["1/3", "2/3", "3/3"] if fast else ["1/2", "2/2"]
-                self.assertEqual([j["shard"] for j in shards], expected)
-                self.assertEqual(len({j["shard_name"] for j in shards}), len(expected))
-                self.assertEqual(len(jobs), 8 if fast else 9)
+                if fast:
+                    self.assertEqual([j["browser"] for j in shards], ["chromium", "firefox"])
+                    self.assertTrue(all("shard" not in j for j in jobs))
+                    self.assertTrue(all("browser" not in j for j in single))
+                else:
+                    self.assertEqual([j["shard"] for j in shards], ["1/2", "2/2"])
+                    self.assertTrue(all("browser" not in j for j in jobs))
+                self.assertEqual(len({j["shard_name"] for j in shards}), 2)
+                self.assertEqual(len(jobs), 7 if fast else 9)
 
     def test_runner_sizes_and_workers(self):
         for fast in (False, True):
@@ -54,12 +59,14 @@ class E2EMatrix(unittest.TestCase):
             workers = {"basic": 2, "many-models": 2}
             if fast:
                 small.add("entra_id")
-                workers.update({"basic": 3, "many-models": 3, "approvals": 2})
+                workers.update({"basic": 3, "many-models": 4, "approvals": 2})
             for job in matrix(fast_k3d=fast)["include"]:
                 scenario = job["scenario"]
                 with self.subTest(fast=fast, scenario=scenario):
                     runner = job.get("runner", "blacksmith-4vcpu-ubuntu-2404")
                     cpus = 2 if scenario in small else 4
+                    if job.get("browser") == "firefox":
+                        cpus = 8
                     self.assertEqual(runner, f"blacksmith-{cpus}vcpu-ubuntu-2404")
                     self.assertEqual(job.get("workers", 1), workers.get(scenario, 1))
 
