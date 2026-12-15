@@ -36,13 +36,13 @@ prepare_charts() {
 
 prefetch() {
   # Start while k3d still waits for the API. Pass auth via stdin, never argv.
-  timeout 90 bash -c 'until docker exec "$1" k3s crictl info >/dev/null 2>&1; do sleep 1; done' _ "$node"
+  timeout 90 bash -c 'until docker exec "$1" crictl info >/dev/null 2>&1; do sleep 1; done' _ "$node"
   timing "starting node pull $image"
   jq -er --arg host "$REGISTRY" '.auths[$host].auth' "${DOCKER_CONFIG:-$HOME/.docker}/config.json" |
     timeout 150 docker exec -i "$node" sh -ec '
       read -r CRICTL_AUTH
       export CRICTL_AUTH
-      k3s crictl pull "$1"
+      crictl pull "$1"
     ' _ "$image"
   timing "node pull complete"
 }
@@ -76,6 +76,6 @@ kubectl get --raw "/api/v1/nodes/$node/proxy/configz" |
   jq -e --argjson limit "$E2E_PULL_LIMIT" '.kubeletconfig | .serializeImagePulls == false and .maxParallelImagePulls == $limit'
 kubectl -n "$namespace" get deployment erato-local-erato-app \
   -o jsonpath='{.spec.template.spec.containers[0].image}' | grep -Fx "$image"
-docker exec "$node" k3s crictl inspecti "$image" | jq -e --arg image "$image" '.status.repoDigests | index($image) != null'
+docker exec "$node" crictl inspecti "$image" | jq -e --arg image "$image" '.status.repoDigests | index($image) != null'
 kubectl -n "$namespace" logs deployment/erato-local-erato-app -c run-migrations |
   grep -E '^(PostgreSQL ready|Migrations complete) at'
