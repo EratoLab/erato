@@ -65,11 +65,7 @@ def trusted(run, now):
 def lookup(key):
     # Artifact names alone are untrusted. PRs can upload identically named
     # artifacts, but cannot attach one to a protected main workflow run.
-    # Draft only: exercise artifact download and origin checks with a real
-    # archive on the trusted main run, substituting digests from its job logs.
-    require(ENV["GITHUB_EVENT_NAME"] == "pull_request", "draft fixture")
-    artifacts = json.loads(api("artifacts?name=e2e-blob-report-tight-budget-enforced&per_page=100"))["artifacts"]
-    artifacts = [a for a in artifacts if a["id"] == 16753778519]
+    artifacts = json.loads(api(f"artifacts?name={key}&per_page=100"))["artifacts"]
     for artifact in artifacts:
         origin = artifact["workflow_run"]
         if artifact["expired"] or origin["head_branch"] != "main":
@@ -80,8 +76,7 @@ def lookup(key):
         archive = api(f"artifacts/{artifact['id']}/zip")
         require(sha(archive) == artifact["digest"], "wrong artifact digest")
         with zipfile.ZipFile(io.BytesIO(archive)) as files:
-            require(files.namelist(), "empty archive")
-            record = {"key":key, "revision":"3adb371c1632f590bcd21baead582ad7b2c49930", "digests": {'llm': {'amd64': 'sha256:483af6f5e557b24523a27e5026fa0f005d8f64759a1049ad13fd560a1ec97e59', 'arm64': 'sha256:514642a81df9cfb2485d9781c56d547149744726aaa44de0ab9e339374b9d262', 'index': 'sha256:aabea851c005923011a7020d55884c9c45048e4f4978f762d582f6f788d6a42b'}, 'mcp': {'amd64': 'sha256:1b838474e3e60ff662b230e8d8ecde87479b64c5ab46206112cc7fbed49f033d', 'arm64': 'sha256:a13f279332c1e502432fc1981e5550ccc19fea1e82b61043966b998494027519', 'index': 'sha256:1cae2c12406fd392260ba393e2fa2c1cc56ca3f601228a1314e808227fb8c665'}}[key.split("-")[2]]}
+            record = json.loads(files.read("mapping.json"))
         require(record["key"] == key and record["revision"] == run["head_sha"], "wrong origin")
         return record["digests"], f"{run['head_sha']} built {run['created_at']} (run {run['id']})"
     raise ValueError("no fresh main mapping")

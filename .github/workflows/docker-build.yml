@@ -85,7 +85,7 @@ env:
 
 jobs:
   lint-frontend:
-    if: github.event_name == 'push'
+    if: github.event_name != 'schedule' && github.event_name != 'workflow_dispatch'
     timeout-minutes: 20
     name: "lint (frontend)"
     runs-on: blacksmith-4vcpu-ubuntu-2404 # blacksmith-8vcpu-ubuntu-2404
@@ -287,7 +287,7 @@ jobs:
         run: pnpm run office:validate:teams
 
   lint-backend:
-    if: github.event_name == 'push'
+    if: github.event_name != 'schedule' && github.event_name != 'workflow_dispatch'
     timeout-minutes: 10
     name: "lint (backend)"
     runs-on: blacksmith-2vcpu-ubuntu-2404 # blacksmith-8vcpu-ubuntu-2404
@@ -323,7 +323,7 @@ jobs:
         run: ./generate_summary.sh --check
 
   lint-infrastructure:
-    if: github.event_name == 'push'
+    if: github.event_name != 'schedule' && github.event_name != 'workflow_dispatch'
     timeout-minutes: 10
     name: "lint (infrastructure)"
     env:
@@ -484,7 +484,7 @@ jobs:
         run: helm unittest --with-subchart=false .
 
   lint-site-docs:
-    if: github.event_name == 'push'
+    if: github.event_name != 'schedule' && github.event_name != 'workflow_dispatch'
     timeout-minutes: 10
     name: "lint (site-docs)"
     runs-on: blacksmith-4vcpu-ubuntu-2404 # blacksmith-8vcpu-ubuntu-2404
@@ -506,7 +506,7 @@ jobs:
   lint:
     name: "lint"
     needs: [lint-frontend, lint-backend, lint-infrastructure, lint-site-docs]
-    if: ${{ !cancelled() && github.event_name == 'push' }}
+    if: ${{ !cancelled() && github.event_name != 'schedule' && github.event_name != 'workflow_dispatch' }}
     runs-on: blacksmith-4vcpu-ubuntu-2404
     permissions: {}
     steps:
@@ -518,7 +518,7 @@ jobs:
           test "${{ needs.lint-site-docs.result }}" = "success"
 
   cargo-clippy:
-    if: github.event_name == 'push'
+    if: github.event_name != 'schedule' && github.event_name != 'workflow_dispatch'
     runs-on: blacksmith-4vcpu-ubuntu-2404 # blacksmith-8vcpu-ubuntu-2404
     name: "cargo clippy"
     steps:
@@ -540,7 +540,7 @@ jobs:
           cargo clippy --all-targets --no-default-features --features=sentry --locked
 
   cargo-deny:
-    if: github.event_name == 'push'
+    if: github.event_name != 'schedule' && github.event_name != 'workflow_dispatch'
     runs-on: blacksmith-4vcpu-ubuntu-2404 # blacksmith-8vcpu-ubuntu-2404
     name: "cargo deny"
     steps:
@@ -551,7 +551,7 @@ jobs:
           command: check licenses
 
   test-backend:
-    if: github.event_name == 'push'
+    if: github.event_name != 'schedule' && github.event_name != 'workflow_dispatch'
     runs-on: blacksmith-4vcpu-ubuntu-2404 # blacksmith-8vcpu-ubuntu-2404
     name: "test backend"
     steps:
@@ -605,7 +605,7 @@ jobs:
         run: cargo run -p erato_config --bin gen-language-base -- --check
 
   frontend-test:
-    if: github.event_name == 'push'
+    if: github.event_name != 'schedule' && github.event_name != 'workflow_dispatch'
     timeout-minutes: 10
     name: frontend-test
     runs-on: blacksmith-4vcpu-ubuntu-2404 # blacksmith-8vcpu-ubuntu-2404
@@ -653,7 +653,7 @@ jobs:
         run: pnpm exec vitest run
 
   frontend-storybook:
-    if: github.event_name == 'push'
+    if: github.event_name != 'schedule' && github.event_name != 'workflow_dispatch'
     name: frontend-storybook
     runs-on: blacksmith-4vcpu-ubuntu-2404
     timeout-minutes: 30
@@ -689,7 +689,7 @@ jobs:
   frontend:
     name: "test frontend"
     needs: [frontend-test, frontend-storybook]
-    if: ${{ always() && github.event_name == 'push' }}
+    if: ${{ always() && github.event_name != 'schedule' && github.event_name != 'workflow_dispatch' }}
     runs-on: blacksmith-4vcpu-ubuntu-2404
     permissions: {}
     steps:
@@ -943,7 +943,7 @@ jobs:
   merge-e2e-reports:
     name: "merge e2e reports"
     needs: [test-e2e]
-    if: ${{ !cancelled() && github.event_name == 'push' }}
+    if: ${{ !cancelled() && github.event_name != 'schedule' && github.event_name != 'workflow_dispatch' }}
     runs-on: blacksmith-4vcpu-ubuntu-2404
     permissions:
       contents: read
@@ -981,7 +981,7 @@ jobs:
 
   build-and-push-helm-chart-dev:
     runs-on: blacksmith-4vcpu-ubuntu-2404 # blacksmith-4vcpu-ubuntu-2404
-    if: github.ref_type != 'tag' && github.event_name == 'push'
+    if: github.ref_type != 'tag' && github.event_name != 'schedule' && github.event_name != 'workflow_dispatch'
     permissions:
       contents: read
 
@@ -1016,7 +1016,7 @@ jobs:
         run: ./infrastructure/scripts/release_erato_chart_dev.sh --release
 
   build-frontend:
-    if: github.event_name == 'push'
+    if: github.event_name != 'schedule' && github.event_name != 'workflow_dispatch'
     runs-on: blacksmith-4vcpu-ubuntu-2404 # blacksmith-8vcpu-ubuntu-2404
     permissions:
       contents: read
@@ -1067,7 +1067,7 @@ jobs:
           done
 
   build-native-amd64:
-    if: github.event_name == 'push'
+    if: github.event_name != 'schedule' && github.event_name != 'workflow_dispatch'
     runs-on: blacksmith-4vcpu-ubuntu-2404 # blacksmith-8vcpu-ubuntu-2404
     permissions:
       contents: read
@@ -1112,7 +1112,7 @@ jobs:
             ${{ env.RELEASE_VERSION != '' && format('{0}/{1}:{2}-amd64', env.REGISTRY, env.SQITCH_MIGRATOR_IMAGE_NAME, env.RELEASE_VERSION) || '' }}
 
   build-native-arm64:
-    if: github.event_name == 'push'
+    if: github.event_name != 'schedule' && github.event_name != 'workflow_dispatch'
     runs-on: blacksmith-8vcpu-ubuntu-2404-arm # blacksmith-8vcpu-ubuntu-2404-arm
     permissions:
       contents: read
@@ -1207,7 +1207,7 @@ jobs:
     steps: *combined-steps
 
   build-and-push-component-kit-example:
-    if: github.event_name == 'push'
+    if: github.event_name != 'schedule' && github.event_name != 'workflow_dispatch'
     runs-on: blacksmith-4vcpu-ubuntu-2404 # blacksmith-8vcpu-ubuntu-2404
     permissions:
       contents: read
