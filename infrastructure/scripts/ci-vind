@@ -17,6 +17,22 @@ vind() {
   "$disk/vcluster" --config "$disk/config.json" "$@" --driver docker
 }
 
+wait_for_restored_services() {
+  # Immediately after restore, Ready conditions and Endpoints can still describe
+  # the producer. Exercise both admission paths and the running database.
+  local deadline=$((SECONDS + 150))
+  until kubectl -n "$namespace" annotate --dry-run=server --request-timeout=12s \
+      ingress/erato-local-ingress cluster.postgresql.cnpg.io/erato-local-postgres vind-probe=ready &&
+    kubectl -n "$namespace" exec erato-local-postgres-1 -c postgres -- pg_isready -U postgres; do
+    if (( SECONDS >= deadline )); then
+      kubectl get pods -A -o wide
+      kubectl -n "$namespace" logs erato-local-postgres-1 -c postgres --tail=20
+      return 1
+    fi
+    sleep 2
+  done
+}
+
 deploy() {
   local mode=$1 scenario=$2
   shift 2
@@ -53,10 +69,11 @@ case "$1" in
     # afresh in the consumer checkout, including the Entra OAuth overrides.
     tar cf "$disk/deps.tar" charts/erato/charts/*.tgz k3d/erato-local/charts/*.tgz
     kubectl -n "$namespace" create configmap vind-source --from-literal=tag="$tag"
-    echo "Basic ready in ${SECONDS}s" >> "$GITHUB_STEP_SUMMARY"
+    echo "Basic ready in ${SECONDS}s" | tee -a "$GITHUB_STEP_SUMMARY"
+    kubectl get pv -o custom-columns=NAME:.metadata.name,PATH:.spec.hostPath.path
     start=$SECONDS
     vind snapshot create "$cluster" "$archive"
-    echo "Snapshot took $((SECONDS-start))s, $(du -h "$archive" | cut -f1) compressed" >> "$GITHUB_STEP_SUMMARY"
+    echo "Snapshot took $((SECONDS-start))s, $(du -h "$archive" | cut -f1) compressed" | tee -a "$GITHUB_STEP_SUMMARY"
     ;;
   restore)
     echo "$cli_sha  $disk/vcluster" | sha256sum --check
@@ -64,7 +81,9 @@ case "$1" in
     vind restore "$cluster" "$archive"
     test "$(kubectl -n "$namespace" get configmap vind-source -o jsonpath='{.data.tag}')" = "$tag"
     kubectl -n "$namespace" create configmap vind-consumer --from-literal=job="$GITHUB_JOB-$2"
-    echo "Restored vind in ${SECONDS}s" >> "$GITHUB_STEP_SUMMARY"
+    echo "Restored vind in ${SECONDS}s" | tee -a "$GITHUB_STEP_SUMMARY"
+    wait_for_restored_services
+    echo "Admission and PostgreSQL ready in ${SECONDS}s" | tee -a "$GITHUB_STEP_SUMMARY"
     ;;
   scenario)
     deploy restore "$2"
