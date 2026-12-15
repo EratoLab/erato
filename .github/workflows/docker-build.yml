@@ -496,7 +496,7 @@ jobs:
         with:
           enable-cache: true
 
-      - name: "Test config metadata history and release preparation"
+      - name: "Test CI helpers, config metadata history and release preparation"
         run: python3 -m unittest discover -s scripts/tests -v
 
       - name: "Check config documentation coverage"
@@ -699,6 +699,7 @@ jobs:
           test "${{ needs.frontend-storybook.result }}" = "success"
 
   resolve-mock-images:
+    if: github.event_name != 'workflow_dispatch' || github.ref == 'refs/heads/main'
     runs-on: blacksmith-2vcpu-ubuntu-2404
     timeout-minutes: 10
     permissions:
@@ -711,6 +712,11 @@ jobs:
       mcp_key: ${{ steps.resolve.outputs.mcp_key }}
     steps:
       - uses: actions/checkout@v7.0.1
+        with:
+          sparse-checkout: |
+            .github/workflows
+            backend
+            scripts/ci
       - id: resolve
         env:
           GH_TOKEN: ${{ github.token }}
@@ -719,6 +725,7 @@ jobs:
           FORCE_REBUILD: ${{ github.event_name == 'schedule' || inputs.force_rebuild }}
         run: |
           if [[ "${{ vars.DISABLE_MOCK_REUSE == 'true' }}" == true ]]; then
+            echo "Mock image reuse disabled. Building both servers." >> "$GITHUB_STEP_SUMMARY"
             echo "llm=miss" >> "$GITHUB_OUTPUT"
             echo "mcp=miss" >> "$GITHUB_OUTPUT"
           else
@@ -1299,6 +1306,14 @@ jobs:
             ${{ env.REGISTRY }}/${{ env.MOCK_LLM_SERVER_IMAGE_NAME }}:${{ env.SHA_TAG }}-amd64
             ${{ env.RELEASE_VERSION != '' && format('{0}/{1}:{2}-amd64', env.REGISTRY, env.MOCK_LLM_SERVER_IMAGE_NAME, env.RELEASE_VERSION) || '' }}
 
+      - name: Verify published SHA tag
+        env:
+          DIGEST: ${{ steps.build.outputs.digest }}
+        run: |
+          image="$REGISTRY/$MOCK_LLM_SERVER_IMAGE_NAME"
+          docker buildx imagetools inspect --raw "$image:$SHA_TAG-amd64" > native.json
+          echo "${DIGEST#sha256:}  native.json" | sha256sum --check
+
   build-and-push-mock-llm-server-arm64:
     needs: resolve-mock-images
     if: needs.resolve-mock-images.outputs.llm == 'miss'
@@ -1338,6 +1353,14 @@ jobs:
             ${{ env.REGISTRY }}/${{ env.MOCK_LLM_SERVER_IMAGE_NAME }}:${{ env.SHA_TAG }}-arm64
             ${{ env.RELEASE_VERSION != '' && format('{0}/{1}:{2}-arm64', env.REGISTRY, env.MOCK_LLM_SERVER_IMAGE_NAME, env.RELEASE_VERSION) || '' }}
 
+      - name: Verify published SHA tag
+        env:
+          DIGEST: ${{ steps.build.outputs.digest }}
+        run: |
+          image="$REGISTRY/$MOCK_LLM_SERVER_IMAGE_NAME"
+          docker buildx imagetools inspect --raw "$image:$SHA_TAG-arm64" > native.json
+          echo "${DIGEST#sha256:}  native.json" | sha256sum --check
+
   create-manifests-mock-llm-server:
     needs: [resolve-mock-images, build-and-push-mock-llm-server-amd64, build-and-push-mock-llm-server-arm64]
     if: >-
@@ -1376,6 +1399,9 @@ jobs:
             tags+=(-t "$image:$RELEASE_VERSION")
           fi
           docker buildx imagetools create --metadata-file manifest.json "${tags[@]}" "$image@$AMD64" "$image@$ARM64"
+          digest=$(jq -er '.["containerimage.descriptor"].digest' manifest.json)
+          docker buildx imagetools inspect --raw "$image:$SHA_TAG" > index.json
+          echo "${digest#sha256:}  index.json" | sha256sum --check
 
       - name: Verify native indexes and prepare main mapping
         if: github.ref == 'refs/heads/main' && env.KEY != ''
@@ -1431,6 +1457,14 @@ jobs:
             ${{ env.REGISTRY }}/${{ env.MOCK_MCP_SERVER_IMAGE_NAME }}:${{ env.SHA_TAG }}-amd64
             ${{ env.RELEASE_VERSION != '' && format('{0}/{1}:{2}-amd64', env.REGISTRY, env.MOCK_MCP_SERVER_IMAGE_NAME, env.RELEASE_VERSION) || '' }}
 
+      - name: Verify published SHA tag
+        env:
+          DIGEST: ${{ steps.build.outputs.digest }}
+        run: |
+          image="$REGISTRY/$MOCK_MCP_SERVER_IMAGE_NAME"
+          docker buildx imagetools inspect --raw "$image:$SHA_TAG-amd64" > native.json
+          echo "${DIGEST#sha256:}  native.json" | sha256sum --check
+
   build-and-push-mock-mcp-server-arm64:
     needs: resolve-mock-images
     if: needs.resolve-mock-images.outputs.mcp == 'miss'
@@ -1470,6 +1504,14 @@ jobs:
             ${{ env.REGISTRY }}/${{ env.MOCK_MCP_SERVER_IMAGE_NAME }}:${{ env.SHA_TAG }}-arm64
             ${{ env.RELEASE_VERSION != '' && format('{0}/{1}:{2}-arm64', env.REGISTRY, env.MOCK_MCP_SERVER_IMAGE_NAME, env.RELEASE_VERSION) || '' }}
 
+      - name: Verify published SHA tag
+        env:
+          DIGEST: ${{ steps.build.outputs.digest }}
+        run: |
+          image="$REGISTRY/$MOCK_MCP_SERVER_IMAGE_NAME"
+          docker buildx imagetools inspect --raw "$image:$SHA_TAG-arm64" > native.json
+          echo "${DIGEST#sha256:}  native.json" | sha256sum --check
+
   create-manifests-mock-mcp-server:
     needs: [resolve-mock-images, build-and-push-mock-mcp-server-amd64, build-and-push-mock-mcp-server-arm64]
     if: >-
@@ -1508,6 +1550,9 @@ jobs:
             tags+=(-t "$image:$RELEASE_VERSION")
           fi
           docker buildx imagetools create --metadata-file manifest.json "${tags[@]}" "$image@$AMD64" "$image@$ARM64"
+          digest=$(jq -er '.["containerimage.descriptor"].digest' manifest.json)
+          docker buildx imagetools inspect --raw "$image:$SHA_TAG" > index.json
+          echo "${digest#sha256:}  index.json" | sha256sum --check
 
       - name: Verify native indexes and prepare main mapping
         if: github.ref == 'refs/heads/main' && env.KEY != ''
@@ -1528,7 +1573,7 @@ jobs:
     needs: [resolve-mock-images, create-manifests, create-manifests-mock-llm-server, create-manifests-mock-mcp-server]
     runs-on: blacksmith-4vcpu-ubuntu-2404 # blacksmith-4vcpu-ubuntu-2404
     if: >-
-      !cancelled() && github.ref_type == 'tag' &&
+      !cancelled() && github.event_name == 'push' && github.ref_type == 'tag' &&
       needs.resolve-mock-images.result == 'success' && needs.create-manifests.result == 'success' &&
       needs.resolve-mock-images.outputs.llm == 'miss' && needs.create-manifests-mock-llm-server.result == 'success' &&
       needs.resolve-mock-images.outputs.mcp == 'miss' && needs.create-manifests-mock-mcp-server.result == 'success'
