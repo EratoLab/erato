@@ -238,6 +238,12 @@ dex:
       username: "user"
       userID: "08a8684b-db88-4b73-90a9-3cd166100006"
 
+    # Keep warning tests separate from enforcement accounts 01–06 on a shared cluster.
+    - email: "user07@example.com"
+      hash: "$2y$10$EI3YbB3STkWvAzAyZ/fU/ehRT6M5ActxvZS9rZ1fXmTV2zxYNgUaK" # password: admin
+      username: "user"
+      userID: "08a8684b-db88-4b73-90a9-3cd166100007"
+
     - email: "mcp-auth-none@example.com"
       hash: "$2y$10$EI3YbB3STkWvAzAyZ/fU/ehRT6M5ActxvZS9rZ1fXmTV2zxYNgUaK" # password: admin
       username: "mcp-auth-none"

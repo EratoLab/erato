@@ -40,6 +40,8 @@ on:
       - 'infrastructure/scripts/ci-k3d'
       - 'infrastructure/scripts/setup-ci-registry-mirrors'
       - 'infrastructure/scripts/setup-dev'
+      - 'infrastructure/scripts/switch-test-scenario'
+      - 'infrastructure/scripts/k3d_common.py'
       - 'Dockerfile.combined'
       - '.hadolint.yaml'
       - '**/Dockerfile'
@@ -70,6 +72,8 @@ on:
       - 'infrastructure/scripts/ci-k3d'
       - 'infrastructure/scripts/setup-ci-registry-mirrors'
       - 'infrastructure/scripts/setup-dev'
+      - 'infrastructure/scripts/switch-test-scenario'
+      - 'infrastructure/scripts/k3d_common.py'
       - 'Dockerfile.combined'
       - '.hadolint.yaml'
       - '**/Dockerfile'
@@ -1001,9 +1005,11 @@ jobs:
         working-directory: ./e2e-tests
         env:
           PW_WORKERS: ${{ matrix.workers || 1 }}
+          PW_SHARD: ${{ matrix.shard }}
+          PW_SHARD_NAME: ${{ matrix.shard_name }}
         run: |
           echo "Playwright ready after $(($(date +%s)-E2E_START))s (vind restore ${{ steps.restore.outcome }})" >> "$GITHUB_STEP_SUMMARY"
-          pnpm exec playwright test --reporter=blob,./scripts/startup-reporter.ts ${{ matrix.projects }} ${{ matrix.shard && format('--shard={0}', matrix.shard) || '' }} --retries 2 --trace on-first-retry --grep-invert "@no-ci"
+          ../scripts/ci/run-e2e ${{ matrix.scenario }} ${{ matrix.followups }}
 
       - name: Upload blob report
         uses: actions/upload-artifact@v7.0.2
@@ -1028,9 +1034,9 @@ jobs:
   # edit.
   test-e2e-gate:
     name: "test e2e (many-models)"
-    needs: [test-e2e]
+    needs: [test-e2e, build-and-push-amd64]
     if: ${{ !cancelled() && github.event_name != 'schedule' && github.event_name != 'workflow_dispatch' }}
-    runs-on: blacksmith-4vcpu-ubuntu-2404
+    runs-on: ${{ needs.build-and-push-amd64.outputs.fast_k3d == 'true' && 'blacksmith-2vcpu-ubuntu-2404' || 'blacksmith-4vcpu-ubuntu-2404' }}
     permissions: {}
     steps:
       - name: Verify e2e matrix succeeded
@@ -1039,9 +1045,9 @@ jobs:
 
   merge-e2e-reports:
     name: "merge e2e reports"
-    needs: [test-e2e]
+    needs: [test-e2e, build-and-push-amd64]
     if: ${{ !cancelled() && github.event_name != 'schedule' && github.event_name != 'workflow_dispatch' }}
-    runs-on: blacksmith-4vcpu-ubuntu-2404
+    runs-on: ${{ needs.build-and-push-amd64.outputs.fast_k3d == 'true' && 'blacksmith-2vcpu-ubuntu-2404' || 'blacksmith-4vcpu-ubuntu-2404' }}
     permissions:
       contents: read
     steps:

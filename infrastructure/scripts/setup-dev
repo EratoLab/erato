@@ -23,7 +23,7 @@ from pydantic import BaseModel, Field
 from k3d_instance import Instance, add_selection, add_port
 
 # Import shared k3d utilities
-from k3d_common import get_helm_scenario_args, validate_scenario, VALID_SCENARIOS
+from k3d_common import get_helm_scenario_args, scenario_secret_args, validate_scenario, VALID_SCENARIOS
 
 
 class ScriptConfig(BaseModel):
@@ -976,7 +976,6 @@ def main():
     if secrets_exist:
         import json
         helm_args.extend(["--set", "scenarioSecretsConfig.enabled=true"])
-        helm_args.extend(["--set", f"scenarioSecretsConfig.scenario={config.test_scenario}"])
         # Add E2E scenario data server ingress path for test credential access
         extra_ingress_paths = [
             {
@@ -993,32 +992,7 @@ def main():
             }
         ]
         helm_args.extend(["--set-json", f"erato.ingress.extraPaths={json.dumps(extra_ingress_paths)}"])
-        # Build the complete extraConfigFiles array with the scenario secrets entry
-        # Replace underscores with hyphens for K8s RFC 1123 compliance
-        scenario_k8s_name = config.test_scenario.replace("_", "-")
-        secret_name = f"erato-local-erato-scenario-{scenario_k8s_name}-secrets"
-        extra_config_files = [
-            {
-                "name": "file-storage",
-                "configMapName": "erato-local-erato-file-storage-config",
-                "configMapKey": "erato.file-storage.toml"
-            },
-            {
-                "name": "test-scenario",
-                "configMapName": "erato-local-erato-test-scenario-config",
-                "configMapKey": "erato.scenario.toml"
-            },
-            {
-                "name": "scenario-secrets",
-                "secretName": secret_name,
-                "secretKey": "erato.scenario.auto.toml"
-            },
-            {
-                "name": "frontend-env",
-                "inlineContent": "[frontend.additional_environment]\nFOO_BAR = \"true\""
-            }
-        ]
-        helm_args.extend(["--set-json", f"erato.backend.extraConfigFiles={json.dumps(extra_config_files)}"])
+        helm_args.extend(scenario_secret_args(config.test_scenario))
 
     if instance:
         overrides = named_chart_values(cluster_config.chart_path, instance.name, urls)

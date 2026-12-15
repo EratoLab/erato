@@ -5,14 +5,12 @@ import os
 
 
 def matrix(*, fast_k3d: bool) -> dict:
-    shards = 4 if fast_k3d else 2
+    shards = 2
     jobs = []
 
     def add(scenario: str, *, small=False, workers=1, **options):
-        project = scenario.replace("_", "-")
         job = {
             "scenario": scenario,
-            "projects": f"--project chromium-{project} --project firefox-{project}",
             **options,
         }
         if small:
@@ -21,17 +19,21 @@ def matrix(*, fast_k3d: bool) -> dict:
             job["workers"] = workers
         jobs.append(job)
 
-    add("basic", workers=2)
-    # Budget tests share per-user state. Entra talks to a real tenant.
-    add("tight-budget", small=True)
-    add("tight-budget-enforced", small=True)
-    # Assistants became the slowest job after splitting many-models four ways.
-    add("assistants", small=not fast_k3d)
-    add("approvals")
+    add("basic", workers=3 if fast_k3d else 2)
+    if fast_k3d:
+        # Switch sequentially. Multi-replica enables a load balancer and must run last.
+        add("tight-budget", small=True, followups="tight-budget-enforced multi-replica")
+    else:
+        add("tight-budget", small=True)
+        add("tight-budget-enforced", small=True)
+        add("multi-replica", small=True)
+    add("assistants", small=True)
+    add("approvals", workers=2 if fast_k3d else 1)
     for number in range(1, shards + 1):
-        add("many-models", workers=2, shard=f"{number}/{shards}", shard_name=f"-{number}of{shards}")
-    add("multi-replica", small=True)
-    add("entra_id")
+        add("many-models", workers=4 if fast_k3d else 2,
+            shard=f"{number}/{shards}", shard_name=f"-{number}of{shards}")
+    # Keep the real tenant on a dedicated, single-worker job.
+    add("entra_id", small=fast_k3d)
     return {"include": jobs}
 
 

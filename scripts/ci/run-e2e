@@ -1,0 +1,42 @@
+#!/usr/bin/env bash
+# Run from e2e-tests/. Separate Playwright invocations keep setup projects from
+# switching the shared cluster before the preceding tests have finished.
+set -euo pipefail
+
+shard=()
+if [[ -n ${PW_SHARD:-} ]]; then
+  shard=("--shard=$PW_SHARD")
+fi
+
+switch_scenario() {
+  local scenario=$1 start=$SECONDS
+  ../infrastructure/scripts/switch-test-scenario --ci --scenario "$scenario"
+  kubectl -n erato-local-ns get deployment erato-local-erato-app -o json |
+    jq -e --arg image "$REGISTRY/$COMBINED_IMAGE_NAME@$E2E_APP_DIGEST" \
+      --arg secret "erato-local-erato-scenario-$scenario-secrets" '
+        .spec.template.spec as $pod |
+        $pod.containers[0].image == $image and
+        any($pod.volumes[]; .secret.secretName == $secret)'
+  curl -kfsS --retry 20 --retry-delay 1 --retry-all-errors --max-time 5 \
+    https://app.erato.internal:8443/health -o /dev/null
+  echo "CI timing: switched to $scenario in $((SECONDS-start))s"
+}
+
+mkdir -p blob-report
+status=0
+first=$1
+for scenario in "$@"; do
+  if [[ $scenario != "$first" ]]; then
+    switch_scenario "$scenario"
+  fi
+  project=${scenario//_/-}
+  # The blob reporter clears its output directory on every invocation.
+  export PLAYWRIGHT_BLOB_OUTPUT_FILE="$RUNNER_TEMP/e2e-blob/$scenario${PW_SHARD_NAME:-}.zip"
+  start=$SECONDS
+  pnpm exec playwright test --reporter=blob,./scripts/startup-reporter.ts \
+    --project "chromium-$project" --project "firefox-$project" "${shard[@]}" \
+    --retries 2 --trace on-first-retry --grep-invert "@no-ci" || status=$?
+  mv "$PLAYWRIGHT_BLOB_OUTPUT_FILE" blob-report/
+  echo "CI timing: $scenario tests in $((SECONDS-start))s"
+done
+exit "$status"
