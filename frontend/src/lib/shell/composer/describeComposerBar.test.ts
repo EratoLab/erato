@@ -217,6 +217,22 @@ describe("describeComposerBar", () => {
     ).toEqual({ name: "stop" });
   });
 
+  it("runs dictation's sound through the field only once audio flows, where the app's bar draws it", () => {
+    const wave = (state: Partial<ComposerBarState>) =>
+      describeComposerBar({ ...named("empty"), ...state })?.wave;
+    expect(wave({ microphone: "capturing", waveDrawn: true })).toBe(true);
+    expect(wave({ microphone: "starting", waveDrawn: true })).toBeUndefined();
+    expect(wave({ microphone: "finishing", waveDrawn: true })).toBeUndefined();
+    expect(wave({ microphone: "capturing" })).toBeUndefined();
+    // Audio mode's shared recorder shows its status there instead.
+    const listening = describeComposerBar({
+      ...named("audio-listening"),
+      waveDrawn: true,
+    });
+    expect(listening?.status).toBeDefined();
+    expect(listening?.wave).toBeUndefined();
+  });
+
   it("keeps the page's own composer, which has the mute, for a conversation where the app's bar draws none", () => {
     expect(describeComposerBar(named("audioWithoutMute"))).toBeNull();
   });

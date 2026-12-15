@@ -142,6 +142,23 @@ describe("the composerBar schema", () => {
     ).not.toEqual([]);
   });
 
+  it.each([
+    ["above the loudest", { level: 1.2 }],
+    ["below silence", { level: -0.1 }],
+    ["without its level", {}],
+  ])("refuses a level %s", (_case, params) => {
+    expect(checks.errors({ method: "composerBar.level", params })).not.toEqual(
+      [],
+    );
+  });
+
+  it("refuses a wave beside audio mode's status", () => {
+    expect(checks.errors(set({ ...base, wave: true }))).toEqual([]);
+    expect(
+      checks.errors(set({ ...base, wave: true, status: "Listening" })),
+    ).not.toEqual([]);
+  });
+
   it("refuses a text event without its caret", () => {
     expect(
       checks.errors({ event: "composerBar.text", payload: { text: "a" } }),
