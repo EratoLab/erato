@@ -79,10 +79,12 @@ prefetch() {
     timing "migrator image ready"
   ) &
   local database=$!
-  local status=0
-  wait "$app" || status=1
-  wait "$database" || status=1
-  return "$status"
+  if ! wait "$app"; then
+    echo "::warning::Application prefetch failed, relying on the kubelet pull"
+  fi
+  if ! wait "$database"; then
+    echo "::warning::Database image prefetch failed, relying on the kubelet pull"
+  fi
 }
 
 # K3s reads kubelet drop-ins before it starts the kubelet.
@@ -118,7 +120,7 @@ curl -kfsS --retry 20 --retry-delay 1 --retry-all-errors --max-time 5 \
   https://app.erato.internal:8443/health -o /dev/null
 timing "HTTPS ready"
 if ! wait "$pull"; then
-  echo "::warning::Early pull failed, relying on the kubelet pull"
+  echo "::warning::Container runtime unavailable for prefetch, relying on the kubelet pull"
 fi
 kubectl get --raw "/api/v1/nodes/$node/proxy/configz" |
   jq -e --argjson limit "$E2E_PULL_LIMIT" '.kubeletconfig | .serializeImagePulls == false and .maxParallelImagePulls == $limit'

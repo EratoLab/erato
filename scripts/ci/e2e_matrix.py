@@ -4,7 +4,8 @@ import json
 import os
 
 
-def matrix(shards: int) -> dict:
+def matrix(*, fast_k3d: bool) -> dict:
+    shards = 4 if fast_k3d else 2
     jobs = []
 
     def add(scenario: str, *, small=False, workers=1, **options):
@@ -24,7 +25,8 @@ def matrix(shards: int) -> dict:
     # Budget tests share per-user state. Entra talks to a real tenant.
     add("tight-budget", small=True)
     add("tight-budget-enforced", small=True)
-    add("assistants", small=True)
+    # Assistants became the slowest job after splitting many-models four ways.
+    add("assistants", small=not fast_k3d)
     add("approvals")
     for number in range(1, shards + 1):
         add("many-models", workers=2, shard=f"{number}/{shards}", shard_name=f"-{number}of{shards}")
@@ -34,4 +36,4 @@ def matrix(shards: int) -> dict:
 
 
 if __name__ == "__main__":
-    print(json.dumps(matrix(4 if os.environ.get("FAST_K3D") == "true" else 2)))
+    print(json.dumps(matrix(fast_k3d=os.environ.get("FAST_K3D") == "true")))

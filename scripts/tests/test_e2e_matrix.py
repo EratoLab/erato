@@ -8,9 +8,12 @@ from e2e_matrix import matrix
 
 class E2EMatrix(unittest.TestCase):
     def test_only_many_models_is_sharded(self):
-        for count in (2, 4):
+        for fast, count in [(False, 2), (True, 4)]:
             with self.subTest(count=count):
-                jobs = matrix(count)["include"]
+                jobs = matrix(fast_k3d=fast)["include"]
+                small = {j["scenario"] for j in jobs if j.get("runner", "").startswith("blacksmith-2vcpu")}
+                expected = {"tight-budget", "tight-budget-enforced", "multi-replica"}
+                self.assertEqual(small, expected if fast else expected | {"assistants"})
                 single = [j for j in jobs if j["scenario"] != "many-models"]
                 self.assertCountEqual(
                     [j["scenario"] for j in single],
