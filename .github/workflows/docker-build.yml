@@ -803,7 +803,7 @@ jobs:
        (needs.resolve-mock-images.outputs.llm == 'miss' && needs.build-and-push-mock-llm-server-amd64.result == 'success')) &&
       ((needs.resolve-mock-images.outputs.mcp == 'hit' && needs.build-and-push-mock-mcp-server-amd64.result == 'skipped') ||
        (needs.resolve-mock-images.outputs.mcp == 'miss' && needs.build-and-push-mock-mcp-server-amd64.result == 'success'))
-    name: "test e2e (${{ matrix.scenario }}${{ matrix.shard.name || '' }})"
+    name: "test e2e (${{ matrix.scenario }}${{ matrix.shard_name || '' }})"
     needs: [resolve-mock-images, build-and-push-amd64, build-and-push-mock-llm-server-amd64, build-and-push-mock-mcp-server-amd64, prepare-vind]
     runs-on: ${{ matrix.runner || 'blacksmith-4vcpu-ubuntu-2404' }} # blacksmith-8vcpu-ubuntu-2404
     timeout-minutes: 30
@@ -813,44 +813,7 @@ jobs:
       E2E_PULL_LIMIT: ${{ matrix.runner == 'blacksmith-2vcpu-ubuntu-2404' && 2 || 3 }}
     strategy:
       fail-fast: false
-      matrix:
-        # Only many-models is sharded. An empty shard creates one standalone
-        # job per remaining scenario. Keep shared budgets and Entra sequential.
-        shard: >-
-          ${{ fromJSON(
-            needs.build-and-push-amd64.outputs.fast_k3d == 'true'
-            && '[{"part":"1/4","name":"-1of4"},{"part":"2/4","name":"-2of4"},{"part":"3/4","name":"-3of4"},{"part":"4/4","name":"-4of4"}]'
-            || '[{"part":"1/2","name":"-1of2"},{"part":"2/2","name":"-2of2"}]') }}
-        include:
-          - scenario: many-models
-            projects: "--project chromium-many-models --project firefox-many-models"
-            workers: 2
-          - scenario: basic
-            shard: {}
-            projects: "--project chromium-basic --project firefox-basic"
-            workers: 2
-          - scenario: tight-budget
-            shard: {}
-            projects: "--project chromium-tight-budget --project firefox-tight-budget"
-            runner: blacksmith-2vcpu-ubuntu-2404
-          - scenario: tight-budget-enforced
-            shard: {}
-            projects: "--project chromium-tight-budget-enforced --project firefox-tight-budget-enforced"
-            runner: blacksmith-2vcpu-ubuntu-2404
-          - scenario: assistants
-            shard: {}
-            projects: "--project chromium-assistants --project firefox-assistants"
-            runner: blacksmith-2vcpu-ubuntu-2404
-          - scenario: approvals
-            shard: {}
-            projects: "--project chromium-approvals --project firefox-approvals"
-          - scenario: multi-replica
-            shard: {}
-            projects: "--project chromium-multi-replica --project firefox-multi-replica"
-            runner: blacksmith-2vcpu-ubuntu-2404
-          - scenario: entra_id
-            shard: {}
-            projects: "--project chromium-entra-id --project firefox-entra-id"
+      matrix: ${{ fromJSON(needs.build-and-push-amd64.outputs.e2e_matrix) }}
     permissions:
       contents: read
     steps:
@@ -875,7 +838,7 @@ jobs:
         continue-on-error: true
         timeout-minutes: 5
         working-directory: ./infrastructure
-        run: ./scripts/ci-vind restore "${{ matrix.scenario }}${{ matrix.shard.name }}"
+        run: ./scripts/ci-vind restore "${{ matrix.scenario }}${{ matrix.shard_name }}"
 
       - name: Fall back to k3d
         if: needs.prepare-vind.result != 'skipped' && steps.restore.outcome != 'success'
@@ -1040,13 +1003,13 @@ jobs:
           PW_WORKERS: ${{ matrix.workers || 1 }}
         run: |
           echo "Playwright ready after $(($(date +%s)-E2E_START))s (vind restore ${{ steps.restore.outcome }})" >> "$GITHUB_STEP_SUMMARY"
-          pnpm exec playwright test --reporter=blob,./scripts/startup-reporter.ts ${{ matrix.projects }} ${{ matrix.shard.part && format('--shard={0}', matrix.shard.part) || '' }} --retries 2 --trace on-first-retry --grep-invert "@no-ci"
+          pnpm exec playwright test --reporter=blob,./scripts/startup-reporter.ts ${{ matrix.projects }} ${{ matrix.shard && format('--shard={0}', matrix.shard) || '' }} --retries 2 --trace on-first-retry --grep-invert "@no-ci"
 
       - name: Upload blob report
         uses: actions/upload-artifact@v7.0.2
         if: always()
         with:
-          name: e2e-blob-report-${{ matrix.scenario }}${{ matrix.shard.name || '' }}
+          name: e2e-blob-report-${{ matrix.scenario }}${{ matrix.shard_name || '' }}
           path: e2e-tests/blob-report/
           retention-days: 30
 
@@ -1301,11 +1264,19 @@ jobs:
 
     outputs:
       fast_k3d: ${{ env.FAST_K3D }}
+      e2e_matrix: ${{ steps.matrix.outputs.jobs }}
       digest: ${{ steps.publish.outputs.digest || steps.combined.outputs.digest }}
       disk: ${{ steps.publish.outputs.disk }}
     steps: &combined-steps
       - name: Checkout repository
         uses: actions/checkout@v7.0.1
+
+      - name: Select E2E jobs
+        if: env.ARCH == 'amd64'
+        id: matrix
+        run: |
+          jobs=$(python3 scripts/ci/e2e_matrix.py)
+          echo "jobs=$jobs" >> "$GITHUB_OUTPUT"
 
       - name: Log in to Erato Labs registry
         uses: docker/login-action@v4.8.0
