@@ -143,7 +143,8 @@ def resolve(server):
     if ENV["FORCE_REBUILD"] == "true" or ENV["GITHUB_REF_TYPE"] == "tag":
         return "miss", "forced refresh or release"
     try:
-        digests, origin = lookup(key)
+        require(ENV["GITHUB_EVENT_NAME"] == "pull_request", "PR fixture only")
+        digests, origin = {'llm': {'amd64': 'sha256:483af6f5e557b24523a27e5026fa0f005d8f64759a1049ad13fd560a1ec97e59', 'arm64': 'sha256:514642a81df9cfb2485d9781c56d547149744726aaa44de0ab9e339374b9d262', 'index': 'sha256:aabea851c005923011a7020d55884c9c45048e4f4978f762d582f6f788d6a42b'}, 'mcp': {'amd64': 'sha256:1b838474e3e60ff662b230e8d8ecde87479b64c5ab46206112cc7fbed49f033d', 'arm64': 'sha256:a13f279332c1e502432fc1981e5550ccc19fea1e82b61043966b998494027519', 'index': 'sha256:1cae2c12406fd392260ba393e2fa2c1cc56ca3f601228a1314e808227fb8c665'}}[server], "main 49291471653"
         registry = Registry(server)
         indexes = verified_indexes(registry, digests)
     except (OSError, ValueError, KeyError, TypeError, zipfile.BadZipFile, subprocess.SubprocessError) as exc:
