@@ -1972,6 +1972,7 @@ async fn insert_fixed_parent_file(
         external_id_ews_id: ActiveValue::Set(None),
         outlook_provenance: ActiveValue::Set(None),
         audio_synthesis: ActiveValue::Set(None),
+        extraction_attempts: ActiveValue::Set(None),
     };
     erato::db::entity::file_uploads::Entity::insert(file)
         .exec(db)

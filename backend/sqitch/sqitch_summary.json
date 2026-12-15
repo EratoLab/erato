@@ -84,7 +84,8 @@
     "deploy/0082_assistant_hub_events.sql",
     "deploy/0083_assistant_hub_version_submitter.sql",
     "deploy/0084_assistant_pins.sql",
-    "deploy/0085_message_client_ids.sql"
+    "deploy/0085_message_client_ids.sql",
+    "deploy/0086_file_extraction_attempts.sql"
   ],
-  "latest_change": "8959941bf9acaff18000db23e5ded8c20ebff758"
+  "latest_change": "4cf9c39f144399b6d75345f2c27217fd9518b222"
 }
