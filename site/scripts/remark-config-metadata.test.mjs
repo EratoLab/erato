@@ -75,6 +75,26 @@ test("the full configuration page compiles with generated lifecycle values", asy
     mdxOptions: { remarkPlugins: [remarkConfigMetadata] },
     useCachedCompiler: false,
   });
+  const changed = JSON.parse(
+    readFileSync(
+      new URL("../../backend/generated/config_reference.json", import.meta.url),
+      "utf8",
+    ),
+  );
+  for (const metadata of Object.values(changed)) {
+    metadata.runtime_reloadable =
+      metadata.runtime_reloadable === "implemented"
+        ? "not_implemented_yet"
+        : "implemented";
+  }
+  const recompiled = await compileMdx(source, {
+    filePath: "content/docs/configuration.mdx",
+    mdxOptions: {
+      remarkPlugins: [[remarkConfigMetadata, { reference: changed }]],
+    },
+    useCachedCompiler: false,
+  });
+  assert.equal(recompiled, compiled);
   assert.match(compiled, /config-lifecycle/);
   assert.match(compiled, /Introduced in:/);
   assert.match(compiled, /unreleased/);

@@ -611,3 +611,91 @@ async fn observed_sts_envelope_keeps_output_audiences_claims_and_lifetimes_disti
     assert_eq!(context.access_token, Some("entra-access"));
     assert_eq!(context.oidc_token, Some("entra-id"));
 }
+
+#[tokio::test]
+async fn reload_replaces_static_forwarded_and_exchanged_headers_on_the_next_list() {
+    use crate::config::{AppConfig, McpRuntimeConfig};
+    use crate::services::mcp_session_manager::{McpServerConnectionStatus, McpSessionManager};
+    use base64::engine::general_purpose::STANDARD;
+
+    let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
+    let app = Router::new().route("/mcp", post(move |headers: HeaderMap, Json(request): Json<Value>| {
+        tx.send(headers).unwrap();
+        async move {
+            Json(json!({"jsonrpc":"2.0", "id":request["id"], "result":{"tools":[], "ttlMs":60000}}))
+        }
+    }));
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let url = format!("http://{}/mcp", listener.local_addr().unwrap());
+    let task = tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+    let manager = McpSessionManager::new(&AppConfig::default());
+    let context = auth();
+    let first = sts(response(), StatusCode::OK, Duration::ZERO).await;
+    let second = sts(response(), StatusCode::OK, Duration::ZERO).await;
+    let fixed =
+        json!({"mode":"fixed", "fixed":{"api_key":"one","header_name":"x-fixed","prefix":"Key "}});
+    let direct = json!({"mode":"forwarded","forwarded":{"credential":"oidc_id_token","header_name":"x-direct","prefix":"ID "}});
+    let exchange = |endpoint: &str, client: &str, subject: &str| {
+        json!({
+            "mode":"forwarded","forwarded":{"credential":"access_token","header_name":"x-target","prefix":"Token ",
+                "custom_token_exchange":{"enabled":true, "token_endpoint":endpoint, "subject_credential":subject,
+                    "grant_type":format!("urn:test:{client}"),"client_id":client,"client_secret":format!("{client}-secret"),"scope":client}}
+        })
+    };
+    let mut next = McpRuntimeConfig::default();
+    for (authentication, name, value) in [
+        (fixed, "x-fixed", "Key one"),
+        (direct, "x-direct", "ID entra-id"),
+        (
+            exchange(&first.url, "first", "access_token"),
+            "x-target",
+            "Token sts-access",
+        ),
+        (
+            exchange(&second.url, "second", "oidc_id_token"),
+            "x-target",
+            "Token sts-access",
+        ),
+    ] {
+        next.mcp_servers.insert(
+            "files".into(),
+            serde_json::from_value(json!({
+                "url":url, "transport_type":"streamable_http", "protocol_mode":"stateless",
+                "http_headers":{"x-test":name}, "authentication":authentication
+            }))
+            .unwrap(),
+        );
+        manager.reconfigure(&next).await;
+        let result = manager.enumerate_tools("files", &context).await;
+        assert_eq!(result.status, McpServerConnectionStatus::Success);
+        let headers = rx.try_recv().unwrap();
+        assert_eq!(headers["x-test"], name);
+        assert_eq!(headers[name], value);
+        assert_eq!(
+            ["x-fixed", "x-direct", "x-target"]
+                .iter()
+                .filter(|key| headers.contains_key(**key))
+                .count(),
+            1
+        );
+    }
+    for (service, client, token) in [
+        (&first, "first", "entra-access"),
+        (&second, "second", "entra-id"),
+    ] {
+        let requests = service.wire.requests.lock().unwrap();
+        assert_eq!(requests.len(), 1);
+        let (authorization, form) = &requests[0];
+        assert_eq!(
+            authorization,
+            &format!(
+                "Basic {}",
+                STANDARD.encode(format!("{client}:{client}-secret"))
+            )
+        );
+        assert_eq!(form["subject_token"], token);
+        assert_eq!(form["scope"], client);
+        assert_eq!(form["grant_type"], format!("urn:test:{client}"));
+    }
+    task.abort();
+}

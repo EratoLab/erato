@@ -22,6 +22,7 @@ on:
       - 'scripts/ci/**'
       - 'scripts/install-ocr-build-deps.sh'
       - 'scripts/config_metadata.py'
+      - 'scripts/config_reload_coverage.py'
       - 'scripts/prepare-release.py'
       - 'scripts/tag-release.py'
       - 'scripts/tests/**'
@@ -46,6 +47,7 @@ on:
       - 'scripts/ci/**'
       - 'scripts/install-ocr-build-deps.sh'
       - 'scripts/config_metadata.py'
+      - 'scripts/config_reload_coverage.py'
       - 'scripts/prepare-release.py'
       - 'scripts/tag-release.py'
       - 'scripts/tests/**'
@@ -490,6 +492,17 @@ jobs:
     runs-on: blacksmith-4vcpu-ubuntu-2404 # blacksmith-8vcpu-ubuntu-2404
     steps:
       - uses: actions/checkout@v7.0.1
+
+      - name: "Check runtime reload coverage"
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: |
+          args=()
+          if [[ -n "$BASE_SHA" && ! "$BASE_SHA" =~ ^0+$ ]]; then
+            git fetch --no-tags --depth=1 origin "$BASE_SHA"
+            args+=(--base "$BASE_SHA")
+          fi
+          python3 scripts/config_reload_coverage.py "${args[@]}"
 
       - name: "Install uv"
         uses: astral-sh/setup-uv@v10.4.2

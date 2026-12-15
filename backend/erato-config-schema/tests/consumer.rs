@@ -15,9 +15,14 @@ struct PromptSourceSpecification {
 
 #[derive(Facet)]
 #[facet(erato_config_schema::stability(level = "stable"))]
+#[facet(erato_config_schema::runtime_reloadable(status = "unreviewed"))]
 #[facet(erato_config_schema::introduced_in(version = "1.0.0"))]
 struct Config {
     #[facet(erato_config_schema::deprecated_alias(name = "legacy_providers"))]
+    #[facet(erato_config_schema::runtime_reloadable(
+        status = "not_implemented_yet",
+        under = "providers"
+    ))]
     providers: BTreeMap<String, PromptSourceSpecification>,
     labels: BTreeMap<String, String>,
     #[facet(erato_config_schema::hide_in_docs(hidden = true))]
@@ -68,6 +73,11 @@ fn consumer_customizes_maps_and_serialized_types_including_aliases() {
     for suffix in ["", ".source", ".remote.name"] {
         let canonical = format!("providers.<service-name>{suffix}");
         let alias = format!("legacy_providers.<service-name>{suffix}");
+        assert_eq!(
+            reference[&canonical]["runtime_reloadable"],
+            "not_implemented_yet"
+        );
+        assert_eq!(reference[&alias]["runtime_reloadable"], "unreviewed");
         assert_eq!(reference[&canonical]["introduced_in"], "1.0.0");
         assert_eq!(
             reference[&alias]["deprecated"]["replacement_key"],
@@ -99,8 +109,8 @@ fn freshness_check_rejects_missing_keys_even_with_valid_remaining_metadata() {
 #[test]
 fn document_serialization_validates_and_sorts_metadata() {
     let reference = json!({
-        "z": {"security_relevance": "unknown", "default_value_security": "unknown", "stability": "stable", "introduced_in": "1.0.0"},
-        "a": {"security_relevance": "unknown", "default_value_security": "unknown", "stability": "alpha", "introduced_in": "unreleased"}
+        "z": {"runtime_reloadable":"unreviewed", "security_relevance": "unknown", "default_value_security": "unknown", "stability": "stable", "introduced_in": "1.0.0"},
+        "a": {"runtime_reloadable":"unreviewed", "security_relevance": "unknown", "default_value_security": "unknown", "stability": "alpha", "introduced_in": "unreleased"}
     });
     let document = config_reference_document(&reference).unwrap();
     assert!(document.ends_with('\n'));
@@ -128,4 +138,57 @@ fn missing_deprecation_replacement_is_rejected() {
     reference.as_object_mut().unwrap().remove("labels.<key>");
     let error = config_reference_document(&reference).unwrap_err();
     assert!(error.to_string().contains("replacement_key 'labels.<key>'"));
+}
+
+#[test]
+fn rejects_missing_invalid_and_unexplained_reload_attributes() {
+    #[derive(Facet)]
+    #[facet(erato_config_schema::stability(level = "stable"))]
+    #[facet(erato_config_schema::introduced_in(version = "1.0.0"))]
+    struct Missing {
+        field: bool,
+    }
+
+    #[derive(Facet)]
+    struct Invalid {
+        #[facet(erato_config_schema::runtime_reloadable(status = "sometimes"))]
+        field: bool,
+    }
+
+    #[derive(Facet)]
+    struct Unexplained {
+        #[facet(erato_config_schema::runtime_reloadable(status = "not_implemented_intentional"))]
+        field: bool,
+    }
+
+    for (shape, expected) in [
+        (Missing::SHAPE, "missing runtime_reloadable"),
+        (Invalid::SHAPE, "invalid runtime_reloadable"),
+        (Unexplained::SHAPE, "requires a reason"),
+    ] {
+        let error = generate_reference(shape).unwrap_err().to_string();
+        assert!(
+            error.contains("field") && error.contains(expected),
+            "{error}"
+        );
+    }
+}
+
+#[test]
+fn rejects_invalid_reload_status_in_hidden_reference_entry() {
+    for value in [
+        json!("sometimes"),
+        json!(true),
+        json!({"implemented": null}),
+    ] {
+        let mut reference = generate_reference(Config::SHAPE).unwrap();
+        reference["hidden.internal"]["runtime_reloadable"] = value;
+        let error = config_reference_document(&reference)
+            .unwrap_err()
+            .to_string();
+        assert!(
+            error.contains("hidden.internal") && error.contains("runtime_reloadable"),
+            "{error}"
+        );
+    }
 }

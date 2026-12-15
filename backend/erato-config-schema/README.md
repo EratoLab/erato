@@ -15,6 +15,7 @@ use facet::Facet;
 
 #[derive(Facet)]
 #[facet(erato_config_schema::stability(level = "stable"))]
+#[facet(erato_config_schema::runtime_reloadable(status = "unreviewed"))]
 #[facet(erato_config_schema::introduced_in(version = "1.0.0"))]
 struct Config {
     port: u16,
@@ -40,7 +41,7 @@ if std::env::args().any(|arg| arg == "--check") {
 ```
 
 The reference is a flat JSON object keyed by dotted config paths. Each entry
-requires `stability` (`unreviewed`, `stable`, `alpha`, `beta`, `unstable`, or
+requires `runtime_reloadable`, `stability` (`unreviewed`, `stable`, `alpha`, `beta`, `unstable`, or
 `deprecated`) and `introduced_in` (a semantic version or `unreleased`).
 Generation rejects missing or invalid metadata, including on hidden keys and
 deprecated aliases. Documents are sorted, pretty-printed, and end with a newline.
@@ -55,6 +56,9 @@ checking it against a shape.
 Use `#[facet(erato_config_schema::ATTRIBUTE(...))]` with:
 
 - `stability(level = "stable")`: set the stability of a field and its descendants.
+- `runtime_reloadable(status = "unreviewed")` records reload behavior. The other
+  statuses are `implemented`, `not_implemented_yet`, and `not_implemented_intentional`.
+  The last requires a nonempty `reason` in the annotation. Only the status is emitted.
 - `introduced_in(version = "1.0.0")`: set the first release containing a field.
 - `security_relevance(level = "unreviewed")`: set the security review priority.
 - `default_value_security(level = "unreviewed")`: classify the security of the default.
@@ -66,8 +70,8 @@ Use `#[facet(erato_config_schema::ATTRIBUTE(...))]` with:
 - `hide_in_docs(hidden = true)`: hide a field and its descendants from docs.
 - `needs_scoped_replacement(enabled = true)`: flag a key for scoped replacement.
 
-Root type lifecycle and security attributes supply defaults. Field attributes override each
-property independently and propagate to descendants. All four attributes
+Root type lifecycle, reload, and security attributes supply defaults. Field attributes override each
+property independently and propagate to descendants. All five attributes
 accept an optional `under = "section.<key>"` scope for shared types. Scopes match
 whole path segments; the most specific matching scope wins. Conflicting values
 with equal specificity are errors. Deprecated aliases are traversed independently
@@ -122,6 +126,7 @@ use facet::Facet;
 
 #[derive(Facet)]
 #[facet(erato_config_schema::stability(level = "stable"))]
+#[facet(erato_config_schema::runtime_reloadable(status = "unreviewed"))]
 #[facet(erato_config_schema::introduced_in(version = "1.0.0"))]
 struct Config {
     /// Security context: anonymous access improves onboarding. Public instances
@@ -166,6 +171,7 @@ struct Endpoint {
 
 #[derive(Facet)]
 #[facet(erato_config_schema::stability(level = "stable"))]
+#[facet(erato_config_schema::runtime_reloadable(status = "unreviewed"))]
 #[facet(erato_config_schema::introduced_in(version = "1.0.0"))]
 struct Config {
     services: BTreeMap<String, Endpoint>,
