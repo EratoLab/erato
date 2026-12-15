@@ -1,0 +1,22 @@
+#!/usr/bin/env bash
+# Publish only the runner-native image for isolated k3d nodes.
+set -euo pipefail
+
+disk=/tmp/erato-images
+layout=/tmp/erato-layout
+name="$REGISTRY/$COMBINED_IMAGE_NAME:$SHA_TAG-amd64"
+# The published index includes attestations. Select the runnable child and
+# verify that the OCI exporter produced the exact same content.
+docker buildx imagetools inspect --raw "$name" |
+  jq -e '.manifests |= map(select(.platform.os=="linux" and .platform.architecture=="amd64")) |
+    select(.manifests | length==1)' > "$layout/index.json"
+digest=$(jq -er '.manifests[0].digest' "$layout/index.json")
+[[ $digest =~ ^sha256:[a-f0-9]{64}$ ]]
+echo "digest=$digest" >> "$GITHUB_OUTPUT"
+echo "AMD64 manifest $digest"
+echo "${digest#sha256:}  $layout/blobs/sha256/${digest#sha256:}" | sha256sum --check
+tar -cf "$disk/app.tar" -C "$layout" index.json oci-layout blobs
+du -h "$disk/app.tar"
+echo "$digest" > "$disk/oci"
+echo "disk=e2e-images-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT" >> "$GITHUB_OUTPUT"
+echo "OCI verified after ${SECONDS}s"

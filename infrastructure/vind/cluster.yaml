@@ -1,0 +1,9 @@
+experimental:
+  docker:
+    ports:
+      - "127.0.0.1:8080:30080"
+      - "127.0.0.1:8443:30443"
+    loadBalancer:
+      enabled: false
+    registryProxy:
+      enabled: false

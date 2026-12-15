@@ -35,6 +35,13 @@ on:
       - 'e2e-tests/**'
       - 'infrastructure/charts/**'
       - 'infrastructure/k3d/**'
+      - 'infrastructure/vind/**'
+      - 'infrastructure/scripts/ci-vind'
+      - 'infrastructure/scripts/ci-k3d'
+      - 'infrastructure/scripts/setup-ci-registry-mirrors'
+      - 'infrastructure/scripts/setup-dev'
+      - 'infrastructure/scripts/switch-test-scenario'
+      - 'infrastructure/scripts/k3d_common.py'
       - 'Dockerfile.combined'
       - '.hadolint.yaml'
       - '**/Dockerfile'
@@ -60,6 +67,13 @@ on:
       - 'e2e-tests/**'
       - 'infrastructure/charts/**'
       - 'infrastructure/k3d/**'
+      - 'infrastructure/vind/**'
+      - 'infrastructure/scripts/ci-vind'
+      - 'infrastructure/scripts/ci-k3d'
+      - 'infrastructure/scripts/setup-ci-registry-mirrors'
+      - 'infrastructure/scripts/setup-dev'
+      - 'infrastructure/scripts/switch-test-scenario'
+      - 'infrastructure/scripts/k3d_common.py'
       - 'Dockerfile.combined'
       - '.hadolint.yaml'
       - '**/Dockerfile'
@@ -745,6 +759,46 @@ jobs:
             python3 scripts/ci/mock_images.py
           fi
 
+  prepare-vind:
+    name: Prepare basic E2E snapshot
+    # Opt in only on same-repository draft PRs during the experiment.
+    if: >-
+      github.event.pull_request.draft && github.event.pull_request.head.repo.full_name == github.repository &&
+      contains(github.event.pull_request.title, '[vind]') &&
+      !cancelled() && needs.resolve-mock-images.result == 'success' &&
+      needs.build-and-push-amd64.result == 'success' &&
+      ((needs.resolve-mock-images.outputs.llm == 'hit' && needs.build-and-push-mock-llm-server-amd64.result == 'skipped') ||
+       (needs.resolve-mock-images.outputs.llm == 'miss' && needs.build-and-push-mock-llm-server-amd64.result == 'success')) &&
+      ((needs.resolve-mock-images.outputs.mcp == 'hit' && needs.build-and-push-mock-mcp-server-amd64.result == 'skipped') ||
+       (needs.resolve-mock-images.outputs.mcp == 'miss' && needs.build-and-push-mock-mcp-server-amd64.result == 'success'))
+    needs: [resolve-mock-images, build-and-push-amd64, build-and-push-mock-llm-server-amd64, build-and-push-mock-mcp-server-amd64]
+    runs-on: blacksmith-4vcpu-ubuntu-2404
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    outputs:
+      disk: ${{ steps.snapshot.outputs.disk }}
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - uses: astral-sh/setup-uv@v10.4.2
+      # The archive includes Kubernetes PKI. Never publish it as a PR artifact.
+      - uses: useblacksmith/stickydisk@v1.8.0
+        with:
+          key: vind-${{ github.run_id }}-${{ github.run_attempt }}
+          path: /tmp/erato-vind
+      - name: Boot basic, warm matrix images and snapshot vind
+        id: snapshot
+        working-directory: ./infrastructure
+        run: |
+          ./scripts/ci-vind prepare
+          echo "disk=vind-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT" >> "$GITHUB_OUTPUT"
+      - name: Diagnose vind preparation
+        if: failure()
+        run: |
+          docker ps -a
+          kubectl get pods,storageclass,pvc -A -o wide
+          kubectl get events -A --sort-by=.lastTimestamp | tail -60
+
   test-e2e:
     if: >-
       !cancelled() && needs.resolve-mock-images.result == 'success' &&
@@ -754,54 +808,52 @@ jobs:
       ((needs.resolve-mock-images.outputs.mcp == 'hit' && needs.build-and-push-mock-mcp-server-amd64.result == 'skipped') ||
        (needs.resolve-mock-images.outputs.mcp == 'miss' && needs.build-and-push-mock-mcp-server-amd64.result == 'success'))
     name: "test e2e (${{ matrix.scenario }}${{ matrix.shard_name || '' }})"
-    needs: [resolve-mock-images, build-and-push-amd64, build-and-push-mock-llm-server-amd64, build-and-push-mock-mcp-server-amd64]
+    needs: [resolve-mock-images, build-and-push-amd64, build-and-push-mock-llm-server-amd64, build-and-push-mock-mcp-server-amd64, prepare-vind]
     runs-on: ${{ matrix.runner || 'blacksmith-4vcpu-ubuntu-2404' }} # blacksmith-8vcpu-ubuntu-2404
     timeout-minutes: 30
+    env:
+      FAST_K3D: ${{ needs.build-and-push-amd64.outputs.fast_k3d }}
+      E2E_APP_DIGEST: ${{ needs.build-and-push-amd64.outputs.digest }}
+      E2E_PULL_LIMIT: ${{ matrix.runner == 'blacksmith-2vcpu-ubuntu-2404' && 2 || 3 }}
     strategy:
       fail-fast: false
-      matrix:
-        # many-models dominates the e2e critical path, so it runs sharded and
-        # with 2 Playwright workers per shard. The other scenarios keep a
-        # single sequential worker: entra_id talks to a real AAD tenant and
-        # tight-budget consumes a shared per-user budget, and the remaining
-        # jobs are too short for parallelism to pay off.
-        include:
-          - scenario: basic
-            projects: "--project chromium-basic --project firefox-basic"
-            workers: 2
-          - scenario: tight-budget
-            projects: "--project chromium-tight-budget --project firefox-tight-budget"
-            runner: blacksmith-2vcpu-ubuntu-2404
-          - scenario: tight-budget-enforced
-            projects: "--project chromium-tight-budget-enforced --project firefox-tight-budget-enforced"
-            runner: blacksmith-2vcpu-ubuntu-2404
-          - scenario: assistants
-            projects: "--project chromium-assistants --project firefox-assistants"
-            runner: blacksmith-2vcpu-ubuntu-2404
-          - scenario: approvals
-            projects: "--project chromium-approvals --project firefox-approvals"
-          - scenario: many-models
-            projects: "--project chromium-many-models --project firefox-many-models"
-            shard: "1/2"
-            shard_name: "-1of2"
-            workers: 2
-          - scenario: many-models
-            projects: "--project chromium-many-models --project firefox-many-models"
-            shard: "2/2"
-            shard_name: "-2of2"
-            workers: 2
-          - scenario: multi-replica
-            projects: "--project chromium-multi-replica --project firefox-multi-replica"
-            runner: blacksmith-2vcpu-ubuntu-2404
-          - scenario: entra_id
-            projects: "--project chromium-entra-id --project firefox-entra-id"
+      matrix: ${{ fromJSON(needs.build-and-push-amd64.outputs.e2e_matrix) }}
     permissions:
       contents: read
     steps:
+      - name: Record E2E start
+        run: echo "E2E_START=$(date +%s)" >> "$GITHUB_ENV"
       - name: Checkout repository
         uses: actions/checkout@v7.0.1
 
+      - name: Clone basic E2E snapshot
+        id: clone
+        if: needs.prepare-vind.result == 'success'
+        continue-on-error: true
+        uses: useblacksmith/stickydisk@v1.8.0
+        with:
+          key: ${{ needs.prepare-vind.outputs.disk }}
+          path: /tmp/erato-vind
+          commit: false
+
+      - name: Restore isolated vind cluster
+        id: restore
+        if: steps.clone.outcome == 'success'
+        continue-on-error: true
+        timeout-minutes: 5
+        working-directory: ./infrastructure
+        run: ./scripts/ci-vind restore "${{ matrix.scenario }}${{ matrix.shard_name }}"
+
+      - name: Fall back to k3d
+        if: needs.prepare-vind.result != 'skipped' && steps.restore.outcome != 'success'
+        run: |
+          echo "::warning::Using k3d because the vind snapshot was unavailable"
+          echo "Fell back to k3d" >> "$GITHUB_STEP_SUMMARY"
+          # Release ingress ports if restore failed partway through.
+          docker ps -q --filter network=vcluster.erato-e2e | xargs -r docker stop
+
       - name: Log in to Erato Labs registry
+        if: steps.restore.outcome != 'success'
         uses: docker/login-action@v4.8.0
         with:
           registry: ${{ env.REGISTRY }}
@@ -809,6 +861,7 @@ jobs:
           password: ${{ secrets.ERATOLABS_REGISTRY_PASSWORD }}
 
       - name: Install k3d
+        if: steps.restore.outcome != 'success'
         run: |
           curl --fail --silent --show-error --location \
             "https://raw.githubusercontent.com/k3d-io/k3d/${K3D_VERSION}/install.sh" |
@@ -835,6 +888,7 @@ jobs:
           ../../../scripts/setup-e2e-secrets check
 
       - name: Mount k3d registry cache
+        if: steps.restore.outcome != 'success'
         uses: useblacksmith/stickydisk@v1.8.0
         with:
           key: k3d-registry-amd64-${{ env.DOCKER_CACHE_SCOPE }}
@@ -842,17 +896,43 @@ jobs:
           # Each shard gets a writable clone. Publish one snapshot per run.
           commit: ${{ matrix.scenario == 'basic' }}
 
+      - name: Clone build image disk
+        if: env.FAST_K3D == 'true' && needs.build-and-push-amd64.outputs.disk != ''
+        uses: useblacksmith/stickydisk@v1.8.0
+        continue-on-error: true
+        with:
+          key: ${{ needs.build-and-push-amd64.outputs.disk }}
+          path: /tmp/erato-images
+          commit: false
+
+      - name: Start optimized k3d alongside Playwright setup
+        if: env.FAST_K3D == 'true'
+        working-directory: ./infrastructure
+        run: |
+          (
+            status=0
+            timeout 600 ./scripts/ci-k3d "${{ matrix.scenario }}" || status=$?
+            echo "$status" > "$RUNNER_TEMP/cluster.status"
+          ) > "$RUNNER_TEMP/cluster.log" 2>&1 </dev/null &
+
       - name: Configure k3d registry mirrors
+        if: steps.restore.outcome != 'success' && env.FAST_K3D != 'true'
         working-directory: ./infrastructure
         run: ./scripts/setup-ci-registry-mirrors
 
       - name: Spin up k3d cluster for tests
+        if: steps.restore.outcome != 'success' && env.FAST_K3D != 'true'
         working-directory: ./infrastructure
         run: |
           ./scripts/setup-dev --wait --chart-dep-update \
             --erato-image-repository ${{ env.REGISTRY }}/${{ env.COMBINED_IMAGE_NAME }} \
             --erato-image-tag ${{ env.SHA_TAG }}-amd64 \
             --scenario ${{ matrix.scenario }}
+
+      - name: Apply scenario to restored vind cluster and check HTTPS
+        if: steps.restore.outcome == 'success'
+        working-directory: ./infrastructure
+        run: ./scripts/ci-vind scenario "${{ matrix.scenario }}"
 
       - name: Install pnpm
         uses: pnpm/action-setup@v6.1.1
@@ -914,12 +994,23 @@ jobs:
         working-directory: ./e2e-tests
         run: ./scripts/generate_test_files.sh
 
+      - name: Wait for optimized k3d and verify the image
+        if: env.FAST_K3D == 'true'
+        run: |
+          trap 'cat "$RUNNER_TEMP/cluster.log"' EXIT
+          timeout 610 bash -c 'until test -s "$RUNNER_TEMP/cluster.status"; do sleep 1; done'
+          exit "$(cat "$RUNNER_TEMP/cluster.status")"
+
       - name: Run e2e tests
         working-directory: ./e2e-tests
         env:
           PW_WORKERS: ${{ matrix.workers || 1 }}
+          PW_SHARD: ${{ matrix.shard }}
+          PW_SHARD_NAME: ${{ matrix.shard_name }}
+          PW_BROWSER: ${{ matrix.browser }}
         run: |
-          pnpm exec playwright test ${{ matrix.projects }} ${{ matrix.shard && format('--shard={0}', matrix.shard) || '' }} --retries 2 --trace on-first-retry --grep-invert "@no-ci"
+          echo "Playwright ready after $(($(date +%s)-E2E_START))s (vind restore ${{ steps.restore.outcome }})" >> "$GITHUB_STEP_SUMMARY"
+          ../scripts/ci/run-e2e ${{ matrix.scenario }} ${{ matrix.followups }}
 
       - name: Upload blob report
         uses: actions/upload-artifact@v7.0.2
@@ -930,7 +1021,7 @@ jobs:
           retention-days: 30
 
       - name: Stop registry mirrors before the cache snapshot
-        if: always()
+        if: always() && steps.restore.outcome != 'success'
         run: |
           for mirror in mirror-ghcr-io mirror-registry-eratolabs-com; do
             if docker container inspect "$mirror" >/dev/null 2>&1; then
@@ -944,9 +1035,9 @@ jobs:
   # edit.
   test-e2e-gate:
     name: "test e2e (many-models)"
-    needs: [test-e2e]
+    needs: [test-e2e, build-and-push-amd64]
     if: ${{ !cancelled() && github.event_name != 'schedule' && github.event_name != 'workflow_dispatch' }}
-    runs-on: blacksmith-4vcpu-ubuntu-2404
+    runs-on: ${{ needs.build-and-push-amd64.outputs.fast_k3d == 'true' && 'blacksmith-2vcpu-ubuntu-2404' || 'blacksmith-4vcpu-ubuntu-2404' }}
     permissions: {}
     steps:
       - name: Verify e2e matrix succeeded
@@ -955,9 +1046,9 @@ jobs:
 
   merge-e2e-reports:
     name: "merge e2e reports"
-    needs: [test-e2e]
+    needs: [test-e2e, build-and-push-amd64]
     if: ${{ !cancelled() && github.event_name != 'schedule' && github.event_name != 'workflow_dispatch' }}
-    runs-on: blacksmith-4vcpu-ubuntu-2404
+    runs-on: ${{ needs.build-and-push-amd64.outputs.fast_k3d == 'true' && 'blacksmith-2vcpu-ubuntu-2404' || 'blacksmith-4vcpu-ubuntu-2404' }}
     permissions:
       contents: read
     steps:
@@ -1173,13 +1264,26 @@ jobs:
     runs-on: blacksmith-4vcpu-ubuntu-2404 # blacksmith-8vcpu-ubuntu-2404
     needs: [build-native-amd64, build-frontend]
     env:
+      FAST_K3D: ${{ github.event.pull_request.draft && github.event.pull_request.head.repo.full_name == github.repository && contains(github.event.pull_request.title, '[k3d]') && !contains(github.event.pull_request.title, '[vind]') }}
       ARCH: amd64
     permissions:
       contents: read
 
+    outputs:
+      fast_k3d: ${{ env.FAST_K3D }}
+      e2e_matrix: ${{ steps.matrix.outputs.jobs }}
+      digest: ${{ steps.publish.outputs.digest || steps.combined.outputs.digest }}
+      disk: ${{ steps.publish.outputs.disk }}
     steps: &combined-steps
       - name: Checkout repository
         uses: actions/checkout@v7.0.1
+
+      - name: Select E2E jobs
+        if: env.ARCH == 'amd64'
+        id: matrix
+        run: |
+          jobs=$(python3 scripts/ci/e2e_matrix.py)
+          echo "jobs=$jobs" >> "$GITHUB_OUTPUT"
 
       - name: Log in to Erato Labs registry
         uses: docker/login-action@v4.8.0
@@ -1193,12 +1297,25 @@ jobs:
         with:
           cache-key: combined-${{ env.ARCH }}-${{ env.DOCKER_CACHE_SCOPE }}
 
+      - name: Prepare image export disk
+        id: export
+        if: env.ARCH == 'amd64' && env.FAST_K3D == 'true'
+        uses: useblacksmith/stickydisk@v1.8.0
+        continue-on-error: true
+        with:
+          key: e2e-images-${{ github.run_id }}-${{ github.run_attempt }}
+          path: /tmp/erato-images
+
       - name: Build and push Combined image
+        id: combined
         uses: useblacksmith/build-push-action@v2.3.0
         with:
           context: .
           file: ./Dockerfile.combined
-          push: true
+          push: ${{ steps.export.outcome != 'success' }}
+          outputs: |
+            ${{ steps.export.outcome == 'success' && 'type=registry' || '' }}
+            ${{ steps.export.outcome == 'success' && 'type=oci,tar=false,dest=/tmp/erato-layout' || '' }}
           platforms: linux/${{ env.ARCH }}
           tags: |
             ${{ env.PUBLISH_LATEST == 'true' && format('{0}/{1}:latest-{2}', env.REGISTRY, env.COMBINED_IMAGE_NAME, env.ARCH) || '' }}
@@ -1208,6 +1325,12 @@ jobs:
             REGISTRY=${{ env.REGISTRY }}
             BACKEND_IMAGE=${{ env.BACKEND_IMAGE_NAME }}:${{ env.SHA_TAG }}-${{ env.ARCH }}
             FRONTEND_IMAGE=${{ env.FRONTEND_IMAGE_NAME }}@${{ needs.build-frontend.outputs.digest }}
+
+      - name: Verify and publish the AMD64 OCI archive
+        if: steps.export.outcome == 'success'
+        id: publish
+        continue-on-error: true
+        run: ./scripts/ci/export-e2e-image
 
   build-and-push-arm64:
     runs-on: blacksmith-8vcpu-ubuntu-2404-arm # blacksmith-8vcpu-ubuntu-2404-arm
