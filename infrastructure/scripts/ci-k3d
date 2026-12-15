@@ -7,6 +7,14 @@ namespace=erato-local-ns
 repository="$REGISTRY/$COMBINED_IMAGE_NAME"
 [[ $E2E_APP_DIGEST =~ ^sha256:[a-f0-9]{64}$ ]]
 image="$repository@$E2E_APP_DIGEST"
+disk=/tmp/erato-images
+if [[ $DELIVERY != pull ]] && ! grep -Fxq "$E2E_APP_DIGEST" "$disk/$DELIVERY"; then
+  echo "::warning::Missing $DELIVERY snapshot for this digest, falling back to early pull"
+  DELIVERY=pull
+fi
+if [[ $DELIVERY == seed ]]; then
+  export E2E_SEEDED_REGISTRY="$disk/registry"
+fi
 
 timing() {
   echo "CI timing: $* at $(date +%s) (+$(($(date +%s) - E2E_START))s)"
@@ -37,7 +45,17 @@ prepare_charts() {
 prefetch() {
   # Start while k3d still waits for the API. Pass auth via stdin, never argv.
   timeout 90 bash -c 'until docker exec "$1" crictl info >/dev/null 2>&1; do sleep 1; done' _ "$node"
-  timing "starting node pull $image"
+  timing "starting $DELIVERY for $image"
+  if [[ $DELIVERY == oci ]]; then
+    if { cat "$disk/app.tar" && timing "OCI archive sent" >&2; } |
+        timeout 100 docker exec -i "$node" ctr -n k8s.io images import \
+        --local --base-name "$repository" --digests - &&
+        docker exec "$node" crictl inspecti "$image" >/dev/null; then
+      timing "OCI import and unpack complete"
+      return
+    fi
+    echo "::warning::OCI import missed the requested digest, falling back to early pull"
+  fi
   jq -er --arg host "$REGISTRY" '.auths[$host].auth' "${DOCKER_CONFIG:-$HOME/.docker}/config.json" |
     timeout 150 docker exec -i "$node" sh -ec '
       read -r CRICTL_AUTH
@@ -45,6 +63,8 @@ prefetch() {
       crictl pull "$1"
     ' _ "$image"
   timing "node pull complete"
+  docker logs mirror-registry-eratolabs-com 2>&1 |
+    awk '/GET \/v2\/erato\/app\/blobs\// && $9 == 200 { bytes += $10 } END { print "Application blob bytes from mirror:", bytes+0 }'
 }
 
 # K3s reads kubelet drop-ins before it starts the kubelet.

@@ -810,6 +810,7 @@ jobs:
     env:
       FAST_K3D: ${{ github.event.pull_request.draft && github.event.pull_request.head.repo.full_name == github.repository && contains(github.event.pull_request.title, '[k3d]') && needs.prepare-vind.result == 'skipped' }}
       E2E_APP_DIGEST: ${{ needs.build-and-push-amd64.outputs.digest }}
+      DELIVERY: ${{ matrix.delivery }}
       E2E_PULL_LIMIT: ${{ matrix.runner == 'blacksmith-2vcpu-ubuntu-2404' && 2 || 3 }}
     strategy:
       fail-fast: false
@@ -821,33 +822,54 @@ jobs:
         # jobs are too short for parallelism to pay off.
         include:
           - scenario: basic
+            delivery: pull
             projects: "--project chromium-basic --project firefox-basic"
             workers: 2
           - scenario: tight-budget
+            delivery: oci
             projects: "--project chromium-tight-budget --project firefox-tight-budget"
             runner: blacksmith-2vcpu-ubuntu-2404
           - scenario: tight-budget-enforced
+            delivery: seed
             projects: "--project chromium-tight-budget-enforced --project firefox-tight-budget-enforced"
             runner: blacksmith-2vcpu-ubuntu-2404
           - scenario: assistants
+            delivery: pull
             projects: "--project chromium-assistants --project firefox-assistants"
             runner: blacksmith-2vcpu-ubuntu-2404
           - scenario: approvals
+            delivery: seed
             projects: "--project chromium-approvals --project firefox-approvals"
           - scenario: many-models
             projects: "--project chromium-many-models --project firefox-many-models"
-            shard: "1/2"
-            shard_name: "-1of2"
+            shard: "1/4"
+            shard_name: "-1of4"
             workers: 2
+            delivery: oci
           - scenario: many-models
             projects: "--project chromium-many-models --project firefox-many-models"
-            shard: "2/2"
-            shard_name: "-2of2"
+            shard: "2/4"
+            shard_name: "-2of4"
             workers: 2
+            delivery: seed
+          - scenario: many-models
+            projects: "--project chromium-many-models --project firefox-many-models"
+            shard: "3/4"
+            shard_name: "-3of4"
+            workers: 2
+            delivery: pull
+          - scenario: many-models
+            projects: "--project chromium-many-models --project firefox-many-models"
+            shard: "4/4"
+            shard_name: "-4of4"
+            workers: 2
+            delivery: oci
           - scenario: multi-replica
+            delivery: oci
             projects: "--project chromium-multi-replica --project firefox-multi-replica"
             runner: blacksmith-2vcpu-ubuntu-2404
           - scenario: entra_id
+            delivery: seed
             projects: "--project chromium-entra-id --project firefox-entra-id"
     permissions:
       contents: read
@@ -926,6 +948,15 @@ jobs:
           path: /tmp/k3d-image-cache
           # Each shard gets a writable clone. Publish one snapshot per run.
           commit: ${{ matrix.scenario == 'basic' }}
+
+      - name: Clone build image disk
+        if: env.FAST_K3D == 'true' && matrix.delivery != 'pull' && needs.build-and-push-amd64.outputs.disk != ''
+        uses: useblacksmith/stickydisk@v1.8.0
+        continue-on-error: true
+        with:
+          key: ${{ needs.build-and-push-amd64.outputs.disk }}
+          path: /tmp/erato-images
+          commit: false
 
       - name: Start optimized k3d alongside Playwright setup
         if: env.FAST_K3D == 'true'
@@ -1288,7 +1319,8 @@ jobs:
       contents: read
 
     outputs:
-      digest: ${{ steps.combined.outputs.digest }}
+      digest: ${{ steps.publish.outputs.digest || steps.combined.outputs.digest }}
+      disk: ${{ steps.publish.outputs.disk }}
     steps: &combined-steps
       - name: Checkout repository
         uses: actions/checkout@v7.0.1
@@ -1305,13 +1337,25 @@ jobs:
         with:
           cache-key: combined-${{ env.ARCH }}-${{ env.DOCKER_CACHE_SCOPE }}
 
+      - name: Prepare image export disk
+        id: export
+        if: env.ARCH == 'amd64' && github.event.pull_request.draft && github.event.pull_request.head.repo.full_name == github.repository && contains(github.event.pull_request.title, '[k3d]')
+        uses: useblacksmith/stickydisk@v1.8.0
+        continue-on-error: true
+        with:
+          key: e2e-images-${{ github.run_id }}-${{ github.run_attempt }}
+          path: /tmp/erato-images
+
       - name: Build and push Combined image
         id: combined
         uses: useblacksmith/build-push-action@v2.3.0
         with:
           context: .
           file: ./Dockerfile.combined
-          push: true
+          push: ${{ steps.export.outcome != 'success' }}
+          outputs: |
+            ${{ steps.export.outcome == 'success' && 'type=registry' || '' }}
+            ${{ steps.export.outcome == 'success' && 'type=oci,tar=false,dest=/tmp/erato-layout' || '' }}
           platforms: linux/${{ env.ARCH }}
           tags: |
             ${{ env.PUBLISH_LATEST == 'true' && format('{0}/{1}:latest-{2}', env.REGISTRY, env.COMBINED_IMAGE_NAME, env.ARCH) || '' }}
@@ -1321,6 +1365,12 @@ jobs:
             REGISTRY=${{ env.REGISTRY }}
             BACKEND_IMAGE=${{ env.BACKEND_IMAGE_NAME }}:${{ env.SHA_TAG }}-${{ env.ARCH }}
             FRONTEND_IMAGE=${{ env.FRONTEND_IMAGE_NAME }}@${{ needs.build-frontend.outputs.digest }}
+
+      - name: Verify native manifest and seed the registry
+        if: steps.export.outcome == 'success'
+        id: publish
+        continue-on-error: true
+        run: ./scripts/ci/seed-e2e-images
 
   build-and-push-arm64:
     runs-on: blacksmith-8vcpu-ubuntu-2404-arm # blacksmith-8vcpu-ubuntu-2404-arm

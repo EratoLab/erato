@@ -3,6 +3,11 @@ import { appendFileSync } from "node:fs";
 export default class StartupReporter {
   private started = false;
 
+  // Keep Playwright's built-in CI progress, failure and retry reporting.
+  printsToStdio() {
+    return false;
+  }
+
   onTestBegin() {
     if (this.started) return;
     this.started = true;
