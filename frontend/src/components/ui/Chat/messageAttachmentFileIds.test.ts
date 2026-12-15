@@ -58,6 +58,7 @@ const toolCall = (
       files: fileIds.map((fileId) => ({
         fileReference: `erato-file://${fileId}`,
       })),
+      filesNotice: "These files stay with this tool call.",
     },
   } as unknown as Part,
   ...fileIds.map(pointer),
@@ -143,6 +144,7 @@ describe("messageAttachmentFileIds", () => {
             filename: `${fileId}.pdf`,
             fileReference: `erato-file://${fileId}`,
           })),
+          filesNotice: "These files stay with this tool call.",
         },
       } as unknown as Part,
       ...["invoice", "contract", "scan"].map(pointer),
@@ -167,25 +169,42 @@ describe("messageAttachmentFileIds", () => {
     ]);
   });
 
-  it("counts a link in narration between calls", () => {
+  it("does not count a link in narration between calls", () => {
     const message = assistant(
       ...call("a", "minutes"),
-      text("Here is [the minutes](erato-file://minutes); now the deck."),
+      text("Opening [the minutes](erato-file://minutes) first."),
       ...call("b", "deck-1"),
+      text("The deck is ready."),
     );
 
-    expect(messageAttachmentFileIds(message, filesById)).toEqual(["minutes"]);
+    expect(messageAttachmentFileIds(message, filesById)).toEqual([]);
+  });
+
+  it("offers what a call stored before the rule returned", () => {
+    const message = assistant(
+      {
+        content_type: "tool_use",
+        tool_call_id: "old",
+        tool_name: "render",
+        status: "success",
+        output: { files: [{ fileReference: "erato-file://deck-1" }] },
+      } as unknown as Part,
+      pointer("deck-1"),
+      text("The deck is ready."),
+    );
+
+    expect(messageAttachmentFileIds(message, filesById)).toEqual(["deck-1"]);
   });
 
   it("does not offer a file the answer only cites as a source", () => {
     const message = assistant(
-      ...call("a", "minutes", "invoice"),
+      ...call("a", "minutes", "invoice", "contract"),
       text(
         [
           "The meeting moved[^1]. Here is [the invoice](erato-file://invoice).",
           "",
-          "[^1]: [Minutes](erato-file://minutes)",
-          "    page 2",
+          "[^1]: [Minutes](erato-file://minutes),",
+          "see [the contract](erato-file://contract)",
         ].join("\n"),
       ),
     );
@@ -206,7 +225,7 @@ describe("messageAttachmentFileIds", () => {
     const message = assistant(
       ...call("a", "minutes"),
       text(
-        "Max agreed [3](erato-file://minutes#msg=3), see page [2](erato-file://minutes#page=2).",
+        "Max agreed [3](erato-file://minutes#msg=3), see page [2](erato-file://minutes#page=2) and [4](erato-file://minutes?page=4).",
       ),
     );
 
@@ -215,19 +234,25 @@ describe("messageAttachmentFileIds", () => {
 
   it("does not offer a reference the answer only quotes as code", () => {
     const message = assistant(
-      ...call("a", "minutes", "invoice"),
+      ...call("a", "minutes", "invoice", "contract", "scan"),
       text(
         [
           "Use `erato-file://minutes` as the argument:",
           "```",
-          "[^1]: [x](erato-file://invoice)",
+          "[x](erato-file://invoice)",
+          "```js",
           "```",
-          "Here is [the invoice](<erato-file://invoice>).",
+          "",
+          "    [y](erato-file://contract)",
+          "",
+          "Here is [the scan][1].",
+          "",
+          "[1]: erato-file://scan",
         ].join("\n"),
       ),
     );
 
-    expect(messageAttachmentFileIds(message, filesById)).toEqual(["invoice"]);
+    expect(messageAttachmentFileIds(message, filesById)).toEqual(["scan"]);
   });
 
   it("offers a download link beside an embed of the same file", () => {
@@ -253,12 +278,21 @@ describe("messageAttachmentFileIds", () => {
     ).toEqual([]);
   });
 
-  it("offers a file of an earlier message that the answer links", () => {
+  it("offers a bare reference without the punctuation after it", () => {
     const message = assistant(
-      text("Here it is again: [deck](erato-file://deck-2)."),
+      ...call("a", "minutes"),
+      text("Saved as erato-file://minutes."),
     );
 
-    expect(messageAttachmentFileIds(message, filesById)).toEqual(["deck-2"]);
+    expect(messageAttachmentFileIds(message, filesById)).toEqual(["minutes"]);
+  });
+
+  it("does not offer an upload or an earlier file, which a link only refers to", () => {
+    const message = assistant(
+      text("From [your deck](erato-file://deck-2) I took the dates."),
+    );
+
+    expect(messageAttachmentFileIds(message, filesById)).toEqual([]);
   });
 
   it("does not offer a link to a file the chat does not know", () => {

@@ -748,12 +748,12 @@ fn validate_mcp_result_files(
 /// A result's output beside the files its content blocks carried. Like the
 /// wrapper `resolve_client_tool_files` builds: the tool's own output under
 /// `result`, each file under the reference a marked input field takes, and,
-/// when the result stored any file, how the user gets one.
+/// when the result stored a document, how the user gets one.
 fn output_beside_block_files(
     output: Value,
     files: &[StoredMcpFile],
     left_out: bool,
-    stored_any: bool,
+    stored_document: bool,
 ) -> Value {
     let mut wrapper = json!({
         "result": output,
@@ -769,7 +769,7 @@ fn output_beside_block_files(
             .collect::<Vec<_>>(),
         "filesTruncated": left_out,
     });
-    if stored_any {
+    if stored_document {
         wrapper["filesNotice"] = TOOL_FILES_NOTICE.into();
     }
     wrapper
@@ -815,7 +815,9 @@ fn name_stored_mcp_files(
             output,
             block_files,
             blocks_left_out,
-            !stored.is_empty(),
+            stored
+                .iter()
+                .any(|file| !file.mime_type.starts_with("image/")),
         ));
         structured_content_pointer = structured_content_pointer.map(|_| "/result");
         changed = true;
@@ -2573,7 +2575,7 @@ mod tests {
         assert_eq!(
             named.output,
             json!({"result": "Done.", "files": [file_entry(&named.stored[0])],
-                   "filesTruncated": false, "filesNotice": TOOL_FILES_NOTICE})
+                   "filesTruncated": false})
         );
         for unread in ["d29ybGQ=", "world", "SYNTHETIC-RESOURCE", "report.pdf"] {
             assert!(!named.content.contains(unread), "{}", named.content);
@@ -2934,9 +2936,6 @@ mod tests {
              "data_base64": "aGVsbG8="}
         ]});
 
-        // Marked fields alone: the structured content with the reference in
-        // place of the Base64 goes under `result`, beside how the user gets
-        // the file; the view still gets the structured content alone.
         let result = CallToolResult::structured(structured.clone());
         let named = name_files(Some(&schema), &result).unwrap();
         assert_eq!(
@@ -2951,8 +2950,7 @@ mod tests {
         replaced["files"][0]["data_base64"] = json!(format!("erato-file://{}", named.stored[0].id));
         assert_eq!(
             named.output,
-            json!({"result": replaced, "files": [], "filesTruncated": false,
-                   "filesNotice": TOOL_FILES_NOTICE})
+            json!({"result": replaced, "files": [], "filesTruncated": false})
         );
         assert_eq!(
             serde_json::from_str::<Value>(&named.content).unwrap(),

@@ -66,10 +66,15 @@ const callWithView = (withView = true): ContentPart =>
     status: "success",
     input: {},
     output: {
-      success: true,
-      files: [
-        { file_name: "chart.png", data_base64: `erato-file://${CHART_ID}` },
-      ],
+      result: {
+        success: true,
+        files: [
+          { file_name: "chart.png", data_base64: `erato-file://${CHART_ID}` },
+        ],
+      },
+      files: [],
+      filesTruncated: false,
+      filesNotice: "These files stay with this tool call.",
     },
     result_details: withView
       ? { view: { server_id: "charts", uri: "ui://chart/view.html" } }
@@ -138,9 +143,9 @@ describe("MessageContent with a tool call's view", () => {
 
   it("chips only the call's images: another file it returned stays in the call's details until the answer links it", () => {
     const call = callWithView() as ContentPart & {
-      output: { files: unknown[] };
+      output: { result: { files: unknown[] } };
     };
-    call.output.files.push({
+    call.output.result.files.push({
       file_name: "rows.csv",
       data_base64: `erato-file://${CSV_ID}`,
     });
