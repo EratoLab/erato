@@ -152,4 +152,32 @@ describe("citation chips", () => {
     expect(screen.queryByRole("button", { name: /^Sources?: / })).toBeNull();
     expect(screen.getByText(/Still writing\./)).toBeInTheDocument();
   });
+
+  it("keeps a chip on the line of the word or short element it cites", () => {
+    const { container } = renderAnswer(
+      "inline_chips",
+      vi.fn(),
+      [
+        "Trips over four hours each way[^1] may go first class.",
+        "",
+        "It applies from **2 August 2026**[^1].",
+        "",
+        "[^1]: [Travel policy](erato-file://file_123#page=4)",
+      ].join("\n"),
+    );
+
+    const kept = [...container.querySelectorAll("span.whitespace-nowrap")];
+    expect(kept.map((span) => span.textContent?.trim())).toEqual([
+      "way",
+      "2 August 2026",
+    ]);
+    kept.forEach((span) =>
+      expect(
+        span.querySelector('[data-ui="citation-chip"]'),
+      ).toBeInTheDocument(),
+    );
+    expect(container.querySelector("p")?.textContent).toMatch(
+      /^Trips over four hours each way\s*may go first class\.$/,
+    );
+  });
 });
