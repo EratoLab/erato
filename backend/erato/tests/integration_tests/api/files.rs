@@ -1663,6 +1663,10 @@ async fn test_client_tool_picture_is_announced_after_the_text_limit(pool: Pool<P
         crate::test_utils::CLIENT_TOOL_IMAGE_NOTICE,
         "{picture}"
     );
+    assert!(result["filesNotice"].is_string(), "{result}");
+
+    let pictures = client_tool_file_result(&server, &state, &chat_id, &ids[1..]).await;
+    assert!(pictures.get("filesNotice").is_none(), "{pictures}");
 }
 
 #[sqlx::test(migrator = "crate::MIGRATOR")]
@@ -1696,6 +1700,10 @@ async fn test_client_tool_files_deduplicate_before_limit(pool: Pool<Postgres>) {
         assert_eq!(result["files"].as_array().unwrap().len(), 2);
         assert_eq!(result["files"][0]["fileId"], json!(ids[0]));
         assert_eq!(result["files"][1]["fileId"], json!(ids[1]));
+        assert_eq!(
+            result["files"][1]["fileReference"],
+            json!(format!("erato-file://{}", ids[1]))
+        );
         assert!(
             result["files"][1]["text"]
                 .as_str()
