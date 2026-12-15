@@ -5,7 +5,7 @@ use crate::models::message::{
 };
 use crate::server::api::v1beta::message_streaming::FileContent;
 use crate::services::file_context::{Attachment, Coverage, PlannedAttachment, plan_attachments};
-use crate::services::file_processing_cached::get_file_cached;
+use crate::services::file_processing_cached::get_uploaded_file_cached;
 use crate::services::file_storage::{SharepointContext, is_missing_permissions_error};
 use crate::services::prompt_composition::transforms::render_placeholder_template;
 use crate::state::AppState;
@@ -122,15 +122,7 @@ pub(crate) async fn resolve_client_tool_files(
             .file_storage_providers
             .get(&file.file_storage_provider_id)
         {
-            match get_file_cached(
-                app_state,
-                id,
-                storage,
-                &file.file_storage_path,
-                &file.filename,
-                sharepoint_ctx.as_ref(),
-            )
-            .await
+            match get_uploaded_file_cached(app_state, &file, storage, sharepoint_ctx.as_ref()).await
             {
                 Ok(contents) => match contents.content {
                     FileContent::Text(text) => {
@@ -385,6 +377,8 @@ fn unavailable_attachment(id: Uuid) -> Attachment {
     }
 }
 
+const REFERENCE_ONLY_REASON: &str = "Erato could not extract text from this file.";
+
 async fn load_attachment_mode(
     app_state: &AppState,
     id: Uuid,
@@ -443,6 +437,11 @@ async fn load_attachment_mode(
                 sharepoint_ctx,
             )
             .await?;
+            if file_upload::extraction_attempts_exhausted(&file)
+                && !app_state.file_contents_cache.contains_key(&key)
+            {
+                return Ok(None);
+            }
             crate::services::file_processing_cached::get_file_bytes_cached(
                 app_state,
                 &key,
@@ -451,10 +450,15 @@ async fn load_attachment_mode(
                 sharepoint_ctx,
             )
             .await
+            .map(Some)
         }
         .await;
         match raw {
-            Ok(bytes) => {
+            Ok(None) => {
+                attachment.reason = REFERENCE_ONLY_REASON.into();
+                return attachment;
+            }
+            Ok(Some(bytes)) => {
                 let _input_payload = crate::metrics::memory::resolution_input_capacity(
                     bytes.len(),
                     bytes.capacity(),
@@ -479,14 +483,6 @@ async fn load_attachment_mode(
             }
         }
     }
-    let extraction = get_file_cached(
-        app_state,
-        &id,
-        storage,
-        &file.file_storage_path,
-        &file.filename,
-        sharepoint_ctx,
-    );
     // This bounds waiting, not blocking parser CPU/memory. The extractor may finish
     // in the background; complete-cache entries remain complete.
     let result = if limits.timeout_ms > 0 {
@@ -494,14 +490,12 @@ async fn load_attachment_mode(
         // actually finishes, even after this request stops waiting.
         let state = app_state.clone();
         let storage = storage.clone();
-        let path = file.file_storage_path.clone();
-        let filename = file.filename.clone();
         let token = sharepoint_ctx.map(|ctx| ctx.access_token.to_string());
         let task = tokio::spawn(async move {
             let ctx = token
                 .as_deref()
                 .map(|access_token| SharepointContext { access_token });
-            get_file_cached(&state, &id, &storage, &path, &filename, ctx.as_ref()).await
+            get_uploaded_file_cached(&state, &file, &storage, ctx.as_ref()).await
         });
         match tokio::time::timeout(std::time::Duration::from_millis(limits.timeout_ms), task).await
         {
@@ -516,7 +510,7 @@ async fn load_attachment_mode(
             }
         }
     } else {
-        extraction.await
+        get_uploaded_file_cached(app_state, &file, storage, sharepoint_ctx).await
     };
     match result {
         Ok(contents) => {
@@ -541,7 +535,7 @@ async fn load_attachment_mode(
                 }
                 attachment.text = Some(retained);
             } else {
-                attachment.reason = "Erato could not extract text from this file.".into();
+                attachment.reason = REFERENCE_ONLY_REASON.into();
             }
         }
         Err(err) => {
