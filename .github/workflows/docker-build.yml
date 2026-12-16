@@ -1170,15 +1170,52 @@ jobs:
             docker buildx imagetools create --platform "linux/$arch" "${tags[@]}" "$image@$DIGEST"
           done
 
-  build-native-amd64:
-    if: github.event_name != 'schedule' && github.event_name != 'workflow_dispatch'
-    runs-on: blacksmith-4vcpu-ubuntu-2404 # blacksmith-8vcpu-ubuntu-2404
+  backend-inputs:
+    if: github.event_name == 'push' || github.event_name == 'pull_request'
+    runs-on: blacksmith-2vcpu-ubuntu-2404
     permissions:
       contents: read
-
+    outputs:
+      amd64: ${{ steps.keys.outputs.amd64 }}
+      arm64: ${{ steps.keys.outputs.arm64 }}
     steps:
-      - name: Checkout repository
+      - &backend-checkout
         uses: actions/checkout@v7.0.1
+        with:
+          sparse-checkout: |
+            .github/workflows
+            backend
+            scripts/ci
+      - id: keys
+        if: github.ref_type != 'tag' && vars.DISABLE_BACKEND_REUSE != 'true'
+        run: python3 scripts/ci/backend_inputs.py
+
+  build-native-amd64:
+    needs: backend-inputs
+    runs-on: blacksmith-4vcpu-ubuntu-2404
+    # Queue matching main pushes only. Resolve inside the queue so waiters
+    # see the preceding job's artifact, even while its E2E tests are running.
+    concurrency:
+      group: backend-amd64-${{ github.ref == 'refs/heads/main' && needs.backend-inputs.outputs.amd64 || github.run_id }}
+      queue: max
+    permissions: &native-permissions
+      contents: read
+      actions: read
+    env:
+      ARCH: amd64
+      KEY: ${{ needs.backend-inputs.outputs.amd64 }}
+    outputs: &native-outputs
+      digest: ${{ steps.resolve.outputs.digest || steps.backend.outputs.digest }}
+    steps: &native-steps
+      - *backend-checkout
+      - name: Resolve and retag verified backend image
+        id: resolve
+        if: env.KEY != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REGISTRY_USER: ${{ secrets.ERATOLABS_REGISTRY_USERNAME }}
+          REGISTRY_PASSWORD: ${{ secrets.ERATOLABS_REGISTRY_PASSWORD }}
+        run: python3 scripts/ci/backend_images.py
 
       - name: Log in to Erato Labs registry
         uses: docker/login-action@v4.8.0
@@ -1190,18 +1227,21 @@ jobs:
       - name: Set up Blacksmith Docker builder
         uses: useblacksmith/setup-docker-builder@v2.4.0
         with:
-          cache-key: app-amd64-${{ env.DOCKER_CACHE_SCOPE }}
+          cache-key: app-${{ env.ARCH }}-${{ env.DOCKER_CACHE_SCOPE }}
 
       - name: Build and push Backend image
+        id: backend
+        if: steps.resolve.outputs.digest == ''
         uses: useblacksmith/build-push-action@v2.3.0
         with:
           context: ./backend
+          file: ./backend/Dockerfile
           push: true
-          platforms: linux/amd64
+          platforms: linux/${{ env.ARCH }}
           tags: |
-            ${{ env.PUBLISH_LATEST == 'true' && format('{0}/{1}:latest-amd64', env.REGISTRY, env.BACKEND_IMAGE_NAME) || '' }}
-            ${{ env.REGISTRY }}/${{ env.BACKEND_IMAGE_NAME }}:${{ env.SHA_TAG }}-amd64
-            ${{ env.RELEASE_VERSION != '' && format('{0}/{1}:{2}-amd64', env.REGISTRY, env.BACKEND_IMAGE_NAME, env.RELEASE_VERSION) || '' }}
+            ${{ env.PUBLISH_LATEST == 'true' && format('{0}/{1}:latest-{2}', env.REGISTRY, env.BACKEND_IMAGE_NAME, env.ARCH) || '' }}
+            ${{ env.REGISTRY }}/${{ env.BACKEND_IMAGE_NAME }}:${{ env.SHA_TAG }}-${{ env.ARCH }}
+            ${{ env.RELEASE_VERSION != '' && format('{0}/{1}:{2}-{3}', env.REGISTRY, env.BACKEND_IMAGE_NAME, env.RELEASE_VERSION, env.ARCH) || '' }}
 
       - name: Build and push Sqitch migrator image
         uses: useblacksmith/build-push-action@v2.3.0
@@ -1209,61 +1249,47 @@ jobs:
           context: ./backend
           file: ./backend/Dockerfile.sqitch-migrator
           push: true
-          platforms: linux/amd64
+          platforms: linux/${{ env.ARCH }}
           tags: |
-            ${{ env.PUBLISH_LATEST == 'true' && format('{0}/{1}:latest-amd64', env.REGISTRY, env.SQITCH_MIGRATOR_IMAGE_NAME) || '' }}
-            ${{ env.REGISTRY }}/${{ env.SQITCH_MIGRATOR_IMAGE_NAME }}:${{ env.SHA_TAG }}-amd64
-            ${{ env.RELEASE_VERSION != '' && format('{0}/{1}:{2}-amd64', env.REGISTRY, env.SQITCH_MIGRATOR_IMAGE_NAME, env.RELEASE_VERSION) || '' }}
+            ${{ env.PUBLISH_LATEST == 'true' && format('{0}/{1}:latest-{2}', env.REGISTRY, env.SQITCH_MIGRATOR_IMAGE_NAME, env.ARCH) || '' }}
+            ${{ env.REGISTRY }}/${{ env.SQITCH_MIGRATOR_IMAGE_NAME }}:${{ env.SHA_TAG }}-${{ env.ARCH }}
+            ${{ env.RELEASE_VERSION != '' && format('{0}/{1}:{2}-{3}', env.REGISTRY, env.SQITCH_MIGRATOR_IMAGE_NAME, env.RELEASE_VERSION, env.ARCH) || '' }}
+
+      - name: Record freshly built backend digest
+        if: github.ref == 'refs/heads/main' && env.KEY != '' && steps.backend.outcome == 'success'
+        env:
+          DIGEST: ${{ steps.backend.outputs.digest }}
+        run: python3 scripts/ci/backend_images.py --record
+
+      - uses: actions/upload-artifact@v7.0.2
+        if: github.ref == 'refs/heads/main' && env.KEY != '' && steps.backend.outcome == 'success'
+        # A mapping outage should only cost a rebuild on the next push.
+        continue-on-error: true
+        with:
+          name: ${{ env.KEY }}
+          path: mapping.json
+          if-no-files-found: error
+          retention-days: 8
+          overwrite: true
 
   build-native-arm64:
-    if: github.event_name != 'schedule' && github.event_name != 'workflow_dispatch'
-    runs-on: blacksmith-8vcpu-ubuntu-2404-arm # blacksmith-8vcpu-ubuntu-2404-arm
-    permissions:
-      contents: read
-
-    steps:
-      - name: Checkout repository
-        uses: actions/checkout@v7.0.1
-
-      - name: Log in to Erato Labs registry
-        uses: docker/login-action@v4.8.0
-        with:
-          registry: registry.eratolabs.com
-          username: ${{ secrets.ERATOLABS_REGISTRY_USERNAME }}
-          password: ${{ secrets.ERATOLABS_REGISTRY_PASSWORD }}
-
-      - name: Set up Blacksmith Docker builder
-        uses: useblacksmith/setup-docker-builder@v2.4.0
-        with:
-          cache-key: app-arm64-${{ env.DOCKER_CACHE_SCOPE }}
-
-      - name: Build and push Backend image
-        uses: useblacksmith/build-push-action@v2.3.0
-        with:
-          context: ./backend
-          push: true
-          platforms: linux/arm64
-          tags: |
-            ${{ env.PUBLISH_LATEST == 'true' && format('{0}/{1}:latest-arm64', env.REGISTRY, env.BACKEND_IMAGE_NAME) || '' }}
-            ${{ env.REGISTRY }}/${{ env.BACKEND_IMAGE_NAME }}:${{ env.SHA_TAG }}-arm64
-            ${{ env.RELEASE_VERSION != '' && format('{0}/{1}:{2}-arm64', env.REGISTRY, env.BACKEND_IMAGE_NAME, env.RELEASE_VERSION) || '' }}
-
-      - name: Build and push Sqitch migrator image
-        uses: useblacksmith/build-push-action@v2.3.0
-        with:
-          context: ./backend
-          file: ./backend/Dockerfile.sqitch-migrator
-          push: true
-          platforms: linux/arm64
-          tags: |
-            ${{ env.PUBLISH_LATEST == 'true' && format('{0}/{1}:latest-arm64', env.REGISTRY, env.SQITCH_MIGRATOR_IMAGE_NAME) || '' }}
-            ${{ env.REGISTRY }}/${{ env.SQITCH_MIGRATOR_IMAGE_NAME }}:${{ env.SHA_TAG }}-arm64
-            ${{ env.RELEASE_VERSION != '' && format('{0}/{1}:{2}-arm64', env.REGISTRY, env.SQITCH_MIGRATOR_IMAGE_NAME, env.RELEASE_VERSION) || '' }}
+    needs: backend-inputs
+    runs-on: blacksmith-8vcpu-ubuntu-2404-arm
+    concurrency:
+      group: backend-arm64-${{ github.ref == 'refs/heads/main' && needs.backend-inputs.outputs.arm64 || github.run_id }}
+      queue: max
+    permissions: *native-permissions
+    env:
+      ARCH: arm64
+      KEY: ${{ needs.backend-inputs.outputs.arm64 }}
+    outputs: *native-outputs
+    steps: *native-steps
 
   build-and-push-amd64:
     runs-on: blacksmith-4vcpu-ubuntu-2404 # blacksmith-8vcpu-ubuntu-2404
     needs: [build-native-amd64, build-frontend]
     env:
+      BACKEND_DIGEST: ${{ needs.build-native-amd64.outputs.digest }}
       FAST_K3D: ${{ github.event.pull_request.draft && github.event.pull_request.head.repo.full_name == github.repository && contains(github.event.pull_request.title, '[k3d]') && !contains(github.event.pull_request.title, '[vind]') }}
       ARCH: amd64
     permissions:
@@ -1323,7 +1349,7 @@ jobs:
             ${{ env.RELEASE_VERSION != '' && format('{0}/{1}:{2}-{3}', env.REGISTRY, env.COMBINED_IMAGE_NAME, env.RELEASE_VERSION, env.ARCH) || '' }}
           build-args: |
             REGISTRY=${{ env.REGISTRY }}
-            BACKEND_IMAGE=${{ env.BACKEND_IMAGE_NAME }}:${{ env.SHA_TAG }}-${{ env.ARCH }}
+            BACKEND_IMAGE=${{ env.BACKEND_IMAGE_NAME }}@${{ env.BACKEND_DIGEST }}
             FRONTEND_IMAGE=${{ env.FRONTEND_IMAGE_NAME }}@${{ needs.build-frontend.outputs.digest }}
 
       - name: Verify and publish the AMD64 OCI archive
@@ -1336,6 +1362,7 @@ jobs:
     runs-on: blacksmith-8vcpu-ubuntu-2404-arm # blacksmith-8vcpu-ubuntu-2404-arm
     needs: [build-native-arm64, build-frontend]
     env:
+      BACKEND_DIGEST: ${{ needs.build-native-arm64.outputs.digest }}
       ARCH: arm64
     permissions:
       contents: read
@@ -1376,7 +1403,10 @@ jobs:
             ${{ env.RELEASE_VERSION != '' && format('{0}/{1}:{2}', env.REGISTRY, env.COMPONENT_KIT_EXAMPLE_IMAGE_NAME, env.RELEASE_VERSION) || '' }}
 
   create-manifests:
-    needs: [build-and-push-amd64, build-and-push-arm64]
+    needs: [build-and-push-amd64, build-and-push-arm64, build-native-amd64, build-native-arm64]
+    env:
+      BACKEND_AMD64: ${{ needs.build-native-amd64.outputs.digest }}
+      BACKEND_ARM64: ${{ needs.build-native-arm64.outputs.digest }}
     runs-on: blacksmith-2vcpu-ubuntu-2404 # blacksmith-4vcpu-ubuntu-2404
     steps:
       - name: Log in to Erato Labs registry
@@ -1400,7 +1430,11 @@ jobs:
             if [[ -n "$RELEASE_VERSION" ]]; then
               tags+=(-t "$image:$RELEASE_VERSION")
             fi
-            docker buildx imagetools create "${tags[@]}" "$image:$SHA_TAG-amd64" "$image:$SHA_TAG-arm64"
+            if [[ "$name" == "$BACKEND_IMAGE_NAME" ]]; then
+              docker buildx imagetools create "${tags[@]}" "$image@$BACKEND_AMD64" "$image@$BACKEND_ARM64"
+            else
+              docker buildx imagetools create "${tags[@]}" "$image:$SHA_TAG-amd64" "$image:$SHA_TAG-arm64"
+            fi
           done
 
   build-and-push-mock-llm-server-amd64:

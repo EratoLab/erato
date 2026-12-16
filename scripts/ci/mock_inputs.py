@@ -6,8 +6,9 @@ import re
 import tomllib
 from pathlib import Path
 
+from image_reuse import ARCHES
+
 VERSION = "mock-v1"
-ARCHES = ("amd64", "arm64")
 
 
 def check_recipe(dockerfile, crate):
