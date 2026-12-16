@@ -13441,9 +13441,9 @@ msgstr "Context usage exceeds model capacity. The assistant can't be created lik
 msgid "Conversational"
 msgstr "Conversational"
 
-#: src/components/ui/Message/MessageContent.tsx
-#~ msgid "Copied"
-#~ msgstr "Copied"
+#: src/components/ui/FilePreview/TextPreview.tsx
+msgid "Copied"
+msgstr "Copied"
 
 #: src/components/ui/Message/EratoEmailSuggestion.tsx
 #~ msgid "Copied!"
@@ -13456,6 +13456,14 @@ msgstr "Conversational"
 #: src/components/ui/Message/MessageContent.tsx
 #~ msgid "Copy code"
 #~ msgstr "Copy code"
+
+#: src/components/ui/FilePreview/TextPreview.tsx
+msgid "Copy text"
+msgstr "Copy text"
+
+#: src/components/ui/FilePreview/TextPreview.tsx
+msgid "Copy visible text"
+msgstr "Copy visible text"
 
 #: src/components/ui/Chat/SubmissionNotice.tsx
 msgid "Correcting changes · attempt {attempt} of {total}"
@@ -13472,6 +13480,10 @@ msgstr "Could not capture audio from the microphone. Please try again."
 #: src/hooks/audio/useAudioTranscriptionRecorder.ts
 #~ msgid "Could not complete audio recording."
 #~ msgstr "Could not complete audio recording."
+
+#: src/components/ui/FilePreview/TextPreview.tsx
+msgid "Could not copy text. Select it and copy manually."
+msgstr "Could not copy text. Select it and copy manually."
 
 #: src/hooks/audio/useAudioInputDevicePreference.ts
 msgid "Could not load audio input devices."
@@ -14363,6 +14375,10 @@ msgstr "Show tool calls"
 msgid "Showing {resultsCount} recent chats"
 msgstr "Showing {resultsCount} recent chats"
 
+#: src/components/ui/FilePreview/TextPreview.tsx
+msgid "Showing only the first 256 KiB. Download the file for the full text."
+msgstr "Showing only the first 256 KiB. Download the file for the full text."
+
 #: src/lib/shell/menus/describeAccountMenu.ts
 msgid "Sign out"
 msgstr "Sign out"
@@ -14605,6 +14621,10 @@ msgstr "This email body cannot be displayed."
 msgid "This file carries no conversation data, so it is shown as text."
 msgstr "This file carries no conversation data, so it is shown as text."
 
+#: src/components/ui/FilePreview/TextPreview.tsx
+msgid "This file is empty."
+msgstr "This file is empty."
+
 #: src/components/ui/Feedback/ChatWarnings/TokenUsageWarning.tsx
 msgid "This message exceeds the token limit of {maxTokensFormatted}. Please reduce the message length or remove attached files."
 msgstr "This message exceeds the token limit of {maxTokensFormatted}. Please reduce the message length or remove attached files."
@@ -14693,6 +14713,10 @@ msgstr "Try different keywords or check your spelling"
 #: src/components/ui/Chat/ChatInput.tsx
 msgid "Type a message..."
 msgstr "Type a message..."
+
+#: src/components/ui/FilePreview/TextPreview.tsx
+msgid "Unable to preview this file as text."
+msgstr "Unable to preview this file as text."
 
 #: src/hooks/audio/useAudioTranscriptionRecorder.ts
 msgid "Unable to retry this transcription because the source audio is not available."

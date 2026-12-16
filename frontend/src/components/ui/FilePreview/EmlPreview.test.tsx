@@ -51,11 +51,7 @@ const mockFetchEml = (bytes: ArrayBuffer | string) => {
     if (url.startsWith("blob:")) {
       const blob = blobUrlContent.get(url);
       if (!blob) throw new Error(`unmapped blob URL: ${url}`);
-      return {
-        ok: true,
-        status: 200,
-        arrayBuffer: async () => blobToArrayBuffer(blob),
-      } as Response;
+      return new Response(await blobToArrayBuffer(blob));
     }
     return {
       ok: true,
@@ -416,6 +412,17 @@ describe("EmlPreview", () => {
     expect(
       screen.getByText("Preview unavailable: this email could not be parsed."),
     ).toBeInTheDocument();
+  });
+
+  it("previews a nested Python file with a generic MIME type", async () => {
+    mockFetchEml(
+      PDF_ATTACHMENT_EML.replace("application/pdf", "application/octet-stream")
+        .replace("report.pdf", "example.py")
+        .replace(MINIMAL_PDF_B64, globalThis.btoa("print(42)")),
+    );
+    renderEml(<EmlPreview filename={FILE.filename} url={FILE.url} />);
+    fireEvent.click(await screen.findByRole("button", { name: /example\.py/ }));
+    expect(await screen.findByText("print(42)")).toBeInTheDocument();
   });
 
   it("opens a PDF attachment in the inline PDF viewer with a back button", async () => {

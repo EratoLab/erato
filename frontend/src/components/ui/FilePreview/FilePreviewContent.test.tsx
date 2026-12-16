@@ -331,3 +331,38 @@ describe("FilePreviewContent", () => {
     ).toHaveAttribute("aria-pressed", "true");
   });
 });
+
+describe("resolvePreviewKind", () => {
+  it.each([
+    ["notes.TXT", undefined],
+    ["tool.PY", "*/*"],
+    ["data.json", "application/octet-stream"],
+    ["doc.xml", "text/plain"],
+    ["log.ndjson", undefined],
+    ["config.yaml", undefined],
+    ["view.tsx", undefined],
+    ["page.html", undefined],
+    ["data.csv", undefined],
+    ["download", "Text/Plain; charset=utf-8"],
+    ["download", "application/x-python"],
+    ["download", "application/json"],
+    ["download", "application/xml"],
+    ["download", "application/ld+json"],
+    ["download", "application/xhtml+xml"],
+  ])("previews %s (%s) as source", (name, mime) => {
+    expect(resolvePreviewKind(name, mime)).toBe("text");
+  });
+
+  it.each([
+    ["notes.md", "text/plain", "markdown"],
+    ["notes.markdown", "*/*", "markdown"],
+    ["notes", "TEXT/MARKDOWN; charset=utf-8", "markdown"],
+    ["drawing.svg", "application/xml", "image"],
+    ["report.pdf", "text/plain", "pdf"],
+    ["mail.eml", "text/plain", "eml"],
+    ["data.bin", "application/octet-stream", null],
+    ["unknown", "*/*", null],
+  ])("keeps the existing viewer for %s", (name, mime, kind) => {
+    expect(resolvePreviewKind(name, mime)).toBe(kind);
+  });
+});
