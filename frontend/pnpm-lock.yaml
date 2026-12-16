@@ -67,8 +67,8 @@ importers:
         specifier: 0.1.2
         version: 0.1.2(react-dom@19.2.7(react@19.2.7))(react@19.2.7)
       '@extend-ai/react-xlsx':
-        specifier: 0.15.0
-        version: 0.15.0(react-dom@19.2.7(react@19.2.7))(react@19.2.7)
+        specifier: 0.26.1
+        version: 0.26.1(react-dom@19.2.7(react@19.2.7))(react@19.2.7)
       '@lingui/babel-plugin-lingui-macro':
         specifier: 5.9.4
         version: 5.9.4(typescript@5.9.3)
@@ -581,9 +581,6 @@ packages:
     resolution: {integrity: sha512-UJnjoFsmxfKUdNYdWgOB0mWUypuLvAfQPH1+pyvRJs6euowbFkFC6P13w1l8mJyi3vxYMxc9kld5jZEGRQs6bw==}
     engines: {node: '>=18'}
 
-  '@dukelib/sheets-wasm@0.1.21':
-    resolution: {integrity: sha512-YJpLUo/K7N9iGZv+A74D8o6XlT1VjMdlq9i/pIj/DwAO9/7jqppaV60VdL0TgJ0UzUlbhChWR+qQGNTmESINlw==}
-
   '@embedpdf/core@2.15.0':
     resolution: {integrity: sha512-0yaPCgvbE5/cBf+5rHBUsRUm8i6hSl894xjC19HTOmb8DqrhxOxbOQSyjiTbJTQK52zZrNL79SigsPgGHPrYWA==}
     peerDependencies:
@@ -975,11 +972,16 @@ packages:
       react: 19.2.7
       react-dom: 19.2.7
 
-  '@extend-ai/react-xlsx@0.15.0':
-    resolution: {integrity: sha512-YDU328D3OPmkVYkSgCunxZYX4YWgEcaVLYfT5xtZ1I0O0dKpuffhRuohUvewSDriMnyjGoFmvTRWHG/GIlTXbw==}
+  '@extend-ai/react-xlsx@0.26.1':
+    resolution: {integrity: sha512-FNhZvx2V6923/4SYQgCQ4vNqqMahFIRvrNZlDHcCalpSeuDgikpXB2GHMOm5iQr5ugfYUwzJrNKsPJs3rNydLg==}
     peerDependencies:
       react: 19.2.7
       react-dom: 19.2.7
+    peerDependenciesMeta:
+      react:
+        optional: true
+      react-dom:
+        optional: true
 
   '@faker-js/faker@10.4.0':
     resolution: {integrity: sha512-sDBWI3yLy8EcDzgobvJTWq1MJYzAkQdpjXuPukga9wXonhpMRvd1Izuo2Qgwey2OiEoRIBr35RMU9HJRoOHzpw==}
@@ -5601,9 +5603,6 @@ packages:
   url-parse@1.5.10:
     resolution: {integrity: sha512-WypcfiRhfeUP9vvF0j6rw0J3hrWrw6iZv3+22h6iRMJ/8z1Tj6XfLP4DsUix5MhMPnXpiHDoKyoZ/bdCkwBCiQ==}
 
-  us-atlas@3.0.1:
-    resolution: {integrity: sha512-wEIZCq0ImPvGblTd8gZMqNNCPkQshugMUG/8nkSWXb02+XqNFREg9atHOKP9w6prLZTpqcLhSvdBW81MkV3/0Q==}
-
   use-debounce@10.0.4:
     resolution: {integrity: sha512-6Cf7Yr7Wk7Kdv77nnJMf6de4HuDE4dTxKij+RqE9rufDsI6zsbjyAxcH5y2ueJCQAnfgKbzXbZHYlkFwmBlWkw==}
     engines: {node: '>= 16.0.0'}
@@ -5791,9 +5790,6 @@ packages:
   word-wrap@1.2.5:
     resolution: {integrity: sha512-BN22B5eaMMI9UMtjrGd5g5eCYPpCPDUy0FJXbYsaT5zYxjFOckS53SQDE3pWkVoWpHXVb3BrYcEN4Twa55B5cA==}
     engines: {node: '>=0.10.0'}
-
-  world-atlas@2.0.2:
-    resolution: {integrity: sha512-IXfV0qwlKXpckz1FhwXVwKRjiIhOnWttOskm5CtxMsjgE/MXAYRHWJqgXOpM8IkcPBoXnyTU5lFHcYa5ChG0LQ==}
 
   wrap-ansi@6.2.0:
     resolution: {integrity: sha512-r6lPcBGxZXlIcymEu7InxDMhdW0KDxpLgoFLcguasxCaJ/SOIZwINatK9KY/tf+ZrlywOKU0UDj3ATXUBfxJXA==}
@@ -6114,8 +6110,6 @@ snapshots:
       '@csstools/css-tokenizer': 3.0.3
 
   '@csstools/css-tokenizer@3.0.3': {}
-
-  '@dukelib/sheets-wasm@0.1.21': {}
 
   '@embedpdf/core@2.15.0(preact@10.29.8)(react-dom@19.2.7(react@19.2.7))(react@19.2.7)(svelte@5.56.8(@typescript-eslint/types@8.60.0))(vue@3.5.41(typescript@5.9.3))':
     dependencies:
@@ -6477,21 +6471,13 @@ snapshots:
       regl: 2.1.1
       topojson-client: 3.1.0
 
-  '@extend-ai/react-xlsx@0.15.0(react-dom@19.2.7(react@19.2.7))(react@19.2.7)':
+  '@extend-ai/react-xlsx@0.26.1(react-dom@19.2.7(react@19.2.7))(react@19.2.7)':
     dependencies:
-      '@dukelib/sheets-wasm': 0.1.21
-      '@tanstack/react-virtual': 3.14.2(react-dom@19.2.7(react@19.2.7))(react@19.2.7)
-      d3-geo: 3.1.1
-      d3-hierarchy: 3.1.2
-      d3-scale: 4.0.2
-      d3-shape: 3.2.0
+      csstype: 3.2.3
       fflate: 0.8.3
+    optionalDependencies:
       react: 19.2.7
       react-dom: 19.2.7(react@19.2.7)
-      regl: 2.1.1
-      topojson-client: 3.1.0
-      us-atlas: 3.0.1
-      world-atlas: 2.0.2
 
   '@faker-js/faker@10.4.0': {}
 
@@ -11770,8 +11756,6 @@ snapshots:
       querystringify: 2.2.0
       requires-port: 1.0.0
 
-  us-atlas@3.0.1: {}
-
   use-debounce@10.0.4(react@19.2.7):
     dependencies:
       react: 19.2.7
@@ -11937,8 +11921,6 @@ snapshots:
       stackback: 0.0.2
 
   word-wrap@1.2.5: {}
-
-  world-atlas@2.0.2: {}
 
   wrap-ansi@6.2.0:
     dependencies:

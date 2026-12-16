@@ -5164,6 +5164,11 @@ msgstr "Vorschau nicht verfügbar: Der Dateibetrachter konnte nicht geladen werd
 
 #. js-lingui-explicit-id
 #: src/components/ui/FilePreview/XlsxPreview.tsx
+msgid "filePreview.spreadsheetTooLarge"
+msgstr "Diese Tabelle überschreitet das Vorschaulimit von 25 MiB. Laden Sie sie herunter, um sie anzusehen."
+
+#. js-lingui-explicit-id
+#: src/components/ui/FilePreview/XlsxPreview.tsx
 msgid "filePreview.xlsxEmpty"
 msgstr "Tabellenvorschau ist leer."
 

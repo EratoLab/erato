@@ -4864,6 +4864,11 @@ msgstr "预览不可用：无法加载此文件查看器。"
 
 #. js-lingui-explicit-id
 #: src/components/ui/FilePreview/XlsxPreview.tsx
+msgid "filePreview.spreadsheetTooLarge"
+msgstr "此电子表格超过了 25 MiB 的预览限制。请下载后查看。"
+
+#. js-lingui-explicit-id
+#: src/components/ui/FilePreview/XlsxPreview.tsx
 msgid "filePreview.xlsxEmpty"
 msgstr "电子表格预览为空。"
 

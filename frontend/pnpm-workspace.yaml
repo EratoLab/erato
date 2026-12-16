@@ -16,9 +16,7 @@ minimumReleaseAgeExclude:
   - "@storybook/react@11.0.1"
   - "@storybook/react-vite@11.0.1"
   - "eslint-plugin-storybook@11.0.1"
-  - "@dukelib/sheets-wasm@0.1.21"
   - "@extend-ai/react-pptx@0.1.2"
-  - "@extend-ai/react-xlsx@0.15.0"
 overrides:
   # A lot of packages depend on it, they make a lot of major version bumps and most are just about build env/packaging.
   uuid: 14.0.0

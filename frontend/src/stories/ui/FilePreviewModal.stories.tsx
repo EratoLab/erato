@@ -1,4 +1,7 @@
+import modernWorkbook from "../../../../e2e-tests/test-files/Acme_Inc_Organizational_Data.xlsx?url";
+import legacyWorkbook from "../../../../e2e-tests/test-files/sales.xls?url";
 import { FilePreviewModal } from "../../components/ui/Modal/FilePreviewModal";
+import { FileTypeUtil } from "../../utils/fileTypes";
 
 import type {
   FileCapability,
@@ -46,4 +49,29 @@ export const WidescreenDeck: Story = {
 
 export const StandardDeck: Story = {
   args: { file: deck("deck-4x3.pptx") },
+};
+
+const workbook = (
+  filename: string,
+  url = `/storybook-fixtures/spreadsheets/${filename}`,
+): FileUploadItem => ({
+  id: filename,
+  filename,
+  preview_url: url,
+  download_url: url,
+  file_contents_unavailable_missing_permissions: false,
+  is_sharepoint_file: false,
+  file_capability: FileTypeUtil.createMockFileCapability(filename),
+});
+
+export const LegacyExcel: Story = {
+  args: { file: workbook("sales.xls", legacyWorkbook) },
+};
+
+export const EncryptedExcel: Story = {
+  args: { file: workbook("encrypted.xls") },
+};
+
+export const ModernExcel: Story = {
+  args: { file: workbook("Acme_Inc_Organizational_Data.xlsx", modernWorkbook) },
 };

@@ -5164,6 +5164,11 @@ msgstr "Aperçu indisponible : la visionneuse de fichiers n’a pas pu être cha
 
 #. js-lingui-explicit-id
 #: src/components/ui/FilePreview/XlsxPreview.tsx
+msgid "filePreview.spreadsheetTooLarge"
+msgstr "Ce classeur dépasse la limite de 25 Mio pour l’aperçu. Téléchargez-le pour le consulter."
+
+#. js-lingui-explicit-id
+#: src/components/ui/FilePreview/XlsxPreview.tsx
 msgid "filePreview.xlsxEmpty"
 msgstr "L'aperçu de la feuille de calcul est vide."
 

@@ -218,25 +218,49 @@ describe("FilePreviewModal", () => {
     );
   });
 
-  it("previews XLSX files from the preview URL", async () => {
+  it("keeps the original XLS available when the preview URL is missing", () => {
     renderWithTheme(
       <FilePreviewModal
-        isOpen={true}
+        isOpen
         onClose={vi.fn()}
         file={makeFile({
-          filename: "budget.xlsx",
-          download_url: "https://files.example.com/download/budget.xlsx",
-          preview_url: "https://files.example.com/preview/budget.xlsx",
-          file_capability: FileTypeUtil.createMockFileCapability("budget.xlsx"),
+          filename: "sales.xls",
+          preview_url: null,
+          download_url: "/download/sales.xls",
+          file_capability: FileTypeUtil.createMockFileCapability("sales.xls"),
         })}
       />,
     );
 
-    expect(await screen.findByTestId("mock-react-xlsx-viewer")).toHaveAttribute(
-      "data-src",
-      "https://files.example.com/preview/budget.xlsx",
-    );
+    expect(screen.queryByTestId("mock-react-xlsx-viewer")).toBeNull();
+    expect(screen.getByRole("button", { name: "Download File" })).toBeEnabled();
   });
+
+  it.each(["xls", "xlsx"])(
+    "previews %s files from the preview URL",
+    async (extension) => {
+      const filename = `budget.${extension}`;
+      renderWithTheme(
+        <FilePreviewModal
+          isOpen={true}
+          onClose={vi.fn()}
+          file={makeFile({
+            filename,
+            download_url: `https://files.example.com/download/${filename}`,
+            preview_url: `https://files.example.com/preview/${filename}`,
+            file_capability: FileTypeUtil.createMockFileCapability(filename),
+          })}
+        />,
+      );
+
+      expect(
+        await screen.findByTestId("mock-react-xlsx-viewer"),
+      ).toHaveAttribute(
+        "data-src",
+        `https://files.example.com/preview/${filename}`,
+      );
+    },
+  );
 
   it("previews PPTX files from the preview URL", async () => {
     renderWithTheme(

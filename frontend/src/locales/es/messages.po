@@ -5164,6 +5164,11 @@ msgstr "Vista previa no disponible: no se pudo cargar el visor de archivos."
 
 #. js-lingui-explicit-id
 #: src/components/ui/FilePreview/XlsxPreview.tsx
+msgid "filePreview.spreadsheetTooLarge"
+msgstr "Esta hoja de cálculo supera el límite de vista previa de 25 MiB. Descárgala para verla."
+
+#. js-lingui-explicit-id
+#: src/components/ui/FilePreview/XlsxPreview.tsx
 msgid "filePreview.xlsxEmpty"
 msgstr "La vista previa de la hoja de cálculo está vacía."
 
