@@ -56,27 +56,33 @@ before updating the reviewed recipe checksum reported in the job summary.
 The checksum normalizes the two server names, ports and pinned base references.
 The fingerprint still hashes the entire Dockerfile.
 
-# Backend image reuse
+# Backend and Sqitch image reuse
 
-`backend-inputs` fingerprints the same sparse checkout used by both native
-jobs, including the PR merge commit. Each job looks up its own
-`backend-v1-<arch>-<sha256>` artifact and verifies the native OCI index,
-Linux image and attestation manifests in Harbor. A hit copies the original
-index to the current SHA tag and, on main, the architecture's latest tag.
-Both the combined build and the backend multi-platform manifest consume the
-immutable native digests. Sqitch still runs on both architectures, so AMD64
-E2E readiness includes the migrator even on a backend hit.
+`backend-inputs` fingerprints each Docker context from the same sparse checkout
+as the two native jobs, including the PR merge commit. Each job independently
+looks up `backend-v2-<arch>-<sha256>` and `sqitch-v1-<arch>-<sha256>` and verifies
+the native OCI index, Linux image and attestation manifests in Harbor. A hit
+copies the original index to the current SHA tag and, on main, the architecture's
+latest tag. Two hits skip Docker setup. Either miss builds just that image.
+Both multi-platform manifests consume immutable native digests.
 
-Only a main push that built the backend and published Sqitch uploads a
-mapping. Hits never extend its lifetime. The same seven-day limit, eight-day
-retention and registry credential precautions described above apply. A
-matching PR artifact cannot establish trust. The scheduled and manual mock
-refreshes do not touch the backend. Releases bypass reuse and publish SHA
-and version tags. Set `DISABLE_BACKEND_REUSE=true` to bypass lookup,
-coordination and recording, or bump `VERSION` in `backend_inputs.py` to
-invalidate previous mappings.
+Sharing the existing native jobs avoids additional runner starts. A miss for
+both images runs the builds sequentially. The AMD64 job must publish both
+images before the combined build can run, so a failed migrator blocks E2E.
+Only successful main push jobs can seed mappings, one per freshly built
+image. Hits never extend the seven-day lifetime. The eight-day retention and
+registry credential precautions described above apply. Releases bypass reuse
+and publish SHA and version tags. The scheduled and manual mock refreshes
+do not touch these images.
 
-Main pushes with the same key use a [GitHub job queue](https://docs.github.com/en/actions/how-tos/write-workflows/choose-when-workflows-run/control-workflow-concurrency#example-queueing-multiple-pending-runs)
+Every Sqitch miss bypasses the Docker cache so apt installs current packages
+even when the previous image expired with unchanged inputs. To force a fresh
+build set the repository variable `DISABLE_SQITCH_REUSE=true`. The equivalent
+backend switch is `DISABLE_BACKEND_REUSE=true`. Each disables lookup and
+recording for that image only. Remove it to resume reuse. Bump the relevant
+version in `IMAGES` in `backend_inputs.py` to invalidate all previous mappings.
+
+Main pushes with the same backend key use a [GitHub job queue](https://docs.github.com/en/actions/how-tos/write-workflows/choose-when-workflows-run/control-workflow-concurrency#example-queueing-multiple-pending-runs)
 per architecture. Each job resolves **after** it starts. The resolver checks
 that the matching native job succeeded regardless of the overall workflow
 result. A missing, failed, expired or unverifiable producer means a normal
@@ -86,14 +92,31 @@ fail the job. Independent inputs and PRs do not wait for each other.
 
 ## Input changes
 
-The backend Dockerfile copies the entire context. Hash paths, modes and
-bytes under `backend/`, including manifests, lockfile, toolchain, Dockerfile,
-base digests, SBOM templates and ignore rules. Only the root `target` is
-pruned under the current ignore rules. Changed rules may cause extra misses.
-The fingerprint also covers the platform, Docker action pins and literal
-build inputs. Review the input model before changing the anchored native
-steps, adding dynamic inputs, changing context or using unpinned bases.
+Each Dockerfile-specific ignore file starts with `**` and lists literal
+paths to include. Add new workspace members and compile-time assets there.
+CI hashes the same files and directories, including modes, the scoped rules,
+Dockerfile, pinned bases, platform, Docker action pins and build settings.
+Unsupported patterns disable reuse for that image. The mock Dockerfiles
+continue to use `backend/.dockerignore`. Local Docker build commands are unchanged.
+
+The release context includes mock manifests because they are workspace
+members. The planner supplies empty library targets so cargo-chef retains
+their manifests without reading mock implementations. The Rust binary embeds
+`sqitch/latest_change.txt`. The migrator ships the whole `sqitch/` directory.
+
+| Change | Backend key | Sqitch key |
+| --- | --- | --- |
+| Mock Dockerfile or mock implementation | Same | Same |
+| Rust application, workspace manifest or SBOM template | Changed | Same |
+| Migration SQL or deployment script with unchanged hash | Same | Changed |
+| Migration hash | Changed | Changed |
+
 Run `python3 -m unittest discover -s scripts/tests -v` with Python 3.11+.
+Replaying the 50 first-parent changes ending at `21da25d73` with these rules,
+workflow and action pins changed neither key 32 times, only the backend key
+16 times and both keys twice. This includes the mock Dockerfile edits in
+#1858, which left both keys unchanged. This measures input changes only.
+Expiry and missing artifacts can still trigger builds.
 
 ## Measuring the change
 
