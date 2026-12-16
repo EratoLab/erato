@@ -13114,6 +13114,7 @@ msgid "Attach File"
 msgstr "Attach File"
 
 #: src/components/ui/FilePreview/EmlPreview.tsx
+#: src/components/ui/FilePreview/parseMsg.ts
 msgid "attachment"
 msgstr "attachment"
 
@@ -14112,6 +14113,10 @@ msgstr "Preview of {filename}"
 msgid "Preview unavailable: this email could not be parsed."
 msgstr "Preview unavailable: this email could not be parsed."
 
+#: src/components/ui/FilePreview/EmlPreview.tsx
+msgid "Preview unavailable: this Outlook item type is not supported."
+msgstr "Preview unavailable: this Outlook item type is not supported."
+
 #: src/components/ui/Message/ClientToolFileApproval.tsx
 #: src/components/ui/Modal/FilePreviewModal.tsx
 msgid "Preview:"
@@ -14591,6 +14596,10 @@ msgstr "Thinking"
 #: src/components/ui/FilePreview/TeamsTranscriptPreview.tsx
 msgid "This conversation could not be loaded."
 msgstr "This conversation could not be loaded."
+
+#: src/components/ui/FilePreview/EmlPreview.tsx
+msgid "This email body cannot be displayed."
+msgstr "This email body cannot be displayed."
 
 #: src/components/ui/FilePreview/TeamsTranscriptPreview.tsx
 msgid "This file carries no conversation data, so it is shown as text."

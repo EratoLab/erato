@@ -137,6 +137,7 @@ export type PreviewKind =
   | "audio"
   | "pdf"
   | "eml"
+  | "msg"
   | "docx"
   | "pptx"
   | "xls"
@@ -170,6 +171,12 @@ export function resolvePreviewKind(
     return "audio";
   }
   if (extension === "pdf" || mimeType === "application/pdf") return "pdf";
+  if (
+    extension === "msg" ||
+    mimeType?.split(";")[0].trim().toLowerCase() ===
+      "application/vnd.ms-outlook"
+  )
+    return "msg";
   if (extension === "eml" || mimeType === "message/rfc822") return "eml";
   if (extension === "docx" || mimeType === DOCX_MIME_TYPE) return "docx";
   if (
@@ -268,8 +275,8 @@ export const FilePreviewContent: React.FC<FilePreviewContentProps> = ({
     );
   }
 
-  if (kind === "eml") {
-    return <EmlPreview filename={filename} url={url} />;
+  if (kind === "eml" || kind === "msg") {
+    return <EmlPreview format={kind} filename={filename} url={url} />;
   }
 
   if (kind === "docx") {
