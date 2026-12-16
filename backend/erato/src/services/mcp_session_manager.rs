@@ -10,6 +10,7 @@ use crate::services::mcp_apps::{
     MAX_REMEMBERED_VIEW_FAILURES, McpAppView, VIEW_CACHE_BYTES, VIEW_FAILURE_RETRY_AFTER,
     VIEW_READ_TIMEOUT, view_uri,
 };
+use crate::services::mcp_elicitation::ElicitationRoute;
 use crate::services::mcp_manager::{McpRequestAuthContext, ToolDiscoveryResult};
 use crate::services::mcp_oauth::resolve_oauth_access_token;
 use crate::services::mcp_surface::SurfaceHint;
@@ -822,8 +823,11 @@ impl McpSessionManager {
                 .server_configs
                 .get(server_id)
                 .ok_or_else(|| eyre!("MCP server '{}' not found in configuration", server_id))?;
+            // URL elicitation is declared in `initialize`, which only the
+            // session protocol has.
             if config.transport_type != "streamable_http"
                 || config.protocol_mode == crate::config::McpProtocolMode::Legacy
+                || config.elicitation.url
             {
                 return Ok(None);
             }
@@ -1242,7 +1246,7 @@ impl McpSessionManager {
         params: CallToolRequestParams,
         auth_context: &McpRequestAuthContext<'_>,
     ) -> Result<CallToolResult, Report> {
-        self.call_tool_with_progress(chat_id, server_id, params, auth_context, None, None)
+        self.call_tool_with_progress(chat_id, server_id, params, auth_context, None, None, None)
             .await
     }
 
@@ -1267,7 +1271,9 @@ impl McpSessionManager {
 
     /// Call a tool for a request from `platform`, its `X-Erato-Platform`
     /// value, which an opted-in server is told along with what that surface
-    /// accepts.
+    /// accepts. URL elicitations the server sends while the call runs go to
+    /// `elicitation`; without one they are answered `cancel`.
+    #[allow(clippy::too_many_arguments)]
     pub async fn call_tool_with_progress(
         &self,
         chat_id: Uuid,
@@ -1278,6 +1284,7 @@ impl McpSessionManager {
         progress: Option<
             tokio::sync::mpsc::UnboundedSender<rmcp::model::ProgressNotificationParam>,
         >,
+        elicitation: Option<ElicitationRoute>,
     ) -> Result<CallToolResult, Report> {
         if let Some(surface) = self.surface_hint(server_id, platform).await {
             surface.add_to_call(&mut params);
@@ -1300,6 +1307,7 @@ impl McpSessionManager {
                 params.clone(),
                 auth_context,
                 progress.clone(),
+                elicitation.clone(),
             )
             .await
         {
@@ -1313,14 +1321,22 @@ impl McpSessionManager {
                 );
 
                 // Retry with a new session
-                self.call_tool_internal(chat_id, server_id, params, auth_context, progress)
-                    .await
+                self.call_tool_internal(
+                    chat_id,
+                    server_id,
+                    params,
+                    auth_context,
+                    progress,
+                    elicitation,
+                )
+                .await
             }
             Err(e) => Err(e),
         }
     }
 
     /// Internal implementation of call_tool without retry logic
+    #[allow(clippy::too_many_arguments)]
     async fn call_tool_internal(
         &self,
         chat_id: Uuid,
@@ -1330,6 +1346,7 @@ impl McpSessionManager {
         progress: Option<
             tokio::sync::mpsc::UnboundedSender<rmcp::model::ProgressNotificationParam>,
         >,
+        elicitation: Option<ElicitationRoute>,
     ) -> Result<CallToolResult, Report> {
         // Ensure session exists
         let key = self
@@ -1362,9 +1379,14 @@ impl McpSessionManager {
                 .await
                 .map_err(call_error)?;
             let registration = handler.register(request.progress_token.clone(), progress);
+            // The call's URL elicitations reach its chat only while it runs.
+            let elicitation_registration = elicitation
+                .filter(|_| handler.elicitation.url_declared())
+                .map(|route| handler.elicitation.register(request.id.clone(), route));
             drop(gate);
             let result = request.await_response().await.map_err(call_error)?;
             drop(registration);
+            drop(elicitation_registration);
             Ok::<_, Report>(result)
         }
         .await;
@@ -1567,6 +1589,7 @@ mod tests {
             glossary: Default::default(),
             surface_hints: false,
             mcp_apps: Default::default(),
+            elicitation: Default::default(),
             protocol_mode: Default::default(),
             transport_type: "streamable_http".to_string(),
             url: "http://localhost/mcp".to_string(),
@@ -1758,6 +1781,10 @@ mod progress_tests;
 #[cfg(test)]
 #[path = "mcp_apps_tests.rs"]
 mod apps_tests;
+
+#[cfg(test)]
+#[path = "mcp_elicitation_tests.rs"]
+mod elicitation_tests;
 
 impl erato_memory::HeapSize for McpSessionManager {
     fn heap_size(&self, c: &mut erato_memory::Context) {

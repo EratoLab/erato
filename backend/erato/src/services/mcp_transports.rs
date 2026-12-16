@@ -1,4 +1,8 @@
 use crate::config::{McpServerAuthenticationConfig, McpServerConfig, McpServerForwardedCredential};
+use crate::services::mcp_elicitation::{
+    COMPLETE_NOTIFICATION, CompletionOutcome, ConnectionElicitations, ElicitationSettings,
+    UrlElicitationRequest,
+};
 use crate::services::mcp_manager::McpRequestAuthContext;
 use crate::services::mcp_oauth::resolve_oauth_access_token;
 use crate::services::template_rendering::consumers::{
@@ -12,8 +16,14 @@ use crate::services::template_rendering::contexts::mcp_id_token::McpForwardedIdT
 use eyre::{Report, eyre};
 use reqwest::header::{HeaderMap, HeaderName, HeaderValue};
 use rmcp::ClientHandler;
-use rmcp::model::{ProgressNotificationParam, ProgressToken};
-use rmcp::service::{RoleClient, RunningService, ServiceExt};
+use rmcp::model::{
+    ClientInfo, CustomNotification, ElicitRequestParams, ElicitResult, ElicitationCapability,
+    ProgressNotificationParam, ProgressToken, UrlElicitationCapability,
+};
+use rmcp::service::{
+    InboundStreamOrigin, NotificationContext, RequestContext, RoleClient, RunningService,
+    ServiceExt,
+};
 use rmcp::transport::StreamableHttpClientTransport;
 use rmcp::transport::streamable_http_client::StreamableHttpClientTransportConfig;
 use rmcp_sse::{SseClientConfig, SseClientTransport};
@@ -219,7 +229,7 @@ async fn create_sse_service(
     debug!("SSE transport created, initializing service");
 
     // Each connection owns its progress correlation registry.
-    let handler = ProgressClientHandler::default();
+    let handler = ProgressClientHandler::for_server(config);
 
     // Create the peer using the service extension trait
     let running_service = handler
@@ -251,7 +261,7 @@ async fn create_streamable_http_service(
     debug!("Streamable HTTP transport created, initializing service");
 
     // Each connection owns its progress correlation registry.
-    let handler = ProgressClientHandler::default();
+    let handler = ProgressClientHandler::for_server(config);
 
     // Create the peer using the service extension trait
     let running_service = handler.serve(transport).await.map_err(|e| {
@@ -269,11 +279,14 @@ async fn create_streamable_http_service(
 type ProgressRoutes = HashMap<ProgressToken, Option<UnboundedSender<ProgressNotificationParam>>>;
 
 /// Progress routes belong to one connection, never to a global token namespace.
+/// So do the routes of URL elicitations (see `mcp_elicitation`), which the
+/// connection declares only for a server whose `elicitation.url` is set.
 #[derive(Debug, Clone, Default)]
 pub struct ProgressClientHandler {
     closed: Arc<std::sync::atomic::AtomicBool>,
     pub registration_gate: Arc<tokio::sync::Mutex<()>>,
     routes: Arc<Mutex<ProgressRoutes>>,
+    pub elicitation: Arc<ConnectionElicitations>,
 }
 
 pub struct ProgressRegistration {
@@ -288,6 +301,21 @@ impl Drop for ProgressRegistration {
 }
 
 impl ProgressClientHandler {
+    /// The handler of a new connection to the server `config` describes.
+    pub fn for_server(config: &McpServerConfig) -> Self {
+        Self::with_elicitation(config.elicitation.url.then(|| ElicitationSettings {
+            answer_timeout: config.elicitation.answer_timeout(),
+        }))
+    }
+
+    /// A handler that declares URL elicitation when `settings` are given.
+    pub fn with_elicitation(settings: Option<ElicitationSettings>) -> Self {
+        Self {
+            elicitation: Arc::new(ConnectionElicitations::new(settings)),
+            ..Self::default()
+        }
+    }
+
     pub fn register(
         &self,
         token: ProgressToken,
@@ -316,6 +344,7 @@ impl ProgressClientHandler {
         self.closed
             .store(true, std::sync::atomic::Ordering::Relaxed);
         routes.clear();
+        self.elicitation.clear();
     }
 
     fn forward(&self, params: ProgressNotificationParam) {
@@ -337,6 +366,82 @@ impl ClientHandler for ProgressClientHandler {
     ) {
         let _gate = self.registration_gate.lock().await;
         self.forward(params);
+    }
+
+    /// URL mode is shown to the person through the call it belongs to. Form
+    /// mode is never declared, so a form request is invalid params, as the
+    /// specification asks of a mode the client did not declare; a request
+    /// without `mode` counts as form mode.
+    async fn create_elicitation(
+        &self,
+        request: ElicitRequestParams,
+        context: RequestContext<RoleClient>,
+    ) -> Result<ElicitResult, rmcp::ErrorData> {
+        match request {
+            ElicitRequestParams::UrlElicitationParams {
+                message,
+                url,
+                elicitation_id,
+                ..
+            } => {
+                let request = UrlElicitationRequest::parse(&elicitation_id, &message, &url)
+                    .map_err(|reason| rmcp::ErrorData::invalid_params(reason, None))?;
+                // A call registers its route under this gate once its request
+                // is sent; a request that raced it waits for the route.
+                drop(self.registration_gate.lock().await);
+                self.elicitation
+                    .handle_url(
+                        request,
+                        context.extensions.get::<InboundStreamOrigin>(),
+                        context.ct.clone(),
+                    )
+                    .await
+            }
+            _ => Err(rmcp::ErrorData::invalid_params(
+                "Erato does not support form-mode elicitation",
+                None,
+            )),
+        }
+    }
+
+    async fn on_custom_notification(
+        &self,
+        notification: CustomNotification,
+        context: NotificationContext<RoleClient>,
+    ) {
+        if notification.method != COMPLETE_NOTIFICATION {
+            return;
+        }
+        let id = notification
+            .params
+            .as_ref()
+            .and_then(|params| params.get("elicitationId"))
+            .and_then(serde_json::Value::as_str);
+        // The SDK leaves a custom notification's `_meta` among its extensions.
+        let meta = if context.meta.is_empty() {
+            context
+                .extensions
+                .get::<rmcp::model::NotificationMetaObject>()
+                .map(|meta| &(meta.0).0)
+        } else {
+            Some(&(context.meta.0).0)
+        };
+        let outcome = CompletionOutcome::of_notification(
+            notification.params.as_ref(),
+            meta.unwrap_or(&serde_json::Map::new()),
+        );
+        if !id.is_some_and(|id| self.elicitation.complete(id, outcome)) {
+            tracing::debug!("Ignored an elicitation completion this connection does not wait for");
+        }
+    }
+
+    fn get_info(&self) -> ClientInfo {
+        let mut info = ClientInfo::default();
+        if self.elicitation.url_declared() {
+            info.capabilities.elicitation =
+                Some(ElicitationCapability::new().with_url(UrlElicitationCapability::new()));
+        }
+        info
     }
 }
 

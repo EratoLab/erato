@@ -229,6 +229,7 @@ async fn modern_calls_keep_no_sessions_with_rmcp_startup_progress_limits() {
                 &Default::default(),
                 None,
                 Some(tx),
+                None,
             )
             .await
             .unwrap();
@@ -286,6 +287,7 @@ async fn an_opted_in_stateless_server_finds_the_surface_in_the_call_meta() {
                 call_params(""),
                 &Default::default(),
                 platform,
+                None,
                 None,
             )
             .await
@@ -821,6 +823,7 @@ async fn real_mock_authentication_and_sdk_progress_limits_in_both_eras() {
                 &Default::default(),
                 None,
                 Some(tx),
+                None,
             )
             .await
             .unwrap();

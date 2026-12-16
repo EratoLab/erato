@@ -94,6 +94,81 @@ fn the_sandbox_origin_is_an_http_or_https_origin_as_the_browser_writes_it() {
 }
 
 #[test]
+fn url_elicitation_is_opt_in_per_server() {
+    let server = parse("").unwrap();
+    assert!(!server.elicitation.url);
+    assert!(server.elicitation.inline_origins.is_empty());
+    assert_eq!(server.elicitation.answer_timeout().as_secs(), 300);
+    assert!(validates(""));
+
+    let server = parse(
+        "[elicitation]\nurl = true\ninline_origins = ['http://127.0.0.1:8765', 'https://login-view.example.net']\nanswer_timeout_seconds = 120",
+    )
+    .unwrap();
+    assert!(server.elicitation.url);
+    assert_eq!(
+        server.elicitation.inline_origins,
+        ["http://127.0.0.1:8765", "https://login-view.example.net"]
+    );
+    assert_eq!(server.elicitation.answer_timeout().as_secs(), 120);
+    assert!(validates(
+        "[elicitation]\nurl = true\ninline_origins = ['http://127.0.0.1:8765']"
+    ));
+    // Unknown keys are typos, not silently ignored settings.
+    assert!(parse("[elicitation]\nurl = true\nform = true").is_err());
+}
+
+#[test]
+fn url_elicitation_settings_are_validated() {
+    // Inline origins mean nothing without the capability.
+    assert!(!validates(
+        "[elicitation]\ninline_origins = ['https://login-view.example.net']"
+    ));
+    // The capability is declared in `initialize`, which only sessions have.
+    assert!(!validates(
+        "protocol_mode = 'stateless'\n[elicitation]\nurl = true"
+    ));
+    assert!(validates(
+        "protocol_mode = 'legacy'\n[elicitation]\nurl = true"
+    ));
+    assert!(validates(
+        "protocol_mode = 'auto'\n[elicitation]\nurl = true"
+    ));
+    for seconds in [0, 9, 3601] {
+        assert!(
+            !validates(&format!(
+                "[elicitation]\nurl = true\nanswer_timeout_seconds = {seconds}"
+            )),
+            "{seconds}"
+        );
+    }
+    for seconds in [10, 3600] {
+        assert!(validates(&format!(
+            "[elicitation]\nurl = true\nanswer_timeout_seconds = {seconds}"
+        )));
+    }
+    for invalid in [
+        "",
+        "127.0.0.1:8765",
+        "http://127.0.0.1:8765/",
+        "http://127.0.0.1:8765/view",
+        "https://login.example.net:443",
+        "javascript:alert(1)",
+        "data:text/html,x",
+        "file:///tmp/view",
+        "ftp://login.example.net",
+        "https://user@login.example.net",
+    ] {
+        assert!(
+            !validates(&format!(
+                "[elicitation]\nurl = true\ninline_origins = ['{invalid}']"
+            )),
+            "{invalid}"
+        );
+    }
+}
+
+#[test]
 fn configured_surface_lists_keep_their_order_and_are_validated() {
     let global = parse_global(
         "[surfaces.teams-bot]\naccept = ['image/png']\n\n[surfaces.excel]\naccept = ['image/svg+xml', 'image/png', 'application/pdf']\n\n[surfaces.web]\naccept = []\n",

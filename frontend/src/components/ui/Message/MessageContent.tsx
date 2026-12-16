@@ -35,6 +35,10 @@ import {
   resolveComponentOverride,
 } from "@/config/componentRegistry";
 import { useSpeechPlayback } from "@/hooks/audio/speechPlayback";
+import {
+  toolCallsWithElicitations,
+  useMcpElicitationStore,
+} from "@/hooks/chat/store/mcpElicitationStore";
 import { useMessageExplainStore } from "@/hooks/chat/store/messageExplainStore";
 import { useChatCanEdit } from "@/hooks/chat/useChatCanEdit";
 import { useOptionalTranslation } from "@/hooks/i18n";
@@ -96,6 +100,7 @@ import { EratoAppointmentBlock } from "./EratoAppointmentBlock";
 import { EratoEmailSuggestion } from "./EratoEmailSuggestion";
 import { ImageContentDisplay } from "./ImageContentDisplay";
 import { LocalSearchCoverageNotice } from "./LocalSearchCoverageNotice";
+import { McpElicitationCards } from "./McpElicitationCard";
 import { McpToolApprovalCard } from "./McpToolApprovalCard";
 import { MermaidBlock } from "./MermaidBlock";
 import { MessageExplainCard } from "./MessageExplainCard";
@@ -2267,6 +2272,13 @@ export const MessageContent = memo(function MessageContent({
     chippedFileIds,
   ]);
 
+  // Calls whose server asked the person to open a page (URL elicitation).
+  const elicitationCallsKey = useMcpElicitationStore(toolCallsWithElicitations);
+  const callsWithElicitations = React.useMemo(
+    () => new Set(elicitationCallsKey.split("\n").filter(Boolean)),
+    [elicitationCallsKey],
+  );
+
   // What a call draws after its trace, by the call's content index. The
   // trace keeps it in place by ending where such a call's stretch ends.
   const afterCluster = React.useMemo(() => {
@@ -2276,6 +2288,9 @@ export const MessageContent = memo(function MessageContent({
         reminder: ReturnType<typeof reminderConfirmationOf>;
         outcome: ChainedApplyOutcome | undefined;
         view: Extract<ContentPart, { content_type: "tool_use" }> | undefined;
+        elicitation:
+          | Extract<ContentPart, { content_type: "tool_use" }>
+          | undefined;
       }
     >();
     content.forEach((part, index) => {
@@ -2288,12 +2303,18 @@ export const MessageContent = memo(function MessageContent({
         part.result_details?.view || part.result_details?.view_unavailable
           ? part
           : undefined;
-      if (reminder || outcome || view) {
-        blocks.set(index, { reminder, outcome, view });
+      const elicitation =
+        part.tool_call_id &&
+        (callsWithElicitations.has(part.tool_call_id) ||
+          (part.result_details?.elicitations?.length ?? 0) > 0)
+          ? part
+          : undefined;
+      if (reminder || outcome || view || elicitation) {
+        blocks.set(index, { reminder, outcome, view, elicitation });
       }
     });
     return blocks;
-  }, [content, chainedOutcomes]);
+  }, [content, chainedOutcomes, callsWithElicitations]);
   const pinnedTraceIndices = React.useMemo(
     () =>
       new Set([
@@ -2470,6 +2491,15 @@ export const MessageContent = memo(function MessageContent({
                     key={`chained-outcome-${outcome.callId}`}
                     outcome={outcome}
                     messageId={messageId}
+                  />
+                ) : null,
+              )}
+              {blocks.map(({ elicitation }) =>
+                elicitation?.tool_call_id ? (
+                  <McpElicitationCards
+                    key={`mcp-elicitation-${elicitation.tool_call_id}`}
+                    toolCallId={elicitation.tool_call_id}
+                    records={elicitation.result_details?.elicitations}
                   />
                 ) : null,
               )}

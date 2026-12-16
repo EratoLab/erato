@@ -812,6 +812,32 @@ describe("McpAppView", () => {
     }
   });
 
+  it("draws, outside the frame, which server's app it is", async () => {
+    renderView({
+      ...call(),
+      display: {
+        title: "Counter",
+        description_truncated: false,
+        server_name: "Apps",
+        tool_name: "show_counter",
+      },
+    });
+
+    const { frame } = await loadedFrame();
+    const label = screen.getByTestId("mcp-app-view-label");
+    expect(label).toHaveTextContent("App from Apps");
+    expect(label).toHaveTextContent("not from Erato");
+    // The label and its frame are the app's, not the view's: outside the
+    // iframe, around it.
+    const appFrame = screen.getByTestId("mcp-app-view-frame");
+    expect(appFrame).toContainElement(label);
+    expect(appFrame).toContainElement(frame);
+    expect(frame).not.toContainElement(label);
+    // A bordered frame of its own, and a stacking context: nothing the view
+    // draws can rise above Erato's dock.
+    expect(appFrame).toHaveClass("isolate", "border");
+  });
+
   it("names the frame by the tool's own name when the model called it by a qualified one", async () => {
     renderView({
       ...call(),

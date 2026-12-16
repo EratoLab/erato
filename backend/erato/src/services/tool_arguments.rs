@@ -103,13 +103,29 @@ pub(crate) fn tool_call_content_index(content: &[ContentPart], id: &str) -> usiz
 }
 
 /// Preserve the position first reserved by streaming argument generation, and
-/// the display an earlier write gave the call when this one has none.
+/// the display an earlier write gave the call when this one has none, and the
+/// URL elicitations the call showed (kept on its row while it ran).
 pub(crate) fn upsert_tool_use(content: &mut Vec<ContentPart>, mut tool: ToolUse) -> usize {
     let index = tool_call_content_index(content, &tool.tool_call_id);
-    if let Some(ContentPart::ToolUse(existing)) = content.get_mut(index)
-        && tool.display.is_none()
-    {
-        tool.display = existing.display.take();
+    if let Some(ContentPart::ToolUse(existing)) = content.get_mut(index) {
+        if tool.display.is_none() {
+            tool.display = existing.display.take();
+        }
+        let kept = existing
+            .result_details
+            .as_mut()
+            .map(|details| std::mem::take(&mut details.elicitations))
+            .unwrap_or_default();
+        if !kept.is_empty()
+            && tool
+                .result_details
+                .as_ref()
+                .is_none_or(|details| details.elicitations.is_empty())
+        {
+            tool.result_details
+                .get_or_insert_with(Default::default)
+                .elicitations = kept;
+        }
     }
     let part = ContentPart::ToolUse(tool);
     if index == content.len() {

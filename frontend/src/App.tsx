@@ -11,6 +11,7 @@ import {
 import { ClientProviders } from "./components/providers/ClientProviders";
 import { AppErrorBoundary } from "./components/ui/Feedback/AppErrorBoundary";
 import { StartScreen } from "./components/ui/Feedback/StartScreen";
+import { McpElicitationDock } from "./components/ui/Message/McpElicitationDock";
 import { BrowserInbox } from "./components/ui/Reminders/BrowserInbox";
 // These logic-only route sentinels must not suspend while a newly created chat
 // switches from /chat/new to /chat/:id; doing so hides the optimistic messages.
@@ -80,6 +81,7 @@ function App() {
     <AppErrorBoundary>
       <ClientProviders>
         <BrowserInbox />
+        <McpElicitationDock />
         <Suspense fallback={<StartScreen />}>
           <Outlet />
         </Suspense>

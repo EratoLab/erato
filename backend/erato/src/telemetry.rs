@@ -94,6 +94,46 @@ fn expand_env_filter(filter_str: String) -> String {
     new_filter_parts.join(",")
 }
 
+/// Keeps the MCP SDK's own logs at `info` unless the filter names `rmcp`
+/// itself. At `debug` the SDK logs every message it receives, with its
+/// parameters: a URL elicitation's URL, which may carry a one-time token,
+/// tool arguments and results. `RUST_LOG=debug` alone must not export those
+/// to stdout or the OpenTelemetry collector; naming `rmcp` (such as
+/// `rmcp=debug`) is a deliberate choice to see them.
+pub(crate) fn quiet_mcp_request_logs(filter: String) -> String {
+    let names_rmcp = filter.split(',').any(|part| {
+        let target = part.trim().split('=').next().unwrap_or_default();
+        target == "rmcp" || target.starts_with("rmcp::")
+    });
+    if names_rmcp {
+        filter
+    } else if filter.trim().is_empty() {
+        "rmcp=info".to_string()
+    } else {
+        format!("{filter},rmcp=info")
+    }
+}
+
+/// Whether an event or span may be recorded at all. The MCP SDK's below
+/// INFO never are, whatever `RUST_LOG` says, span directives such as
+/// `[serve_inner]=debug` included: at DEBUG the SDK logs every message it
+/// receives with its parameters (a URL elicitation's URL, which may hold a
+/// one-time token, tool arguments and results).
+fn outside_mcp_sdk_detail(metadata: &tracing::Metadata<'_>) -> bool {
+    let target = metadata.target();
+    let sdk = target == "rmcp" || target.starts_with("rmcp::");
+    !(sdk && *metadata.level() > tracing::Level::INFO)
+}
+
+/// The hard per-layer filter of [`outside_mcp_sdk_detail`], set on every
+/// output layer beside its `RUST_LOG` filter.
+pub(crate) fn without_mcp_sdk_detail()
+-> tracing_subscriber::filter::FilterFn<fn(&tracing::Metadata<'_>) -> bool> {
+    tracing_subscriber::filter::filter_fn(
+        outside_mcp_sdk_detail as fn(&tracing::Metadata<'_>) -> bool,
+    )
+}
+
 /// Guard struct that shuts down the OpenTelemetry tracer provider when dropped.
 /// This ensures that all spans are exported before the application exits.
 pub struct TelemetryGuard;
@@ -120,7 +160,7 @@ impl Drop for TelemetryGuard {
 pub fn init_telemetry(config: &AppConfig) -> Result<TelemetryGuard> {
     // 1. Setup Environment Filter
     let rust_log = std::env::var("RUST_LOG").unwrap_or_else(|_| "info".to_string());
-    let expanded_filter = expand_env_filter(rust_log);
+    let expanded_filter = quiet_mcp_request_logs(expand_env_filter(rust_log));
 
     // When tokio-console is enabled, we need to enable tokio and runtime tracing
     #[cfg(feature = "tokio-console")]
@@ -143,6 +183,7 @@ pub fn init_telemetry(config: &AppConfig) -> Result<TelemetryGuard> {
             // Formatter failures must not trigger a fallback containing raw event fields.
             .log_internal_errors(false)
             .with_filter(env_filter)
+            .with_filter(without_mcp_sdk_detail())
             .boxed(),
         LoggingFormat::Json => tracing_subscriber::fmt::layer()
             .json()
@@ -158,6 +199,7 @@ pub fn init_telemetry(config: &AppConfig) -> Result<TelemetryGuard> {
             // Formatter failures must not trigger a fallback containing raw event fields.
             .log_internal_errors(false)
             .with_filter(env_filter)
+            .with_filter(without_mcp_sdk_detail())
             .boxed(),
     };
 
@@ -195,7 +237,8 @@ pub fn init_telemetry(config: &AppConfig) -> Result<TelemetryGuard> {
         Some(
             tracing_opentelemetry::layer()
                 .with_tracer(tracer)
-                .with_filter(otel_env_filter),
+                .with_filter(otel_env_filter)
+                .with_filter(without_mcp_sdk_detail()),
         )
     } else {
         None
@@ -233,4 +276,110 @@ pub fn init_telemetry(config: &AppConfig) -> Result<TelemetryGuard> {
     }
 
     Ok(TelemetryGuard)
+}
+
+#[cfg(test)]
+mod mcp_request_log_tests {
+    use super::quiet_mcp_request_logs;
+
+    #[test]
+    fn the_mcp_sdk_stays_at_info_unless_named() {
+        assert_eq!(quiet_mcp_request_logs("info".into()), "info,rmcp=info");
+        assert_eq!(quiet_mcp_request_logs("debug".into()), "debug,rmcp=info");
+        assert_eq!(
+            quiet_mcp_request_logs("info,erato=trace".into()),
+            "info,erato=trace,rmcp=info"
+        );
+        assert_eq!(quiet_mcp_request_logs(String::new()), "rmcp=info");
+        // Named on purpose: left as written.
+        assert_eq!(quiet_mcp_request_logs("rmcp=debug".into()), "rmcp=debug");
+        assert_eq!(
+            quiet_mcp_request_logs("info, rmcp::service=trace".into()),
+            "info, rmcp::service=trace"
+        );
+        // A target that only starts with the letters is not the SDK.
+        assert_eq!(
+            quiet_mcp_request_logs("rmcpx=debug".into()),
+            "rmcpx=debug,rmcp=info"
+        );
+    }
+}
+
+#[cfg(test)]
+mod mcp_sdk_detail_tests {
+    use super::without_mcp_sdk_detail;
+    use std::sync::{Arc, Mutex};
+    use tracing_subscriber::{EnvFilter, Layer, Registry, layer::SubscriberExt};
+
+    #[derive(Clone, Default)]
+    struct Captured(Arc<Mutex<Vec<u8>>>);
+
+    impl std::io::Write for Captured {
+        fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+            self.0.lock().unwrap().extend_from_slice(bytes);
+            Ok(bytes.len())
+        }
+        fn flush(&mut self) -> std::io::Result<()> {
+            Ok(())
+        }
+    }
+
+    /// What a layer with `directives`, and the hard filter or not, records
+    /// of an SDK request log inside the SDK's span and a chat's span.
+    fn logged(directives: &str, hard: bool) -> String {
+        let captured = Captured::default();
+        let writer = captured.clone();
+        let layer = tracing_subscriber::fmt::layer()
+            .with_ansi(false)
+            .with_writer(move || writer.clone())
+            .with_filter(EnvFilter::new(directives));
+        let emit = || {
+            let sdk = tracing::info_span!(target: "rmcp::service", "serve_inner");
+            let _sdk = sdk.enter();
+            let chat = tracing::info_span!("generation", chat_id = 7);
+            let _chat = chat.enter();
+            tracing::debug!(
+                target: "rmcp::service",
+                "received request url=http://x/view/TOKENk3J9xQ2mZ8vR4tY7wP1nB6cH"
+            );
+            tracing::trace!(target: "rmcp::transport", "event data TOKENk3J9xQ2mZ8vR4tY7wP1nB6cH");
+            tracing::info!(target: "rmcp::service", "service ready");
+            tracing::debug!(target: "erato::services::mcp_elicitation", "erato detail");
+        };
+        if hard {
+            let subscriber = Registry::default().with(layer.with_filter(without_mcp_sdk_detail()));
+            tracing::subscriber::with_default(subscriber, emit);
+        } else {
+            let subscriber = Registry::default().with(layer);
+            tracing::subscriber::with_default(subscriber, emit);
+        }
+        String::from_utf8(captured.0.lock().unwrap().clone()).unwrap()
+    }
+
+    #[test]
+    fn no_directive_brings_back_the_sdk_s_request_logs() {
+        for directives in [
+            "[serve_inner]=debug",
+            "[{chat_id}]=debug",
+            "[serve_inner]=trace,[generation]=trace",
+            "rmcp=trace",
+            "debug,rmcp::service=trace",
+            "trace",
+        ] {
+            // Without the hard filter, each of these logs the request.
+            assert!(
+                logged(directives, false).contains("TOKENk3J9xQ2mZ8vR4tY7wP1nB6cH"),
+                "control {directives}"
+            );
+            let logs = logged(directives, true);
+            assert!(
+                !logs.contains("TOKENk3J9xQ2mZ8vR4tY7wP1nB6cH"),
+                "{directives}: {logs}"
+            );
+        }
+        // The SDK's INFO and Erato's own detail still come through.
+        let logs = logged("debug", true);
+        assert!(logs.contains("service ready"), "{logs}");
+        assert!(logs.contains("erato detail"), "{logs}");
+    }
 }

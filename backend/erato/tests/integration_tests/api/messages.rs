@@ -87,6 +87,7 @@ fn mcp_server_config(
         glossary: Default::default(),
         surface_hints: false,
         mcp_apps: Default::default(),
+        elicitation: Default::default(),
         display_name: None,
         approval_argument: None,
         protocol_mode: Default::default(),
@@ -4838,6 +4839,7 @@ async fn continuestream_resumes_a_parked_tool_approval(
             glossary: Default::default(),
             surface_hints: false,
             mcp_apps: Default::default(),
+            elicitation: Default::default(),
             display_name: Some("Approval Probe".into()),
             ..mcp_server_config(
                 &mock_mcp_base_url(),

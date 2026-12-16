@@ -28,6 +28,7 @@ fn mcp_server_config(
         glossary: Default::default(),
         surface_hints: false,
         mcp_apps: Default::default(),
+        elicitation: Default::default(),
         display_name: None,
         approval_argument: None,
         protocol_mode: Default::default(),
