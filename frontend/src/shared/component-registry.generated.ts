@@ -204,10 +204,12 @@ export { resolvePreviewKind } from "@/components/ui/FilePreview/FilePreviewConte
 export type { FilePreviewContentProps } from "@/components/ui/FilePreview/FilePreviewContent";
 export type { PreviewKind } from "@/components/ui/FilePreview/FilePreviewContent";
 export { OutlookSourceAction } from "@/components/ui/FilePreview/OutlookSourceAction";
+export { PreviewCopyButton } from "@/components/ui/FilePreview/PreviewCopyButton";
 export { TEXT_PREVIEW_BYTES } from "@/components/ui/FilePreview/readTextPreview";
 export { readTextPreview } from "@/components/ui/FilePreview/readTextPreview";
 export type { TextSource } from "@/components/ui/FilePreview/readTextPreview";
 export { TeamsTranscriptPreview } from "@/components/ui/FilePreview/TeamsTranscriptPreview";
+export { TextDisplay } from "@/components/ui/FilePreview/TextPreview";
 export { TextPreview } from "@/components/ui/FilePreview/TextPreview";
 export { AttachmentNotice } from "@/components/ui/FileUpload/AttachmentNotice";
 export type { AttachmentNoticeProps } from "@/components/ui/FileUpload/AttachmentNotice";
