@@ -150,8 +150,29 @@ class Reuse(unittest.TestCase):
             self.assertIn("hit", ci.resolve("amd64", "key"))
         self.output.assert_called_once_with("digest", digest)
         self.assertEqual(self.registry.tags, {f"{tag}-amd64": digest for tag in ("first", "second", "latest")})
-        self.assertFalse(reuse.trusted(run | {"event": "pull_request", "conclusion": "success"}, 10, job["name"]))
-        self.assertFalse(reuse.trusted(run | {"status": "completed", "conclusion": "failure"}, 10, job["name"]))
+
+        for event in ("pull_request", "schedule", "workflow_dispatch"):
+            with patch.object(reuse, "api", side_effect=[artifacts, json.dumps(run | {"event": event})]):
+                self.assertIn("miss", ci.resolve("amd64", "key"))
+
+    def test_completed_run_requires_the_native_producer_to_succeed(self):
+        run = dict(
+            id=123, event="push", status="completed", head_branch="main",
+            path=".github/workflows/docker-build.yml", created_at="1970-01-01T00:00:00Z",
+            head_repository={"full_name": "org/repo"},
+        )
+        producer = "build-native-arm64"
+        for conclusion in ("success", "failure", "cancelled"):
+            for result in ("success", "failure", "cancelled", "skipped", None):
+                jobs = [
+                    {"name": producer, "conclusion": result},
+                    {"name": "build-native-amd64", "conclusion": "success"},
+                ]
+                with self.subTest(workflow=conclusion, job=result), patch.object(
+                    reuse, "api", return_value=json.dumps({"jobs": jobs})
+                ):
+                    trusted = reuse.trusted(run | {"conclusion": conclusion}, 10, producer, ("push",))
+                    self.assertEqual(trusted, result == "success")
 
 
 if __name__ == "__main__":

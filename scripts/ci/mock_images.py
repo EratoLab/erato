@@ -19,7 +19,11 @@ def resolve(server):
     if ENV["FORCE_REBUILD"] == "true" or ENV["GITHUB_REF_TYPE"] == "tag":
         return "miss", "forced refresh or release"
     try:
-        digests, origin = lookup(key)
+        digests, origin = lookup(
+            key,
+            producer=f"create-manifests-mock-{server}-server",
+            events=("push", "schedule", "workflow_dispatch"),
+        )
         registry = Registry(ENV[f"MOCK_{server.upper()}_SERVER_IMAGE_NAME"])
         indexes = verified_indexes(registry, digests)
     except LOOKUP_ERRORS as exc:

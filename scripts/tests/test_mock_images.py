@@ -113,7 +113,8 @@ class Reuse(unittest.TestCase):
     def test_combinations(self):
         for hits in ((), ("mcp",), ("llm",), ("llm", "mcp")):
 
-            def lookup(key, hits=hits):
+            def lookup(key, *, producer, events):
+                self.assertEqual(producer, f"create-manifests-mock-{key}-server")
                 if key not in hits:
                     raise OSError("lookup failure")
                 return self.registry[key].digests, "main"
@@ -213,7 +214,6 @@ class Reuse(unittest.TestCase):
         artifacts = json.dumps({"artifacts": [artifact]})
         with patch.object(ci.time, "time", return_value=10):
             for change in (
-                {"conclusion": "failure"},
                 {"event": "pull_request"},
                 {"head_branch": "other"},
                 {"path": "other"},
@@ -221,8 +221,17 @@ class Reuse(unittest.TestCase):
             ):
                 with patch.object(reuse, "api", side_effect=[artifacts, json.dumps(run | change)]):
                     self.assertEqual(ci.resolve("llm")[0], "miss")
-            with patch.object(reuse, "api", side_effect=[artifacts, json.dumps(run), archive.getvalue()]):
-                self.assertEqual(ci.resolve("llm")[0], "hit")
-        self.assertFalse(reuse.trusted(run, reuse.MAX_AGE))
+            producer = {"name": "create-manifests-mock-llm-server", "conclusion": "success"}
+            for change in ({"conclusion": "failure"}, {"name": "create-manifests-mock-mcp-server"}):
+                jobs = json.dumps({"jobs": [producer | change]})
+                with patch.object(reuse, "api", side_effect=[artifacts, json.dumps(run), jobs]):
+                    self.assertEqual(ci.resolve("llm")[0], "miss")
+            jobs = json.dumps({"jobs": [producer, {"name": "frontend-test", "conclusion": "failure"}]})
+            for event in ("push", "schedule", "workflow_dispatch"):
+                failed = run | {"event": event, "conclusion": "failure", "status": "completed"}
+                responses = [artifacts, json.dumps(failed), jobs, archive.getvalue()]
+                with patch.object(reuse, "api", side_effect=responses):
+                    self.assertEqual(ci.resolve("llm")[0], "hit")
+        self.assertFalse(reuse.trusted(run, reuse.MAX_AGE, producer["name"], ("push",)))
         with patch.object(reuse, "api", return_value=b'{"artifacts": []}'):
             self.assertEqual(ci.resolve("llm")[0], "miss")

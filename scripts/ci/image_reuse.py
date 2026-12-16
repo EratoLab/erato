@@ -58,30 +58,22 @@ def api(path):
     )
 
 
-def trusted(run, now, producer=None):
+def trusted(run, now, producer, events):
     if not (
-        run["event"] in ("push", "schedule", "workflow_dispatch")
+        run["event"] in events
         and run["head_branch"] == "main"
         and run["head_repository"]["full_name"] == ENV["GITHUB_REPOSITORY"]
         and run["path"] == ".github/workflows/docker-build.yml"
         and 0 <= now - datetime.fromisoformat(run["created_at"]).timestamp() < MAX_AGE
     ):
         return False
-    if producer is None:
-        return run["conclusion"] == "success"
-    if run["event"] != "push":
-        return False
-    if run["conclusion"] == "success":
-        return True
-    # Another main push may acquire the queue while the first run is still
-    # testing. Require the exact native job to have finished successfully.
-    if run.get("status") != "in_progress":
-        return False
+    # Unrelated jobs may still be running or have failed. Only the job
+    # that publishes this mapping can establish its success.
     jobs = json.loads(api(f"runs/{run['id']}/jobs?per_page=100"))["jobs"]
     return any(job["name"] == producer and job["conclusion"] == "success" for job in jobs)
 
 
-def lookup(key, *, producer=None):
+def lookup(key, *, producer, events=("push",)):
     # Artifact names alone are untrusted. PRs can upload identically named
     # artifacts, but cannot attach one to a protected main workflow run.
     artifacts = json.loads(api(f"artifacts?name={key}&per_page=100"))["artifacts"]
@@ -90,7 +82,7 @@ def lookup(key, *, producer=None):
         if artifact["expired"] or origin["head_branch"] != "main":
             continue
         run = json.loads(api(f"runs/{origin['id']}"))
-        if not trusted(run, time.time(), producer):
+        if not trusted(run, time.time(), producer, events):
             continue
         archive = api(f"artifacts/{artifact['id']}/zip")
         require(sha(archive) == artifact["digest"], "wrong artifact digest")

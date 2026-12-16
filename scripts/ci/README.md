@@ -14,7 +14,9 @@ named `mock-v1-<server>-<sha256>`. Its `mapping.json` binds the key and revision
 to the `amd64`, `arm64` and combined `index` digests. The original build time
 is the owning workflow run's creation time in GitHub, including for reruns.
 The resolver checks the owning repository, event, main branch, workflow path,
-success, age and revision. A PR artifact with the same name is ineligible.
+age and revision. The matching mock manifest job must have succeeded, even
+if the workflow passed. Failures in unrelated jobs do not invalidate the
+mapping. A PR artifact with the same name is ineligible.
 No registry tag is a trust source. Hits never upload mappings.
 
 Keep main protected, allow Actions artifact reads and uploads, and retain
@@ -75,9 +77,9 @@ coordination and recording, or bump `VERSION` in `backend_inputs.py` to
 invalidate previous mappings.
 
 Main pushes with the same key use a [GitHub job queue](https://docs.github.com/en/actions/how-tos/write-workflows/choose-when-workflows-run/control-workflow-concurrency#example-queueing-multiple-pending-runs)
-per architecture. Each job resolves **after** it starts. While the previous
-workflow is still running, the resolver checks that the matching native job
-succeeded. A missing, failed, expired or unverifiable producer means a normal
+per architecture. Each job resolves **after** it starts. The resolver checks
+that the matching native job succeeded regardless of the overall workflow
+result. A missing, failed, expired or unverifiable producer means a normal
 build. This is best effort. Artifact visibility delays or API outages can
 still cause duplicate builds. After a tag write starts, publication errors
 fail the job. Independent inputs and PRs do not wait for each other.
