@@ -1043,7 +1043,7 @@ pub struct AppConfig {
     /// in, published at `/api/v1beta/mobile/description`. Everything here is
     /// public.
     #[serde(default)]
-    #[facet(erato_config::introduced_in(version = "unreleased"))]
+    #[facet(erato_config::introduced_in(version = "0.11.0"))]
     #[facet(erato_config::stability(level = "alpha"))]
     #[facet(erato_config::security_relevance(level = "none"))]
     #[facet(erato_config::runtime_reloadable(status = "unreviewed"))]
