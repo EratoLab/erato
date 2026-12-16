@@ -360,6 +360,13 @@ describe("resolvePreviewKind", () => {
     ["drawing.svg", "application/xml", "image"],
     ["report.pdf", "text/plain", "pdf"],
     ["mail.eml", "text/plain", "eml"],
+    ["archive.ZIP", "application/octet-stream", "zip"],
+    ["download", "APPLICATION/ZIP; charset=utf-8", "zip"],
+    ["attachment", "application/x-zip-compressed", "zip"],
+    ["other.7z", "application/zip", null],
+    ["notes.docx", "application/zip", "docx"],
+    ["notes.xlsx", "application/zip", "xlsx"],
+    ["notes.pptx", "application/zip", "pptx"],
     ["data.bin", "application/octet-stream", null],
     ["unknown", "*/*", null],
   ])("keeps the existing viewer for %s", (name, mime, kind) => {

@@ -33,6 +33,11 @@ const XlsxPreview = lazy(async () => ({
   default: (await import("./XlsxPreview")).XlsxPreview,
 }));
 
+const ZipPreview = lazy(async () => ({
+  // eslint-disable-next-line lingui/no-unlocalized-strings
+  default: (await import("./ZipPreview")).ZipPreview,
+}));
+
 const PdfPreviewUnavailable: React.FC = () => (
   <div className="p-4 text-center" data-testid="file-preview-pdf-error">
     <Alert type="warning" className="mb-4">
@@ -187,6 +192,7 @@ export type PreviewKind =
   | "pptx"
   | "xls"
   | "xlsx"
+  | "zip"
   | "markdown"
   | "text";
 
@@ -238,6 +244,15 @@ export function resolvePreviewKind(
   if (extension === "xls" || extension === "xlsx") return extension;
   if (mimeType === XLS_MIME_TYPE) return "xls";
   if (mimeType === XLSX_MIME_TYPE) return "xlsx";
+  // Archive capabilities can report the same first MIME for several formats.
+  if (
+    extension === "zip" ||
+    // eslint-disable-next-line lingui/no-unlocalized-strings -- archive extensions
+    (!["rar", "7z", "gz", "tar", "tgz"].includes(extension) &&
+      (mimeType === "application/zip" ||
+        mimeType === "application/x-zip-compressed"))
+  )
+    return "zip";
   // The preview endpoint types `.md` as application/octet-stream, so only the
   // extension identifies it; whether it is really a transcript is settled by
   // sniffing the bytes, and plain markdown still renders as text.
@@ -374,6 +389,17 @@ export const FilePreviewContent: React.FC<FilePreviewContentProps> = ({
       </LazyPreview>
     );
   }
+
+  if (kind === "zip")
+    return (
+      <LazyPreview
+        key={url}
+        errorTestId="file-preview-zip-chunk-error"
+        loadingLabel={t`Loading archive…`}
+      >
+        <ZipPreview url={url} />
+      </LazyPreview>
+    );
 
   if (kind === "markdown") {
     return (

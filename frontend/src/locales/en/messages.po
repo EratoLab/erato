@@ -13071,6 +13071,10 @@ msgstr "Approaching Token Limit"
 #~ msgid "Archive"
 #~ msgstr "Archive"
 
+#: src/components/ui/FilePreview/ZipPreview.tsx
+msgid "Archive path"
+msgstr "Archive path"
+
 #: src/pages/AssistantsListPage.tsx
 #~ msgid "Are you sure you want to archive this assistant?"
 #~ msgstr "Are you sure you want to archive this assistant?"
@@ -13667,6 +13671,10 @@ msgstr "Email {number}"
 msgid "Email preview"
 msgstr "Email preview"
 
+#: src/components/ui/FilePreview/ZipPreview.tsx
+msgid "Encrypted file"
+msgstr "Encrypted file"
+
 #: src/components/ui/Message/ConversationIndicator.tsx
 msgid "End of conversation"
 msgstr "End of conversation"
@@ -13759,6 +13767,14 @@ msgstr "Failed to upload audio recording for transcription."
 #: src/components/ui/FileUpload/AttachmentTile.tsx
 msgid "File"
 msgstr "File"
+
+#: src/components/ui/FilePreview/ZipPreview.tsx
+msgid "Files in archive: {total}"
+msgstr "Files in archive: {total}"
+
+#: src/components/ui/FilePreview/ZipPreview.tsx
+msgid "Files shown: {shown}"
+msgstr "Files shown: {shown}"
 
 #: src/pages/AssistantsListPage.tsx
 #~ msgid "Filter assistants"
@@ -13869,6 +13885,10 @@ msgstr "Load older messages"
 msgid "Loading"
 msgstr "Loading"
 
+#: src/components/ui/FilePreview/FilePreviewContent.tsx
+msgid "Loading archive…"
+msgstr "Loading archive…"
+
 #: src/pages/AssistantChatSpacePage.tsx
 #: src/pages/AssistantEditPage.tsx
 #~ msgid "Loading assistant..."
@@ -13973,6 +13993,7 @@ msgid "My Assistant"
 msgstr "My Assistant"
 
 #: src/components/ui/Assistant/AssistantForm.tsx
+#: src/components/ui/FilePreview/ZipPreview.tsx
 msgid "Name"
 msgstr "Name"
 
@@ -13996,6 +14017,10 @@ msgstr "No audio was captured. Please try recording again."
 #: src/pages/SearchPage.tsx
 msgid "No chats found"
 msgstr "No chats found"
+
+#: src/components/ui/FilePreview/ZipPreview.tsx
+msgid "No entries shown in this folder."
+msgstr "No entries shown in this folder."
 
 #: src/components/ui/Chat/ChatHistoryList.tsx
 #~ msgid "No files"
@@ -14093,6 +14118,10 @@ msgstr "Outlook could not open this email. It may have been moved, deleted, or b
 #: src/components/ui/ToolCall/ToolCallOutput.tsx
 #~ msgid "Output"
 #~ msgstr "Output"
+
+#: src/components/ui/FilePreview/ZipPreview.tsx
+msgid "Partial listing. Some entries exceed the preview limits for directory size, entry count or folder depth."
+msgstr "Partial listing. Some entries exceed the preview limits for directory size, entry count or folder depth."
 
 #: src/components/ui/FileUpload/FilePreviewLoading.tsx
 msgid "Please wait"
@@ -14274,6 +14303,10 @@ msgstr "Results with content from this device are reviewed in the Erato desktop 
 #~ msgid "Review in desktop app"
 #~ msgstr "Review in desktop app"
 
+#: src/components/ui/FilePreview/ZipPreview.tsx
+msgid "Root"
+msgstr "Root"
+
 #: src/components/ui/Trace/steps/ToolUseStep.tsx
 #~ msgid "Running"
 #~ msgstr "Running"
@@ -14374,6 +14407,10 @@ msgstr "Show tool calls"
 #: src/pages/SearchPage.tsx
 msgid "Showing {resultsCount} recent chats"
 msgstr "Showing {resultsCount} recent chats"
+
+#: src/components/ui/FilePreview/ZipPreview.tsx
+msgid "Showing {shown} of {total} files"
+msgstr "Showing {shown} of {total} files"
 
 #: src/components/ui/FilePreview/TextPreview.tsx
 msgid "Showing only the first 256 KiB. Download the file for the full text."
@@ -14518,6 +14555,10 @@ msgstr "The AI provider could not transcribe a passage. Please try again."
 msgid "The AI provider could not transcribe the passage starting at {passage}. Please try again."
 msgstr "The AI provider could not transcribe the passage starting at {passage}. Please try again."
 
+#: src/components/ui/FilePreview/ZipPreview.tsx
+msgid "The archive directory is encrypted. Download the ZIP to view its contents."
+msgstr "The archive directory is encrypted. Download the ZIP to view its contents."
+
 #: src/components/ui/Chat/SubmissionNotice.tsx
 msgid "The correction attempts were exhausted."
 msgstr "The correction attempts were exhausted."
@@ -14609,6 +14650,10 @@ msgstr "Thinking"
 #~ msgid "Thinking…"
 #~ msgstr "Thinking…"
 
+#: src/components/ui/FilePreview/ZipPreview.tsx
+msgid "This archive exceeds the 25 MiB preview limit. Download the ZIP to view its contents."
+msgstr "This archive exceeds the 25 MiB preview limit. Download the ZIP to view its contents."
+
 #: src/components/ui/FilePreview/TeamsTranscriptPreview.tsx
 msgid "This conversation could not be loaded."
 msgstr "This conversation could not be loaded."
@@ -14625,6 +14670,10 @@ msgstr "This file carries no conversation data, so it is shown as text."
 msgid "This file is empty."
 msgstr "This file is empty."
 
+#: src/components/ui/FilePreview/ZipPreview.tsx
+msgid "This folder is empty."
+msgstr "This folder is empty."
+
 #: src/components/ui/Feedback/ChatWarnings/TokenUsageWarning.tsx
 msgid "This message exceeds the token limit of {maxTokensFormatted}. Please reduce the message length or remove attached files."
 msgstr "This message exceeds the token limit of {maxTokensFormatted}. Please reduce the message length or remove attached files."
@@ -14640,6 +14689,10 @@ msgstr "This response is waiting for a connected app. You can leave this chat an
 #: src/components/ui/Message/MessageContent.tsx
 #~ msgid "This task is waiting for a connected app. You can leave this chat and return later."
 #~ msgstr "This task is waiting for a connected app. You can leave this chat and return later."
+
+#: src/components/ui/FilePreview/ZipPreview.tsx
+msgid "This ZIP archive is empty."
+msgstr "This ZIP archive is empty."
 
 #: src/components/ui/Trace/TraceClusterHeader.tsx
 #~ msgid "Thought"
@@ -14718,9 +14771,17 @@ msgstr "Type a message..."
 msgid "Unable to preview this file as text."
 msgstr "Unable to preview this file as text."
 
+#: src/components/ui/FilePreview/ZipPreview.tsx
+msgid "Unable to read the archive directory. It may be damaged, encrypted or unsupported."
+msgstr "Unable to read the archive directory. It may be damaged, encrypted or unsupported."
+
 #: src/hooks/audio/useAudioTranscriptionRecorder.ts
 msgid "Unable to retry this transcription because the source audio is not available."
 msgstr "Unable to retry this transcription because the source audio is not available."
+
+#: src/components/ui/FilePreview/ZipPreview.tsx
+msgid "Uncompressed size"
+msgstr "Uncompressed size"
 
 #: src/components/ui/Teams/TeamsConversationView.tsx
 msgid "Unknown date"

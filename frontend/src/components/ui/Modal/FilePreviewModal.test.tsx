@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -348,6 +350,45 @@ describe("FilePreviewModal", () => {
       vi.unstubAllGlobals();
       vi.restoreAllMocks();
     });
+
+    it.each([
+      ["project", /Files in archive: 6/],
+      ["empty", /This ZIP archive is empty/],
+      ["partial", /Showing 1000 of 1001 files/],
+      ["corrupt", /Unable to read the archive/],
+      ["oversized", /25 MiB/],
+    ] as const)(
+      "keeps the original ZIP downloadable for %s",
+      async (name, notice) => {
+        const file = makeFile({
+          filename: "bundle.zip",
+          preview_url: "/preview",
+          download_url: "/bundle.zip",
+          file_capability: FileTypeUtil.createMockFileCapability("bundle.zip"),
+        });
+        vi.stubGlobal(
+          "fetch",
+          vi.fn(async () =>
+            name === "oversized"
+              ? new Response("", { headers: { "Content-Length": "30000000" } })
+              : new Response(
+                  new Uint8Array(
+                    readFileSync(
+                      `../e2e-tests/test-files/zip-preview/${name}.zip`,
+                    ),
+                  ),
+                ),
+          ),
+        );
+        const open = vi.spyOn(window, "open").mockReturnValue(null);
+        renderWithTheme(
+          <FilePreviewModal isOpen onClose={vi.fn()} file={file} />,
+        );
+        expect(await screen.findByText(notice)).toBeInTheDocument();
+        fireEvent.click(screen.getByRole("button", { name: "Download File" }));
+        expect(open).toHaveBeenCalledExactlyOnceWith("/bundle.zip", "_blank");
+      },
+    );
 
     it.each([
       [500, "", /Unable to preview/],
