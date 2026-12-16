@@ -75,3 +75,31 @@ export const EncryptedExcel: Story = {
 export const ModernExcel: Story = {
   args: { file: workbook("Acme_Inc_Organizational_Data.xlsx", modernWorkbook) },
 };
+
+const mail = (filename: string): Story => {
+  const url = `/storybook-fixtures/mail/${filename}`;
+  return {
+    args: {
+      file: {
+        id: filename,
+        filename,
+        preview_url: url,
+        download_url: url,
+        file_contents_unavailable_missing_permissions: false,
+        is_sharepoint_file: false,
+        file_capability: {
+          id: "other",
+          extensions: ["*"],
+          mime_types: ["*/*"],
+          operations: [],
+        },
+      },
+    },
+  };
+};
+
+export const OutlookMessage = mail("update.msg");
+export const OutlookPlainText = mail("plain.msg");
+export const OutlookAppointment = mail("appointment.msg");
+export const EmailMessage = mail("update.eml");
+export const EmailThread = mail("thread.eml");

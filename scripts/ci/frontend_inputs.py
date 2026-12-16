@@ -27,7 +27,7 @@ def check_recipe(dockerfile):
     commands = "".join(line + "\n" for line in source.splitlines() if line and not line.startswith("#"))
     recipe = hashlib.sha256(commands.encode()).hexdigest()
     require(
-        recipe == "2740450392490989a8b8259434a3ba5e2abc5b33f57e971608ddf2008891c561",
+        recipe == "3a17f6efe50078d9d79bed8789535266e39976780540b8079487e47abf36390f",
         f"review frontend Dockerfile inputs for recipe {recipe}",
     )
 

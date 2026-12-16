@@ -27,6 +27,7 @@ RUN pnpm run build
 # pnpm store that is empty in that build.
 COPY scripts/normalize-pnpm-license-json.mjs /app/scripts/normalize-pnpm-license-json.mjs
 COPY frontend/package.json frontend/pnpm-lock.yaml frontend/pnpm-workspace.yaml /app/frontend/
+COPY frontend/patches /app/frontend/patches
 COPY frontend-utils /app/frontend-utils
 WORKDIR /app/frontend
 RUN --mount=type=cache,id=pnpm,target=/pnpm/store pnpm install --frozen-lockfile --ignore-scripts --config.confirmModulesPurge=false

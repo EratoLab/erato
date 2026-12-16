@@ -12171,6 +12171,7 @@ msgid "Attach File"
 msgstr "附加文件"
 
 #: src/components/ui/FilePreview/EmlPreview.tsx
+#: src/components/ui/FilePreview/parseMsg.ts
 msgid "attachment"
 msgstr "附件"
 
@@ -12803,6 +12804,10 @@ msgstr "{filename} 的预览"
 msgid "Preview unavailable: this email could not be parsed."
 msgstr "无法预览：此电子邮件无法解析。"
 
+#: src/components/ui/FilePreview/EmlPreview.tsx
+msgid "Preview unavailable: this Outlook item type is not supported."
+msgstr "无法预览。不支持此 Outlook 项目类型。"
+
 #: src/components/ui/Message/ClientToolFileApproval.tsx
 #: src/components/ui/Modal/FilePreviewModal.tsx
 msgid "Preview:"
@@ -13142,6 +13147,10 @@ msgstr "思考中"
 #: src/components/ui/FilePreview/TeamsTranscriptPreview.tsx
 msgid "This conversation could not be loaded."
 msgstr "无法加载此对话。"
+
+#: src/components/ui/FilePreview/EmlPreview.tsx
+msgid "This email body cannot be displayed."
+msgstr "无法显示此邮件的正文。"
 
 #: src/components/ui/FilePreview/TeamsTranscriptPreview.tsx
 msgid "This file carries no conversation data, so it is shown as text."
