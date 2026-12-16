@@ -1558,6 +1558,33 @@ body:has(.app-viewport) {
   );
 }
 
+/* One edge in the app (data-app-layout, postcss/appLayout.mjs): the sidebar
+   button, the avatar, the message text and the input bar share one line at
+   each side. In the phone's arrangement it is --phone-edge-inset in from the
+   page's sides, where the button already stands; a message card's surface
+   reaches past it by its padding. In the wide arrangement it is the message
+   column's content edge, which the bar takes. After the rules above, at more
+   weight, so these win over the side gap that follows the screen's corners. */
+:root[data-app-layout="regular"] .chat-message-skin {
+  padding-inline: calc(
+    var(--phone-edge-inset) - var(--theme-spacing-shell-padding-x) / 2
+  );
+}
+
+:root[data-app-layout="regular"]
+  [data-ui="chat-input-shell"]:where([data-layout="one-line"]) {
+  margin-inline: calc(var(--phone-edge-inset) - var(--chat-composer-gutter));
+}
+
+:root[data-app-layout="wide"]
+  :where(
+    :not([data-ui="chat-empty-state-centered-shell"])
+      > [data-ui="composer-cluster"]
+  )
+  [data-ui="chat-input-shell"]:where([data-layout="one-line"]) {
+  margin-inline: var(--theme-spacing-message-padding-x);
+}
+
 /* Glyph sizes on a phone held in the hand. The composer's +, microphone and
    send arrow draw about 17 pt and the message actions about 14 pt, as iOS
    apps do, with a heavier line; the desktop sizes drew them at 9 to 12 pt.
