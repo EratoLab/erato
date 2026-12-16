@@ -41,6 +41,34 @@ def sha(data):
     return "sha256:" + hashlib.sha256(data).hexdigest()
 
 
+def docker_action_pins(workflows):
+    # Include the resolved builder commits without invalidating the image
+    # every time an unrelated action changes.
+    lock = (workflows / "actions.lock").read_text()
+    pins = re.findall(
+        r"^    'useblacksmith/(?:build-push-action|setup-docker-builder)@[^\n]+\n"
+        r"        ref: [^\n]+\n        commit: [^\n]+",
+        lock, re.M,
+    )
+    require(len(pins) == 2, "review Docker action pins")
+    return pins
+
+
+def hash_context(digest, root, paths, *, exclude=()):
+    """Hash the working tree, including directories, file modes and untracked inputs."""
+    for path in sorted(paths):
+        if path in exclude:
+            continue
+        require(not path.is_symlink(), "symlink in build context")
+        mode = path.stat().st_mode
+        require(path.is_dir() or path.is_file(), "unsupported context entry")
+        data = path.read_bytes() if path.is_file() else b""
+        digest.update(json.dumps([path.relative_to(root).as_posix(), mode, len(data)]).encode())
+        digest.update(data)
+        if path.is_dir():
+            hash_context(digest, root, path.iterdir(), exclude=exclude)
+
+
 def api(path):
     return subprocess.check_output(
         [
@@ -136,50 +164,73 @@ class Registry:
         require(self.get(tag) == data, f"verification failed for {tag}")
 
 
-def verified_indexes(registry, digests, *, keys=(*ARCHES, "index"), assemble=False):
-    def read_index(arch):
-        ref = digests[arch]
-        require(re.fullmatch(r"sha256:[a-f0-9]{64}", ref), "invalid digest")
-        data = registry.get(ref)
-        require(sha(data) == ref, "wrong source digest")
-        return data
+def read_index(registry, ref):
+    require(re.fullmatch(r"sha256:[a-f0-9]{64}", ref), "invalid digest")
+    data = registry.get(ref)
+    require(sha(data) == ref, "wrong source digest")
+    index = json.loads(data)
+    require(index["mediaType"] == INDEX and index["schemaVersion"] == 2, "invalid OCI index")
+    return data, index["manifests"]
 
+
+def platform_entries(entries, arches):
+    """Match each image with all of its attestations, independent of descriptor order."""
+    images = [e for e in entries if e["platform"]["os"] == "linux"]
+    require(sorted(e["platform"]["architecture"] for e in images) == sorted(arches), "wrong platform")
+    by_digest = {e["digest"]: e["platform"]["architecture"] for e in images}
+    require(len(by_digest) == len(images), "duplicate image")
+    groups = {arch: [] for arch in arches}
+    for entry in entries:
+        require(entry["mediaType"] == MANIFEST, "invalid descriptor")
+        require(re.fullmatch(r"sha256:[a-f0-9]{64}", entry["digest"]), "invalid child digest")
+        if entry["platform"]["os"] == "linux":
+            arch = entry["platform"]["architecture"]
+        else:
+            annotations = entry["annotations"]
+            require(
+                annotations["vnd.docker.reference.type"] == "attestation-manifest"
+                and annotations["vnd.docker.reference.digest"] in by_digest
+                and entry["platform"] == {"architecture": "unknown", "os": "unknown"},
+                "invalid attestation",
+            )
+            arch = by_digest[annotations["vnd.docker.reference.digest"]]
+        groups[arch].append(entry)
+    require(all(len(group) >= 2 for group in groups.values()), "missing attestation")
+    return groups
+
+
+def verify_children(registry, children):
     def check_child(entry):
         body = registry.get(entry["digest"], MANIFEST)
         require(len(body) == entry["size"] and sha(body) == entry["digest"], "missing or corrupt child")
 
     with ThreadPoolExecutor(max_workers=4) as pool:
-        raw = dict(zip(keys, pool.map(read_index, keys)))
+        list(pool.map(check_child, children))
 
+
+def make_index(children):
+    return json.dumps({"mediaType": INDEX, "schemaVersion": 2, "manifests": children}).encode()
+
+
+def verified_indexes(registry, digests, *, keys=(*ARCHES, "index"), assemble=False):
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        indexes = pool.map(lambda key: read_index(registry, digests[key]), keys)
+
+    raw = {}
     children = []
-    for arch in keys:
-        index = json.loads(raw[arch])
-        require(index["mediaType"] == INDEX and index["schemaVersion"] == 2, "invalid OCI index")
-        entries = index["manifests"]
+    for arch, (data, entries) in zip(keys, indexes):
+        raw[arch] = data
         if arch == "index":
             require(
                 sorted(entries, key=lambda e: e["digest"]) == sorted(children, key=lambda e: e["digest"]),
                 "combined index differs from native builds",
             )
-            continue
-        images = [e for e in entries if e["platform"]["os"] == "linux"]
-        require(len(images) == 1 and images[0]["platform"]["architecture"] == arch, "wrong platform")
-        require(len(entries) >= 2, "missing attestation")
-        for entry in entries:
-            require(entry["mediaType"] == MANIFEST, "invalid descriptor")
-            if entry != images[0]:
-                annotations = entry["annotations"]
-                require(
-                    annotations["vnd.docker.reference.type"] == "attestation-manifest"
-                    and annotations["vnd.docker.reference.digest"] == images[0]["digest"]
-                    and entry["platform"] == {"architecture": "unknown", "os": "unknown"},
-                    "invalid attestation",
-                )
-        children.extend(entries)
-    with ThreadPoolExecutor(max_workers=4) as pool:
-        list(pool.map(check_child, children))
+        else:
+            platform_entries(entries, (arch,))
+            children.extend(entries)
+    verify_children(registry, children)
     if assemble:
-        raw["index"] = json.dumps({"mediaType": INDEX, "schemaVersion": 2, "manifests": children}).encode()
+        raw["index"] = make_index(children)
     return raw
 
 

@@ -122,3 +122,76 @@ For overlapping identical main pushes with a cold key, expect one build
 per platform across both runs and SHA tags for both commits. If the first
 producer fails, the next job should build. Local resolver tests simulate
 these decisions. Live post-change runner costs and readiness are pending.
+
+# Frontend and Office add-in image reuse
+
+`build-frontend` checks the actual checkout before starting Docker. A match
+requires a successful main push's `build-frontend` job and a GitHub artifact
+named `frontend-v1-<sha256>`. The seven-day age limit, eight-day retention and
+credential precautions above apply. A fresh main build tags the original
+multi-platform index with its SHA to retain it through garbage collection.
+The artifact records the digest returned by BuildKit. No tag establishes trust.
+
+On a hit the resolver downloads that index by digest, checks both Linux
+images and their attestation manifests, then publishes each platform's
+descriptors together under `<sha>-amd64` and `<sha>-arm64`. Only main pushes
+also update `latest-<arch>`. Both combined jobs use the original index digest.
+Hits skip Docker setup and compilation and never refresh the mapping. A
+missing platform, bad attestation or failed lookup rebuilds both images.
+Once tag publication starts an error fails the job.
+
+Releases and `DISABLE_FRONTEND_REUSE=true` bypass lookup and recording.
+The existing build compiles the browser assets on the builder once for both
+targets. It still publishes the SHA and applicable latest or release tags.
+Office-only and Teams helper changes invalidate the image, but can still
+reuse the earlier web compiler layers.
+
+Keep `INPUTS` in `frontend_inputs.py` and both workflow path filters aligned
+with Dockerfile sources. The fingerprint covers paths, modes, bytes, ignore
+files, dependency metadata, the Dockerfile with pinned Node and Corepack,
+builder settings, action pins and target platforms. Changes to the reviewed
+ignore rules conservatively include extra files. Review any new Dockerfile
+commands for additional inputs before accepting the recipe checksum printed
+in the job summary. Unsupported recipes or dynamic settings disable reuse.
+Bump `VERSION` to invalidate existing mappings. Run
+`python3 -m unittest discover -s scripts/tests -v` with Python 3.11+.
+
+## Frontend measurements
+
+Count actual Vite starts in the image job's BuildKit logs by build step.
+The library command builds the library and component host. A dependency
+`prepare` can run both again. Exclude lint and tests. AMD64 readiness spans
+workflow creation to completion of `build-and-push-amd64`. Frontend cost uses
+rounded-up job minutes at $0.008/min for Blacksmith's 4-vCPU Ubuntu runner.
+
+| Historical run | Library + host / web / Office Vite starts | Frontend | Cost | AMD64 ready | Replayed key vs parent |
+| --- | --- | --- | --- | --- | --- |
+| [Fresh PR #1864](https://github.com/EratoLab/erato/actions/runs/49762247841) | 2 / 1 / 1 | 262s | $0.040 | 20m49s | Same |
+| [Backend-only #1834](https://github.com/EratoLab/erato/actions/runs/49286266396) | 4 / 1 / 1 | 268s | $0.040 | 9m22s | Same |
+| [Office-only #1828](https://github.com/EratoLab/erato/actions/runs/48543890119) | 0 / 0 / 1 | 87s | $0.016 | 2m27s | Changed |
+| [Warm main #1864](https://github.com/EratoLab/erato/actions/runs/49776425169) | 0 / 0 / 0 | 35s | $0.008 | 1m26s | Same |
+| [Draft #1865, first build](https://github.com/EratoLab/erato/actions/runs/49808483690) | 2 / 1 / 1 | 268s | $0.040 | 5m41s | Changed |
+| [Draft #1865, follow-up](https://github.com/EratoLab/erato/actions/runs/49810418565) | 0 / 0 / 0 | 31s | $0.008 | 1m36s | Same |
+
+For the first four runs, replayed each checkout and its parent with the
+same pinned Dockerfile and workflow settings. The two draft runs both
+missed because main had yet to publish a mapping. The follow-up reused
+Docker layers. A separate [11s replay job](https://github.com/EratoLab/erato/actions/runs/49810418565/job/153465898696)
+supplied the first draft's mapping as a test fixture, verified the registry
+manifests, compared both proposed tags with the original platform tags and
+skipped builder setup and compilation. It made no registry writes.
+
+A local hit replay with the published main #1864 index
+took about 2s and ran zero compilers. It used a supplied mapping and local
+tag writes, so it excludes GitHub lookup and registry publication. Both
+combined images built from the returned digest. All 1,782 public assets,
+compressed copies, SBOMs and notices matched byte for byte. A local miss
+with the pinned Dockerfile on an ARM64 builder produced both targets with
+identical asset layers and 2 / 1 / 1 Vite starts.
+
+Live post-rollout measurements are pending. With a seeded hit under one
+minute the frontend job would cost $0.008, saving $0.032 on each cold
+matching example. The native AMD64 job finished later in all three matching
+runs, so faster frontend builds alone would not have moved their combined
+start times. After rollout compare the same metrics for hits and misses
+separately, using the job summary for the key, source run and resolver time.
