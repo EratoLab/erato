@@ -12655,6 +12655,14 @@ msgstr "隐藏详细信息"
 msgid "How to Test:"
 msgstr "测试方法："
 
+#: src/components/ui/FilePreview/TextPreview.tsx
+msgid "HTML attachment"
+msgstr "HTML 附件"
+
+#: src/components/ui/FilePreview/TextPreview.tsx
+msgid "HTML preview"
+msgstr "HTML 预览"
+
 #: src/components/ui/Teams/TeamsConversationView.tsx
 msgid "Image"
 msgstr "图片"
@@ -12775,6 +12783,10 @@ msgstr "无消息。"
 msgid "No microphone is available. Connect or enable a microphone and try again."
 msgstr "没有可用的麦克风。连接或启用麦克风并重试。"
 
+#: src/components/ui/FilePreview/TextPreview.tsx
+msgid "No safe static preview is available. Showing the original source."
+msgstr "无法提供安全的静态预览。正在显示原始源代码。"
+
 #: src/components/ui/Teams/TeamsConversationView.tsx
 msgid "No text."
 msgstr "无文本。"
@@ -12835,6 +12847,10 @@ msgstr "仅显示部分列表。目录大小、条目数或文件夹层级超出
 #: src/components/ui/FileUpload/FilePreviewLoading.tsx
 msgid "Please wait"
 msgstr "请稍候"
+
+#: src/components/ui/FilePreview/TextPreview.tsx
+msgid "Preview"
+msgstr "预览"
 
 #: src/components/ui/FilePreview/FilePreviewContent.tsx
 #: src/components/ui/Modal/FilePreviewModal.tsx
@@ -13015,6 +13031,10 @@ msgstr "已显示 {shown} 个文件，共 {total} 个"
 msgid "Showing only the first 256 KiB. Download the file for the full text."
 msgstr "仅显示前 256 KiB。请下载文件以查看完整内容。"
 
+#: src/components/ui/FilePreview/TextPreview.tsx
+msgid "Showing only the first 5 MiB. Download the file for the full HTML."
+msgstr "仅显示前 5 MiB。请下载文件以查看完整的 HTML。"
+
 #: src/lib/shell/menus/describeAccountMenu.ts
 msgid "Sign out"
 msgstr "退出登录"
@@ -13023,6 +13043,10 @@ msgstr "退出登录"
 msgid "Skipped"
 msgstr "已跳过"
 
+#: src/components/ui/FilePreview/TextPreview.tsx
+msgid "Some content was blocked for safety. This preview may look different or lack interactive features."
+msgstr "出于安全考虑，部分内容已被屏蔽。预览效果可能与原文件不同，部分交互功能可能不可用。"
+
 #: src/lib/shell/panel/panelTexts.ts
 msgid "Something went wrong"
 msgstr "发生错误"
@@ -13030,6 +13054,10 @@ msgstr "发生错误"
 #: src/components/ui/Feedback/ChatErrorBoundary.tsx
 msgid "Something went wrong while loading the chat interface."
 msgstr "加载聊天界面时出错。"
+
+#: src/components/ui/FilePreview/TextPreview.tsx
+msgid "Source"
+msgstr "源代码"
 
 #: src/components/ui/FilePreview/OutlookSourceAction.tsx
 msgid "Source email"

@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Monthly sales</title>
+    <style>
+      body {
+        margin: 2rem;
+        font: 16px system-ui;
+        color: #173a42;
+      }
+      table {
+        width: 100%;
+        max-width: 32rem;
+        border-collapse: collapse;
+      }
+      th,
+      td {
+        padding: 0.75rem;
+        text-align: left;
+        border-bottom: 1px solid #d5e5e2;
+      }
+      th {
+        background: #e9f6f3;
+      }
+    </style>
+  </head>
+  <body>
+    <h1>Monthly sales</h1>
+    <table>
+      <thead>
+        <tr>
+          <th>Month</th>
+          <th>Units sold</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td>January</td>
+          <td>120</td>
+        </tr>
+        <tr>
+          <td>February</td>
+          <td>160</td>
+        </tr>
+        <tr>
+          <td>March</td>
+          <td>190</td>
+        </tr>
+      </tbody>
+    </table>
+    <p id="summary">The quarterly total requires JavaScript.</p>
+    <script type="module">
+      const cells = document.querySelectorAll("tbody td:last-child");
+      const total = Array.from(cells).reduce(
+        (sum, cell) => sum + Number(cell.textContent),
+        0,
+      );
+      document.getElementById("summary").textContent =
+        "Quarterly total: " + total + " units";
+    </script>
+  </body>
+</html>

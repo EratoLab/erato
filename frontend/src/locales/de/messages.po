@@ -13824,6 +13824,14 @@ msgstr "Details ausblenden"
 msgid "How to Test:"
 msgstr "So testen Sie:"
 
+#: src/components/ui/FilePreview/TextPreview.tsx
+msgid "HTML attachment"
+msgstr "HTML-Anhang"
+
+#: src/components/ui/FilePreview/TextPreview.tsx
+msgid "HTML preview"
+msgstr "HTML-Vorschau"
+
 #: src/components/ui/Teams/TeamsConversationView.tsx
 msgid "Image"
 msgstr "Bild"
@@ -14038,6 +14046,10 @@ msgstr "Keine Nachrichten."
 msgid "No microphone is available. Connect or enable a microphone and try again."
 msgstr "Kein Mikrofon verfügbar. Schließen Sie ein Mikrofon an oder aktivieren Sie es, und versuchen Sie es erneut."
 
+#: src/components/ui/FilePreview/TextPreview.tsx
+msgid "No safe static preview is available. Showing the original source."
+msgstr "Eine sichere statische Vorschau ist nicht verfügbar. Der ursprüngliche Quelltext wird angezeigt."
+
 #: src/components/ui/Teams/TeamsConversationView.tsx
 msgid "No text."
 msgstr "Kein Text."
@@ -14130,6 +14142,10 @@ msgstr ""
 #: src/components/ui/Chat/ChatInput.tsx
 #~ msgid "Please wait for audio transcription to finish before sending this message."
 #~ msgstr ""
+
+#: src/components/ui/FilePreview/TextPreview.tsx
+msgid "Preview"
+msgstr "Vorschau"
 
 #: src/components/ui/FileUpload/AttachmentTile.tsx
 #: src/components/ui/FileUpload/GroupedFileAttachmentsPreview.tsx
@@ -14416,6 +14432,10 @@ msgstr "{shown} von {total} Dateien werden angezeigt"
 msgid "Showing only the first 256 KiB. Download the file for the full text."
 msgstr "Nur die ersten 256 KiB werden angezeigt. Laden Sie die Datei herunter, um den vollständigen Text zu lesen."
 
+#: src/components/ui/FilePreview/TextPreview.tsx
+msgid "Showing only the first 5 MiB. Download the file for the full HTML."
+msgstr "Nur die ersten 5 MiB werden angezeigt. Laden Sie die Datei für den vollständigen HTML-Code herunter."
+
 #: src/lib/shell/menus/describeAccountMenu.ts
 msgid "Sign out"
 msgstr "Abmelden"
@@ -14423,6 +14443,10 @@ msgstr "Abmelden"
 #: src/components/ui/Trace/NestedTraceView.tsx
 msgid "Skipped"
 msgstr "Übersprungen"
+
+#: src/components/ui/FilePreview/TextPreview.tsx
+msgid "Some content was blocked for safety. This preview may look different or lack interactive features."
+msgstr "Einige Inhalte wurden aus Sicherheitsgründen blockiert. Die Vorschau kann anders aussehen oder weniger interaktive Funktionen bieten."
 
 #: src/components/ui/Assistant/AssistantWelcomeScreen.tsx
 #~ msgid "Some default files are inaccessible due to missing permissions."
@@ -14439,6 +14463,10 @@ msgstr "Etwas ist schiefgelaufen"
 #: src/components/ui/Feedback/ChatErrorBoundary.tsx
 msgid "Something went wrong while loading the chat interface."
 msgstr "Beim Laden der Chat-Oberfläche ist ein Fehler aufgetreten."
+
+#: src/components/ui/FilePreview/TextPreview.tsx
+msgid "Source"
+msgstr "Quelltext"
 
 #: src/components/ui/FilePreview/OutlookSourceAction.tsx
 msgid "Source email"

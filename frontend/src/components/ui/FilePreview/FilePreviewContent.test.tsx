@@ -341,7 +341,8 @@ describe("resolvePreviewKind", () => {
     ["log.ndjson", undefined],
     ["config.yaml", undefined],
     ["view.tsx", undefined],
-    ["page.html", undefined],
+    ["page.xhtml", undefined],
+    ["download", "text/html"],
     ["data.csv", undefined],
     ["download", "Text/Plain; charset=utf-8"],
     ["download", "application/x-python"],
@@ -354,6 +355,10 @@ describe("resolvePreviewKind", () => {
   });
 
   it.each([
+    ["page.html", undefined, "html"],
+    ["report.HTM", "application/octet-stream", "html"],
+    ["mail.eml", "text/html", "eml"],
+    ["mail.msg", "text/html", "msg"],
     ["notes.md", "text/plain", "markdown"],
     ["notes.markdown", "*/*", "markdown"],
     ["notes", "TEXT/MARKDOWN; charset=utf-8", "markdown"],
