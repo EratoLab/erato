@@ -22,7 +22,10 @@ class Inputs(unittest.TestCase):
         self.repo = Path(self.enterContext(tempfile.TemporaryDirectory()))
         self.backend = self.repo / "backend"
         self.backend.mkdir()
-        for name in ("Dockerfile", ".dockerignore", "Cargo.lock", "rust-toolchain.toml"):
+        for name in (
+            "Dockerfile", "Dockerfile.dockerignore", "Dockerfile.sqitch-migrator",
+            "Dockerfile.sqitch-migrator.dockerignore", ".dockerignore", "Cargo.lock", "rust-toolchain.toml",
+        ):
             shutil.copy(ROOT / "backend" / name, self.backend)
         self.workflow = self.repo / ".github/workflows/docker-build.yml"
         shutil.copytree(ROOT / ".github/workflows", self.workflow.parent)
@@ -36,23 +39,65 @@ class Inputs(unittest.TestCase):
         (self.backend / "target/erato").touch()
         self.assertEqual(keys, fingerprints(self.repo))
 
-    def test_context_and_recipe_changes(self):
-        for name in (
-            "erato/src/main.rs", "sqitch/deploy/test.sql", "about.hbs", "Cargo.lock",
-            ".cargo/config.toml", "rust-toolchain.toml", "Dockerfile", ".dockerignore",
-            "Dockerfile.dockerignore",
-        ):
-            with self.subTest(path=name):
-                before = fingerprints(self.repo)
-                path = self.backend / name
-                path.parent.mkdir(parents=True, exist_ok=True)
-                with path.open("a") as out:
-                    out.write("\n# change\n")
-                after = fingerprints(self.repo)
-                for arch in reuse.ARCHES:
-                    self.assertNotEqual(before[arch], after[arch])
-        path.chmod(0o755)
-        self.assertNotEqual(after, fingerprints(self.repo))
+    def test_independent_inputs_on_both_platforms(self):
+        def keys():
+            return {image: fingerprints(self.repo, image) for image in ("backend", "sqitch")}
+
+        cases = {
+            (): (
+                "Dockerfile.mock-llm-server", "Dockerfile.mock-mcp-server",
+                "mock-mcp-server/src/main.rs", "mock-llm-server/image_data/cat_image.base64",
+                "erato/tests/integration.rs", "policy/backend/backend_test.rego", ".dockerignore",
+            ),
+            ("backend",): (
+                "erato/src/main.rs", "erato/build.rs", "erato_config/src/lib.rs", "Cargo.toml",
+                "Cargo.lock", "mock-llm-server/Cargo.toml", ".cargo/config.toml", "rust-toolchain.toml",
+                "Dockerfile", "Dockerfile.dockerignore", "about.hbs", "about.toml",
+                "erato-config-schema/README.md", "erato-config-schema/LICENSE",
+                "erato/src/services/adaptive_cards/tool_call_cards.generated.js",
+                "policy/backend/backend.rego", "generated/openapi.json",
+            ),
+            ("sqitch",): (
+                "sqitch/deploy/test.sql", "sqitch/revert/test.sql", "sqitch/verify/test.sql",
+                "sqitch/deploy_distributed.sh", "sqitch/sqitch.plan", "sqitch/sqitch.conf",
+                "Dockerfile.sqitch-migrator", "Dockerfile.sqitch-migrator.dockerignore",
+            ),
+            ("backend", "sqitch"): ("sqitch/latest_change.txt",),
+        }
+        before = keys()
+        for expected, names in cases.items():
+            for name in names:
+                with self.subTest(path=name):
+                    path = self.backend / name
+                    path.parent.mkdir(parents=True, exist_ok=True)
+                    with path.open("a") as out:
+                        out.write("\n# change\n")
+                    after = keys()
+                    for arch in reuse.ARCHES:
+                        changed = tuple(image for image in before if before[image][arch] != after[image][arch])
+                        self.assertEqual(changed, expected)
+                    before = after
+
+        script = self.backend / "sqitch/deploy_distributed.sh"
+        script.chmod(0o755)
+        self.assertNotEqual(before["sqitch"], keys()["sqitch"])
+        self.assertEqual(before["backend"], keys()["backend"])
+
+    def test_scoped_rules_and_base_pin(self):
+        backend = fingerprints(self.repo)
+        sqitch = fingerprints(self.repo, "sqitch")
+        self.assertNotEqual(sqitch["amd64"], sqitch["arm64"])
+        dockerfile = self.backend / "Dockerfile.sqitch-migrator"
+        dockerfile.write_text("FROM debian@sha256:" + "1" * 64)
+        self.assertNotEqual(sqitch, fingerprints(self.repo, "sqitch"))
+        dockerfile.write_text("FROM debian:latest")
+        with self.assertRaisesRegex(ValueError, "unpinned"):
+            fingerprints(self.repo, "sqitch")
+        self.assertEqual(backend, fingerprints(self.repo))
+        rules = self.backend / "Dockerfile.dockerignore"
+        rules.write_text("**\n!*/src\n")
+        with self.assertRaisesRegex(ValueError, "unsupported rule"):
+            fingerprints(self.repo)
 
     def test_bases_and_build_arguments(self):
         original = fingerprints(self.repo)
@@ -79,6 +124,7 @@ class Inputs(unittest.TestCase):
     GITHUB_EVENT_NAME="pull_request",
     GITHUB_REPOSITORY="org/repo",
     BACKEND_IMAGE_NAME="erato/backend",
+    SQITCH_MIGRATOR_IMAGE_NAME="erato/app-sqitch-migrator",
 )
 class Reuse(unittest.TestCase):
     def setUp(self):
@@ -101,6 +147,22 @@ class Reuse(unittest.TestCase):
             self.assertIn("hit", ci.resolve("amd64", "amd64"))
             self.output.assert_called_once_with("digest", self.registry.digests["amd64"])
             self.assertEqual(self.registry.tags, {"current-amd64": self.registry.digests["amd64"]})
+
+    def test_backend_hit_does_not_decide_sqitch(self):
+        backend = Registry()
+        with patch.object(ci, "Registry", side_effect={
+            "erato/backend": backend, "erato/app-sqitch-migrator": self.registry,
+        }.__getitem__), patch.object(ci, "lookup", side_effect=[
+            (backend.digests, "main"), ValueError("unseeded"), (self.registry.digests, "main"),
+        ]) as lookup:
+            self.assertIn("hit", ci.resolve("amd64", "backend-key"))
+            self.assertIn("miss", ci.resolve("amd64", "sqitch-key", sqitch=True))
+            self.assertIn("current-amd64", backend.tags)
+            self.assertFalse(self.registry.tags)
+            os.environ.update(GITHUB_REF="refs/heads/main", GITHUB_EVENT_NAME="push")
+            self.assertIn("hit", ci.resolve("amd64", "sqitch-key", sqitch=True))
+            lookup.assert_called_with("sqitch-key", producer="build-native-amd64")
+            self.assertEqual(set(self.registry.tags), {"current-amd64", "latest-amd64"})
 
     def test_invalid_images_and_failed_publication(self):
         with patch.object(ci, "lookup", return_value=(self.registry.digests, "main")):
