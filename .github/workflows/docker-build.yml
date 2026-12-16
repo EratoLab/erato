@@ -1220,6 +1220,8 @@ jobs:
     outputs:
       amd64: ${{ steps.keys.outputs.amd64 }}
       arm64: ${{ steps.keys.outputs.arm64 }}
+      sqitch_amd64: ${{ steps.sqitch.outputs.amd64 }}
+      sqitch_arm64: ${{ steps.sqitch.outputs.arm64 }}
     steps:
       - &backend-checkout
         uses: actions/checkout@v7.0.1
@@ -1230,7 +1232,10 @@ jobs:
             scripts/ci
       - id: keys
         if: github.ref_type != 'tag' && vars.DISABLE_BACKEND_REUSE != 'true'
-        run: python3 scripts/ci/backend_inputs.py
+        run: python3 scripts/ci/backend_inputs.py backend
+      - id: sqitch
+        if: github.ref_type != 'tag' && vars.DISABLE_SQITCH_REUSE != 'true'
+        run: python3 scripts/ci/backend_inputs.py sqitch
 
   build-native-amd64:
     needs: backend-inputs
@@ -1246,20 +1251,29 @@ jobs:
     env:
       ARCH: amd64
       KEY: ${{ needs.backend-inputs.outputs.amd64 }}
+      SQITCH_KEY: ${{ needs.backend-inputs.outputs.sqitch_amd64 }}
     outputs: &native-outputs
       digest: ${{ steps.resolve.outputs.digest || steps.backend.outputs.digest }}
+      sqitch_digest: ${{ steps.resolve_sqitch.outputs.digest || steps.sqitch.outputs.digest }}
     steps: &native-steps
       - *backend-checkout
       - name: Resolve and retag verified backend image
         id: resolve
         if: env.KEY != ''
-        env:
+        env: &native-registry
           GH_TOKEN: ${{ github.token }}
           REGISTRY_USER: ${{ secrets.ERATOLABS_REGISTRY_USERNAME }}
           REGISTRY_PASSWORD: ${{ secrets.ERATOLABS_REGISTRY_PASSWORD }}
         run: python3 scripts/ci/backend_images.py
 
+      - name: Resolve and retag verified Sqitch migrator image
+        id: resolve_sqitch
+        if: env.SQITCH_KEY != ''
+        env: *native-registry
+        run: python3 scripts/ci/backend_images.py --sqitch
+
       - name: Log in to Erato Labs registry
+        if: &needs-builder steps.resolve.outputs.digest == '' || steps.resolve_sqitch.outputs.digest == ''
         uses: docker/login-action@v4.8.0
         with:
           registry: registry.eratolabs.com
@@ -1267,6 +1281,7 @@ jobs:
           password: ${{ secrets.ERATOLABS_REGISTRY_PASSWORD }}
 
       - name: Set up Blacksmith Docker builder
+        if: *needs-builder
         uses: useblacksmith/setup-docker-builder@v2.4.0
         with:
           cache-key: app-${{ env.ARCH }}-${{ env.DOCKER_CACHE_SCOPE }}
@@ -1286,10 +1301,14 @@ jobs:
             ${{ env.RELEASE_VERSION != '' && format('{0}/{1}:{2}-{3}', env.REGISTRY, env.BACKEND_IMAGE_NAME, env.RELEASE_VERSION, env.ARCH) || '' }}
 
       - name: Build and push Sqitch migrator image
+        id: sqitch
+        if: steps.resolve_sqitch.outputs.digest == ''
         uses: useblacksmith/build-push-action@v2.3.0
         with:
           context: ./backend
           file: ./backend/Dockerfile.sqitch-migrator
+          # Never reseed a fresh mapping from a stale apt layer.
+          no-cache: true
           push: true
           platforms: linux/${{ env.ARCH }}
           tags: |
@@ -1314,6 +1333,23 @@ jobs:
           retention-days: 8
           overwrite: true
 
+      - name: Record freshly built Sqitch migrator digest
+        if: github.ref == 'refs/heads/main' && env.SQITCH_KEY != '' && steps.sqitch.outcome == 'success'
+        env:
+          DIGEST: ${{ steps.sqitch.outputs.digest }}
+        run: python3 scripts/ci/backend_images.py --sqitch --record
+
+      - uses: actions/upload-artifact@v7.0.2
+        if: github.ref == 'refs/heads/main' && env.SQITCH_KEY != '' && steps.sqitch.outcome == 'success'
+        # A mapping outage should only cost a rebuild on the next push.
+        continue-on-error: true
+        with:
+          name: ${{ env.SQITCH_KEY }}
+          path: mapping.json
+          if-no-files-found: error
+          retention-days: 8
+          overwrite: true
+
   build-native-arm64:
     needs: backend-inputs
     runs-on: blacksmith-8vcpu-ubuntu-2404-arm
@@ -1324,6 +1360,7 @@ jobs:
     env:
       ARCH: arm64
       KEY: ${{ needs.backend-inputs.outputs.arm64 }}
+      SQITCH_KEY: ${{ needs.backend-inputs.outputs.sqitch_arm64 }}
     outputs: *native-outputs
     steps: *native-steps
 
@@ -1449,6 +1486,8 @@ jobs:
     env:
       BACKEND_AMD64: ${{ needs.build-native-amd64.outputs.digest }}
       BACKEND_ARM64: ${{ needs.build-native-arm64.outputs.digest }}
+      SQITCH_AMD64: ${{ needs.build-native-amd64.outputs.sqitch_digest }}
+      SQITCH_ARM64: ${{ needs.build-native-arm64.outputs.sqitch_digest }}
       FRONTEND_DIGEST: ${{ needs.build-frontend.outputs.digest }}
     runs-on: blacksmith-2vcpu-ubuntu-2404 # blacksmith-4vcpu-ubuntu-2404
     steps:
@@ -1475,6 +1514,8 @@ jobs:
             fi
             if [[ "$name" == "$BACKEND_IMAGE_NAME" ]]; then
               docker buildx imagetools create "${tags[@]}" "$image@$BACKEND_AMD64" "$image@$BACKEND_ARM64"
+            elif [[ "$name" == "$SQITCH_MIGRATOR_IMAGE_NAME" ]]; then
+              docker buildx imagetools create "${tags[@]}" "$image@$SQITCH_AMD64" "$image@$SQITCH_ARM64"
             elif [[ "$name" == "$FRONTEND_IMAGE_NAME" ]]; then
               # Keep the original index referenced by the reuse mapping and both combined jobs.
               docker buildx imagetools create "${tags[@]}" "$image@$FRONTEND_DIGEST"

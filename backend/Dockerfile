@@ -8,7 +8,11 @@ RUN cargo install --locked cargo-auditable --version 0.7.4
 
 FROM chef AS planner
 COPY . .
-RUN cargo chef prepare --bin erato --recipe-path recipe.json
+# Cargo Chef needs library targets to retain these workspace dev-dependencies
+# in the recipe. Their implementations are excluded from the release context.
+RUN mkdir -p mock-llm-server/src mock-mcp-server/src && \
+    touch mock-llm-server/src/lib.rs mock-mcp-server/src/lib.rs && \
+    cargo chef prepare --bin erato --recipe-path recipe.json
 
 FROM chef AS builder
 ARG ERATO_FEATURES=""
