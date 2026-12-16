@@ -1638,7 +1638,7 @@
     "introduced_in": "0.11.0",
     "runtime_reloadable": "unreviewed",
     "security_relevance": "unreviewed",
-    "stability": "unreviewed"
+    "stability": "beta"
   },
   "chat_provider.hallucination_suppression.enabled": {
     "default_value_security": "unreviewed",
@@ -1960,7 +1960,7 @@
     "introduced_in": "0.11.0",
     "runtime_reloadable": "unreviewed",
     "security_relevance": "unreviewed",
-    "stability": "unreviewed"
+    "stability": "beta"
   },
   "chat_providers.priority_order.[]": {
     "default_value_security": "unreviewed",
@@ -2051,7 +2051,7 @@
     "introduced_in": "0.11.0",
     "runtime_reloadable": "unreviewed",
     "security_relevance": "unreviewed",
-    "stability": "unreviewed"
+    "stability": "beta"
   },
   "chat_providers.providers.<provider-id>.hallucination_suppression.enabled": {
     "default_value_security": "unreviewed",
@@ -2578,7 +2578,7 @@
     "introduced_in": "0.11.0",
     "runtime_reloadable": "unreviewed",
     "security_relevance": "unreviewed",
-    "stability": "unreviewed"
+    "stability": "beta"
   },
   "client_tools.tools.<key>.replay.keep_input_fields.[]": {
     "default_value_security": "unreviewed",
@@ -2698,7 +2698,7 @@
     "introduced_in": "0.11.0",
     "runtime_reloadable": "unreviewed",
     "security_relevance": "unreviewed",
-    "stability": "unreviewed"
+    "stability": "beta"
   },
   "database_url": {
     "default_value_security": "unreviewed",
@@ -4204,10 +4204,10 @@
   },
   "frontend.asset_revalidation_interval_seconds": {
     "default_value_security": "unreviewed",
-    "introduced_in": "0.10.0",
+    "introduced_in": "0.11.0",
     "runtime_reloadable": "unreviewed",
     "security_relevance": "unreviewed",
-    "stability": "unreviewed"
+    "stability": "beta"
   },
   "frontend.assistant_avatar_path": {
     "default_value_security": "unreviewed",
@@ -4493,7 +4493,7 @@
     "introduced_in": "0.11.0",
     "runtime_reloadable": "unreviewed",
     "security_relevance": "unreviewed",
-    "stability": "unreviewed"
+    "stability": "beta"
   },
   "generation_status.heartbeat_interval_secs": {
     "default_value_security": "unreviewed",
@@ -6220,7 +6220,7 @@
     "introduced_in": "0.11.0",
     "runtime_reloadable": "implemented",
     "security_relevance": "unreviewed",
-    "stability": "unreviewed"
+    "stability": "beta"
   },
   "mcp_servers.<server-id>.transport_type": {
     "default_value_security": "unreviewed",

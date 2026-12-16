@@ -4341,6 +4341,7 @@ pub struct GenerationConfig {
     // Defaults to 6.
     #[serde(default = "default_pictures_per_message")]
     #[facet(erato_config::introduced_in(version = "0.11.0"))]
+    #[facet(erato_config::stability(level = "beta"))]
     pub pictures_per_message: u32,
 }
 
@@ -4537,6 +4538,7 @@ pub struct PromptInjectionFilterConfig {
     // always blocks the turn.
     #[serde(default)]
     #[facet(erato_config::introduced_in(version = "0.11.0"))]
+    #[facet(erato_config::stability(level = "beta"))]
     pub untrusted_content_action: UntrustedContentAction,
 }
 
@@ -5657,6 +5659,7 @@ pub struct McpToolConfig {
     /// `mcp_servers.<server-id>.tools.<tool-name>.title`.
     #[serde(default)]
     #[facet(erato_config::introduced_in(version = "0.11.0"))]
+    #[facet(erato_config::stability(level = "beta"))]
     #[facet(erato_config::runtime_reloadable(status = "implemented"))]
     pub title: Option<String>,
 }
@@ -6164,7 +6167,8 @@ pub struct FrontendConfig {
 
     /// Seconds between on-demand checks of fixed-name frontend assets. Zero keeps the first snapshot.
     #[serde(default)]
-    #[facet(erato_config::introduced_in(version = "0.10.0"))]
+    #[facet(erato_config::introduced_in(version = "0.11.0"))]
+    #[facet(erato_config::stability(level = "beta"))]
     pub asset_revalidation_interval_seconds: u64,
 
     // Local source for the favicon. Defaults to `/favicon.svg`, which resolves
@@ -8708,6 +8712,7 @@ pub struct ClientToolConfig {
     /// `client_tools.<namespace>/<name>.title`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[facet(erato_config::introduced_in(version = "0.11.0"))]
+    #[facet(erato_config::stability(level = "beta"))]
     pub title: Option<String>,
 
     /// The tool only reads. The chat then treats its calls like a read-only
@@ -8716,6 +8721,7 @@ pub struct ClientToolConfig {
     /// with a `label` or one with `client_actions`, which all write.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     #[facet(erato_config::introduced_in(version = "0.11.0"))]
+    #[facet(erato_config::stability(level = "beta"))]
     pub read_only: bool,
 
     /// Namespace used for `tool_call_allowlist` selection (e.g. `outlook` →
