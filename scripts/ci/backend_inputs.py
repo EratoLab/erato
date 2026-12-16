@@ -5,7 +5,7 @@ import json
 import re
 from pathlib import Path
 
-from image_reuse import ARCHES, output, require
+from image_reuse import ARCHES, docker_action_pins, hash_context, output, require
 
 VERSION = "backend-v1"
 
@@ -27,16 +27,7 @@ def recipe(repo):
         not re.search(r"^          (?:secrets|secret-envs|secret-files|ssh|build-contexts):", build, re.M),
         "external backend inputs",
     )
-    # Include the resolved builder commits without invalidating the backend
-    # every time an unrelated action changes.
-    lock = (workflows / "actions.lock").read_text()
-    pins = re.findall(
-        r"^    'useblacksmith/(?:build-push-action|setup-docker-builder)@[^\n]+\n"
-        r"        ref: [^\n]+\n        commit: [^\n]+",
-        lock, re.M,
-    )
-    require(len(pins) == 2, "review Docker action pins")
-    return build, pins
+    return build, docker_action_pins(workflows)
 
 
 def fingerprints(repo=Path(".")):
@@ -59,20 +50,7 @@ def fingerprints(repo=Path(".")):
     ).exists()
     digest = hashlib.sha256(json.dumps([VERSION, *recipe(repo)]).encode())
 
-    def visit(directory):
-        for path in sorted(directory.iterdir()):
-            if prune_target and path == root / "target":
-                continue
-            require(not path.is_symlink(), "symlink in backend context")
-            mode = path.stat().st_mode
-            require(path.is_dir() or path.is_file(), "unsupported context entry")
-            data = path.read_bytes() if path.is_file() else b""
-            digest.update(json.dumps([path.relative_to(root).as_posix(), mode, len(data)]).encode())
-            digest.update(data)
-            if path.is_dir():
-                visit(path)
-
-    visit(root)
+    hash_context(digest, root, root.iterdir(), exclude={root / "target"} if prune_target else set())
     keys = {}
     for arch in ARCHES:
         native = digest.copy()
