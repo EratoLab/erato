@@ -13395,6 +13395,10 @@ msgstr "réduire la barre latérale"
 #~ msgid "Collecting evidence on this device"
 #~ msgstr "Collecte des éléments probants sur cet appareil"
 
+#: src/components/ui/FilePreview/CsvPreview.tsx
+msgid "Column limit reached."
+msgstr "Limite de colonnes atteinte."
+
 #: src/components/ui/Chat/ChatInput.tsx
 #~ msgid "Completed"
 #~ msgstr ""
@@ -13445,9 +13449,10 @@ msgstr "L'utilisation du contexte dépasse la capacité du modèle. L'assistant 
 msgid "Conversational"
 msgstr "Conversation"
 
+#: src/components/ui/FilePreview/CsvPreview.tsx
 #: src/components/ui/FilePreview/TextPreview.tsx
-msgid "Copied"
-msgstr "Copié"
+#~ msgid "Copied"
+#~ msgstr "Copié"
 
 #: src/components/ui/Message/EratoEmailSuggestion.tsx
 #~ msgid "Copied!"
@@ -13460,6 +13465,10 @@ msgstr "Copié"
 #: src/components/ui/Message/MessageContent.tsx
 #~ msgid "Copy code"
 #~ msgstr ""
+
+#: src/components/ui/FilePreview/CsvPreview.tsx
+msgid "Copy table"
+msgstr "Copier le tableau"
 
 #: src/components/ui/FilePreview/TextPreview.tsx
 msgid "Copy text"
@@ -13484,6 +13493,10 @@ msgstr "Impossible de capter l'audio du microphone. Veuillez réessayer."
 #: src/hooks/audio/useAudioTranscriptionRecorder.ts
 #~ msgid "Could not complete audio recording."
 #~ msgstr ""
+
+#: src/components/ui/FilePreview/CsvPreview.tsx
+msgid "Could not copy table."
+msgstr "Impossible de copier le tableau."
 
 #: src/components/ui/FilePreview/TextPreview.tsx
 msgid "Could not copy text. Select it and copy manually."
@@ -13545,6 +13558,10 @@ msgstr ""
 #: src/pages/AssistantsListPage.tsx
 #~ msgid "Create your first assistant to get started"
 #~ msgstr ""
+
+#: src/components/ui/FilePreview/CsvPreview.tsx
+msgid "CSV preview"
+msgstr "Aperçu du CSV"
 
 #: src/components/ui/Controls/UserProfileDropdown.tsx
 #~ msgid "Dark mode"
@@ -13914,6 +13931,10 @@ msgstr "Chargement de l’archive…"
 msgid "Loading conversation…"
 msgstr "Chargement de la conversation…"
 
+#: src/components/ui/FilePreview/FilePreviewContent.tsx
+msgid "Loading CSV preview..."
+msgstr "Chargement de l’aperçu du CSV..."
+
 #: src/components/ui/FileUpload/FilePreviewLoading.tsx
 #~ msgid "Loading file..."
 #~ msgstr ""
@@ -14026,6 +14047,10 @@ msgstr ""
 msgid "No chats found"
 msgstr "Aucun chat trouvé"
 
+#: src/components/ui/FilePreview/CsvPreview.tsx
+msgid "No complete row fits in the preview. Showing text instead."
+msgstr "Aucune ligne complète ne tient dans l’aperçu. Le texte est affiché à la place."
+
 #: src/components/ui/FilePreview/ZipPreview.tsx
 msgid "No entries shown in this folder."
 msgstr "Aucune entrée affichée dans ce dossier."
@@ -14093,6 +14118,10 @@ msgstr ""
 #: src/components/ui/Teams/TeamsConversationView.tsx
 msgid "Only part of this conversation is included."
 msgstr "Seule une partie de cette conversation est incluse."
+
+#: src/components/ui/FilePreview/CsvPreview.tsx
+msgid "Only the first 256 KiB were read."
+msgstr "Seuls les 256 premiers Kio ont été lus."
 
 #: src/components/ui/FileUpload/GroupedFileAttachmentsPreview.tsx
 msgid "Open"
@@ -14323,6 +14352,10 @@ msgstr "Les résultats contenant des données de cet appareil sont vérifiés da
 msgid "Root"
 msgstr "Racine"
 
+#: src/components/ui/FilePreview/CsvPreview.tsx
+msgid "Row limit reached."
+msgstr "Limite de lignes atteinte."
+
 #: src/components/ui/Trace/steps/ToolUseStep.tsx
 #~ msgid "Running"
 #~ msgstr "En cours"
@@ -14427,6 +14460,10 @@ msgstr "Affichage de {resultsCount} discussions récentes"
 #: src/components/ui/FilePreview/ZipPreview.tsx
 msgid "Showing {shown} of {total} files"
 msgstr "{shown} fichiers affichés sur {total}"
+
+#: src/components/ui/FilePreview/CsvPreview.tsx
+msgid "Showing only part of the file ({rowCount} × {columns})."
+msgstr "Seule une partie du fichier est affichée ({rowCount} × {columns})."
 
 #: src/components/ui/FilePreview/TextPreview.tsx
 msgid "Showing only the first 256 KiB. Download the file for the full text."
@@ -14794,6 +14831,10 @@ msgstr "Essayez des mots-clés différents ou vérifiez l'orthographe"
 #: src/components/ui/Chat/ChatInput.tsx
 msgid "Type a message..."
 msgstr "Tapez un message..."
+
+#: src/components/ui/FilePreview/CsvPreview.tsx
+msgid "Unable to parse CSV. Showing text instead."
+msgstr "Impossible d’analyser le CSV. Le texte est affiché à la place."
 
 #: src/components/ui/FilePreview/TextPreview.tsx
 msgid "Unable to preview this file as text."

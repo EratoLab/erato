@@ -201,3 +201,23 @@ export const HtmlReport = textStory(
 export const HtmlMonthlySales = textStory("monthly-sales.html", monthlySales);
 export const HtmlIsolation = textStory("isolation.htm", isolation);
 export const HtmlSourceOnly = textStory("interactive.html", interactive);
+
+export const CsvExport = textStory(
+  "orders.csv",
+  '\uFEFFOrder;Product;Price;Notes\r\n0012;"Tea ""Earl Grey""";12,50;"Gift wrap; blue\nDeliver Friday"\r\n0013;Coffee;7,95\r\n0014;Cocoa;5,40;=SUM(C2:C3)',
+);
+export const CsvLarge = textStory(
+  "headerless.csv",
+  Array.from({ length: 2001 }, (_, i) =>
+    [
+      String(i + 1).padStart(4, "0"),
+      ...Array<string>(48).fill("0"),
+      i + 1,
+      "extra",
+    ].join(","),
+  ).join("\n"),
+);
+export const CsvMalformed = textStory(
+  "incomplete.csv",
+  'product,notes\nTea,"unfinished field',
+);

@@ -20,6 +20,8 @@ const PdfPreview = lazy(async () => ({
   // eslint-disable-next-line lingui/no-unlocalized-strings
   default: (await import("./PdfPreview")).PdfPreview,
 }));
+// eslint-disable-next-line lingui/no-unlocalized-strings
+const CsvPreview = lazy(() => import("./CsvPreview"));
 const DocxPreview = lazy(async () => ({
   // eslint-disable-next-line lingui/no-unlocalized-strings
   default: (await import("./DocxPreview")).DocxPreview,
@@ -173,7 +175,6 @@ const TEXT_EXTENSIONS = new Set([
   "cs",
   "php",
   "xhtml",
-  "csv",
 ]);
 
 const TEXT_MIME =
@@ -193,6 +194,7 @@ export type PreviewKind =
   | "zip"
   | "markdown"
   | "html"
+  | "csv"
   | "text";
 
 /**
@@ -241,6 +243,7 @@ export function resolvePreviewKind(
   }
   // Both Excel formats share a capability whose first MIME type is legacy XLS.
   if (extension === "xls" || extension === "xlsx") return extension;
+  if (extension === "csv" || mimeType === "text/csv") return "csv";
   if (mimeType === XLS_MIME_TYPE) return "xls";
   if (mimeType === XLSX_MIME_TYPE) return "xlsx";
   // Archive capabilities can report the same first MIME for several formats.
@@ -413,6 +416,17 @@ export const FilePreviewContent: React.FC<FilePreviewContentProps> = ({
 
   if (kind === "html")
     return <TextPreview key={`html-${url}`} url={url} html />;
+  if (kind === "csv") {
+    return (
+      <LazyPreview
+        errorTestId="file-preview-csv-chunk-error"
+        loadingLabel={t`Loading CSV preview...`}
+      >
+        <TextPreview key={url} url={url} viewer={CsvPreview} />
+      </LazyPreview>
+    );
+  }
+
   if (kind === "text") return <TextPreview key={url} url={url} />;
 
   return (

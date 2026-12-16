@@ -13395,6 +13395,10 @@ msgstr "collapse sidebar"
 #~ msgid "Collecting evidence on this device"
 #~ msgstr "Collecting evidence on this device"
 
+#: src/components/ui/FilePreview/CsvPreview.tsx
+msgid "Column limit reached."
+msgstr "Column limit reached."
+
 #: src/components/ui/Chat/ChatInput.tsx
 #~ msgid "Completed"
 #~ msgstr "Completed"
@@ -13445,9 +13449,10 @@ msgstr "Context usage exceeds model capacity. The assistant can't be created lik
 msgid "Conversational"
 msgstr "Conversational"
 
+#: src/components/ui/FilePreview/CsvPreview.tsx
 #: src/components/ui/FilePreview/TextPreview.tsx
-msgid "Copied"
-msgstr "Copied"
+#~ msgid "Copied"
+#~ msgstr "Copied"
 
 #: src/components/ui/Message/EratoEmailSuggestion.tsx
 #~ msgid "Copied!"
@@ -13460,6 +13465,10 @@ msgstr "Copied"
 #: src/components/ui/Message/MessageContent.tsx
 #~ msgid "Copy code"
 #~ msgstr "Copy code"
+
+#: src/components/ui/FilePreview/CsvPreview.tsx
+msgid "Copy table"
+msgstr "Copy table"
 
 #: src/components/ui/FilePreview/TextPreview.tsx
 msgid "Copy text"
@@ -13484,6 +13493,10 @@ msgstr "Could not capture audio from the microphone. Please try again."
 #: src/hooks/audio/useAudioTranscriptionRecorder.ts
 #~ msgid "Could not complete audio recording."
 #~ msgstr "Could not complete audio recording."
+
+#: src/components/ui/FilePreview/CsvPreview.tsx
+msgid "Could not copy table."
+msgstr "Could not copy table."
 
 #: src/components/ui/FilePreview/TextPreview.tsx
 msgid "Could not copy text. Select it and copy manually."
@@ -13545,6 +13558,10 @@ msgstr "Create Assistant"
 #: src/pages/AssistantsListPage.tsx
 #~ msgid "Create your first assistant to get started"
 #~ msgstr "Create your first assistant to get started"
+
+#: src/components/ui/FilePreview/CsvPreview.tsx
+msgid "CSV preview"
+msgstr "CSV preview"
 
 #: src/components/ui/Controls/UserProfileDropdown.tsx
 #~ msgid "Dark mode"
@@ -13914,6 +13931,10 @@ msgstr "Loading archive…"
 msgid "Loading conversation…"
 msgstr "Loading conversation…"
 
+#: src/components/ui/FilePreview/FilePreviewContent.tsx
+msgid "Loading CSV preview..."
+msgstr "Loading CSV preview..."
+
 #: src/components/ui/FileUpload/FilePreviewLoading.tsx
 #~ msgid "Loading file..."
 #~ msgstr "Loading file..."
@@ -14026,6 +14047,10 @@ msgstr "No audio was captured. Please try recording again."
 msgid "No chats found"
 msgstr "No chats found"
 
+#: src/components/ui/FilePreview/CsvPreview.tsx
+msgid "No complete row fits in the preview. Showing text instead."
+msgstr "No complete row fits in the preview. Showing text instead."
+
 #: src/components/ui/FilePreview/ZipPreview.tsx
 msgid "No entries shown in this folder."
 msgstr "No entries shown in this folder."
@@ -14093,6 +14118,10 @@ msgstr "Only one message can be queued. Replacing discards the message you queue
 #: src/components/ui/Teams/TeamsConversationView.tsx
 msgid "Only part of this conversation is included."
 msgstr "Only part of this conversation is included."
+
+#: src/components/ui/FilePreview/CsvPreview.tsx
+msgid "Only the first 256 KiB were read."
+msgstr "Only the first 256 KiB were read."
 
 #: src/components/ui/FileUpload/GroupedFileAttachmentsPreview.tsx
 msgid "Open"
@@ -14323,6 +14352,10 @@ msgstr "Results with content from this device are reviewed in the Erato desktop 
 msgid "Root"
 msgstr "Root"
 
+#: src/components/ui/FilePreview/CsvPreview.tsx
+msgid "Row limit reached."
+msgstr "Row limit reached."
+
 #: src/components/ui/Trace/steps/ToolUseStep.tsx
 #~ msgid "Running"
 #~ msgstr "Running"
@@ -14427,6 +14460,10 @@ msgstr "Showing {resultsCount} recent chats"
 #: src/components/ui/FilePreview/ZipPreview.tsx
 msgid "Showing {shown} of {total} files"
 msgstr "Showing {shown} of {total} files"
+
+#: src/components/ui/FilePreview/CsvPreview.tsx
+msgid "Showing only part of the file ({rowCount} × {columns})."
+msgstr "Showing only part of the file ({rowCount} × {columns})."
 
 #: src/components/ui/FilePreview/TextPreview.tsx
 msgid "Showing only the first 256 KiB. Download the file for the full text."
@@ -14794,6 +14831,10 @@ msgstr "Try different keywords or check your spelling"
 #: src/components/ui/Chat/ChatInput.tsx
 msgid "Type a message..."
 msgstr "Type a message..."
+
+#: src/components/ui/FilePreview/CsvPreview.tsx
+msgid "Unable to parse CSV. Showing text instead."
+msgstr "Unable to parse CSV. Showing text instead."
 
 #: src/components/ui/FilePreview/TextPreview.tsx
 msgid "Unable to preview this file as text."

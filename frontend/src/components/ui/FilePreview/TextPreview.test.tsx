@@ -90,13 +90,15 @@ describe("text preview", () => {
     );
     vi.mocked(copyTextToClipboard).mockResolvedValueOnce(true);
     const { container } = render(preview("notes.txt"));
-    fireEvent.click(await screen.findByRole("button", { name: "Copy text" }));
+    const button = await screen.findByRole("button", { name: "Copy text" });
+    expect(button.querySelector('[data-slot="icon"] svg')).toBeInTheDocument();
+    fireEvent.click(button);
     const gutter = container.querySelector("pre")?.previousElementSibling;
     expect(gutter?.textContent).toBe("1\n2\n3\n4");
     expect(gutter).toHaveAttribute("aria-hidden", "true");
     expect(gutter).toHaveClass("select-none");
     expect(copyTextToClipboard).toHaveBeenLastCalledWith(input);
-    expect(await screen.findByText("Copied")).toBeInTheDocument();
+    expect(screen.queryByText("Copied")).toBeNull();
   });
 
   it("copies only the displayed prefix of a long line", async () => {
@@ -112,7 +114,7 @@ describe("text preview", () => {
     );
     expect(container.querySelector("pre")?.textContent).toBe(prefix);
     expect(copyTextToClipboard).toHaveBeenCalledWith(prefix);
-    expect(await screen.findByText("Copied")).toBeInTheDocument();
+    expect(screen.queryByText("Copied")).toBeNull();
   });
 
   it("aborts pending requests when switching files and shows an empty state", async () => {

@@ -207,7 +207,7 @@ export const FilePreviewModal: React.FC<FilePreviewModalProps> = ({
       title={`${t`Preview:`} ${getFileName(file)}`}
       footer={actionButtons}
       bodyClassName={
-        canPreview && (kind === "text" || kind === "html")
+        canPreview && (kind === "text" || kind === "html" || kind === "csv")
           ? "flex flex-col"
           : undefined
       }
