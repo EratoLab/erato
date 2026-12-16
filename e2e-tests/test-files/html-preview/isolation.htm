@@ -1,0 +1,25 @@
+<!doctype html>
+<meta charset="utf-8" />
+<title>HTML isolation check</title>
+<base href="https://tracker.invalid/" />
+<meta http-equiv="refresh" content="0;url=https://tracker.invalid/refresh" />
+<link rel="stylesheet" href="https://tracker.invalid/sheet" />
+<style>
+  @import "https://tracker.invalid/import";
+  body {
+    font: 16px system-ui;
+    background: url(/html-test/background);
+  }
+</style>
+<h1>Static content</h1>
+<p>The link below should appear as plain text.</p>
+<script>
+  document.body.textContent = "script ran";
+  window.open("https://tracker.invalid/popup");
+</script>
+<script src="https://tracker.invalid/script.js"></script>
+<img src="https://tracker.invalid/image" onerror="document.title='changed'" />
+<img src="/html-test/image" srcset="https://tracker.invalid/srcset 2x" />
+<a href="https://tracker.invalid/link" target="_blank">Link label</a>
+<form action="/html-test/form"><button>Submit</button></form>
+<iframe src="/html-test/frame"></iframe>

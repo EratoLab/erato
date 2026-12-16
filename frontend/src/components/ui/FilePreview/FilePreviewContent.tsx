@@ -172,8 +172,6 @@ const TEXT_EXTENSIONS = new Set([
   "cpp",
   "cs",
   "php",
-  "html",
-  "htm",
   "xhtml",
   "csv",
 ]);
@@ -194,6 +192,7 @@ export type PreviewKind =
   | "xlsx"
   | "zip"
   | "markdown"
+  | "html"
   | "text";
 
 /**
@@ -262,6 +261,7 @@ export function resolvePreviewKind(
     mimeType === MARKDOWN_MIME_TYPE
   )
     return "markdown";
+  if (/\.html?$/i.test(filename)) return "html";
   if (TEXT_EXTENSIONS.has(extension) || (mimeType && TEXT_MIME.test(mimeType)))
     return "text";
   return null;
@@ -411,6 +411,8 @@ export const FilePreviewContent: React.FC<FilePreviewContentProps> = ({
     );
   }
 
+  if (kind === "html")
+    return <TextPreview key={`html-${url}`} url={url} html />;
   if (kind === "text") return <TextPreview key={url} url={url} />;
 
   return (

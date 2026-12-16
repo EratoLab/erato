@@ -127,3 +127,60 @@ describe("text preview", () => {
     expect(fetchFile.mock.calls[0][1]?.signal?.aborted).toBe(true);
   });
 });
+
+describe("HTML preview", () => {
+  it("uses the same bytes for preview and literal source and resets on file change", async () => {
+    const input = "<h1>Title</h1><script>alert(1)</script>";
+    const fetchFile = vi.fn(async () => new Response(input));
+    vi.stubGlobal("fetch", fetchFile);
+    const { container, rerender } = render(preview("one.html"));
+    const frame = await screen.findByTitle("HTML preview");
+    expect(frame).toHaveAttribute("sandbox", "");
+    expect(frame.getAttribute("srcdoc")).not.toContain("<script>");
+    fireEvent.click(screen.getByRole("tab", { name: "Source" }));
+    expect(container.querySelector("pre")?.textContent).toBe(input);
+    expect(container.querySelector("pre *")).toBeNull();
+    expect(fetchFile).toHaveBeenCalledOnce();
+    rerender(preview("two.htm"));
+    expect(await screen.findByTitle("HTML preview")).toBeInTheDocument();
+  });
+
+  it("never renders a truncated HTML prefix", async () => {
+    const cap = 5 * 1024 * 1024;
+    const prefix = "<h1>Report</h1>".padEnd(cap);
+    expect((await readTextPreview(new Response(prefix), cap)).truncated).toBe(
+      false,
+    );
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => new Response(prefix + "!")),
+    );
+    const { container } = render(preview("large.html"));
+    expect(await screen.findByRole("tab", { name: "Preview" })).toBeDisabled();
+    expect(screen.getByText(/first 5 MiB/)).toBeInTheDocument();
+    expect(container.querySelector("iframe")).toBeNull();
+    expect(container.querySelector("pre")?.textContent.length).toBe(cap);
+  });
+
+  it("falls back to source on excessive nesting", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => new Response("<div>".repeat(110) + "Bottom")),
+    );
+    render(preview("deep.html"));
+    expect(
+      await screen.findByText(/No safe static preview/),
+    ).toBeInTheDocument();
+    expect(screen.getByRole("tab", { name: "Preview" })).toBeDisabled();
+  });
+
+  it("handles a failed response without mounting a frame", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => new Response("error", { status: 403 })),
+    );
+    const { container } = render(preview("failed.html"));
+    expect(await screen.findByText(/Unable to preview/)).toBeInTheDocument();
+    expect(container.querySelector("iframe")).toBeNull();
+  });
+});

@@ -1,6 +1,10 @@
 import { useEffect, useState } from "react";
 
 import modernWorkbook from "../../../../e2e-tests/test-files/Acme_Inc_Organizational_Data.xlsx?url";
+import interactive from "../../../../e2e-tests/test-files/html-preview/interactive.html?raw";
+import isolation from "../../../../e2e-tests/test-files/html-preview/isolation.htm?raw";
+import monthlySales from "../../../../e2e-tests/test-files/html-preview/monthly-sales.html?raw";
+import quarterlyReport from "../../../../e2e-tests/test-files/html-preview/quarterly-report.html?raw";
 import legacyWorkbook from "../../../../e2e-tests/test-files/sales.xls?url";
 import corruptZip from "../../../../e2e-tests/test-files/zip-preview/corrupt.zip?url";
 import emptyZip from "../../../../e2e-tests/test-files/zip-preview/empty.zip?url";
@@ -188,3 +192,12 @@ export const EmptyZipArchive: Story = {
 export const CorruptZipArchive: Story = {
   args: { file: fixtureFile("corrupt.zip", corruptZip) },
 };
+
+// Keep the upload fixture small but exercise the larger HTML limit here.
+export const HtmlReport = textStory(
+  "quarterly-report.html",
+  quarterlyReport + `<!--${" ".repeat(256 * 1024)}-->`,
+);
+export const HtmlMonthlySales = textStory("monthly-sales.html", monthlySales);
+export const HtmlIsolation = textStory("isolation.htm", isolation);
+export const HtmlSourceOnly = textStory("interactive.html", interactive);
