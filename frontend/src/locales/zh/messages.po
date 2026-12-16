@@ -12372,6 +12372,10 @@ msgstr "折叠 {title}"
 msgid "collapse sidebar"
 msgstr "折叠侧边栏"
 
+#: src/components/ui/FilePreview/CsvPreview.tsx
+msgid "Column limit reached."
+msgstr "已达到列数上限。"
+
 #: src/lib/shell/menus/confirmLabels.ts
 msgid "Confirm"
 msgstr "确认"
@@ -12393,9 +12397,14 @@ msgstr "“上下文使用超出模型容量。无法这样创建助手。”"
 msgid "Conversational"
 msgstr "对话式"
 
+#: src/components/ui/FilePreview/CsvPreview.tsx
 #: src/components/ui/FilePreview/TextPreview.tsx
-msgid "Copied"
-msgstr "已复制"
+#~ msgid "Copied"
+#~ msgstr "已复制"
+
+#: src/components/ui/FilePreview/CsvPreview.tsx
+msgid "Copy table"
+msgstr "复制表格"
 
 #: src/components/ui/FilePreview/TextPreview.tsx
 msgid "Copy text"
@@ -12412,6 +12421,10 @@ msgstr "“更正更改 · 第 {attempt} 次尝试，共 {total} 次”"
 #: src/hooks/audio/useGuidedAudioCapture.ts
 msgid "Could not capture audio from the microphone. Please try again."
 msgstr "“无法从麦克风捕获音频。请重试。”"
+
+#: src/components/ui/FilePreview/CsvPreview.tsx
+msgid "Could not copy table."
+msgstr "无法复制表格。"
 
 #: src/components/ui/FilePreview/TextPreview.tsx
 msgid "Could not copy text. Select it and copy manually."
@@ -12457,6 +12470,10 @@ msgstr "无法转录片段。"
 #: src/components/ui/Assistant/AssistantForm.tsx
 msgid "Create Assistant"
 msgstr "创建助手"
+
+#: src/components/ui/FilePreview/CsvPreview.tsx
+msgid "CSV preview"
+msgstr "CSV 预览"
 
 #: src/components/ui/FilePreview/EmlPreview.tsx
 msgid "Date"
@@ -12707,6 +12724,10 @@ msgstr "正在加载压缩包…"
 msgid "Loading conversation…"
 msgstr "正在加载对话…"
 
+#: src/components/ui/FilePreview/FilePreviewContent.tsx
+msgid "Loading CSV preview..."
+msgstr "正在加载 CSV 预览..."
+
 #: src/components/ui/Chat/ModelSelector.tsx
 #: src/components/ui/Message/LoadMoreButton.tsx
 msgid "Loading..."
@@ -12767,6 +12788,10 @@ msgstr "未捕获音频。请尝试重新录制。"
 msgid "No chats found"
 msgstr "未找到聊天"
 
+#: src/components/ui/FilePreview/CsvPreview.tsx
+msgid "No complete row fits in the preview. Showing text instead."
+msgstr "预览中无法显示完整的一行，已改为显示文本。"
+
 #: src/components/ui/FilePreview/ZipPreview.tsx
 msgid "No entries shown in this folder."
 msgstr "此文件夹中没有可显示的条目。"
@@ -12810,6 +12835,10 @@ msgstr "队列中只能有一条消息。替换将丢弃您之前排队的消息
 #: src/components/ui/Teams/TeamsConversationView.tsx
 msgid "Only part of this conversation is included."
 msgstr "仅包含部分对话。"
+
+#: src/components/ui/FilePreview/CsvPreview.tsx
+msgid "Only the first 256 KiB were read."
+msgstr "仅读取了前 256 KiB。"
 
 #: src/components/ui/FileUpload/GroupedFileAttachmentsPreview.tsx
 msgid "Open"
@@ -12958,6 +12987,10 @@ msgstr "来自此设备的结果在 Erato 桌面应用中由助手接收前会�
 msgid "Root"
 msgstr "根目录"
 
+#: src/components/ui/FilePreview/CsvPreview.tsx
+msgid "Row limit reached."
+msgstr "已达到行数上限。"
+
 #: src/hooks/audio/useAudioTranscriptionRecorder.ts
 msgid "sample rate: {sampleRate} Hz"
 msgstr "采样率：{sampleRate} Hz"
@@ -13026,6 +13059,10 @@ msgstr "显示最近 {resultsCount} 个聊天"
 #: src/components/ui/FilePreview/ZipPreview.tsx
 msgid "Showing {shown} of {total} files"
 msgstr "已显示 {shown} 个文件，共 {total} 个"
+
+#: src/components/ui/FilePreview/CsvPreview.tsx
+msgid "Showing only part of the file ({rowCount} × {columns})."
+msgstr "仅显示部分文件内容（{rowCount} × {columns}）。"
 
 #: src/components/ui/FilePreview/TextPreview.tsx
 msgid "Showing only the first 256 KiB. Download the file for the full text."
@@ -13313,6 +13350,10 @@ msgstr "尝试不同的关键词或检查拼写"
 #: src/components/ui/Chat/ChatInput.tsx
 msgid "Type a message..."
 msgstr "输入消息..."
+
+#: src/components/ui/FilePreview/CsvPreview.tsx
+msgid "Unable to parse CSV. Showing text instead."
+msgstr "无法解析 CSV，已改为显示文本。"
 
 #: src/components/ui/FilePreview/TextPreview.tsx
 msgid "Unable to preview this file as text."

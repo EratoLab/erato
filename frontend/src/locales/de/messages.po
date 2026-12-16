@@ -13395,6 +13395,10 @@ msgstr "Seitenleiste einklappen"
 #~ msgid "Collecting evidence on this device"
 #~ msgstr "Belege werden auf diesem Gerät gesammelt"
 
+#: src/components/ui/FilePreview/CsvPreview.tsx
+msgid "Column limit reached."
+msgstr "Spaltenlimit erreicht."
+
 #: src/components/ui/Chat/ChatInput.tsx
 #~ msgid "Completed"
 #~ msgstr ""
@@ -13445,9 +13449,10 @@ msgstr "Die Kontextnutzung überschreitet die Modellkapazität. Der Assistent ka
 msgid "Conversational"
 msgstr "Gespräch"
 
+#: src/components/ui/FilePreview/CsvPreview.tsx
 #: src/components/ui/FilePreview/TextPreview.tsx
-msgid "Copied"
-msgstr "Kopiert"
+#~ msgid "Copied"
+#~ msgstr "Kopiert"
 
 #: src/components/ui/Message/EratoEmailSuggestion.tsx
 #~ msgid "Copied!"
@@ -13460,6 +13465,10 @@ msgstr "Kopiert"
 #: src/components/ui/Message/MessageContent.tsx
 #~ msgid "Copy code"
 #~ msgstr ""
+
+#: src/components/ui/FilePreview/CsvPreview.tsx
+msgid "Copy table"
+msgstr "Tabelle kopieren"
 
 #: src/components/ui/FilePreview/TextPreview.tsx
 msgid "Copy text"
@@ -13484,6 +13493,10 @@ msgstr "Audio konnte nicht vom Mikrofon aufgenommen werden. Bitte versuchen Sie 
 #: src/hooks/audio/useAudioTranscriptionRecorder.ts
 #~ msgid "Could not complete audio recording."
 #~ msgstr ""
+
+#: src/components/ui/FilePreview/CsvPreview.tsx
+msgid "Could not copy table."
+msgstr "Tabelle konnte nicht kopiert werden."
 
 #: src/components/ui/FilePreview/TextPreview.tsx
 msgid "Could not copy text. Select it and copy manually."
@@ -13545,6 +13558,10 @@ msgstr "Assistent erstellen"
 #: src/pages/AssistantsListPage.tsx
 #~ msgid "Create your first assistant to get started"
 #~ msgstr "Erstellen Sie Ihren ersten Assistenten, um loszulegen"
+
+#: src/components/ui/FilePreview/CsvPreview.tsx
+msgid "CSV preview"
+msgstr "CSV-Vorschau"
 
 #: src/components/ui/Controls/UserProfileDropdown.tsx
 #~ msgid "Dark mode"
@@ -13914,6 +13931,10 @@ msgstr "Archiv wird geladen…"
 msgid "Loading conversation…"
 msgstr "Unterhaltung wird geladen …"
 
+#: src/components/ui/FilePreview/FilePreviewContent.tsx
+msgid "Loading CSV preview..."
+msgstr "CSV-Vorschau wird geladen..."
+
 #: src/components/ui/FileUpload/FilePreviewLoading.tsx
 #~ msgid "Loading file..."
 #~ msgstr ""
@@ -14026,6 +14047,10 @@ msgstr "Es wurde kein Ton aufgenommen. Bitte versuchen Sie es erneut."
 msgid "No chats found"
 msgstr "Keine Chats gefunden"
 
+#: src/components/ui/FilePreview/CsvPreview.tsx
+msgid "No complete row fits in the preview. Showing text instead."
+msgstr "Keine vollständige Zeile passt in die Vorschau. Stattdessen wird der Text angezeigt."
+
 #: src/components/ui/FilePreview/ZipPreview.tsx
 msgid "No entries shown in this folder."
 msgstr "In diesem Ordner werden keine Einträge angezeigt."
@@ -14093,6 +14118,10 @@ msgstr "Es kann nur eine Nachricht in die Warteschlange gestellt werden. Beim Er
 #: src/components/ui/Teams/TeamsConversationView.tsx
 msgid "Only part of this conversation is included."
 msgstr "Nur ein Teil dieser Unterhaltung ist enthalten."
+
+#: src/components/ui/FilePreview/CsvPreview.tsx
+msgid "Only the first 256 KiB were read."
+msgstr "Nur die ersten 256 KiB wurden gelesen."
 
 #: src/components/ui/FileUpload/GroupedFileAttachmentsPreview.tsx
 msgid "Open"
@@ -14323,6 +14352,10 @@ msgstr "Ergebnisse mit Inhalten von diesem Gerät werden in der Erato-Desktop-Ap
 msgid "Root"
 msgstr "Hauptverzeichnis"
 
+#: src/components/ui/FilePreview/CsvPreview.tsx
+msgid "Row limit reached."
+msgstr "Zeilenlimit erreicht."
+
 #: src/components/ui/Trace/steps/ToolUseStep.tsx
 #~ msgid "Running"
 #~ msgstr "Wird ausgeführt"
@@ -14427,6 +14460,10 @@ msgstr "Zeigt {resultsCount} aktuelle Chats"
 #: src/components/ui/FilePreview/ZipPreview.tsx
 msgid "Showing {shown} of {total} files"
 msgstr "{shown} von {total} Dateien werden angezeigt"
+
+#: src/components/ui/FilePreview/CsvPreview.tsx
+msgid "Showing only part of the file ({rowCount} × {columns})."
+msgstr "Nur ein Teil der Datei wird angezeigt ({rowCount} × {columns})."
 
 #: src/components/ui/FilePreview/TextPreview.tsx
 msgid "Showing only the first 256 KiB. Download the file for the full text."
@@ -14794,6 +14831,10 @@ msgstr "Versuchen Sie andere Suchbegriffe oder überprüfen Sie die Rechtschreib
 #: src/components/ui/Chat/ChatInput.tsx
 msgid "Type a message..."
 msgstr "Nachricht eingeben..."
+
+#: src/components/ui/FilePreview/CsvPreview.tsx
+msgid "Unable to parse CSV. Showing text instead."
+msgstr "Die CSV-Datei konnte nicht verarbeitet werden. Stattdessen wird der Text angezeigt."
 
 #: src/components/ui/FilePreview/TextPreview.tsx
 msgid "Unable to preview this file as text."

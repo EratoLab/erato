@@ -2,11 +2,11 @@ import { t } from "@lingui/core/macro";
 import { useEffect, useId, useMemo, useState } from "react";
 
 import { fetchWithAuthRecovery } from "@/auth/authRecovery";
-import { Button } from "@/components/ui/Controls/Button";
 import { TabRail } from "@/components/ui/Controls/TabRail";
 import { Alert } from "@/components/ui/Feedback/Alert";
 import { FilePreviewLoading } from "@/components/ui/FileUpload/FilePreviewLoading";
 
+import { PreviewCopyButton } from "./PreviewCopyButton";
 import { copyTextToClipboard } from "./copySelectionText";
 import { readTextPreview, type TextSource } from "./readTextPreview";
 
@@ -19,9 +19,11 @@ const HTML_PREVIEW_BYTES = 5 * 1024 * 1024;
 // FilePreviewContent keys this component by URL to reset source and copy state.
 export function TextPreview({
   url,
+  viewer: Viewer = TextDisplay,
   html = false,
 }: {
   url: string;
+  viewer?: React.ComponentType<{ source: TextSource }>;
   html?: boolean;
 }) {
   const [source, setSource] = useState<PreviewSource | "error" | "loading">(
@@ -66,11 +68,7 @@ export function TextPreview({
   }
   if (!source.text) return <Alert type="info">{t`This file is empty.`}</Alert>;
 
-  return html ? (
-    <HtmlPreview source={source} />
-  ) : (
-    <SourcePanel source={source} />
-  );
+  return html ? <HtmlPreview source={source} /> : <Viewer source={source} />;
 }
 
 function HtmlPreview({ source }: { source: PreviewSource }) {
@@ -124,21 +122,20 @@ function HtmlPreview({ source }: { source: PreviewSource }) {
             />
           </>
         ) : (
-          <SourcePanel source={source} html />
+          <TextDisplay source={source} html />
         )}
       </div>
     </div>
   );
 }
 
-function SourcePanel({
+export function TextDisplay({
   source,
   html = false,
 }: {
   source: PreviewSource;
   html?: boolean;
 }) {
-  const [copied, setCopied] = useState<boolean>();
   // Keep the gutter a single text node even for logs with thousands of lines.
   const lineNumbers = useMemo(() => {
     // A multi-MiB HTML file can contain millions of blank lines. Skip the
@@ -154,23 +151,11 @@ function SourcePanel({
 
   return (
     <div className="flex min-h-0 min-w-0 flex-col gap-3">
-      <div className="flex items-center justify-end gap-2">
-        <span role="status" className="text-sm text-theme-fg-secondary">
-          {copied === undefined
-            ? null
-            : copied
-              ? t`Copied`
-              : t`Could not copy text. Select it and copy manually.`}
-        </span>
-        <Button
-          variant="secondary"
-          onClick={() => {
-            void copyTextToClipboard(source.text).then(setCopied);
-          }}
-        >
-          {source.truncated ? t`Copy visible text` : t`Copy text`}
-        </Button>
-      </div>
+      <PreviewCopyButton
+        label={source.truncated ? t`Copy visible text` : t`Copy text`}
+        errorMessage={t`Could not copy text. Select it and copy manually.`}
+        copy={() => copyTextToClipboard(source.text)}
+      />
       <div
         // eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- allow keyboard scrolling of long lines
         tabIndex={0}

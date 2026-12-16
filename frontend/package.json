@@ -224,6 +224,7 @@
     "@tanstack/query-core": "5.100.10",
     "@tanstack/react-query": "5.100.10",
     "@tanstack/react-query-devtools": "5.100.10",
+    "@tanstack/react-virtual": "3.14.2",
     "react": "^19.0.0",
     "react-dom": "^19.0.0",
     "react-router": "6.30.3",

@@ -392,6 +392,7 @@ describe("FilePreviewModal", () => {
 
     it.each([
       [500, "", /Unable to preview/],
+      [200, 'a,"unfinished', /Unable to parse CSV/],
       [200, "a".repeat(262145), /Showing only/],
     ] as const)(
       "keeps the full download after preview (HTTP %i)",
