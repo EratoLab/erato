@@ -170,9 +170,18 @@ rounded-up job minutes at $0.008/min for Blacksmith's 4-vCPU Ubuntu runner.
 | [Backend-only #1834](https://github.com/EratoLab/erato/actions/runs/49286266396) | 4 / 1 / 1 | 268s | $0.040 | 9m22s | Same |
 | [Office-only #1828](https://github.com/EratoLab/erato/actions/runs/48543890119) | 0 / 0 / 1 | 87s | $0.016 | 2m27s | Changed |
 | [Warm main #1864](https://github.com/EratoLab/erato/actions/runs/49776425169) | 0 / 0 / 0 | 35s | $0.008 | 1m26s | Same |
+| [Draft #1865, first build](https://github.com/EratoLab/erato/actions/runs/49808483690) | 2 / 1 / 1 | 268s | $0.040 | 5m41s | Changed |
+| [Draft #1865, follow-up](https://github.com/EratoLab/erato/actions/runs/49810418565) | 0 / 0 / 0 | 31s | $0.008 | 1m36s | Same |
 
-Replayed each checkout and its parent with the same pinned Dockerfile and
-workflow settings. A local hit replay with the published main #1864 index
+For the first four runs, replayed each checkout and its parent with the
+same pinned Dockerfile and workflow settings. The two draft runs both
+missed because main had yet to publish a mapping. The follow-up reused
+Docker layers. A separate [11s replay job](https://github.com/EratoLab/erato/actions/runs/49810418565/job/153465898696)
+supplied the first draft's mapping as a test fixture, verified the registry
+manifests, compared both proposed tags with the original platform tags and
+skipped builder setup and compilation. It made no registry writes.
+
+A local hit replay with the published main #1864 index
 took about 2s and ran zero compilers. It used a supplied mapping and local
 tag writes, so it excludes GitHub lookup and registry publication. Both
 combined images built from the returned digest. All 1,782 public assets,

@@ -1156,8 +1156,7 @@ jobs:
           username: ${{ secrets.ERATOLABS_REGISTRY_USERNAME }}
           password: ${{ secrets.ERATOLABS_REGISTRY_PASSWORD }}
 
-      - &frontend-builder
-        name: Set up Blacksmith Docker builder
+      - name: Set up Blacksmith Docker builder
         if: steps.resolve.outputs.digest == ''
         uses: useblacksmith/setup-docker-builder@v2.4.0
         with:
@@ -1165,8 +1164,7 @@ jobs:
           buildx-version: v0.39.1
           cache-key: frontend-amd64-${{ env.DOCKER_CACHE_SCOPE }}
 
-      - &frontend-compile
-        name: Compile frontend assets and package both platform images
+      - name: Compile frontend assets and package both platform images
         id: frontend
         if: steps.resolve.outputs.digest == ''
         uses: useblacksmith/build-push-action@v2.3.0
@@ -1484,48 +1482,6 @@ jobs:
               docker buildx imagetools create "${tags[@]}" "$image:$SHA_TAG-amd64" "$image:$SHA_TAG-arm64"
             fi
           done
-
-  replay-frontend-draft:
-    if: github.event.pull_request.number == 1865 && github.event.pull_request.draft
-    runs-on: blacksmith-4vcpu-ubuntu-2404
-    permissions:
-      contents: read
-    steps:
-      - uses: actions/checkout@v7.0.1
-      - name: Replay the first draft index with a fixture mapping and read-only tag comparisons
-        id: resolve
-        env:
-          REGISTRY_USER: ${{ secrets.ERATOLABS_REGISTRY_USERNAME }}
-          REGISTRY_PASSWORD: ${{ secrets.ERATOLABS_REGISTRY_PASSWORD }}
-        run: |
-          PYTHONPATH=scripts/ci python3 - <<'PY'
-          import json, os
-          from unittest.mock import patch
-          import frontend_images as ci
-          key = "frontend-v1-66f55edee02b961bf92d27bf2f5a30648d7265b065cd87a6ed64457c90a124be"
-          digest = "sha256:51b3f8aa3571e9953a000ef64750945493676ef735e65cb27ea2319628ec504e"
-          seed = "cc92a3f53c2ef8ab7f6eb32ffc243b292453cd20"
-          registry = ci.Registry(os.environ["FRONTEND_IMAGE_NAME"])
-          with patch.object(ci, "Registry", return_value=registry), patch.object(
-              ci, "lookup", return_value=({"index": digest}, "draft fixture")
-          ) as lookup, patch.object(registry, "publish") as publish:
-              result = ci.resolve()
-              print(result)
-              lookup.assert_called_once_with(key, producer="build-frontend")
-              assert "hit from draft fixture" in result
-              assert publish.call_count == 2
-              tags = dict(call.args for call in publish.call_args_list)
-              for arch in ci.ARCHES:
-                  replayed = tags[os.environ["GITHUB_SHA"] + "-" + arch]
-                  assert json.loads(replayed)["manifests"] == json.loads(registry.get(seed + "-" + arch))["manifests"]
-                  print(arch, "image and attestation match the first draft")
-          PY
-      - name: Confirm replay output before testing the actual build guards
-        run: test "${{ steps.resolve.outputs.digest }}" = "sha256:51b3f8aa3571e9953a000ef64750945493676ef735e65cb27ea2319628ec504e"
-      - *frontend-builder
-      - *frontend-compile
-      - name: Check that the compiler was skipped
-        run: test "${{ steps.frontend.outcome }}" = skipped
 
   build-and-push-mock-llm-server-amd64:
     needs: resolve-mock-images

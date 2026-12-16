@@ -119,6 +119,16 @@ class Inputs(unittest.TestCase):
         for arch in reuse.ARCHES:
             self.assertIn(f"needs: [build-native-{arch}, build-frontend]", workflow)
 
+    def test_final_frontend_tags_retain_original_index(self):
+        # Reassembling the two platform tags can produce a different digest
+        # and leave the recorded parent index untagged.
+        workflow = self.workflow.read_text()
+        job = workflow.split("\n  create-manifests:\n", 1)[1]
+        job = re.split(r"\n  \S", job, maxsplit=1)[0]
+        self.assertIn("build-frontend", job.split("env:", 1)[0])
+        self.assertIn("FRONTEND_DIGEST: ${{ needs.build-frontend.outputs.digest }}", job)
+        self.assertIn('docker buildx imagetools create "${tags[@]}" "$image@$FRONTEND_DIGEST"', job)
+
 
 @patch.dict(
     os.environ,
