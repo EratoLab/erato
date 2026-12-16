@@ -12389,6 +12389,18 @@ msgstr "“上下文使用超出模型容量。无法这样创建助手。”"
 msgid "Conversational"
 msgstr "对话式"
 
+#: src/components/ui/FilePreview/TextPreview.tsx
+msgid "Copied"
+msgstr "已复制"
+
+#: src/components/ui/FilePreview/TextPreview.tsx
+msgid "Copy text"
+msgstr "复制文本"
+
+#: src/components/ui/FilePreview/TextPreview.tsx
+msgid "Copy visible text"
+msgstr "复制可见文本"
+
 #: src/components/ui/Chat/SubmissionNotice.tsx
 msgid "Correcting changes · attempt {attempt} of {total}"
 msgstr "“更正更改 · 第 {attempt} 次尝试，共 {total} 次”"
@@ -12396,6 +12408,10 @@ msgstr "“更正更改 · 第 {attempt} 次尝试，共 {total} 次”"
 #: src/hooks/audio/useGuidedAudioCapture.ts
 msgid "Could not capture audio from the microphone. Please try again."
 msgstr "“无法从麦克风捕获音频。请重试。”"
+
+#: src/components/ui/FilePreview/TextPreview.tsx
+msgid "Could not copy text. Select it and copy manually."
+msgstr "无法复制文本。请选中文本并手动复制。"
 
 #: src/hooks/audio/useAudioInputDevicePreference.ts
 msgid "Could not load audio input devices."
@@ -12958,6 +12974,10 @@ msgstr "显示工具调用"
 msgid "Showing {resultsCount} recent chats"
 msgstr "显示最近 {resultsCount} 个聊天"
 
+#: src/components/ui/FilePreview/TextPreview.tsx
+msgid "Showing only the first 256 KiB. Download the file for the full text."
+msgstr "仅显示前 256 KiB。请下载文件以查看完整内容。"
+
 #: src/lib/shell/menus/describeAccountMenu.ts
 msgid "Sign out"
 msgstr "退出登录"
@@ -13156,6 +13176,10 @@ msgstr "无法显示此邮件的正文。"
 msgid "This file carries no conversation data, so it is shown as text."
 msgstr "此文件不包含对话数据，因此以文本形式显示。"
 
+#: src/components/ui/FilePreview/TextPreview.tsx
+msgid "This file is empty."
+msgstr "此文件为空。"
+
 #: src/components/ui/Feedback/ChatWarnings/TokenUsageWarning.tsx
 msgid "This message exceeds the token limit of {maxTokensFormatted}. Please reduce the message length or remove attached files."
 msgstr "此消息超过了 {maxTokensFormatted} 的令牌限制。请缩短消息长度或移除附件。"
@@ -13208,6 +13232,10 @@ msgstr "尝试不同的关键词或检查拼写"
 #: src/components/ui/Chat/ChatInput.tsx
 msgid "Type a message..."
 msgstr "输入消息..."
+
+#: src/components/ui/FilePreview/TextPreview.tsx
+msgid "Unable to preview this file as text."
+msgstr "无法以文本形式预览此文件。"
 
 #: src/hooks/audio/useAudioTranscriptionRecorder.ts
 msgid "Unable to retry this transcription because the source audio is not available."

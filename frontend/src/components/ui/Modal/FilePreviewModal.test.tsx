@@ -349,23 +349,43 @@ describe("FilePreviewModal", () => {
       vi.restoreAllMocks();
     });
 
-    it("opens the download link in a browser", () => {
-      const open = vi.spyOn(window, "open").mockReturnValue(null);
-      renderWithTheme(
-        <FilePreviewModal isOpen onClose={vi.fn()} file={csv()} />,
-      );
+    it.each([
+      [500, "", /Unable to preview/],
+      [200, "a".repeat(262145), /Showing only/],
+    ] as const)(
+      "keeps the full download after preview (HTTP %i)",
+      async (status, body, notice) => {
+        vi.stubGlobal(
+          "fetch",
+          vi.fn(async () => new Response(body, { status })),
+        );
+        const open = vi.spyOn(window, "open").mockReturnValue(null);
+        renderWithTheme(
+          <FilePreviewModal isOpen onClose={vi.fn()} file={csv()} />,
+        );
 
-      fireEvent.click(screen.getByRole("button", { name: "Download File" }));
+        expect(await screen.findByText(notice)).toBeInTheDocument();
+        expect(fetch).toHaveBeenCalledWith(
+          csv().preview_url,
+          expect.anything(),
+        );
+        const download = screen.getByRole("button", { name: "Download File" });
+        const footer = document.querySelector('[data-ui="modal-footer"]');
+        expect(footer).toContainElement(download);
+        expect(footer).not.toContainElement(screen.getByText(notice));
+        fireEvent.click(download);
 
-      expect(open).toHaveBeenCalledExactlyOnceWith(
-        "https://storage.example.com/cities.csv?sig=1",
-        "_blank",
-      );
-    });
+        expect(open).toHaveBeenCalledExactlyOnceWith(
+          "https://storage.example.com/cities.csv?sig=1",
+          "_blank",
+        );
+      },
+    );
 
     it("hands the file, read from the server's preview, to a host app", async () => {
       const open = vi.spyOn(window, "open").mockReturnValue(null);
       const fetchSpy = fileFetch("city\nBern\n", "text/csv");
+      fetchSpy.mockResolvedValueOnce(new Response("city\nBern\n"));
       vi.stubGlobal("fetch", fetchSpy);
       const request = installHostShell({ files: 1 });
       renderWithTheme(
@@ -413,6 +433,7 @@ describe("FilePreviewModal", () => {
     expect(
       screen.queryByRole("button", { name: "Download File" }),
     ).not.toBeInTheDocument();
+    expect(document.querySelector('[data-ui="modal-footer"]')).toBeNull();
     expect(screen.queryByTestId("file-preview-pdf")).not.toBeInTheDocument();
   });
 

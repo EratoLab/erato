@@ -1,3 +1,5 @@
+import { useEffect, useState } from "react";
+
 import modernWorkbook from "../../../../e2e-tests/test-files/Acme_Inc_Organizational_Data.xlsx?url";
 import legacyWorkbook from "../../../../e2e-tests/test-files/sales.xls?url";
 import { FilePreviewModal } from "../../components/ui/Modal/FilePreviewModal";
@@ -103,3 +105,63 @@ export const OutlookPlainText = mail("plain.msg");
 export const OutlookAppointment = mail("appointment.msg");
 export const EmailMessage = mail("update.eml");
 export const EmailThread = mail("thread.eml");
+
+function textStory(filename: string, contents: string): Story {
+  return {
+    render: function TextStory(args) {
+      const [url, setUrl] = useState<string>();
+      useEffect(() => {
+        const blobUrl = URL.createObjectURL(
+          new Blob([contents], { type: "application/octet-stream" }),
+        );
+        setUrl(blobUrl);
+        return () => URL.revokeObjectURL(blobUrl);
+      }, []);
+      if (!url) return <></>;
+      return (
+        <FilePreviewModal
+          {...args}
+          file={{
+            id: filename,
+            filename,
+            preview_url: url,
+            download_url: url,
+            file_contents_unavailable_missing_permissions: false,
+            is_sharepoint_file: false,
+            file_capability: {
+              id: "other",
+              extensions: ["*"],
+              mime_types: ["*/*"],
+              operations: [],
+            },
+          }}
+        />
+      );
+    },
+  };
+}
+
+export const PythonSource = textStory(
+  "greetings.py",
+  `def greet(name):
+    print(f"Hello, {name}! 👋")
+
+for name in ["Zoë", "李", "Jürgen"]:
+    greet(name)
+`,
+);
+export const InvalidJson = textStory(
+  "draft.json",
+  '{\n  "status": "in progress",\n  "tags": ["one",\n',
+);
+export const InertXml = textStory(
+  "example.xml",
+  '<document>\n  <script>alert("Hello")</script>\n  <img src="/missing.png">\n</document>',
+);
+export const TruncatedLog = textStory(
+  "server.log",
+  "Request received\tGET /api/v1\n".repeat(12000) + "End of original file",
+);
+export const LongLine = textStory("values.txt", "0123456789 ".repeat(500));
+export const EmptyText = textStory("empty.txt", "");
+export const BinaryContent = textStory("binary.txt", "binary\0data");

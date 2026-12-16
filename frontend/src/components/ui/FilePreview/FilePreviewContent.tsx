@@ -8,6 +8,7 @@ import { FilePreviewLoading } from "@/components/ui/FileUpload/FilePreviewLoadin
 import { AudioPreview } from "./AudioPreview";
 import { EmlPreview } from "./EmlPreview";
 import { TeamsTranscriptPreview } from "./TeamsTranscriptPreview";
+import { TextPreview } from "./TextPreview";
 
 import type { FileUploadItem } from "@/lib/generated/v1betaApi/v1betaApiSchemas";
 import type React from "react";
@@ -131,6 +132,50 @@ function isAudioMime(mimeType: string | undefined): boolean {
   return mimeType?.startsWith(AUDIO_MIME_PREFIX) ?? false;
 }
 
+// Only used after all dedicated viewers have declined the file.
+const TEXT_EXTENSIONS = new Set([
+  "txt",
+  "py",
+  "pyw",
+  "json",
+  "xml",
+  "log",
+  "jsonl",
+  "ndjson",
+  "yaml",
+  "yml",
+  "toml",
+  "ini",
+  "cfg",
+  "conf",
+  "tsv",
+  "sql",
+  "js",
+  "jsx",
+  "ts",
+  "tsx",
+  "css",
+  "sh",
+  "bash",
+  "ps1",
+  "rb",
+  "go",
+  "rs",
+  "java",
+  "c",
+  "h",
+  "cpp",
+  "cs",
+  "php",
+  "html",
+  "htm",
+  "xhtml",
+  "csv",
+]);
+
+const TEXT_MIME =
+  /^(?:text\/.+|application\/(?:json|xml|(?:x-)?(?:python|javascript|yaml)|.+\+(?:json|xml)))$/;
+
 /** Which inline viewer draws a file; null when none can. */
 export type PreviewKind =
   | "image"
@@ -142,7 +187,8 @@ export type PreviewKind =
   | "pptx"
   | "xls"
   | "xlsx"
-  | "markdown";
+  | "markdown"
+  | "text";
 
 /**
  * The single answer to "can this be previewed, and by what".
@@ -158,6 +204,7 @@ export function resolvePreviewKind(
   mimeType?: string,
 ): PreviewKind | null {
   const extension = getExtension(filename);
+  mimeType = mimeType?.split(";", 1)[0].trim().toLowerCase();
   if (
     IMAGE_EXTENSIONS.includes(extension as (typeof IMAGE_EXTENSIONS)[number]) ||
     isImageMime(mimeType)
@@ -194,7 +241,14 @@ export function resolvePreviewKind(
   // The preview endpoint types `.md` as application/octet-stream, so only the
   // extension identifies it; whether it is really a transcript is settled by
   // sniffing the bytes, and plain markdown still renders as text.
-  if (extension === "md" || mimeType === MARKDOWN_MIME_TYPE) return "markdown";
+  if (
+    extension === "md" ||
+    extension === "markdown" ||
+    mimeType === MARKDOWN_MIME_TYPE
+  )
+    return "markdown";
+  if (TEXT_EXTENSIONS.has(extension) || (mimeType && TEXT_MIME.test(mimeType)))
+    return "text";
   return null;
 }
 
@@ -330,6 +384,8 @@ export const FilePreviewContent: React.FC<FilePreviewContentProps> = ({
       />
     );
   }
+
+  if (kind === "text") return <TextPreview key={url} url={url} />;
 
   return (
     <div className="text-center">
