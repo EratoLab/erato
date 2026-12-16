@@ -24,17 +24,155 @@ Typical "Notable changes" categories to copy & paste:
 
 ## [Unreleased]
 
+## [0.11.0] - 2026-12-16
+
 ### Notable changes
 
 #### Features and enhancements
 
-**Each model with reasoning levels opens them, and menus share one sub-menu.** In the model picker a model that offers reasoning levels shows its level in this chat ("GPT-6 Astra · High ›") and opens Default (naming the level it stands for), None, Low and High beside it, as the sidebar filter's rows open theirs; picking a level picks the model with it. A model without levels is picked at once, as before, and the selected model keeps its tick. On a phone the models' page of the "+" menu opens a model's levels as a page of its own, with a back row to the models; in the phone app they are a sub-menu of the system's own menu, where the selected model says "Selected · High" instead of a tick. The sub-menu is now part of the shared `DropdownMenu`, which also draws the history filter: one hover delay, one ArrowRight/ArrowLeft/Escape walk and one placement for both. For themes: a `DropdownMenu` panel's flyout is `data-ui="<panel>-submenu"` and its row container `<panel>-content`, so the filter's hooks are unchanged and the model picker's flyout is `model-selector-menu-submenu`. For component kits (shared surface minor 36): `DropdownMenuItem` is now `DropdownMenuActionItem | DropdownMenuSubmenuItem` (a sub-menu row may carry `checked`), the chat row menus are typed as action items, `DropdownMenu` takes `renderTrigger`, and a "+" menu row may be an `AddMenuPageItem` that opens a page inside a page.
+**PowerPoint pane: checked, targeted editing.** On Windows and Mac the pane can change the open presentation through a checked change that is approved once: text, formatting, links, alt text, shapes, tables and slide operations, and, by replacing the slide with an updated copy, speaker notes, chart data and hidden slides. Content the pane cannot write is listed under "Check this" instead of failing the change, the outcome stays visible under the answer, and a new `powerpoint_read_deck` read gives the model the whole deck with the author's style profile. The pane's limits are now configurable under `integrations.ms_office.addin.default_settings.powerpoint_limits`, with larger defaults. The tools appear only once the subscription configuration package declares them. [#1775](https://github.com/EratoLab/erato/pull/1775), [#1783](https://github.com/EratoLab/erato/pull/1783), [#1784](https://github.com/EratoLab/erato/pull/1784), [#1791](https://github.com/EratoLab/erato/pull/1791), [#1814](https://github.com/EratoLab/erato/pull/1814), [#1815](https://github.com/EratoLab/erato/pull/1815), [#1820](https://github.com/EratoLab/erato/pull/1820), [#1823](https://github.com/EratoLab/erato/pull/1823), [#1828](https://github.com/EratoLab/erato/pull/1828)
 
-**The model knows how much of a spoken reply was heard.** When the user stops or talks over the voice before a reply is read to its end, the next message tells the model what they heard, once, and from then on a spoken turn sees that reply's spoken part only up to there; the chat keeps the whole reply. The wording is `turn_instructions.interrupted_reply`.
+**Generated slides on the deck's own master.** Design tools can build slides on the open deck's own master and layouts; the pane fits their text before asking, evens out titles, takes the footer from the deck's visible slides and keeps the slides as made. Tool pictures now count against one budget per answer (`generation.pictures_per_message`, default 6). Deploy the matching design tools server before this release. See [`upgrade_guides/0_10_0_to_0_11_0.md`](upgrade_guides/0_10_0_to_0_11_0.md). [#1795](https://github.com/EratoLab/erato/pull/1795), [#1799](https://github.com/EratoLab/erato/pull/1799), [#1803](https://github.com/EratoLab/erato/pull/1803), [#1824](https://github.com/EratoLab/erato/pull/1824)
 
-**Sources as inline chips.** With `frontend.citation_style = "inline_chips"` an answer shows each source where it cites it, as a small chip (a coloured letter tile per website, a document icon for files) instead of the footnote list under the answer. Sources cited one after another share a chip ("+2"); hovering or tapping it lists them, and a cited file opens in the preview, at the cited page for PDFs. A chip sits centred on the text line and stays on the line of the word it cites; the list uses the shared menu rows and popover frame, so a theme that styles menus styles it too. Chips need the model to cite with Markdown footnotes, which most models do only when the system prompt asks for it (for example with a hidden facet's `additional_system_prompt`). The default stays `"footnotes"`. Beta.
+**Word pane: safer writes and more of the document.** A write guard keeps computed fields, charts, locked content and pending revisions unchanged and lists them under "Check this"; after a change the pane updates fields and can write cross-references; tracked changes can be accepted or rejected (Word for Windows and Mac). The document read now shows footnotes, field results, headers, footers and pictures, reads merged table cells correctly and uses far fewer tokens on tables, and Word for the web tells the model up front what it cannot write. The new tools need the matching configuration package. [#1813](https://github.com/EratoLab/erato/pull/1813), [#1819](https://github.com/EratoLab/erato/pull/1819), [#1829](https://github.com/EratoLab/erato/pull/1829), [#1830](https://github.com/EratoLab/erato/pull/1830), [#1838](https://github.com/EratoLab/erato/pull/1838)
 
-**Mobile description for the phone apps.** A new public endpoint, `GET /api/v1beta/mobile/description`, tells Erato's phone apps the server's settings before anyone signs in, so a device management profile only has to carry the server address. It starts with Microsoft Intune app protection for the iPhone app: set `mobile.intune.client_id` and `mobile.intune.tenant_id` (both GUIDs, both required together) and the endpoint returns the client ID and the Entra authority; without them it returns `"intune": null`. Behind oauth2-proxy, enable the Helm chart's `mobile.directRoute` so the endpoint is reachable without a session. Alpha. [#1789](https://github.com/EratoLab/erato/pull/1789)
+**Outlook pane: change recipients, attachments, categories and appointments.** Through an approved change the pane can set recipients, attach chat files (also to a reply), set categories, and change an appointment's time, location, rooms, series and sensitivity. Nothing is sent. This needs the matching configuration package. [#1812](https://github.com/EratoLab/erato/pull/1812)
+
+**A compact, readable work trace.** Long tool runs fold into one line per stretch with counters per source, step count and duration; the running step is shown underneath, steps have readable names and repeated reads collapse into one row. "Activity while responding" now defaults to Compact. MCP and client tools can be given a `title`, and client tools can be marked `read_only`. See [`upgrade_guides/0_10_0_to_0_11_0.md`](upgrade_guides/0_10_0_to_0_11_0.md). [#1810](https://github.com/EratoLab/erato/pull/1810), [#1816](https://github.com/EratoLab/erato/pull/1816), [#1818](https://github.com/EratoLab/erato/pull/1818), [#1821](https://github.com/EratoLab/erato/pull/1821), [#1825](https://github.com/EratoLab/erato/pull/1825)
+
+**Answers show the files they link.** An answer now offers exactly the files it links, instead of guessing from the tool calls; every other file a tool made or fetched stays in that call's details. [#1862](https://github.com/EratoLab/erato/pull/1862)
+
+**Reasoning effort per model.** In the model picker, each model that offers reasoning levels opens them as a sub-menu (on phones as a page, in the iPhone app as a system sub-menu). The picker remains opt-in through `frontend.enable_reasoning_effort_picker`. Component kits that use `DropdownMenu` items need to follow the new item types. [#1805](https://github.com/EratoLab/erato/pull/1805), [#1806](https://github.com/EratoLab/erato/pull/1806), [#1808](https://github.com/EratoLab/erato/pull/1808)
+
+**Sources as inline chips.** With `frontend.citation_style = "inline_chips"` an answer shows each source as a small chip where it cites it, with a list on hover or tap, instead of the footnote list (beta, default `"footnotes"`). [#1827](https://github.com/EratoLab/erato/pull/1827), [#1855](https://github.com/EratoLab/erato/pull/1855)
+
+**Simplified Chinese.** The web app, the Office add-in and Teams cards are available in Simplified Chinese (`zh`); all Chinese language variants use it. [#1785](https://github.com/EratoLab/erato/pull/1785)
+
+**Conversation mode: interrupting the voice.** Talking over the voice pauses it at once and it goes on after a short "mhm" or "yes"; the next turn knows how much of a stopped reply was heard. Listening words for further languages can be configured (`audio_conversational.listening_words.<language>`, alpha). [#1738](https://github.com/EratoLab/erato/pull/1738), [#1739](https://github.com/EratoLab/erato/pull/1739)
+
+**Phones and the Erato iPhone app.** Staged files sit in one sideways row and the "+" menu shows the model first. The iPhone app gets the composer's "@" assistants in place, a chat-list column and sidebar on wide screens, the chat moving with the keyboard, search shortcuts for server-enabled starts, and Microsoft Intune app protection through the new public `GET /api/v1beta/mobile/description` (`[mobile.intune]`, alpha). See [`upgrade_guides/0_10_0_to_0_11_0.md`](upgrade_guides/0_10_0_to_0_11_0.md). [#1718](https://github.com/EratoLab/erato/pull/1718), [#1789](https://github.com/EratoLab/erato/pull/1789), [#1793](https://github.com/EratoLab/erato/pull/1793), [#1794](https://github.com/EratoLab/erato/pull/1794), [#1801](https://github.com/EratoLab/erato/pull/1801), [#1802](https://github.com/EratoLab/erato/pull/1802), [#1807](https://github.com/EratoLab/erato/pull/1807), [#1811](https://github.com/EratoLab/erato/pull/1811), [#1839](https://github.com/EratoLab/erato/pull/1839), [#1840](https://github.com/EratoLab/erato/pull/1840), [#1843](https://github.com/EratoLab/erato/pull/1843), [#1848](https://github.com/EratoLab/erato/pull/1848), [#1852](https://github.com/EratoLab/erato/pull/1852), [#1861](https://github.com/EratoLab/erato/pull/1861)
+
+Other enhancements: the Office add-in serves Office.js from its own origin, so it works where Microsoft's CDN is blocked [#1826](https://github.com/EratoLab/erato/pull/1826); favicons are generated as ICO, SVG and touch PNG, and changed frontend files can be picked up without a restart (`frontend.asset_revalidation_interval_seconds`) [#1797](https://github.com/EratoLab/erato/pull/1797), [#1804](https://github.com/EratoLab/erato/pull/1804); the desktop upload setting sits with the other tools and can be answered "Always" or "Never" from the upload card [#1809](https://github.com/EratoLab/erato/pull/1809); the configuration reference shows which keys reload at runtime [#1859](https://github.com/EratoLab/erato/pull/1859).
+
+#### Stability improvements
+
+A message lost on a dropped connection is sent again by itself and saved once (migration `0085`). [#1832](https://github.com/EratoLab/erato/pull/1832)
+
+The app starts and responds faster: the first screen appears once its essentials are loaded, the page carries its theme, requests no longer copy the whole configuration, long chats open much faster and API JSON is compressed. [#1833](https://github.com/EratoLab/erato/pull/1833), [#1834](https://github.com/EratoLab/erato/pull/1834), [#1835](https://github.com/EratoLab/erato/pull/1835), [#1837](https://github.com/EratoLab/erato/pull/1837)
+
+Text extraction of a file is attempted at most three times per deployed version, so a file that breaks extraction is no longer retried without end (migration `0086`). [#1860](https://github.com/EratoLab/erato/pull/1860)
+
+#### Bug fixes
+
+- A prompt-injection pattern found in a tool result or file withholds only that content, instead of ending the run and leaving the chat unusable. [#1817](https://github.com/EratoLab/erato/pull/1817)
+- References to files in MCP tool arguments are now checked against the user's file access. [#1798](https://github.com/EratoLab/erato/pull/1798)
+- Chat answers on OpenAI GPT-5.6 and later use prompt caching again. [#1822](https://github.com/EratoLab/erato/pull/1822)
+- Gemini: approving or rejecting tool calls continues correctly, and reasoning effort no longer causes thinking errors. [#1776](https://github.com/EratoLab/erato/pull/1776), [#1777](https://github.com/EratoLab/erato/pull/1777)
+- Uploads keep working after one that overlapped the page start. [#1721](https://github.com/EratoLab/erato/pull/1721)
+- Starting a new chat no longer silently reopens the answer stream it closed. [#1841](https://github.com/EratoLab/erato/pull/1841)
+- A copied PowerPoint or Excel file starts its own pane chat instead of resuming the original's. [#1800](https://github.com/EratoLab/erato/pull/1800)
+- Slide previews are no longer taller than wide on large windows. [#1792](https://github.com/EratoLab/erato/pull/1792)
+
+#### Deprecations and upgrade notes
+
+- **Update the subscription configuration package (`erato-subscription-content`) together with this release.** The new PowerPoint, Word and Outlook tools and their wording ship in the package; without it they are not offered. Where design tools build slides, update the design tools server first. [#1775](https://github.com/EratoLab/erato/pull/1775), [#1799](https://github.com/EratoLab/erato/pull/1799), [#1812](https://github.com/EratoLab/erato/pull/1812), [#1813](https://github.com/EratoLab/erato/pull/1813)
+- **Apply migrations `0085` and `0086`** before the new version serves traffic. Do not run the new frontend against an older backend: a resent message could be saved twice. [#1832](https://github.com/EratoLab/erato/pull/1832), [#1860](https://github.com/EratoLab/erato/pull/1860)
+- **The work trace folds while answering by default.** Users who chose "Detailed" keep it. [#1816](https://github.com/EratoLab/erato/pull/1816)
+- **Prompt-injection guardrails** no longer block on matches in tool results and files (they withhold the content), and no longer scan the model's replies or the system prompt. Set `untrusted_content_action = "log"` to only log. [#1817](https://github.com/EratoLab/erato/pull/1817)
+- **OpenAI cache writes** on GPT-5.6 and later cost 1.25 times the input price; single-call answers can cost more, multi-step answers much less. [#1822](https://github.com/EratoLab/erato/pull/1822)
+- **Office.js** is now served by Erato and updates with Erato releases. Marketplace submissions still require Microsoft's CDN. [#1826](https://github.com/EratoLab/erato/pull/1826)
+- **Downgrading:** remove any `mcp_servers.*.tools.*.title` from the configuration first. [#1810](https://github.com/EratoLab/erato/pull/1810)
+
+#### Dependency changes
+
+- Updates the `rust-genai` fork to 0.7.7. [#1777](https://github.com/EratoLab/erato/pull/1777)
+- Upgrades the frontend's Storybook to 11 and TypeScript to 5.9 (development only). [#1782](https://github.com/EratoLab/erato/pull/1782)
+
+### Full list of changes
+
+- Tell the phone app when a start may reopen the last chat [#1718](https://github.com/EratoLab/erato/pull/1718)
+- Uploads after one that overlapped the page start go out again [#1721](https://github.com/EratoLab/erato/pull/1721)
+- Dictation test: wait for the turn to stop after the shell closed for good [#1735](https://github.com/EratoLab/erato/pull/1735)
+- Talking over the voice: it pauses at once and goes on after a "mhm" (ERMAIN-1362) [#1738](https://github.com/EratoLab/erato/pull/1738)
+- Conversation mode: after a spoken reply is stopped, the next turn knows what was heard (ERMAIN-1361) [#1739](https://github.com/EratoLab/erato/pull/1739)
+- Two test races: the keyboard's cover claim, a recorder test's wait [#1770](https://github.com/EratoLab/erato/pull/1770)
+- PowerPoint pane: targeted edits through the checked plan and one approval (ERMAIN-1374) [#1775](https://github.com/EratoLab/erato/pull/1775)
+- Handle Gemini tool call approval/rejection correctly [#1776](https://github.com/EratoLab/erato/pull/1776)
+- Update rust-genai fork and resolve Gemini thinking errors [#1777](https://github.com/EratoLab/erato/pull/1777)
+- Stabilize flakey frontend tests [#1779](https://github.com/EratoLab/erato/pull/1779)
+- Run storybook as tests in CI [#1780](https://github.com/EratoLab/erato/pull/1780)
+- Allow multiple worktree to run instances in parallel [#1781](https://github.com/EratoLab/erato/pull/1781)
+- Upgrade frontend Storybook to 11.0.1 (ERMAIN-328) [#1782](https://github.com/EratoLab/erato/pull/1782)
+- ERMAIN-1374: Keep a chained change's outcome in the message; PowerPoint table summary and settings row [#1783](https://github.com/EratoLab/erato/pull/1783)
+- PowerPoint pane: footer placeholders and the target layout in the frame, no layout applied twice (ERMAIN-1374) [#1784](https://github.com/EratoLab/erato/pull/1784)
+- Add zh (Simplified Chinese) as tier 2 supported language [#1785](https://github.com/EratoLab/erato/pull/1785)
+- Lock GitHub Actions dependencies for all four workflows [#1786](https://github.com/EratoLab/erato/pull/1786)
+- Upgrade CI actions and restrict latest image tags to main [#1787](https://github.com/EratoLab/erato/pull/1787)
+- Use Blacksmith persistent builders for Docker layer caching [#1788](https://github.com/EratoLab/erato/pull/1788)
+- Public mobile description with Intune app protection settings [#1789](https://github.com/EratoLab/erato/pull/1789)
+- Build frontend assets once on AMD64 [#1790](https://github.com/EratoLab/erato/pull/1790)
+- PowerPoint pane: configurable limits with generous defaults [#1791](https://github.com/EratoLab/erato/pull/1791)
+- PPTX preview in the web modal: size the viewer from the slide (ERMAIN-1394) [#1792](https://github.com/EratoLab/erato/pull/1792)
+- Phone app: the "@" list floats above the app's composer bar, keyboard up [#1793](https://github.com/EratoLab/erato/pull/1793)
+- Phone composer: staged files in one sideways row [#1794](https://github.com/EratoLab/erato/pull/1794)
+- PowerPoint pane: build new slides on the open deck's own master [#1795](https://github.com/EratoLab/erato/pull/1795)
+- ci: right-size 8 runners (~$293/month) [#1796](https://github.com/EratoLab/erato/pull/1796)
+- Add option to revalidate asset paths during runtime [#1797](https://github.com/EratoLab/erato/pull/1797)
+- Check file access for erato-file references in MCP tool arguments [#1798](https://github.com/EratoLab/erato/pull/1798)
+- PowerPoint pane: fit created slides' text before the apply, even out titles, one picture budget [#1799](https://github.com/EratoLab/erato/pull/1799)
+- Chat offers only final files; a copied Office file starts its own pane chat [#1800](https://github.com/EratoLab/erato/pull/1800)
+- Phone: picked assistants show as chips in the app's bar; iOS rows in the assistant lists [#1801](https://github.com/EratoLab/erato/pull/1801)
+- Composer: tell the app what a file input takes; the input lies over the + [#1802](https://github.com/EratoLab/erato/pull/1802)
+- PowerPoint pane: footers follow the footer source rule [#1803](https://github.com/EratoLab/erato/pull/1803)
+- Favicons: serve an .ico unchanged, never answer 500 for an unreadable source [#1804](https://github.com/EratoLab/erato/pull/1804)
+- Reasoning effort as a section of the model picker [#1805](https://github.com/EratoLab/erato/pull/1805)
+- Reasoning effort as a sub-menu: DropdownMenu draws sub-menus, the history filter uses it [#1806](https://github.com/EratoLab/erato/pull/1806)
+- Phone app bar: a picked @Name highlighted in its field, no chip [#1807](https://github.com/EratoLab/erato/pull/1807)
+- Each model with reasoning levels opens them; no separate effort row [#1808](https://github.com/EratoLab/erato/pull/1808)
+- Sidecar uploads: a row in the tool list and Always/Never allow on the upload card [#1809](https://github.com/EratoLab/erato/pull/1809)
+- Compact work trace with source summary and friendly step names [#1810](https://github.com/EratoLab/erato/pull/1810)
+- The "+" menu shows the model first [#1811](https://github.com/EratoLab/erato/pull/1811)
+- Outlook pane: recipients, attachments, categories and appointment fields through a checked change [#1812](https://github.com/EratoLab/erato/pull/1812)
+- Word: write guard, field updates, cross-reference fields, accept/reject tracked changes [#1813](https://github.com/EratoLab/erato/pull/1813)
+- PowerPoint: write guard and the missing change operations [#1814](https://github.com/EratoLab/erato/pull/1814)
+- PowerPoint: speaker notes, chart data and hidden slides via the slide round trip [#1815](https://github.com/EratoLab/erato/pull/1815)
+- Fold the work trace while answering by default [#1816](https://github.com/EratoLab/erato/pull/1816)
+- Prompt-injection guardrail: withhold a matching tool result instead of ending the run [#1817](https://github.com/EratoLab/erato/pull/1817)
+- Live work trace: name the reasoning section, count the steps so far [#1818](https://github.com/EratoLab/erato/pull/1818)
+- Word: the document read shows footnotes, field results, headers, footers and pictures read-only, with the author style profile [#1819](https://github.com/EratoLab/erato/pull/1819)
+- PowerPoint: one anchored read of the whole deck, with the author style profile [#1820](https://github.com/EratoLab/erato/pull/1820)
+- Live work trace: a reasoning section names itself [#1821](https://github.com/EratoLab/erato/pull/1821)
+- Chat answers keep OpenAI prompt caching on GPT-5.6 and later [#1822](https://github.com/EratoLab/erato/pull/1822)
+- PowerPoint pane: no card for a change that writes nothing; slide reads take a slide number [#1823](https://github.com/EratoLab/erato/pull/1823)
+- PowerPoint pane: slides built on the deck's master stay as made [#1824](https://github.com/EratoLab/erato/pull/1824)
+- Live work trace: counts on one line, running step underneath; client steps named by their host [#1825](https://github.com/EratoLab/erato/pull/1825)
+- Serve Office.js from the Erato add-in origin [#1826](https://github.com/EratoLab/erato/pull/1826)
+- Sources as inline chips (ERMAIN-986) [#1827](https://github.com/EratoLab/erato/pull/1827)
+- PowerPoint pane: list the last change's open checks under its outcome [#1828](https://github.com/EratoLab/erato/pull/1828)
+- Word for the web: tell the model up front which changes the pane cannot write [#1829](https://github.com/EratoLab/erato/pull/1829)
+- Word read: send each table once, without default cell fields [#1830](https://github.com/EratoLab/erato/pull/1830)
+- Fix Pages build for the configuration reference [#1831](https://github.com/EratoLab/erato/pull/1831)
+- Chat send: a message lost on the way goes again by itself and is saved once [#1832](https://github.com/EratoLab/erato/pull/1832)
+- Start: the first screen shows once its essentials are in, and nothing is sent with defaults [#1833](https://github.com/EratoLab/erato/pull/1833)
+- A request no longer copies the whole configuration [#1834](https://github.com/EratoLab/erato/pull/1834)
+- The web page carries its theme, so the app does not ask for theme.json [#1835](https://github.com/EratoLab/erato/pull/1835)
+- Faster long chats: tool JSON mounted on open, compressed API JSON [#1837](https://github.com/EratoLab/erato/pull/1837)
+- Word tables: read merged cells by grid column and keep jagged widths [#1838](https://github.com/EratoLab/erato/pull/1838)
+- Offer server-enabled starts in the phone's search (spotlightActions) [#1839](https://github.com/EratoLab/erato/pull/1839)
+- In an app on a wide screen: sidebar beside the page, left-edge swipe, corner toggle, re-measure on safe-area changes [#1840](https://github.com/EratoLab/erato/pull/1840)
+- Leaving for a new chat no longer reopens the answer it closed [#1841](https://github.com/EratoLab/erato/pull/1841)
+- In an app: native pieces at every width, the chat list as the app's column on a wide page [#1843](https://github.com/EratoLab/erato/pull/1843)
+- E2E many-models: chat with gpt-6-luna instead of the retired gpt-5 [#1844](https://github.com/EratoLab/erato/pull/1844)
+- In an app: the column draws the line of the page's sidebar, as the theme shows it [#1848](https://github.com/EratoLab/erato/pull/1848)
+- In the app: the chat moves with the keyboard, not after it [#1852](https://github.com/EratoLab/erato/pull/1852)
+- Source chips sit on the text line, stay with their word, and use the shared menu rows [#1855](https://github.com/EratoLab/erato/pull/1855)
+- Add design-sync state for the Erato UI design system [#1856](https://github.com/EratoLab/erato/pull/1856)
+- Optimize E2E runner splits & cluster setup for cost [#1857](https://github.com/EratoLab/erato/pull/1857)
+- Reuse unchanged mock LLM and MCP images in CI [#1858](https://github.com/EratoLab/erato/pull/1858)
+- Add runtime-reloadable attribute for confiuration reference [#1859](https://github.com/EratoLab/erato/pull/1859)
+- Introduce retry limit to file extraction attempts [#1860](https://github.com/EratoLab/erato/pull/1860)
+- Mobile app: the page follows the app's arrangement, not its width [#1861](https://github.com/EratoLab/erato/pull/1861)
+- Chat shows with an answer exactly the files the answer links [#1862](https://github.com/EratoLab/erato/pull/1862)
 
 ## [0.10.0] - 2026-12-02
 
