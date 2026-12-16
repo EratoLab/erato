@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from "vitest";
 
 import { ThemeProvider } from "@/components/providers/ThemeProvider";
 
-import { FilePreviewContent } from "./FilePreviewContent";
+import { FilePreviewContent, resolvePreviewKind } from "./FilePreviewContent";
 
 import type React from "react";
 
@@ -116,6 +116,20 @@ const mockFetchBuffer = () => {
 };
 
 describe("FilePreviewContent", () => {
+  const xlsMime = "application/vnd.ms-excel";
+  const xlsxMime =
+    "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
+
+  it.each([
+    ["report.XLS", undefined, "xls"],
+    ["attachment", xlsMime, "xls"],
+    ["report.xls", xlsxMime, "xls"],
+    ["report.xlsx", xlsMime, "xlsx"],
+    ["attachment", xlsxMime, "xlsx"],
+  ])("routes %s with MIME %s to %s", (filename, mime, kind) => {
+    expect(resolvePreviewKind(filename, mime)).toBe(kind);
+  });
+
   it("renders PDF files through the client-side PDF viewer", async () => {
     renderWithTheme(
       <FilePreviewContent

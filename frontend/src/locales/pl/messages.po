@@ -5164,6 +5164,11 @@ msgstr "Podgląd jest niedostępny: nie udało się załadować przeglądarki pl
 
 #. js-lingui-explicit-id
 #: src/components/ui/FilePreview/XlsxPreview.tsx
+msgid "filePreview.spreadsheetTooLarge"
+msgstr "Ten arkusz przekracza limit podglądu wynoszący 25 MiB. Pobierz go, aby go wyświetlić."
+
+#. js-lingui-explicit-id
+#: src/components/ui/FilePreview/XlsxPreview.tsx
 msgid "filePreview.xlsxEmpty"
 msgstr "Podgląd arkusza kalkulacyjnego jest pusty."
 

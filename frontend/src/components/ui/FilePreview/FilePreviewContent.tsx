@@ -114,6 +114,8 @@ const PPT_MIME_TYPE =
 const PPTX_MIME_TYPE =
   // eslint-disable-next-line lingui/no-unlocalized-strings
   "application/vnd.openxmlformats-officedocument.presentationml.presentation";
+// eslint-disable-next-line lingui/no-unlocalized-strings
+const XLS_MIME_TYPE = "application/vnd.ms-excel";
 const XLSX_MIME_TYPE =
   // eslint-disable-next-line lingui/no-unlocalized-strings
   "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
@@ -137,6 +139,7 @@ export type PreviewKind =
   | "eml"
   | "docx"
   | "pptx"
+  | "xls"
   | "xlsx"
   | "markdown";
 
@@ -177,7 +180,10 @@ export function resolvePreviewKind(
   ) {
     return "pptx";
   }
-  if (extension === "xlsx" || mimeType === XLSX_MIME_TYPE) return "xlsx";
+  // Both Excel formats share a capability whose first MIME type is legacy XLS.
+  if (extension === "xls" || extension === "xlsx") return extension;
+  if (mimeType === XLS_MIME_TYPE) return "xls";
+  if (mimeType === XLSX_MIME_TYPE) return "xlsx";
   // The preview endpoint types `.md` as application/octet-stream, so only the
   // extension identifies it; whether it is really a transcript is settled by
   // sniffing the bytes, and plain markdown still renders as text.
@@ -294,7 +300,7 @@ export const FilePreviewContent: React.FC<FilePreviewContentProps> = ({
     );
   }
 
-  if (kind === "xlsx") {
+  if (kind === "xls" || kind === "xlsx") {
     return (
       <LazyPreview
         errorTestId="file-preview-xlsx-chunk-error"
@@ -303,7 +309,7 @@ export const FilePreviewContent: React.FC<FilePreviewContentProps> = ({
           message: "Loading spreadsheet preview...",
         })}
       >
-        <XlsxPreview filename={filename} url={url} />
+        <XlsxPreview legacy={kind === "xls"} filename={filename} url={url} />
       </LazyPreview>
     );
   }
