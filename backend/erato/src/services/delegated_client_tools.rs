@@ -211,6 +211,7 @@ pub(crate) async fn resolve_grant(
         context_ref,
         // Every granted tool is routed to `binding`, so they agree.
         strict_mode: granted.iter().all(|tool| tool.executor_strict_mode),
+        section_keys: context.section_keys.clone().into_names(),
     })
 }
 
@@ -263,6 +264,8 @@ pub(crate) async fn granted_tools(
         return None;
     }
     let account_id = account_id?;
+    let section_keys =
+        erato_config::template_sections::SectionKeys::from_names(grant.section_keys.clone());
     let mut tools = Vec::new();
     for config in app_state.config.client_tools.tools.values() {
         let qualified_name = config.qualified_name();
@@ -281,7 +284,7 @@ pub(crate) async fn granted_tools(
         });
         if granted_tool_allowed(&grant, config, decision) {
             tools.push((
-                config.clone(),
+                config.with_sections(&section_keys).into_owned(),
                 GrantedCall {
                     owner_chat_id: grant.owner_chat_id,
                     owner_message_id: grant.owner_message_id,
@@ -1519,6 +1522,7 @@ mod tests {
             owner_message_id: Uuid::new_v4(),
             context_ref: Some("token".into()),
             strict_mode: false,
+            section_keys: Vec::new(),
         }
     }
 
@@ -1975,6 +1979,23 @@ mod tests {
         assert_eq!(
             serde_json::from_value::<ClientToolGrant>(stored).unwrap(),
             strict
+        );
+    }
+
+    #[test]
+    fn a_grant_keeps_the_section_keys_of_its_owner_turn() {
+        let grant = grant();
+        let stored = serde_json::to_value(&grant).unwrap();
+        assert!(stored.get("section_keys").is_none(), "{stored}");
+        let keyed = ClientToolGrant {
+            section_keys: vec!["chart_old".into(), "language".into()],
+            ..grant
+        };
+        let stored = serde_json::to_value(&keyed).unwrap();
+        assert_eq!(stored["section_keys"], json!(["chart_old", "language"]));
+        assert_eq!(
+            serde_json::from_value::<ClientToolGrant>(stored).unwrap(),
+            keyed
         );
     }
 

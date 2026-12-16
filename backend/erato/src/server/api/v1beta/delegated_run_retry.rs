@@ -717,6 +717,7 @@ pub async fn retry_delegated_run(
         // turn that owned the client context is long over.
         parent_client_tools: Vec::new(),
         action_facet_args: None,
+        section_keys: Default::default(),
     };
 
     let launched = crate::services::delegation::launch_delegation(

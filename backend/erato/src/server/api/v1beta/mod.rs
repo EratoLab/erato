@@ -1782,7 +1782,13 @@ fn approval_tools(
         })
         .map(|tool| ApprovalToolInfo {
             qualified_name: tool.qualified_name(),
-            title: tool.description.clone(),
+            // No request decides sections here: the text as a pane that
+            // declares nothing sees it.
+            title: erato_config::template_sections::render_sections_or_raw(
+                &tool.description,
+                &Default::default(),
+            )
+            .into_owned(),
             label: crate::services::tool_display::client_tool_call_display(
                 tool,
                 &serde_json::json!({}),

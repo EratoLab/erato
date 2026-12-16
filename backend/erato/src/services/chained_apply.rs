@@ -942,10 +942,13 @@ pub fn card_display(
     input: &Value,
     state: &ChainedApplyState,
 ) -> ToolDisplayMetadata {
-    let title = state
-        .title
-        .clone()
-        .unwrap_or_else(|| sanitize_display_text(&config.description, MAX_DISPLAY_NAME_CHARS).text);
+    let title = state.title.clone().unwrap_or_else(|| {
+        let description = erato_config::template_sections::render_sections_or_raw(
+            &config.description,
+            &Default::default(),
+        );
+        sanitize_display_text(&description, MAX_DISPLAY_NAME_CHARS).text
+    });
     ToolDisplayMetadata {
         title,
         title_translation_id: None,

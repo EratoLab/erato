@@ -5089,6 +5089,91 @@ parameters = 'this is not json'
     );
 }
 
+const SECTION_FACET: &str = r#"
+[action_facets.facets.deck]
+display_name = "Deck"
+template = "Edit the deck.{{#language}} Write in {{language}}.{{/language}}{{#chart_old}} Send old.{{/chart_old}}"
+allowed_args = ["language", "pane_features"]
+"#;
+
+#[test]
+fn test_template_sections_load_when_every_rendering_holds() {
+    let config = migrate_config_with_action_facets(&format!(
+        r#"{SECTION_FACET}
+[client_tools.tools.edit]
+name = "edit"
+namespace = "deck"
+description = "Edit the deck.{{{{#chart_old}}}} Send old values.{{{{/chart_old}}}}"
+parameters = '{{"type":"object","properties":{{{{{{#language}}}}"language":{{"type":"string"}},{{{{/language}}}}{{{{#chart_old}}}}"old":{{"type":"object"}},{{{{/chart_old}}}}"text":{{"type":"string"}}}},"required":[{{{{#language}}}}"language",{{{{/language}}}}"text"]}}'
+"#
+    ));
+    let tool = &config.client_tools.tools["edit"];
+    assert!(
+        tool.parameters.contains("{{#language}}"),
+        "kept as configured"
+    );
+}
+
+#[test]
+#[should_panic(
+    expected = "Client tool 'deck/edit' has unparseable JSON parameters (with language true)"
+)]
+fn test_template_sections_refuse_a_rendering_that_is_not_json() {
+    migrate_config_with_action_facets(&format!(
+        r#"{SECTION_FACET}
+[client_tools.tools.edit]
+name = "edit"
+namespace = "deck"
+description = "Edit"
+parameters = '{{"type":"object","properties":{{"text":{{"type":"string"}}{{{{#language}}}},{{{{/language}}}}}}}}'
+"#
+    ));
+}
+
+#[test]
+#[should_panic(
+    expected = "Client tool 'deck/edit' parameters (with chart_old true) are not a valid JSON Schema"
+)]
+fn test_template_sections_refuse_a_rendering_that_is_no_schema() {
+    migrate_config_with_action_facets(&format!(
+        r#"{SECTION_FACET}
+[client_tools.tools.edit]
+name = "edit"
+namespace = "deck"
+description = "Edit"
+parameters = '{{"type":"object","properties":{{"old":{{"type":{{{{#chart_old}}}}5{{{{/chart_old}}}}{{{{^chart_old}}}}"object"{{{{/chart_old}}}}}}}}}}'
+"#
+    ));
+}
+
+#[test]
+#[should_panic(
+    expected = "Action facet 'notes' has a conditional section on 'language', which no request can make true"
+)]
+fn test_template_sections_refuse_a_key_the_facet_cannot_receive() {
+    migrate_config_with_action_facets(
+        r#"
+[action_facets.facets.notes]
+display_name = "Notes"
+template = "{{#language}}Write in {{language}}.{{/language}}{{selection}}"
+allowed_args = ["selection"]
+"#,
+    );
+}
+
+#[test]
+#[should_panic(expected = "Action facet 'notes' template has malformed conditional sections")]
+fn test_template_sections_refuse_an_unclosed_section() {
+    migrate_config_with_action_facets(
+        r#"
+[action_facets.facets.notes]
+display_name = "Notes"
+template = "{{#selection}}Selected: {{selection}}"
+allowed_args = ["selection"]
+"#,
+    );
+}
+
 #[test]
 #[should_panic(expected = "empty name")]
 fn test_client_tool_empty_name_rejected() {
