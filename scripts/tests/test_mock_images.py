@@ -10,9 +10,10 @@ from pathlib import Path
 from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[2]
-sys.path.insert(0, str(ROOT / "scripts/ci"))
+sys.path[:0] = [str(ROOT / "scripts/ci"), str(ROOT / "scripts/tests")]
 import mock_images as ci
-from mock_images import Registry as RealRegistry
+import image_reuse as reuse
+from fake_registry import Registry
 from mock_inputs import fingerprint
 
 
@@ -92,45 +93,6 @@ class Inputs(unittest.TestCase):
             path.unlink()
 
 
-class Registry:
-    def __init__(self):
-        self.data = {}
-        self.tags = {}
-        self.digests = {}
-        children = []
-        for arch in ci.ARCHES:
-            image = self.descriptor(arch)
-            attestation = self.descriptor("unknown")
-            attestation["annotations"] = {
-                "vnd.docker.reference.type": "attestation-manifest",
-                "vnd.docker.reference.digest": image["digest"],
-            }
-            self.index(arch, [image, attestation])
-            children.extend([image, attestation])
-        self.index("index", children)
-
-    def descriptor(self, arch):
-        body = arch.encode()
-        self.data[ci.sha(body)] = body
-        return {
-            "platform": {"os": "unknown" if arch == "unknown" else "linux", "architecture": arch},
-            "mediaType": ci.MANIFEST,
-            "digest": ci.sha(body),
-            "size": len(body),
-        }
-
-    def index(self, arch, manifests):
-        body = json.dumps({"mediaType": ci.INDEX, "schemaVersion": 2, "manifests": manifests}).encode()
-        self.data[ci.sha(body)] = body
-        self.digests[arch] = ci.sha(body)
-
-    def get(self, ref, media=ci.INDEX):
-        return self.data[ref]
-
-    def publish(self, tag, body):
-        self.tags[tag] = ci.sha(body)
-
-
 @patch.dict(
     os.environ,
     GITHUB_REF="refs/pull/42/merge",
@@ -138,6 +100,8 @@ class Registry:
     GITHUB_REF_TYPE="branch",
     FORCE_REBUILD="false",
     GITHUB_REPOSITORY="org/repo",
+    MOCK_LLM_SERVER_IMAGE_NAME="llm",
+    MOCK_MCP_SERVER_IMAGE_NAME="mcp",
 )
 class Reuse(unittest.TestCase):
     def setUp(self):
@@ -149,7 +113,8 @@ class Reuse(unittest.TestCase):
     def test_combinations(self):
         for hits in ((), ("mcp",), ("llm",), ("llm", "mcp")):
 
-            def lookup(key, hits=hits):
+            def lookup(key, *, producer, events):
+                self.assertEqual(producer, f"create-manifests-mock-{key}-server")
                 if key not in hits:
                     raise OSError("lookup failure")
                 return self.registry[key].digests, "main"
@@ -220,7 +185,7 @@ class Reuse(unittest.TestCase):
             )
 
     def test_corrupt_destination(self):
-        client = object.__new__(RealRegistry)
+        client = object.__new__(reuse.Registry)
         client.url, client.token = "https://example.invalid/", "test"
         client.get = lambda tag: b"changed"
         with patch("urllib.request.urlopen") as request:
@@ -249,16 +214,24 @@ class Reuse(unittest.TestCase):
         artifacts = json.dumps({"artifacts": [artifact]})
         with patch.object(ci.time, "time", return_value=10):
             for change in (
-                {"conclusion": "failure"},
                 {"event": "pull_request"},
                 {"head_branch": "other"},
                 {"path": "other"},
                 {"head_repository": {"full_name": "other"}},
             ):
-                with patch.object(ci, "api", side_effect=[artifacts, json.dumps(run | change)]):
+                with patch.object(reuse, "api", side_effect=[artifacts, json.dumps(run | change)]):
                     self.assertEqual(ci.resolve("llm")[0], "miss")
-            with patch.object(ci, "api", side_effect=[artifacts, json.dumps(run), archive.getvalue()]):
-                self.assertEqual(ci.resolve("llm")[0], "hit")
-        self.assertFalse(ci.trusted(run, ci.MAX_AGE))
-        with patch.object(ci, "api", return_value=b'{"artifacts": []}'):
+            producer = {"name": "create-manifests-mock-llm-server", "conclusion": "success"}
+            for change in ({"conclusion": "failure"}, {"name": "create-manifests-mock-mcp-server"}):
+                jobs = json.dumps({"jobs": [producer | change]})
+                with patch.object(reuse, "api", side_effect=[artifacts, json.dumps(run), jobs]):
+                    self.assertEqual(ci.resolve("llm")[0], "miss")
+            jobs = json.dumps({"jobs": [producer, {"name": "frontend-test", "conclusion": "failure"}]})
+            for event in ("push", "schedule", "workflow_dispatch"):
+                failed = run | {"event": event, "conclusion": "failure", "status": "completed"}
+                responses = [artifacts, json.dumps(failed), jobs, archive.getvalue()]
+                with patch.object(reuse, "api", side_effect=responses):
+                    self.assertEqual(ci.resolve("llm")[0], "hit")
+        self.assertFalse(reuse.trusted(run, reuse.MAX_AGE, producer["name"], ("push",)))
+        with patch.object(reuse, "api", return_value=b'{"artifacts": []}'):
             self.assertEqual(ci.resolve("llm")[0], "miss")
