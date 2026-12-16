@@ -12153,6 +12153,10 @@ msgstr "预算限额即将达到"
 msgid "Approaching Token Limit"
 msgstr "Token 限额即将达到"
 
+#: src/components/ui/FilePreview/ZipPreview.tsx
+msgid "Archive path"
+msgstr "压缩包内路径"
+
 #: src/components/ui/Controls/Button.tsx
 #: src/components/ui/Controls/DropdownMenu.tsx
 msgid "Are you sure you want to proceed?"
@@ -12543,6 +12547,10 @@ msgstr "电子邮件 {number}"
 msgid "Email preview"
 msgstr "电子邮件预览"
 
+#: src/components/ui/FilePreview/ZipPreview.tsx
+msgid "Encrypted file"
+msgstr "加密文件"
+
 #: src/components/ui/Message/ConversationIndicator.tsx
 msgid "End of conversation"
 msgstr "对话结束"
@@ -12598,6 +12606,14 @@ msgstr "上传音频录音以进行转录失败。"
 #: src/components/ui/FileUpload/AttachmentTile.tsx
 msgid "File"
 msgstr "文件"
+
+#: src/components/ui/FilePreview/ZipPreview.tsx
+msgid "Files in archive: {total}"
+msgstr "压缩包内文件数：{total}"
+
+#: src/components/ui/FilePreview/ZipPreview.tsx
+msgid "Files shown: {shown}"
+msgstr "已显示文件数：{shown}"
 
 #: src/lib/shell/composer/composerTexts.ts
 msgid "Finishing audio transcript"
@@ -12675,6 +12691,10 @@ msgstr "加载历史消息"
 msgid "Loading"
 msgstr "加载中"
 
+#: src/components/ui/FilePreview/FilePreviewContent.tsx
+msgid "Loading archive…"
+msgstr "正在加载压缩包…"
+
 #: src/components/ui/FilePreview/TeamsTranscriptPreview.tsx
 msgid "Loading conversation…"
 msgstr "正在加载对话…"
@@ -12722,6 +12742,7 @@ msgid "My Assistant"
 msgstr "我的助手"
 
 #: src/components/ui/Assistant/AssistantForm.tsx
+#: src/components/ui/FilePreview/ZipPreview.tsx
 msgid "Name"
 msgstr "名称"
 
@@ -12737,6 +12758,10 @@ msgstr "未捕获音频。请尝试重新录制。"
 #: src/pages/SearchPage.tsx
 msgid "No chats found"
 msgstr "未找到聊天"
+
+#: src/components/ui/FilePreview/ZipPreview.tsx
+msgid "No entries shown in this folder."
+msgstr "此文件夹中没有可显示的条目。"
 
 #: src/components/ui/Message/ConversationIndicator.tsx
 msgid "No messages yet"
@@ -12802,6 +12827,10 @@ msgstr "优化提示词"
 #: src/components/ui/FilePreview/OutlookSourceAction.tsx
 msgid "Outlook could not open this email. It may have been moved, deleted, or be unavailable in this mailbox."
 msgstr "Outlook 无法打开此电子邮件。它可能已被移动、删除，或在此邮箱中不可用。"
+
+#: src/components/ui/FilePreview/ZipPreview.tsx
+msgid "Partial listing. Some entries exceed the preview limits for directory size, entry count or folder depth."
+msgstr "仅显示部分列表。目录大小、条目数或文件夹层级超出预览限制。"
 
 #: src/components/ui/FileUpload/FilePreviewLoading.tsx
 msgid "Please wait"
@@ -12909,6 +12938,10 @@ msgstr "调整侧边栏大小"
 msgid "Results with content from this device are reviewed in the Erato desktop app before the assistant receives them."
 msgstr "来自此设备的结果在 Erato 桌面应用中由助手接收前会进行审核。"
 
+#: src/components/ui/FilePreview/ZipPreview.tsx
+msgid "Root"
+msgstr "根目录"
+
 #: src/hooks/audio/useAudioTranscriptionRecorder.ts
 msgid "sample rate: {sampleRate} Hz"
 msgstr "采样率：{sampleRate} Hz"
@@ -12973,6 +13006,10 @@ msgstr "显示工具调用"
 #: src/pages/SearchPage.tsx
 msgid "Showing {resultsCount} recent chats"
 msgstr "显示最近 {resultsCount} 个聊天"
+
+#: src/components/ui/FilePreview/ZipPreview.tsx
+msgid "Showing {shown} of {total} files"
+msgstr "已显示 {shown} 个文件，共 {total} 个"
 
 #: src/components/ui/FilePreview/TextPreview.tsx
 msgid "Showing only the first 256 KiB. Download the file for the full text."
@@ -13081,6 +13118,10 @@ msgstr "AI 提供商无法转录段落。请重试。"
 msgid "The AI provider could not transcribe the passage starting at {passage}. Please try again."
 msgstr "AI 提供商无法转录从 {passage} 开始的段落。请重试。"
 
+#: src/components/ui/FilePreview/ZipPreview.tsx
+msgid "The archive directory is encrypted. Download the ZIP to view its contents."
+msgstr "压缩包目录已加密。请下载 ZIP 文件查看内容。"
+
 #: src/components/ui/Chat/SubmissionNotice.tsx
 msgid "The correction attempts were exhausted."
 msgstr "纠错尝试已用尽。"
@@ -13164,6 +13205,10 @@ msgstr "此请求的源上下文已不可用。"
 msgid "Thinking"
 msgstr "思考中"
 
+#: src/components/ui/FilePreview/ZipPreview.tsx
+msgid "This archive exceeds the 25 MiB preview limit. Download the ZIP to view its contents."
+msgstr "此压缩包超过 25 MiB 的预览限制。请下载 ZIP 文件查看内容。"
+
 #: src/components/ui/FilePreview/TeamsTranscriptPreview.tsx
 msgid "This conversation could not be loaded."
 msgstr "无法加载此对话。"
@@ -13180,6 +13225,10 @@ msgstr "此文件不包含对话数据，因此以文本形式显示。"
 msgid "This file is empty."
 msgstr "此文件为空。"
 
+#: src/components/ui/FilePreview/ZipPreview.tsx
+msgid "This folder is empty."
+msgstr "此文件夹为空。"
+
 #: src/components/ui/Feedback/ChatWarnings/TokenUsageWarning.tsx
 msgid "This message exceeds the token limit of {maxTokensFormatted}. Please reduce the message length or remove attached files."
 msgstr "此消息超过了 {maxTokensFormatted} 的令牌限制。请缩短消息长度或移除附件。"
@@ -13191,6 +13240,10 @@ msgstr "此消息使用了可用令牌限制中的 {percentUsed}%（{totalTokens
 #: src/components/ui/Message/MessageContent.tsx
 msgid "This response is waiting for a connected app. You can leave this chat and return later."
 msgstr "此响应正在等待已连接的应用。您可以离开此聊天，稍后返回。"
+
+#: src/components/ui/FilePreview/ZipPreview.tsx
+msgid "This ZIP archive is empty."
+msgstr "此 ZIP 压缩包为空。"
 
 #: src/components/ui/FilePreview/EmlPreview.tsx
 msgid "To"
@@ -13237,9 +13290,17 @@ msgstr "输入消息..."
 msgid "Unable to preview this file as text."
 msgstr "无法以文本形式预览此文件。"
 
+#: src/components/ui/FilePreview/ZipPreview.tsx
+msgid "Unable to read the archive directory. It may be damaged, encrypted or unsupported."
+msgstr "无法读取压缩包目录。目录可能已损坏、已加密或格式不受支持。"
+
 #: src/hooks/audio/useAudioTranscriptionRecorder.ts
 msgid "Unable to retry this transcription because the source audio is not available."
 msgstr "由于源音频不可用，无法重试此转录。"
+
+#: src/components/ui/FilePreview/ZipPreview.tsx
+msgid "Uncompressed size"
+msgstr "未压缩大小"
 
 #: src/components/ui/Teams/TeamsConversationView.tsx
 msgid "Unknown date"

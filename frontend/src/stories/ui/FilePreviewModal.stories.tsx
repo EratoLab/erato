@@ -2,6 +2,11 @@ import { useEffect, useState } from "react";
 
 import modernWorkbook from "../../../../e2e-tests/test-files/Acme_Inc_Organizational_Data.xlsx?url";
 import legacyWorkbook from "../../../../e2e-tests/test-files/sales.xls?url";
+import corruptZip from "../../../../e2e-tests/test-files/zip-preview/corrupt.zip?url";
+import emptyZip from "../../../../e2e-tests/test-files/zip-preview/empty.zip?url";
+import encryptedZip from "../../../../e2e-tests/test-files/zip-preview/encrypted.zip?url";
+import partialZip from "../../../../e2e-tests/test-files/zip-preview/partial.zip?url";
+import projectZip from "../../../../e2e-tests/test-files/zip-preview/project.zip?url";
 import { FilePreviewModal } from "../../components/ui/Modal/FilePreviewModal";
 import { FileTypeUtil } from "../../utils/fileTypes";
 
@@ -53,7 +58,7 @@ export const StandardDeck: Story = {
   args: { file: deck("deck-4x3.pptx") },
 };
 
-const workbook = (
+const fixtureFile = (
   filename: string,
   url = `/storybook-fixtures/spreadsheets/${filename}`,
 ): FileUploadItem => ({
@@ -67,15 +72,17 @@ const workbook = (
 });
 
 export const LegacyExcel: Story = {
-  args: { file: workbook("sales.xls", legacyWorkbook) },
+  args: { file: fixtureFile("sales.xls", legacyWorkbook) },
 };
 
 export const EncryptedExcel: Story = {
-  args: { file: workbook("encrypted.xls") },
+  args: { file: fixtureFile("encrypted.xls") },
 };
 
 export const ModernExcel: Story = {
-  args: { file: workbook("Acme_Inc_Organizational_Data.xlsx", modernWorkbook) },
+  args: {
+    file: fixtureFile("Acme_Inc_Organizational_Data.xlsx", modernWorkbook),
+  },
 };
 
 const mail = (filename: string): Story => {
@@ -165,3 +172,19 @@ export const TruncatedLog = textStory(
 export const LongLine = textStory("values.txt", "0123456789 ".repeat(500));
 export const EmptyText = textStory("empty.txt", "");
 export const BinaryContent = textStory("binary.txt", "binary\0data");
+
+export const ZipArchive: Story = {
+  args: { file: fixtureFile("project.zip", projectZip) },
+};
+export const PartialZipArchive: Story = {
+  args: { file: fixtureFile("partial.zip", partialZip) },
+};
+export const EncryptedZipArchive: Story = {
+  args: { file: fixtureFile("encrypted.zip", encryptedZip) },
+};
+export const EmptyZipArchive: Story = {
+  args: { file: fixtureFile("empty.zip", emptyZip) },
+};
+export const CorruptZipArchive: Story = {
+  args: { file: fixtureFile("corrupt.zip", corruptZip) },
+};
