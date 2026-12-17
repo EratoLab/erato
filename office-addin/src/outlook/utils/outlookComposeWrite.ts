@@ -4,13 +4,18 @@ import {
 } from "@erato/frontend/library";
 
 import { plainTextToHtml } from "./htmlConvert";
+import { inlineParagraphs, withComposeFont } from "./outlookComposeFont";
 import { callOfficeAsync } from "../../utils/officeAsync";
 import {
   pauseComposeSelectionPolling,
   requestImmediateComposeSelectionPoll,
   resumeComposeSelectionPolling,
 } from "../hooks/composeSelectionStore";
-import { isMessageRead, resolveSupportedMailboxItem } from "../sessionPolicy";
+import {
+  isAppointmentCompose,
+  isMessageRead,
+  resolveSupportedMailboxItem,
+} from "../sessionPolicy";
 
 // A compose write (setSelectedDataAsync) drops a callback ~never,
 // but on a wedged host it could hang the whole insert forever — bound it.
@@ -41,37 +46,45 @@ interface ComposeWriteAttempt {
   data: string;
 }
 
-const BLOCK_TAG_RE = /<(?:p|div|ul|ol|table|blockquote|h[1-6]|pre|hr)\b/i;
+// A missing optional style hint should never hold up typing for a full write timeout.
+const FONT_READ_TIMEOUT_MS = 750;
 
-/**
- * One paragraph goes in as inline text: as a block it would split the
- * paragraph the cursor or the selection is in.
- */
-function inlineIfOneParagraph(html: string): string {
-  const paragraph = /^<p>([\s\S]*)<\/p>$/.exec(html.trim())?.[1];
-  return paragraph !== undefined && !BLOCK_TAG_RE.test(paragraph)
-    ? paragraph
-    : html;
-}
-
-/** An HTML draft in the body's own format first, the other one if the host refuses. */
-function htmlDraftWriteAttempts(
+async function composeWriteAttempts(
+  item: Office.MessageCompose | Office.AppointmentCompose,
   draft: string,
+  isHtml: boolean,
   bodyFormat: BodyFormat,
-): ComposeWriteAttempt[] {
+): Promise<ComposeWriteAttempt[]> {
   const text = {
     coercionType: Office.CoercionType.Text,
-    data: emailDraftHtmlToText(draft),
+    data: isHtml ? emailDraftHtmlToText(draft) : draft,
   };
-  if (!text.data) {
+  if (isHtml && !text.data) {
     // Nothing is left of the draft: writing it would only delete the selection.
     throw new Error("The draft has no text to insert");
   }
+  const clean = isHtml ? sanitizeHtmlPreview(draft) : plainTextToHtml(draft);
+  const htmlMessage = bodyFormat === "html" && !isAppointmentCompose(item);
   const html = {
     coercionType: Office.CoercionType.Html,
-    data: inlineIfOneParagraph(sanitizeHtmlPreview(draft)),
+    data: inlineParagraphs(clean, htmlMessage),
   };
-  return bodyFormat === "html" ? [html, text] : [text, html];
+  if (!htmlMessage) {
+    return bodyFormat === "html" ? [html, text] : [text, html];
+  }
+
+  // With no formatting to keep, let Outlook type into the current run.
+  // Pasting HTML blocks can instead pick up the editor's root font.
+  if (!isHtml || !/<(?!\/?(?:p|div|span|br)\b)/i.test(clean)) {
+    return [text, html];
+  }
+  const body = await tryReadComposeBody(
+    item,
+    Office.CoercionType.Html,
+    FONT_READ_TIMEOUT_MS,
+  );
+  if (body) html.data = withComposeFont(html.data, body);
+  return [html, text];
 }
 
 export async function tryReadComposeBody(
@@ -93,7 +106,7 @@ export async function tryReadComposeBody(
 
   try {
     return await callOfficeAsync<string>(
-      (callback) => getAsync(coercionType, callback),
+      (callback) => getAsync.call(body, coercionType, callback),
       { timeoutMs },
     );
   } catch {
@@ -174,7 +187,7 @@ export async function getComposeBodyType(
 
 /**
  * Replaces the current selection in the compose body, or inserts at the
- * cursor if nothing is selected, in the body's own format.
+ * cursor if nothing is selected. Use native typing for unformatted mail.
  *
  * @param isHtml Whether `data` is an HTML draft.
  */
@@ -184,28 +197,14 @@ export async function replaceComposeSelection(
 ): Promise<void> {
   const item = getActiveComposeItem();
 
-  const bodyFormat = await getComposeBodyType();
-  const writeAttempts: ComposeWriteAttempt[] = isHtml
-    ? htmlDraftWriteAttempts(data, bodyFormat)
-    : bodyFormat === "html"
-      ? [
-          {
-            coercionType: Office.CoercionType.Html,
-            data: plainTextToHtml(data),
-          },
-          { coercionType: Office.CoercionType.Text, data },
-        ]
-      : [
-          { coercionType: Office.CoercionType.Text, data },
-          {
-            coercionType: Office.CoercionType.Html,
-            data: plainTextToHtml(data),
-          },
-        ];
-
-  await withPausedSelectionPolling(() =>
-    tryComposeWrite(writeAttempts, (attempt) =>
-      callOfficeAsync<void>(
+  await withPausedSelectionPolling(async () => {
+    const bodyFormat = await getComposeBodyType(item, COMPOSE_WRITE_TIMEOUT_MS);
+    const attempts = await composeWriteAttempts(item, data, isHtml, bodyFormat);
+    await tryComposeWrite(attempts, (attempt) => {
+      if (Office.context.mailbox.item !== item) {
+        throw new Error("The open draft changed");
+      }
+      return callOfficeAsync<void>(
         (callback) =>
           item.body.setSelectedDataAsync(
             attempt.data,
@@ -213,9 +212,9 @@ export async function replaceComposeSelection(
             callback,
           ),
         { timeoutMs: COMPOSE_WRITE_TIMEOUT_MS },
-      ),
-    ),
-  );
+      );
+    });
+  });
 }
 
 /** Whitespace-insensitive form for telling whether two selections are the same passage. */
