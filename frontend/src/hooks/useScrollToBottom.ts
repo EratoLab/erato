@@ -191,8 +191,19 @@ export function useScrollToBottom({
     // an answer folding.
     const box = new ResizeObserver(pin);
     box.observe(container);
+    // The list's width when its content last changed size: content that
+    // grows because the list got narrower or wider (a window turned, folded
+    // or split) has rewrapped, which is the window's doing, not the person
+    // opening something.
+    let width = container.clientWidth;
     const resizes = new ResizeObserver(() => {
-      if (replyingRef.current || Date.now() - changedAt.current < SETTLING_MS)
+      const rewrapped = container.clientWidth !== width;
+      width = container.clientWidth;
+      if (
+        rewrapped ||
+        replyingRef.current ||
+        Date.now() - changedAt.current < SETTLING_MS
+      )
         pin();
       else strayed.current = true;
     });
