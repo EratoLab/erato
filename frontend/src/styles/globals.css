@@ -1573,6 +1573,9 @@ body:has(.app-viewport) {
 
 :root[data-app-layout="regular"]
   [data-ui="chat-input-shell"]:where([data-layout="one-line"]) {
+  /* Auto, not the shell's full width: with the margins a full width ran past
+     the right edge where nothing else sets it (the centred empty chat). */
+  width: auto;
   margin-inline: calc(var(--phone-edge-inset) - var(--chat-composer-gutter));
 }
 
@@ -1583,6 +1586,19 @@ body:has(.app-viewport) {
   )
   [data-ui="chat-input-shell"]:where([data-layout="one-line"]) {
   margin-inline: var(--theme-spacing-message-padding-x);
+}
+
+/* The column of messages is narrower than the input a browser draws: in the
+   wide arrangement a chat's input, and what stands with it, takes the
+   column's width plus the gutter the form keeps inside it on each side, so
+   its edges stay the messages' when the chat list is closed and the page has
+   room for both. Only in a chat: an empty one has no messages to line up
+   with. The gutter is the composer cluster's own, which this shell above it
+   does not see; on a page this wide it is 1rem. */
+:root[data-app-layout="wide"] [data-ui="chat-conversation-shell"] {
+  --theme-layout-chat-input-max-width: calc(
+    var(--theme-layout-chat-content-max-width) + 2rem
+  );
 }
 
 /* Glyph sizes on a phone held in the hand. The composer's +, microphone and
