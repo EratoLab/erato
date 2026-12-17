@@ -1,0 +1,75 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Outlook compose font test</title>
+    <style>
+      body {
+        max-width: 42rem;
+        margin: auto;
+        padding: 1rem;
+        font: 16px/1.5 system-ui;
+        color: #172f49;
+      }
+      h1 {
+        font-size: 1.4rem;
+      }
+      select,
+      button {
+        font: inherit;
+        margin: 0.25rem 0;
+        padding: 0.4rem;
+      }
+      #current {
+        background: #185c88;
+        color: white;
+        border: 2px solid #185c88;
+      }
+      #editor {
+        border: 1px solid #8394a0;
+        min-height: 9rem;
+        padding: 1rem;
+        font: 12pt serif;
+        color: black;
+      }
+      pre {
+        white-space: pre-wrap;
+        overflow-wrap: anywhere;
+      }
+    </style>
+  </head>
+  <body>
+    <h1>Insert at Cursor</h1>
+    <p id="host">Loading…</p>
+    <section id="browser" hidden>
+      <label
+        >Draft
+        <select id="draft">
+          <option>Empty</option>
+          <option>Formatted paragraph</option>
+          <option>Reply with signature</option>
+        </select>
+      </label>
+      <button id="reset">Reset</button>
+      <div id="editor" contenteditable="true" aria-label="Message"></div>
+      <p>Type a reference at the caret. Reset between runs.</p>
+    </section>
+    <label
+      >Sample
+      <select id="sample">
+        <option>One paragraph</option>
+        <option>Two paragraphs</option>
+        <option>Bold and link</option>
+        <option>List</option>
+        <option>Plain input</option>
+      </select>
+    </label>
+    <div>
+      <button id="baseline" disabled>Original</button>
+      <button id="current" disabled>Current</button>
+    </div>
+    <pre id="result" role="status"></pre>
+    <script type="module" src="/src/test/composeFont.ts"></script>
+  </body>
+</html>
