@@ -90,9 +90,11 @@ const renderList = (clientHeight: number, initial: ListProps = {}) => {
   let scrollHeight = 4_000;
   let scrollTop = 0;
   let height = clientHeight;
+  let width = 600;
   const bottom = () => scrollHeight - height;
   Object.defineProperties(list, {
     clientHeight: { get: () => height },
+    clientWidth: { get: () => width },
     scrollHeight: { get: () => scrollHeight, configurable: true },
     scrollTop: {
       configurable: true,
@@ -141,6 +143,21 @@ const renderList = (clientHeight: number, initial: ListProps = {}) => {
       list.scrollTop = scrollTop + by - 90;
       fireEvent.scroll(list);
       resized();
+    },
+    /**
+     * The list gets narrower (the iPhone Duo folding, a window going into
+     * Split View): its box and then every message report a new size as the
+     * text rewraps, and the browser's anchoring then moves the view down as
+     * the rewrap settles, in a scroll event of its own.
+     */
+    narrows: (by: number, grows: number) => {
+      width -= by;
+      scrollHeight += grows;
+      resized(true);
+      resized();
+      scrollHeight += 300;
+      list.scrollTop = scrollTop + 150;
+      fireEvent.scroll(list);
     },
     /** Content grows that says nothing but its own event. */
     growQuietly: (by: number) => {
@@ -234,6 +251,17 @@ describe.each(SIZES)("useScrollToBottom ($name)", ({ clientHeight }) => {
     vi.spyOn(Date, "now").mockReturnValue(now + 5_000);
     grow(400);
     expect(list.scrollTop).toBe(before);
+  });
+
+  it("keeps following the end when the list narrows long after the messages settled", () => {
+    const now = Date.now();
+    vi.spyOn(Date, "now").mockReturnValue(now);
+    const { list, narrows, bottom, scrolledUp } = renderList(clientHeight);
+
+    vi.spyOn(Date, "now").mockReturnValue(now + 60_000);
+    narrows(200, 1_500);
+    expect(scrolledUp()).toBe(false);
+    expect(list.scrollTop).toBe(bottom());
   });
 
   it("takes a scroll up in the frame after its own move for the person's", () => {
