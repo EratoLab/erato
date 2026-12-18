@@ -18,6 +18,7 @@ import {
   ONE_PIXEL_PNG,
   onePixelPicture,
 } from "../../utils/officeOnePixelPictures";
+import { browserPictureShrinker } from "../../utils/officePictureShrink";
 import {
   officeRelationshipTarget,
   officeRelativeTarget,
@@ -37,6 +38,7 @@ import type {
   PptxLayoutTwin,
   PptxSlidePlaceholder,
 } from "./powerpointPackage";
+import type { PictureShrinker } from "../../utils/officePictureShrink";
 import type { OfficeZip } from "../../utils/officeZipReader";
 
 const P = "http://schemas.openxmlformats.org/presentationml/2006/main";
@@ -50,6 +52,8 @@ const HDPHOTO =
   "http://schemas.microsoft.com/office/2007/relationships/hdphoto";
 
 const MAX_XML_PART_BYTES = 16 * 1024 * 1024;
+/** A picture over this is not read to be made smaller: it becomes a plain fill. */
+const MAX_SOURCE_PICTURE_BYTES = 32 * 1024 * 1024;
 /** Slides per master whose footers are read, hidden ones too, from the start of the deck. */
 export const MAX_FOOTER_SLIDES = 200;
 const XML_HEAD = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\r\n';
@@ -641,6 +645,7 @@ export async function buildTemplateFile(
   { maxPictureBytes, maxPicturesBytes }: TemplateFileLimits,
   {
     carrier = false,
+    shrink = browserPictureShrinker,
   }: {
     /**
      * The apply_master carrier instead: the master as it is (pictures under the limits unchanged,
@@ -649,6 +654,8 @@ export async function buildTemplateFile(
      * with.
      */
     carrier?: boolean;
+    /** Makes a picture over the limit smaller; where it cannot, the picture becomes a plain fill. */
+    shrink?: PictureShrinker;
   } = {},
 ): Promise<TemplateFileBuild> {
   const presentation = await presentationParts(zip);
@@ -749,20 +756,33 @@ export async function buildTemplateFile(
     for (const rel of rels)
       if (isImageRel(rel) && !rel.external && sizes.has(rel.target))
         media.add(rel.target);
+  // A picture over the limit goes in smaller where the web view can redraw it: a master's photos
+  // then still show in the previews, where a plain fill read as a broken layout (2026-12-18).
+  const shrunk = new Map<string, Uint8Array>();
+  for (const part of [...media].sort()) {
+    if ((sizes.get(part) ?? 0) <= maxPictureBytes) continue;
+    const small = await zip
+      .read(part, MAX_SOURCE_PICTURE_BYTES)
+      .then((bytes) => shrink(bytes, extensionOf(part), maxPictureBytes))
+      .catch(() => null);
+    if (small && small.length <= maxPictureBytes) shrunk.set(part, small);
+  }
+  const sizeOf = (part: string) =>
+    shrunk.get(part)?.length ?? sizes.get(part) ?? 0;
   const replaced = new Set(
-    [...media].filter((part) => (sizes.get(part) ?? 0) > maxPictureBytes),
+    [...media].filter(
+      (part) => !shrunk.has(part) && sizeOf(part) > maxPictureBytes,
+    ),
   );
   let total = [...media]
     .filter((part) => !replaced.has(part))
-    .reduce((sum, part) => sum + (sizes.get(part) ?? 0), 0);
+    .reduce((sum, part) => sum + sizeOf(part), 0);
   for (const part of [...media]
     .filter((item) => !replaced.has(item))
-    .sort(
-      (a, b) => (sizes.get(b) ?? 0) - (sizes.get(a) ?? 0) || (a < b ? -1 : 1),
-    )) {
+    .sort((a, b) => sizeOf(b) - sizeOf(a) || (a < b ? -1 : 1))) {
     if (total <= maxPicturesBytes) break;
     replaced.add(part);
-    total -= sizes.get(part) ?? 0;
+    total -= sizeOf(part);
   }
   const names = new Set(sizes.keys());
   const renamed = new Map<string, string>();
@@ -775,7 +795,10 @@ export async function buildTemplateFile(
   };
   for (const part of [...media].sort()) {
     if (!replaced.has(part)) {
-      mediaParts.set(part, await zip.read(part, maxPictureBytes));
+      mediaParts.set(
+        part,
+        shrunk.get(part) ?? (await zip.read(part, maxPictureBytes)),
+      );
       continue;
     }
     const same = onePixelPicture(extensionOf(part));
