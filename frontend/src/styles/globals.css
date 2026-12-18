@@ -3162,110 +3162,121 @@ html[data-system-glass][data-theme="dark"] {
   border-color: transparent;
 }
 
-/* The top edge in the app on a phone: a chat runs on up under the status bar
-   and its top buttons float over it, as the composer floats over its foot.
-   The page reaches into the top safe area (the app viewport's padding), the
-   bar lies over the list at the safe area's edge, and the list pads its top
-   by both (MessageList, --chat-top-overlap), so its first line starts below
-   the buttons and scrolls up under them. A band, solid under the status bar,
-   fades the text out below it, so the clock stays readable. Only the list's top padding
+/* The top edge in the app where its top buttons float (Chat sets
+   data-top-bar: on a phone, and in the app's wide arrangement, the open
+   iPhone Duo on its side, as the system's bar floats over what it scrolls):
+   a chat runs on up under the status bar and its top buttons float over it,
+   as the composer floats over its foot. The page reaches into the top safe
+   area (the app viewport's padding), the bar lies over the list at the safe
+   area's edge, and the list pads its top by both (MessageList,
+   --chat-top-overlap), so its first line starts below the buttons and
+   scrolls up under them. A band, solid under the status bar, fades the text
+   out below it, so the clock stays readable. Only the list's top padding
    changes: scrolling and auto-scroll are as they were. The bar's height
    comes from Chat (--chat-top-bar-height); without a bar the floating
-   sidebar button alone takes the same row. */
+   sidebar button alone takes the same row, on the app's corner spot where
+   that applies. */
+:where(
+  html[data-system-glass]
+    [data-ui="chat-conversation-dropzone"][data-top-bar="floating"]:has(
+      > [data-ui="chat-conversation-shell"]
+    )
+) {
+  /* At least the floating sidebar button's row, which a short or empty
+     accessory row would not clear. */
+  --chat-top-reach: calc(
+    var(--safe-area-top) +
+      max(
+        var(--chat-top-bar-height, 0px),
+        max(
+            var(--touch-target-min),
+            var(--theme-spacing-control-min-height) - 0.25rem
+          ) +
+          1rem,
+        var(--app-corner-top, 0px) + var(--app-corner-control, 0px) + 1rem
+      )
+  );
+  --chat-top-overlap: var(--chat-top-reach);
+  /* The pushed sidebar card's corners and strip start at its own top. */
+  --sidebar-page-top-reach: 0px;
+  margin-top: calc(-1 * var(--safe-area-top));
+}
+
+:where(
+    html[data-system-glass]
+      [data-ui="chat-conversation-dropzone"][data-top-bar="floating"]:has(
+        > [data-ui="chat-conversation-shell"]
+      )
+  )
+  > [data-ui="chat-top-bar"] {
+  position: absolute;
+  top: var(--safe-area-top);
+  inset-inline: 0;
+  z-index: 30;
+  pointer-events: none;
+}
+
+:where(
+    html[data-system-glass]
+      [data-ui="chat-conversation-dropzone"][data-top-bar="floating"]:has(
+        > [data-ui="chat-conversation-shell"]
+      )
+  )
+  > [data-ui="chat-top-bar"]
+  > *
+  > * {
+  pointer-events: auto;
+}
+
+/* A notice above the list (an archived chat, a run's header, a shared
+   chat's title) starts below the buttons, and the list under it keeps
+   its own top. */
+:where(
+    html[data-system-glass]
+      [data-ui="chat-conversation-dropzone"][data-top-bar="floating"]
+  )
+  [data-ui="chat-top-content"] {
+  padding-top: calc(var(--chat-top-reach, 0px) + 0.75rem);
+}
+
+:where(
+    html[data-system-glass]
+      [data-ui="chat-conversation-dropzone"][data-top-bar="floating"]
+  )
+  [data-ui="welcome-above"]:has(> [data-ui="chat-top-content"]) {
+  --chat-top-overlap: 0px;
+}
+
+:where(
+    html[data-system-glass]
+      [data-ui="chat-conversation-dropzone"][data-top-bar="floating"]
+  )
+  [data-ui="chat-body"] {
+  scroll-padding-top: var(--chat-top-overlap, 0px);
+}
+
+:where(
+    html[data-system-glass]
+      [data-ui="chat-conversation-dropzone"][data-top-bar="floating"]
+      > [data-ui="chat-conversation-shell"]
+  )
+  > [data-ui="welcome-above"]::before {
+  content: "";
+  position: absolute;
+  inset-inline: 0;
+  top: 0;
+  z-index: 1;
+  height: calc(var(--safe-area-top) + 1.25rem);
+  background: var(--theme-shell-chat-body);
+  -webkit-backdrop-filter: blur(8px);
+  backdrop-filter: blur(8px);
+  -webkit-mask-image: linear-gradient(black calc(100% - 1.25rem), transparent);
+  mask-image: linear-gradient(black calc(100% - 1.25rem), transparent);
+  pointer-events: none;
+}
+
 @media (max-width: 639.98px) {
   @media not all and (hover: hover) and (pointer: fine) {
-    :where(
-      html[data-system-glass]
-        [data-ui="chat-conversation-dropzone"]:has(
-          > [data-ui="chat-conversation-shell"]
-        )
-    ) {
-      /* At least the floating sidebar button's row, which a short or empty
-         accessory row would not clear. */
-      --chat-top-reach: calc(
-        var(--safe-area-top) +
-          max(
-            var(--chat-top-bar-height, 0px),
-            max(
-                var(--touch-target-min),
-                var(--theme-spacing-control-min-height) - 0.25rem
-              ) +
-              1rem
-          )
-      );
-      --chat-top-overlap: var(--chat-top-reach);
-      /* The pushed sidebar card's corners and strip start at its own top. */
-      --sidebar-page-top-reach: 0px;
-      margin-top: calc(-1 * var(--safe-area-top));
-    }
-
-    :where(
-        html[data-system-glass]
-          [data-ui="chat-conversation-dropzone"]:has(
-            > [data-ui="chat-conversation-shell"]
-          )
-      )
-      > [data-ui="chat-top-bar"] {
-      position: absolute;
-      top: var(--safe-area-top);
-      inset-inline: 0;
-      z-index: 30;
-      pointer-events: none;
-    }
-
-    :where(
-        html[data-system-glass]
-          [data-ui="chat-conversation-dropzone"]:has(
-            > [data-ui="chat-conversation-shell"]
-          )
-      )
-      > [data-ui="chat-top-bar"]
-      > *
-      > * {
-      pointer-events: auto;
-    }
-
-    /* A notice above the list (an archived chat, a run's header, a shared
-       chat's title) starts below the buttons, and the list under it keeps
-       its own top. */
-    :where(html[data-system-glass] [data-ui="chat-conversation-dropzone"])
-      [data-ui="chat-top-content"] {
-      padding-top: calc(var(--chat-top-reach, 0px) + 0.75rem);
-    }
-
-    :where(html[data-system-glass] [data-ui="chat-conversation-dropzone"])
-      [data-ui="welcome-above"]:has(> [data-ui="chat-top-content"]) {
-      --chat-top-overlap: 0px;
-    }
-
-    :where(html[data-system-glass] [data-ui="chat-conversation-dropzone"])
-      [data-ui="chat-body"] {
-      scroll-padding-top: var(--chat-top-overlap, 0px);
-    }
-
-    :where(
-        html[data-system-glass]
-          [data-ui="chat-conversation-dropzone"]
-          > [data-ui="chat-conversation-shell"]
-      )
-      > [data-ui="welcome-above"]::before {
-      content: "";
-      position: absolute;
-      inset-inline: 0;
-      top: 0;
-      z-index: 1;
-      height: calc(var(--safe-area-top) + 1.25rem);
-      background: var(--theme-shell-chat-body);
-      -webkit-backdrop-filter: blur(8px);
-      backdrop-filter: blur(8px);
-      -webkit-mask-image: linear-gradient(
-        black calc(100% - 1.25rem),
-        transparent
-      );
-      mask-image: linear-gradient(black calc(100% - 1.25rem), transparent);
-      pointer-events: none;
-    }
-
     /* The two round top buttons draw their glyphs at about 17 pt, as an iOS
        bar button does. */
     :where(html[data-system-glass])

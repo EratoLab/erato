@@ -39,6 +39,7 @@ import {
   chatMessagesQuery,
   useChatDetail,
 } from "@/lib/generated/v1betaApi/v1betaApiComponents";
+import { useAppLayout } from "@/lib/shell/appLayout";
 import { useNativeColumn } from "@/lib/shell/panel/nativeColumn";
 import { topBarButtonsOffered } from "@/lib/shell/topBar/useTopBarButtons";
 import { useSystemGlass } from "@/lib/shellSystemGlass";
@@ -854,11 +855,17 @@ export const Chat = ({
     hasMessages &&
     canEditForCurrentChat;
   // In the app on a phone the top buttons float over the chat as round glass
-  // controls, the share button as an icon like the sidebar's on the left.
+  // controls, the share button as an icon like the sidebar's on the left. In
+  // the app's wide arrangement too (the open iPhone Duo on its side), as the
+  // system's bar floats over the content it scrolls: the messages start below
+  // the buttons and scroll up under them, the chat list open or closed.
   const systemGlass = useSystemGlass();
   const isNarrowTouchScreen = useIsNarrowTouchScreen();
+  const wideApp = useAppLayout() === "wide";
   const floatsTopBar =
-    systemGlass && isNarrowTouchScreen && layoutMode === "conversation";
+    systemGlass &&
+    (isNarrowTouchScreen || wideApp) &&
+    layoutMode === "conversation";
   // In an app that draws the top buttons, Share is its button at any width;
   // on a wide page it stays in the top bar's row.
   const [appDrawsTopButtons] = useState(topBarButtonsOffered);
@@ -1058,6 +1065,7 @@ export const Chat = ({
               className,
             )}
             role="region"
+            data-top-bar={floatsTopBar ? "floating" : undefined}
             aria-label={t({
               id: "chat.conversation.aria",
               message: "Chat conversation",
