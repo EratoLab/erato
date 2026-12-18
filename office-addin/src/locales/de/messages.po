@@ -8675,7 +8675,7 @@ msgstr "Zurücksetzen"
 #. js-lingui-explicit-id
 #: src/word/components/WordTemplateApprovalCard.tsx
 msgid "officeAddin.word.template.reverted"
-msgstr "Das Dokument ist wieder wie vorher. Formatvorlagen, die Word aus der Vorlage behalten hat, können noch im Formatvorlagenkatalog stehen."
+msgstr "Text, Design, Kopf- und Fußzeilen und Seiteneinrichtung sind wieder wie vorher. Die Formatvorlagen der Vorlage bleiben im Formatvorlagenkatalog."
 
 #. js-lingui-explicit-id
 #: src/word/components/WordTemplateApprovalCard.tsx
@@ -8695,7 +8695,7 @@ msgstr "Das Dokument hat sich geändert, nachdem die Vorlage angewendet wurde. S
 #. js-lingui-explicit-id
 #: src/word/components/WordTemplateApprovalCard.tsx
 msgid "officeAddin.word.template.revertWarning"
-msgstr "Das Dokument so zurückholen, wie es vor der Vorlage war? Das geht nur, solange danach nichts geschrieben wurde; setzen Sie spätere Änderungen zuerst zurück."
+msgstr "Das Dokument so zurückholen, wie es vor der Vorlage war? Text, Design, Kopf- und Fußzeilen und Seiteneinrichtung kommen zurück; die Formatvorlagen der Vorlage bleiben im Formatvorlagenkatalog. Direkt nach dem Anwenden ist „Rückgängig“ in Word (zweimal) der sauberere Weg zurück. Zurücksetzen geht nur, solange nach der Vorlage nichts geschrieben wurde."
 
 #. js-lingui-explicit-id
 #: src/word/utils/wordApplyTemplate.ts

@@ -15,7 +15,7 @@ import {
 } from "../wordDocumentPackageCodec";
 import {
   buildWordTemplateForBlankDocument,
-  keepResidentRunDefaults,
+  verifyWordTemplateImport,
   readWordTemplate,
   wordDocumentBlankIssue,
   wordTemplateHash,
@@ -162,24 +162,22 @@ describe("building the package for a blank document", () => {
     );
   });
 
-  it("keeps the document's settings and compatibility mode, with the template's layout settings", () => {
+  it("keeps the document's settings and compatibility mode, with the template's odd and even pages", () => {
     const parts = readWordPackage(build().bytes);
     const settings = text(parts, "word/settings.xml");
     expect(settings).toContain('<w:zoom w:percent="100"/>');
-    expect(settings).toContain('<w:defaultTabStop w:val="709"/>');
+    // Word keeps only evenAndOddHeaders of a template's settings (Phase 0 item 15).
     expect(settings).toContain("<w:evenAndOddHeaders/>");
-    expect(settings).toContain('<w:defaultTableStyle w:val="TableGrid"/>');
+    expect(settings).toContain('<w:defaultTabStop w:val="720"/>');
+    expect(settings).not.toContain("defaultTableStyle");
     expect(settings).toContain('w:val="15"');
     expect(settings).not.toContain('w:val="14"');
-    // Schema order: defaultTabStop, clickAndTypeStyle, defaultTableStyle, evenAndOddHeaders, compat.
-    expect(settings.indexOf("defaultTableStyle")).toBeLessThan(
+    // Schema order: defaultTabStop, clickAndTypeStyle, evenAndOddHeaders, compat.
+    expect(settings.indexOf("clickAndTypeStyle")).toBeLessThan(
       settings.indexOf("evenAndOddHeaders"),
     );
     expect(settings.indexOf("evenAndOddHeaders")).toBeLessThan(
       settings.indexOf("w:compat"),
-    );
-    expect(settings.indexOf("defaultTabStop")).toBeLessThan(
-      settings.indexOf("clickAndTypeStyle"),
     );
   });
 
@@ -228,61 +226,6 @@ describe("building the package for a blank document", () => {
         ),
       ).code,
     ).toBe("document_not_blank");
-  });
-});
-
-describe("run defaults and latent styles", () => {
-  it("keeps the document's, and writes the template's run defaults into its root styles", () => {
-    const parts = readWordPackage(
-      buildWordTemplateForBlankDocument(
-        pack(liveBlank()),
-        readWordTemplate(bytesOf(fictiveTemplate())),
-      ).bytes,
-    );
-    const styles = text(parts, "word/styles.xml");
-    const defaults = styles.slice(
-      styles.indexOf("<w:docDefaults>"),
-      styles.indexOf("</w:docDefaults>"),
-    );
-    expect(defaults).toContain('<w:sz w:val="22"/>');
-    expect(defaults).toContain('<w:lang w:val="en-US"/>');
-    expect(defaults).toContain('<w:spacing w:after="120"/>');
-    expect(styles).not.toContain("Subtle Emphasis");
-    const normal = styles.slice(
-      styles.indexOf('w:styleId="Normal"'),
-      styles.indexOf("</w:style>", styles.indexOf('w:styleId="Normal"')),
-    );
-    expect(normal).toContain('<w:kern w:val="2"/>');
-    expect(normal).toContain('<w:sz w:val="21"/>');
-    expect(normal).toContain('<w:lang w:val="nb-NO"/>');
-    // CT_RPr order: rFonts, kern, sz, lang.
-    expect(normal.indexOf("rFonts")).toBeLessThan(normal.indexOf("kern"));
-    expect(normal.indexOf("sz")).toBeLessThan(normal.indexOf("lang"));
-  });
-
-  it("leaves a style's own setting and derived styles alone", () => {
-    const parse = (xml: string) =>
-      new DOMParser().parseFromString(xml, "application/xml");
-    const styles = parse(
-      `<w:styles xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:docDefaults><w:rPrDefault><w:rPr><w:sz w:val="21"/></w:rPr></w:rPrDefault></w:docDefaults><w:style w:type="paragraph" w:styleId="Normal"><w:name w:val="Normal"/><w:rPr><w:sz w:val="24"/></w:rPr></w:style><w:style w:type="paragraph" w:styleId="Quote"><w:name w:val="Quote"/><w:basedOn w:val="Normal"/></w:style><w:style w:type="character" w:styleId="Strong"><w:name w:val="Strong"/></w:style></w:styles>`,
-    );
-    keepResidentRunDefaults(
-      styles,
-      parse(
-        `<w:styles xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:docDefaults><w:rPrDefault><w:rPr><w:sz w:val="22"/></w:rPr></w:rPrDefault></w:docDefaults></w:styles>`,
-      ),
-    );
-    const xml = new XMLSerializer().serializeToString(styles);
-    expect(xml).toContain(
-      '<w:rPrDefault><w:rPr><w:sz w:val="22"/></w:rPr></w:rPrDefault>',
-    );
-    expect(xml).toContain(
-      '<w:name w:val="Normal"/><w:rPr><w:sz w:val="24"/></w:rPr>',
-    );
-    expect(xml).toContain(
-      '<w:name w:val="Quote"/><w:basedOn w:val="Normal"/></w:style>',
-    );
-    expect(xml).toContain('<w:name w:val="Strong"/></w:style>');
   });
 });
 
@@ -343,5 +286,81 @@ describe("the template hash", () => {
     );
     expect(wordTemplateHash(one)).toBe(wordTemplateHash(again));
     expect(wordTemplateHash(one)).not.toBe(wordTemplateHash(other));
+  });
+});
+
+describe("checking an import by role", () => {
+  const expected = () =>
+    readWordPackage(
+      buildWordTemplateForBlankDocument(
+        pack(liveBlank()),
+        readWordTemplate(bytesOf(fictiveTemplate())),
+      ).bytes,
+    );
+  /** The expected package as Word might hold it, edited part by part. */
+  const edited = (edit: (path: string, xml: string) => string) => {
+    const parts = new Map(expected());
+    for (const [path, bytes] of parts)
+      if (/\.(xml|rels)$/.test(path))
+        parts.set(
+          path,
+          new TextEncoder().encode(edit(path, wordXmlText(bytes))),
+        );
+    return parts;
+  };
+
+  it("passes the package itself", () => {
+    expect(verifyWordTemplateImport(expected(), expected())).toEqual([]);
+  });
+
+  it("tolerates Word's own rewrites", () => {
+    const actual = edited((path, xml) =>
+      path === "word/styles.xml"
+        ? // Run defaults kept, and the template's language written into its styles.
+          xml
+            .replace(/<w:sz w:val="21"\/>/, '<w:sz w:val="22"/>')
+            .replaceAll(
+              '<w:rFonts w:ascii="Fictive Serif"/>',
+              '<w:rFonts w:ascii="Fictive Serif" w:hAnsi="Fictive Serif"/><w:lang w:val="nb-NO"/>',
+            )
+        : path === "word/document.xml" ||
+            path === "word/_rels/document.xml.rels"
+          ? // Relationship ids renumbered.
+            xml.replaceAll('"rHdr"', '"rId9"').replaceAll('"rFtr"', '"rId10"')
+          : path === "word/footer1.xml"
+            ? // A field result updated.
+              xml.replace("<w:t>2</w:t>", "<w:t>1</w:t>")
+            : xml,
+    );
+    expect(verifyWordTemplateImport(expected(), actual)).toEqual([]);
+  });
+
+  it("reports a flattened style, a changed font, a lost header and other theme fonts", () => {
+    const actual = edited((path, xml) =>
+      path === "word/styles.xml"
+        ? xml
+            .replace(
+              '<w:style w:type="paragraph" w:styleId="berschrift1"><w:name w:val="heading 1"/>',
+              '<w:style w:type="paragraph" w:styleId="berschrift1"><w:name w:val="heading 1"/><w:pPr><w:ind w:left="0" w:firstLine="0"/></w:pPr>',
+            )
+            .replace(
+              '<w:style w:type="paragraph" w:styleId="Titel"><w:name w:val="Title"/><w:rPr><w:rFonts w:ascii="Fictive Serif"/>',
+              '<w:style w:type="paragraph" w:styleId="Titel"><w:name w:val="Title"/><w:rPr><w:rFonts w:ascii="Calibri"/>',
+            )
+        : path === "word/document.xml"
+          ? xml.replace(/<w:headerReference[^>]*\/>/, "")
+          : path === "word/theme/theme1.xml"
+            ? xml.replace(
+                'typeface="Fictive Serif"',
+                'typeface="Calibri Light"',
+              )
+            : xml,
+    );
+    expect(verifyWordTemplateImport(expected(), actual)).toEqual([
+      "style heading 1: paragraph formatting",
+      "style Title: font formatting",
+      "theme fonts",
+      "header (all pages)",
+    ]);
   });
 });

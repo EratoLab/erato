@@ -2540,6 +2540,24 @@ export function installWordOoxmlHost(
     },
     load: vi.fn(),
     insertFileFromBase64: insert,
+    /** The package's styles under their English UI names; reading them is recorded. */
+    getStyles: () => {
+      events.push("read-styles");
+      const root = partRoot(live(), "/word/styles.xml");
+      const items = (root ? elements(root, W, "style") : []).map((style) => {
+        const name =
+          elements(style, W, "name")[0]?.getAttributeNS(W, "val") ?? "";
+        return {
+          nameLocal: name.charAt(0).toUpperCase() + name.slice(1),
+          type:
+            style.getAttributeNS(W, "type") === "table" ? "Table" : "Paragraph",
+          builtIn: true,
+          paragraphFormat: {},
+          load: vi.fn(() => events.push(`read-style:${name}`)),
+        };
+      });
+      return { items, load: vi.fn() };
+    },
     getParagraphByUniqueLocalId: (id: string) =>
       paragraphProxy(() => {
         const found = bodyParagraphs(live()).find((p) => idOf(p) === id);

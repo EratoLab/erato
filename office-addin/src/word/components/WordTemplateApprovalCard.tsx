@@ -67,7 +67,7 @@ export function WordTemplateApprovalCard(props: ApprovalItemCardProps) {
             {t({
               id: "officeAddin.word.template.revertWarning",
               message:
-                "Bring back the document as it was before the template? This works only while nothing was written after it; revert later changes first.",
+                "Bring back the document as it was before the template? Text, theme, headers and page setup come back; the template's styles stay in the Styles gallery. Right after applying, Undo in Word (twice) is the cleaner way back. Revert works only while nothing was written after the template.",
             })}
           </strong>
           <div className="word-review__actions">
@@ -105,7 +105,7 @@ export function WordTemplateApprovalCard(props: ApprovalItemCardProps) {
           {t({
             id: "officeAddin.word.template.reverted",
             message:
-              "The document is back as it was. Styles Word kept from the template may still show in the Styles gallery.",
+              "The text, theme, headers and page setup are back. The template's styles stay in the Styles gallery.",
           })}
         </p>
       )}

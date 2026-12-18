@@ -8675,7 +8675,7 @@ msgstr "Revert"
 #. js-lingui-explicit-id
 #: src/word/components/WordTemplateApprovalCard.tsx
 msgid "officeAddin.word.template.reverted"
-msgstr "The document is back as it was. Styles Word kept from the template may still show in the Styles gallery."
+msgstr "The text, theme, headers and page setup are back. The template's styles stay in the Styles gallery."
 
 #. js-lingui-explicit-id
 #: src/word/components/WordTemplateApprovalCard.tsx
@@ -8695,7 +8695,7 @@ msgstr "The document changed after the template was applied. Revert the later ch
 #. js-lingui-explicit-id
 #: src/word/components/WordTemplateApprovalCard.tsx
 msgid "officeAddin.word.template.revertWarning"
-msgstr "Bring back the document as it was before the template? This works only while nothing was written after it; revert later changes first."
+msgstr "Bring back the document as it was before the template? Text, theme, headers and page setup come back; the template's styles stay in the Styles gallery. Right after applying, Undo in Word (twice) is the cleaner way back. Revert works only while nothing was written after the template."
 
 #. js-lingui-explicit-id
 #: src/word/utils/wordApplyTemplate.ts

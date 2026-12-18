@@ -25,6 +25,10 @@ import type { WordDocumentParts } from "./wordDocumentPackageCodec";
  * the import takes. */
 export const MAX_WORD_TEMPLATE_BYTES = 10 * 1024 * 1024;
 
+/** The package the import writes. The document that results is about as large, and the pane reads
+ * whole documents only up to 4 MB, so later reads and writes need room (Phase 0 item 11). */
+export const MAX_WORD_TEMPLATE_PACKAGE_BYTES = 2 * 1024 * 1024;
+
 const W = WORD_XML_NS;
 const R = WORD_REL_NS;
 const CT_NS = "http://schemas.openxmlformats.org/package/2006/content-types";
@@ -282,16 +286,6 @@ export function buildWordTemplateForBlankDocument(
   // The open document's own settings, document properties and task panes.
   replaceWithLive(out, types, live, template);
 
-  // Word keeps the document's own run defaults and latent styles (Phase 0 item 1, Word for
-  // Windows 16.0.20625); the template's run defaults go into its root styles instead.
-  const stylesPath = partOfType(out, MAIN, "styles");
-  const liveStylesPath = partOfType(live, MAIN, "styles");
-  if (stylesPath && liveStylesPath) {
-    const styles = xml(out, stylesPath);
-    keepResidentRunDefaults(styles, xml(live, liveStylesPath));
-    out.set(stylesPath, serialize(styles));
-  }
-
   // Notes keep only their separators; the template's sample notes went with its body.
   for (const path of storiesOf(out, MAIN, ["footnotes", "endnotes"])) {
     const notes = xml(out, path);
@@ -329,20 +323,23 @@ export function buildWordTemplateForBlankDocument(
     if (path.endsWith(".rels")) refuseExternalLinks(out, path);
   const parts = withContentTypes(out, types);
   validateWordPackage(parts);
-  let bytes: Uint8Array;
+  let bytes: Uint8Array | undefined;
   try {
     bytes = writeWordPackage(parts);
   } catch {
+    bytes = undefined;
+  }
+  if (!bytes || bytes.length > MAX_WORD_TEMPLATE_PACKAGE_BYTES)
     throw new WordTemplateRefusal(
       "document_too_large",
-      "With the template, the document would exceed the 4 MB Word lets the pane import. Use a template with fewer or smaller pictures.",
+      "With this template the document would be larger than 2 MB, which leaves the pane too little room to read and change it. Use a template with fewer or smaller pictures.",
     );
-  }
   return {
     bytes,
     hash: wordTemplateHash(template),
     summary: summarize(live, parts, finalSection),
-    roleStyles: wordTemplateRoleStyles(parts),
+    // The template's own settings: Word drops its default table style on import.
+    roleStyles: wordTemplateRoleStyles(template),
     leftOut: [...leftOut],
   };
 }
@@ -453,173 +450,11 @@ function replaceWithLive(
   }
 }
 
-/** CT_RPr child order (ECMA-376 Part 1, 17.3.2.28). */
-const RUN_PROPERTY_ORDER = [
-  "rStyle",
-  "rFonts",
-  "b",
-  "bCs",
-  "i",
-  "iCs",
-  "caps",
-  "smallCaps",
-  "strike",
-  "dstrike",
-  "outline",
-  "shadow",
-  "emboss",
-  "imprint",
-  "noProof",
-  "snapToGrid",
-  "vanish",
-  "webHidden",
-  "color",
-  "spacing",
-  "w",
-  "kern",
-  "position",
-  "sz",
-  "szCs",
-  "highlight",
-  "u",
-  "effect",
-  "bdr",
-  "shd",
-  "fitText",
-  "vertAlign",
-  "rtl",
-  "cs",
-  "em",
-  "lang",
-  "eastAsianLayout",
-  "specVanish",
-  "oMath",
-];
-
-/** CT_Style child order (ECMA-376 Part 1, 17.7.4.17). */
-const STYLE_ORDER = [
-  "name",
-  "aliases",
-  "basedOn",
-  "next",
-  "link",
-  "autoRedefine",
-  "hidden",
-  "uiPriority",
-  "semiHidden",
-  "unhideWhenUsed",
-  "qFormat",
-  "locked",
-  "personal",
-  "personalCompose",
-  "personalReply",
-  "rsid",
-  "pPr",
-  "rPr",
-  "tblPr",
-  "trPr",
-  "tcPr",
-  "tblStylePr",
-];
-
-function insertInOrder(parent: Element, element: Element, order: string[]) {
-  const rank = (e: Element) => {
-    const index = e.namespaceURI === W ? order.indexOf(e.localName) : -1;
-    return index < 0 ? order.length : index;
-  };
-  const before = Array.from(parent.children).find(
-    (e) => rank(e) > rank(element),
-  );
-  parent.insertBefore(element, before ?? null);
-}
-
-/**
- * Word keeps the open document's run defaults (size, language) and latent styles on import and
- * writes the template's defaults into the styles that relied on them. The package does the same
- * itself: the document's run defaults and latent styles, and each template run default the
- * document lacks or sets otherwise written into the template's root paragraph and table styles
- * where they don't set it, so every template style looks as in the template.
- */
-export function keepResidentRunDefaults(
-  styles: Document,
-  resident: Document,
-): void {
-  const root = styles.documentElement;
-  const theirDefaults = child(root, "docDefaults");
-  const ownDefaults = child(resident.documentElement, "docDefaults");
-  const runDefaults = (defaults: Element | undefined) => {
-    const rPrDefault = defaults && child(defaults, "rPrDefault");
-    return rPrDefault && child(rPrDefault, "rPr");
-  };
-  const theirs = runDefaults(theirDefaults);
-  const own = runDefaults(ownDefaults);
-  const moved = theirs
-    ? wChildren(theirs).filter((property) => {
-        const mine =
-          own && wChildren(own).find((e) => e.localName === property.localName);
-        return (
-          !mine ||
-          new XMLSerializer().serializeToString(mine) !==
-            new XMLSerializer().serializeToString(property)
-        );
-      })
-    : [];
-  if (theirDefaults) {
-    for (const rPrDefault of wChildren(theirDefaults).filter(
-      (e) => e.localName === "rPrDefault",
-    ))
-      rPrDefault.remove();
-    const ownRunDefault = ownDefaults && child(ownDefaults, "rPrDefault");
-    if (ownRunDefault)
-      theirDefaults.insertBefore(
-        styles.importNode(ownRunDefault, true),
-        theirDefaults.firstChild,
-      );
-  }
-  for (const style of wChildren(root).filter((e) => e.localName === "style")) {
-    const type = style.getAttributeNS(W, "type");
-    if ((type !== "paragraph" && type !== "table") || child(style, "basedOn"))
-      continue;
-    let rPr = child(style, "rPr");
-    for (const property of moved) {
-      if (rPr && child(rPr, property.localName)) continue;
-      if (!rPr) {
-        rPr = styles.createElementNS(W, "w:rPr");
-        insertInOrder(style, rPr, STYLE_ORDER);
-      }
-      insertInOrder(
-        rPr,
-        property.cloneNode(true) as Element,
-        RUN_PROPERTY_ORDER,
-      );
-    }
-  }
-  for (const latent of wChildren(root).filter(
-    (e) => e.localName === "latentStyles",
-  ))
-    latent.remove();
-  const ownLatent = child(resident.documentElement, "latentStyles");
-  if (ownLatent) {
-    const anchor = child(root, "docDefaults");
-    root.insertBefore(
-      styles.importNode(ownLatent, true),
-      anchor ? anchor.nextSibling : root.firstChild,
-    );
-  }
-}
-
-/** Template settings that describe its layout; Phase 0 item 15 measures which of them Word keeps
- * on import, and this list follows its result. The compatibility mode stays the document's. */
-export const WORD_TEMPLATE_SETTINGS = [
-  "displayBackgroundShape",
-  "mirrorMargins",
-  "gutterAtTop",
-  "defaultTabStop",
-  "defaultTableStyle",
-  "evenAndOddHeaders",
-  "themeFontLang",
-  "clrSchemeMapping",
-] as const;
+/** Template settings Word keeps on import. Phase 0 item 15 (Word for Windows 16.0.20625) found
+ * only evenAndOddHeaders sticks; defaultTabStop, defaultTableStyle, mirrorMargins,
+ * themeFontLang, hyphenation and the compatibility mode stay the document's, so the package
+ * neither sends nor promises them. */
+export const WORD_TEMPLATE_SETTINGS = ["evenAndOddHeaders"] as const;
 
 /** CT_Settings element order (ECMA-376 Part 1, 17.15.1.78). */
 const SETTINGS_ORDER = [
@@ -1051,6 +886,319 @@ function summarize(
     footers: kinds("footerReference"),
     ...(page ? { page } : {}),
   };
+}
+
+// ---------------------------------------------------------------------------------------------
+// Checking an import by role
+
+/**
+ * What differs, for the user, between the package the pane imported and the document Word holds
+ * afterwards; empty when the template arrived. Word rewrites a template import throughout
+ * (relationship ids, numbering ids, fontTable, settings, theme colour hints, linked character
+ * styles, Phase 0 item 14), so this compares by role: each template style's paragraph formatting
+ * and numbering exactly, its run, table and conditional formatting as a subset (Word adds the
+ * run defaults it keeps), the theme's fonts and colours, the last section's page setup and its
+ * headers and footers by kind (text, pictures, fields), odd and even pages, and a blank body.
+ */
+export function verifyWordTemplateImport(
+  expected: WordDocumentParts,
+  actual: WordDocumentParts,
+): string[] {
+  const issues: string[] = [];
+  const stylesOf = (parts: WordDocumentParts) => {
+    const path = partOfType(parts, MAIN, "styles");
+    return path ? stylesByName(xml(parts, path)) : new Map<string, Element>();
+  };
+  const expectedStyles = stylesOf(expected);
+  const actualStyles = stylesOf(actual);
+  const nameOfId = (styles: Map<string, Element>, id: string | null) => {
+    for (const [name, style] of styles)
+      if (style.getAttributeNS(W, "styleId") === id) return name;
+    return id ?? "";
+  };
+  for (const [name, style] of expectedStyles) {
+    const label = child(style, "name")?.getAttributeNS(W, "val") ?? name;
+    const own = actualStyles.get(name);
+    if (!own) {
+      issues.push(`style ${label}: missing`);
+      continue;
+    }
+    const basedOn = (map: Map<string, Element>, e: Element) =>
+      nameOfId(map, child(e, "basedOn")?.getAttributeNS(W, "val") ?? null);
+    if (basedOn(expectedStyles, style) !== basedOn(actualStyles, own))
+      issues.push(`style ${label}: based on another style`);
+    if (!sameParagraphFormat(expected, style, actual, own))
+      issues.push(`style ${label}: paragraph formatting`);
+    for (const part of ["rPr", "tblPr", "trPr", "tcPr"])
+      if (!contains(child(own, part), child(style, part)))
+        issues.push(
+          `style ${label}: ${part === "rPr" ? "font" : "table"} formatting`,
+        );
+    for (const conditional of wChildren(style).filter(
+      (e) => e.localName === "tblStylePr",
+    )) {
+      const type = conditional.getAttributeNS(W, "type");
+      const mine = wChildren(own).find(
+        (e) =>
+          e.localName === "tblStylePr" && e.getAttributeNS(W, "type") === type,
+      );
+      if (!contains(mine, conditional))
+        issues.push(`style ${label}: table ${type ?? ""} formatting`);
+    }
+  }
+  const theme = (parts: WordDocumentParts) => {
+    const path = partOfType(parts, MAIN, "theme");
+    if (!path) return undefined;
+    const doc = xml(parts, path);
+    const colours = doc.getElementsByTagNameNS(A, "clrScheme")[0];
+    const fonts = (kind: string) =>
+      doc
+        .getElementsByTagNameNS(A, kind)[0]
+        ?.getElementsByTagNameNS(A, "latin")[0]
+        ?.getAttribute("typeface") ?? "";
+    return {
+      colours: colours ? canonical(colours, ["lastClr"]) : "",
+      fonts: `${fonts("majorFont")}|${fonts("minorFont")}`,
+    };
+  };
+  const theirTheme = theme(expected);
+  const myTheme = theme(actual);
+  if (theirTheme && theirTheme.colours !== myTheme?.colours)
+    issues.push("theme colours");
+  if (theirTheme && theirTheme.fonts !== myTheme?.fonts)
+    issues.push("theme fonts");
+  const lastSection = (parts: WordDocumentParts) => {
+    const body = child(xml(parts, MAIN).documentElement, "body");
+    const last = body && wChildren(body).at(-1);
+    return last?.localName === "sectPr" ? last : undefined;
+  };
+  const theirSection = lastSection(expected);
+  const mySection = lastSection(actual);
+  const samePage = ["pgSz", "pgMar", "cols", "titlePg", "pgBorders"].every(
+    (name) => {
+      const theirs = theirSection && child(theirSection, name);
+      const mine = mySection && child(mySection, name);
+      return !theirs || (!!mine && subsumes(mine, theirs));
+    },
+  );
+  if (!samePage) issues.push("page setup");
+  for (const kind of ["header", "footer"])
+    for (const type of ["default", "first", "even"]) {
+      const theirs = storySignature(expected, theirSection, kind, type);
+      const mine = storySignature(actual, mySection, kind, type);
+      if (theirs !== mine)
+        issues.push(
+          `${kind} (${type === "default" ? "all pages" : type === "first" ? "first page" : "even pages"})`,
+        );
+    }
+  const oddEven = (parts: WordDocumentParts) => {
+    const path = partOfType(parts, MAIN, "settings");
+    return (
+      !!path && !!child(xml(parts, path).documentElement, "evenAndOddHeaders")
+    );
+  };
+  if (oddEven(expected) && !oddEven(actual))
+    issues.push("different odd and even pages");
+  const body = child(xml(actual, MAIN).documentElement, "body");
+  if (
+    !body ||
+    wChildren(body).some(
+      (block) => block.localName !== "sectPr" && !emptyStory(block),
+    )
+  )
+    issues.push("the document's text");
+  return issues;
+}
+
+/** An element as attributes and children, order-independent, without the attributes named. */
+function canonical(element: Element, ignore: string[] = []): string {
+  const attributes = Array.from(element.attributes)
+    .filter(
+      (a) =>
+        !ignore.includes(a.localName) &&
+        a.prefix !== "xmlns" &&
+        a.name !== "xmlns",
+    )
+    .map((a) => `${a.localName}=${a.value}`)
+    .sort()
+    .join(",");
+  const children = Array.from(element.children)
+    .map((c) => canonical(c, ignore))
+    .sort()
+    .join("");
+  const text = element.children.length
+    ? ""
+    : (element.textContent ?? "").trim();
+  return `<${element.localName} ${attributes}>${text}${children}</>`;
+}
+
+/** Every child of `expected` is in `actual`, with at least its attributes; `actual` may have more
+ * (Word adds the run defaults it keeps, and attributes such as eastAsia fonts). */
+function contains(
+  actual: Element | undefined,
+  expected: Element | undefined,
+): boolean {
+  if (!expected) return true;
+  if (!actual) return !wChildren(expected).length;
+  return wChildren(expected).every((e) => {
+    const mine = wChildren(actual).find((m) => m.localName === e.localName);
+    return !!mine && subsumes(mine, e);
+  });
+}
+
+/** `actual` has every attribute of `expected` with its value, and every child, recursively. */
+function subsumes(actual: Element, expected: Element): boolean {
+  if (actual.localName !== expected.localName) return false;
+  for (const attribute of Array.from(expected.attributes)) {
+    if (attribute.prefix === "xmlns" || attribute.name === "xmlns") continue;
+    const value = attribute.namespaceURI
+      ? actual.getAttributeNS(attribute.namespaceURI, attribute.localName)
+      : actual.getAttribute(attribute.name);
+    if (value !== attribute.value) return false;
+  }
+  return contains(actual, expected) || !wChildren(expected).length;
+}
+
+/** The same paragraph properties, nothing added (Word's indent 0 on numbered styles is a fault);
+ * numbering compares by the level it resolves to, as Word renumbers its ids. */
+function sameParagraphFormat(
+  expectedParts: WordDocumentParts,
+  expected: Element,
+  actualParts: WordDocumentParts,
+  actual: Element,
+): boolean {
+  const props = (style: Element) =>
+    wChildren(child(style, "pPr") ?? style).filter(
+      (e) =>
+        child(style, "pPr") !== undefined &&
+        e.localName !== "numPr" &&
+        e.localName !== "rPr",
+    );
+  const theirs = props(expected);
+  const mine = props(actual);
+  // Nothing added: Word's indent 0 on numbered styles shows as an added w:ind.
+  if (
+    theirs
+      .map((e) => e.localName)
+      .sort()
+      .join() !==
+    mine
+      .map((e) => e.localName)
+      .sort()
+      .join()
+  )
+    return false;
+  if (
+    !theirs.every((e) => {
+      const own = mine.find((m) => m.localName === e.localName);
+      return !!own && subsumes(own, e);
+    })
+  )
+    return false;
+  const theirLevel = numberingLevel(expectedParts, expected);
+  const myLevel = numberingLevel(actualParts, actual);
+  if (!theirLevel || !myLevel) return theirLevel === myLevel;
+  return ["numFmt", "lvlText", "start", "pPr"].every((name) => {
+    const e = child(theirLevel, name);
+    const own = child(myLevel, name);
+    return !e || (!!own && subsumes(own, e));
+  });
+}
+
+/** The numbering level a style's numPr resolves to, or undefined without one. */
+function numberingLevel(
+  parts: WordDocumentParts,
+  style: Element,
+): Element | undefined {
+  const pPr = child(style, "pPr");
+  const numPr = pPr && child(pPr, "numPr");
+  if (!numPr) return undefined;
+  const numId = child(numPr, "numId")?.getAttributeNS(W, "val");
+  const ilvl = child(numPr, "ilvl")?.getAttributeNS(W, "val") ?? "0";
+  const path = partOfType(parts, MAIN, "numbering");
+  if (!numId || numId === "0" || !path) return undefined;
+  const numbering = xml(parts, path).documentElement;
+  const num = wChildren(numbering).find(
+    (e) => e.localName === "num" && e.getAttributeNS(W, "numId") === numId,
+  );
+  const abstractId =
+    num && child(num, "abstractNumId")?.getAttributeNS(W, "val");
+  const abstract = wChildren(numbering).find(
+    (e) =>
+      e.localName === "abstractNum" &&
+      e.getAttributeNS(W, "abstractNumId") === abstractId,
+  );
+  const lvl =
+    (num &&
+      wChildren(num)
+        .filter((e) => e.localName === "lvlOverride")
+        .find((e) => e.getAttributeNS(W, "ilvl") === ilvl)
+        ?.getElementsByTagNameNS(W, "lvl")[0]) ??
+    (abstract &&
+      wChildren(abstract).find(
+        (e) => e.localName === "lvl" && e.getAttributeNS(W, "ilvl") === ilvl,
+      ));
+  return lvl;
+}
+
+/** A header or footer as the user sees it: its text, pictures and field names. */
+function storySignature(
+  parts: WordDocumentParts,
+  section: Element | undefined,
+  kind: string,
+  type: string,
+): string {
+  const reference = section
+    ? wChildren(section).find(
+        (e) =>
+          e.localName === `${kind}Reference` &&
+          (e.getAttributeNS(W, "type") || "default") === type,
+      )
+    : undefined;
+  if (!reference) return "";
+  const id = reference.getAttributeNS(R, "id");
+  const rel = relationships(xml(parts, relsPath(MAIN))).find(
+    (r) => r.getAttribute("Id") === id,
+  );
+  const path =
+    rel && wordRelationshipTarget(MAIN, rel.getAttribute("Target") ?? "");
+  if (!path || !parts.has(path)) return "missing";
+  const story = xml(parts, path);
+  // Field results are Word's to update (a page number), so only the text around them counts.
+  let text = "";
+  const open: boolean[] = [];
+  for (const e of Array.from(story.getElementsByTagNameNS(W, "*"))) {
+    if (e.localName === "fldChar") {
+      const kind = e.getAttributeNS(W, "fldCharType");
+      if (kind === "begin") open.push(false);
+      else if (kind === "separate" && open.length) open[open.length - 1] = true;
+      else if (kind === "end") open.pop();
+    } else if (
+      e.localName === "t" &&
+      !open.some(Boolean) &&
+      !ancestor(e, "fldSimple")
+    )
+      text += e.textContent ?? "";
+  }
+  text = text.replace(/\s+/g, " ").trim();
+  const pictures =
+    story.getElementsByTagNameNS(W, "drawing").length +
+    story.getElementsByTagNameNS(W, "pict").length;
+  const fields = [
+    Array.from(story.getElementsByTagNameNS(W, "instrText"))
+      .map((e) => e.textContent ?? "")
+      .join(""),
+    ...Array.from(story.getElementsByTagNameNS(W, "fldSimple")).map(
+      (e) => e.getAttributeNS(W, "instr") ?? "",
+    ),
+  ]
+    .join(" ")
+    .split(/\s+/)
+    .filter((word) => ALLOWED_FIELDS.has(word.toUpperCase()))
+    .map((word) => word.toUpperCase())
+    .sort()
+    .join(" ");
+  return `${text}|${pictures}|${fields}`;
 }
 
 /** The canonical, locale-independent style name Word goes by: the w:name before any alias. */

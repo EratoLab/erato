@@ -210,8 +210,13 @@ describe("apply_template", () => {
     expect(result).toMatchObject({
       status: "applied",
       verified: true,
-      undo_steps: 1,
+      undo_steps: 2,
     });
+    // The role styles are read right before the import, never after it.
+    expect(host.events.indexOf("read-styles")).toBeGreaterThan(-1);
+    expect(host.events.indexOf("read-styles")).toBeLessThan(
+      host.events.indexOf("queue-import"),
+    );
     expect(result.role_styles).toMatchObject({
       body: "Normal",
       heading_1: "berschrift1",

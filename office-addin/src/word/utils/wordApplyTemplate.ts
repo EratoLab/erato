@@ -30,10 +30,7 @@ import {
 } from "./wordDocumentPackage";
 import { readWordPackage } from "./wordDocumentPackageCodec";
 import { wordDocumentReadSession } from "./wordDocumentReadTool";
-import {
-  captureWordAuthoringSnapshot,
-  verifyWordRestore,
-} from "./wordDocumentXml";
+import { captureWordAuthoringSnapshot } from "./wordDocumentXml";
 import { finishWordEmptyDocumentImport } from "./wordEmptyDocumentImport";
 import { wordImportPlaceholderIssue } from "./wordInPlaceRoute";
 import { beginWithin } from "./wordPlanApply";
@@ -47,6 +44,7 @@ import {
   readWordTemplate,
   WordTemplateRefusal,
   wordTemplateHash,
+  verifyWordTemplateImport,
 } from "./wordTemplatePackage";
 import { wordWriteBridge } from "./wordWriteBridge";
 import { wordWriteHost } from "./wordWriteHost";
@@ -368,7 +366,66 @@ function wordTemplateModelSummary(draft: WordTemplateDraft): string {
 
 export type WordTemplateApplyResult = WordApplyCallResult & {
   role_styles?: WordTemplateRoleStyles;
+  /** What did not arrive as the template has it, by role (style, theme, header, page setup). */
+  mismatched?: string[];
 };
+
+/** Word for Windows records the import and the empty-paragraph fix-up as two Undo steps (Phase 0
+ * item 9). */
+const WORD_TEMPLATE_UNDO_STEPS = 2;
+
+/** The built-in styles the import must not flatten, by their names in English and German Word. */
+const ROLE_STYLE_NAMES = new Set([
+  "Normal",
+  "Standard",
+  "Title",
+  "Titel",
+  "Header",
+  "Kopfzeile",
+  "Footer",
+  "Fußzeile",
+  "Table Grid",
+  "Tabellenraster",
+  "List Bullet",
+  "Aufzählungszeichen",
+  "List Number",
+  "Listennummer",
+  "Heading 1",
+  "Heading 2",
+  "Heading 3",
+  "Überschrift 1",
+  "Überschrift 2",
+  "Überschrift 3",
+]);
+
+/**
+ * Phase 0 recheck (Word for Windows 16.0.20625): in a document that lacks the numbered built-in
+ * styles or holds them only latent, as a new blank document does, Word writes an indent of 0 into
+ * Heading 1–3 and List Bullet/Number on import and loses their hanging indents, unless their
+ * paragraph formats were read right before. Blank documents only: in a document whose text uses
+ * these styles the same read strips heading numbers (item 6). The role check reports it if Word
+ * flattens them anyway.
+ */
+async function readRoleStylesBeforeImport(
+  context: Word.RequestContext,
+): Promise<void> {
+  if (
+    !globalThis.Office?.context?.requirements?.isSetSupported("WordApi", "1.5")
+  )
+    return;
+  const styles = context.document.getStyles();
+  styles.load("items/nameLocal,items/type,items/builtIn");
+  await context.sync();
+  const roles = styles.items.filter((style) =>
+    ROLE_STYLE_NAMES.has(style.nameLocal),
+  );
+  if (!roles.length) return;
+  for (const style of roles)
+    style.load(
+      "nameLocal,paragraphFormat/leftIndent,paragraphFormat/firstLineIndent,paragraphFormat/spaceAfter",
+    );
+  await context.sync();
+}
 
 /**
  * Imports a staged template into the same, unchanged document, then checks that Word holds the
@@ -412,6 +469,7 @@ export async function runWordTemplateDraft(
       });
       if (currentWordDocumentUrl() !== live.documentUrl)
         throw new Error("The active document changed before import");
+      await readRoleStylesBeforeImport(context);
       writing = true;
       onWriting();
       insertWordDocumentFile(context, draft.bytes);
@@ -435,14 +493,11 @@ export async function runWordTemplateDraft(
         true,
         "verify",
       );
-      const expected = captureWordAuthoringSnapshot(
-        expectedOoxml,
-        "recovery",
-        "Off",
-        true,
-        "verify",
+      // By role, not by package: Word rewrites a template import throughout (Phase 0 item 14).
+      const mismatched = verifyWordTemplateImport(
+        readWordPackage(draft.bytes),
+        readWordPackage(after.bytes),
       );
-      const verification = verifyWordRestore(expected, actual, live.ooxml);
       const backup: WordTemplateBackup = {
         identity: draft.identity,
         hash: draft.hash,
@@ -456,14 +511,14 @@ export async function runWordTemplateDraft(
       };
       return {
         backup,
-        result: verification.ok
+        result: !mismatched.length
           ? {
               status: "applied",
               verified: true,
               changed: [wordTemplateModelSummary(draft)],
               left_out: draft.leftOut.map((item) => LEFT_OUT_TEXT[item]),
               role_styles: draft.roleStyles,
-              undo_steps: 1,
+              undo_steps: WORD_TEMPLATE_UNDO_STEPS,
             }
           : {
               status: "partial",
@@ -471,9 +526,10 @@ export async function runWordTemplateDraft(
               changed: [wordTemplateModelSummary(draft)],
               left_out: draft.leftOut.map((item) => LEFT_OUT_TEXT[item]),
               role_styles: draft.roleStyles,
-              undo_steps: 1,
+              undo_steps: WORD_TEMPLATE_UNDO_STEPS,
               needs_follow_up: true,
               reason: "not_verified",
+              mismatched: mismatched.slice(0, 8),
             },
       };
     });
