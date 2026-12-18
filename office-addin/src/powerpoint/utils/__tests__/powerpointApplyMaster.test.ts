@@ -305,6 +305,61 @@ describe("apply_master carrier", () => {
   });
 });
 
+describe("apply_master carrier with the master's own custom XML", () => {
+  it("keeps the master's tags when it drops the master's custom XML link", async () => {
+    const parts = templateDeckParts({
+      layouts: NORDWIND,
+      photoBytes: 1000,
+      slideLayouts: [NORDWIND[0].sldLayoutId],
+    });
+    const masterPart = "ppt/slideMasters/slideMaster1.xml";
+    const relsPart = "ppt/slideMasters/_rels/slideMaster1.xml.rels";
+    const text = (name: string) => new TextDecoder().decode(parts.get(name));
+    parts.set(
+      masterPart,
+      new TextEncoder().encode(
+        text(masterPart).replace(
+          '<p:custDataLst><p:tags r:id="rIdTags"/></p:custDataLst>',
+          '<p:custDataLst><p:tags r:id="rIdTags"/><p:custData r:id="rIdMasterXml"/></p:custDataLst>',
+        ),
+      ),
+    );
+    parts.set(
+      relsPart,
+      new TextEncoder().encode(
+        text(relsPart).replace(
+          "</Relationships>",
+          '<Relationship Id="rIdMasterXml" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/customXml" Target="../../customXml/item1.xml"/></Relationships>',
+        ),
+      ),
+    );
+    expect(text(masterPart)).toContain("rIdMasterXml");
+    const zip = await openOfficeZip(
+      bytesSource(
+        await writeOfficeZip(
+          [...parts].map(([name, data]) => ({ name, data })),
+        ),
+      ),
+    );
+    const built = await buildTemplateFile(
+      zip,
+      "2147483648",
+      { maxPictureBytes: 1 << 25, maxPicturesBytes: 1 << 25 },
+      { carrier: true },
+    );
+    const carrier = await openOfficeZip(bytesSource(built.bytes));
+    const master = new TextDecoder().decode(
+      await carrier.read(masterPart, 1 << 20),
+    );
+    expect(master).toContain("<p:tags ");
+    expect(master).not.toContain("rIdMasterXml");
+    const rels = new TextDecoder().decode(
+      await carrier.read(relsPart, 1 << 20),
+    );
+    expect(rels).toContain("tags/tag1.xml");
+  });
+});
+
 describe("apply_master on a blank deck", () => {
   it("maps the title slide by role and states it on the card", async () => {
     const { deck, download } = await openDeck();
@@ -466,12 +521,32 @@ describe("apply_master with another slide size", () => {
       text: "Freies Textfeld",
       fontSize: 24,
     };
+    const group: FakeShape = {
+      id: "6",
+      type: "Group",
+      left: 60,
+      top: 300,
+      width: 300,
+      height: 100,
+      children: [
+        {
+          id: "7",
+          type: "TextBox",
+          left: 60,
+          top: 300,
+          width: 300,
+          height: 100,
+          text: "Gruppe",
+          fontSize: 20,
+        },
+      ],
+    };
     const { deck, download } = await openDeck({
       slides: [
         {
           id: "258#3",
           layout: "Title Slide",
-          shapes: [titleShape("Bild"), picture, textBox],
+          shapes: [titleShape("Bild"), picture, textBox, group],
         },
       ],
       fileSize: [720, 405],
@@ -505,6 +580,18 @@ describe("apply_master with another slide size", () => {
     ]);
     expect(Math.round(textBox.width! * 10) / 10).toBe(285);
     expect(host.fontSizeWrites).toContainEqual({ shapeId: "5", size: 18 });
+    expect(host.fontSizeWrites).toContainEqual({ shapeId: "7", size: 15 });
+    expect(
+      [group.left!, group.top!, group.width!, group.height!].map(
+        (v) => Math.round(v * 10) / 10,
+      ),
+    ).toEqual([45, 225, 225, 75]);
+    // Every writing sync is one PowerPoint undo step: the card's count, the result's and the host's agree.
+    const writing = host.writeSyncs.filter((kinds) => kinds.length > 0).length;
+    expect(result.undo_steps).toBe(writing);
+    expect(writing).toBe(
+      (receipt as { result: { undo_steps: number } }).result.undo_steps,
+    );
     expect(result.slideSize).toEqual({
       before: { width: 960, height: 540 },
       after: { width: 720, height: 405 },

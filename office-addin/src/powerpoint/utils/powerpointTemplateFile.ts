@@ -565,7 +565,10 @@ function removeDroppedReferences(doc: Document, dropped: ReadonlySet<string>) {
     }
     const tags = ancestor(el, P, "custDataLst");
     if (tags) {
-      tags.remove();
+      // Only the entry naming the dropped part goes (a carrier keeps the master's tags while it
+      // drops its custom XML); the list goes once nothing is left in it.
+      el.remove();
+      if (tags.children.length === 0) tags.remove();
       continue;
     }
     (shapeAncestor(el) ?? el).remove();

@@ -819,7 +819,9 @@ const near = (a: number, b: number) => Math.abs(a - b) <= BOX_PT;
 
 /**
  * After the resize: shapes PowerPoint shrank to s² (their own box) go to s of the box they had;
- * tables, group children and explicit runs to s of their sizes. Queued only; the caller syncs.
+ * tables, group children and explicit runs to s of their sizes. Everything is read first and only
+ * then written, so the caller's one sync is the change's one undo step: a sync in between would
+ * commit the writes queued before it as a step of its own.
  */
 async function queueCompensation(
   context: PowerPoint.RequestContext,
@@ -834,45 +836,50 @@ async function queueCompensation(
       .shapes.load("items/id,items/left,items/top,items/width,items/height"),
   );
   await context.sync();
+  // Reads: the shapes, then the tables' rows and columns and the groups' children.
+  const found: { rec: ShapeBefore; shape: PowerPoint.Shape }[] = [];
   const tables: { rec: ShapeBefore; table: PowerPoint.Table }[] = [];
   const groups: { rec: ShapeBefore; kids: PowerPoint.ShapeScopedCollection }[] =
     [];
-  let charts = 0;
-  let restored = 0;
   ids.forEach((id, i) => {
     for (const rec of before.get(id) ?? []) {
       const shape = live[i].items.find((item) => item.id === rec.id);
       if (!shape) continue;
-      const [left, top, width, height] = rec.box;
-      const along =
-        width >= height ? [shape.width, width] : [shape.height, height];
-      const own =
-        along[1] > BOX_PT &&
-        near(along[0], along[1] * s * s) &&
-        !near(along[0], along[1] * s);
-      if (own) {
-        shape.left = left * s;
-        shape.top = top * s;
-        shape.width = width * s;
-        shape.height = height * s;
-        restored += 1;
-        if (rec.type === "Chart") charts += 1;
+      found.push({ rec, shape });
+      if (rec.columns) {
+        const table = shape.getTable();
+        table.columns.load("items");
+        table.rows.load("items");
+        tables.push({ rec, table });
       }
-      if (rec.columns) tables.push({ rec, table: shape.getTable() });
       if (rec.kids)
         groups.push({ rec, kids: shape.group.shapes.load("items/id") });
-      for (const run of rec.runs ?? [])
-        shape.textFrame.textRange.getSubstring(
-          run.start,
-          run.length,
-        ).font.size = run.size * s;
     }
   });
-  for (const { table } of tables) {
-    table.columns.load("items");
-    table.rows.load("items");
+  if (tables.length > 0 || groups.length > 0) await context.sync();
+  // Writes, all queued for the caller's sync.
+  let charts = 0;
+  let restored = 0;
+  for (const { rec, shape } of found) {
+    const [left, top, width, height] = rec.box;
+    const along =
+      width >= height ? [shape.width, width] : [shape.height, height];
+    const own =
+      along[1] > BOX_PT &&
+      near(along[0], along[1] * s * s) &&
+      !near(along[0], along[1] * s);
+    if (own) {
+      shape.left = left * s;
+      shape.top = top * s;
+      shape.width = width * s;
+      shape.height = height * s;
+      restored += 1;
+      if (rec.type === "Chart") charts += 1;
+    }
+    for (const run of rec.runs ?? [])
+      shape.textFrame.textRange.getSubstring(run.start, run.length).font.size =
+        run.size * s;
   }
-  await context.sync();
   for (const { rec, table } of tables) {
     table.columns.items.forEach((column, k) => {
       const width = rec.columns?.[k];
