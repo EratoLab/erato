@@ -5,13 +5,40 @@ import type {
   WordSourceBlock,
 } from "@erato/frontend/word-review";
 
-/** The style catalogue a read returns: every style by name, and for the styles the body uses, the
- * look a block keeps when its plan sets no format. */
+type WordSnapshotStyle = WordAuthoringSnapshot["styles"][number];
+type WordHostOnlyStyleField =
+  | "inUse"
+  | "firstRowLook"
+  | "role"
+  | "defaultTable"
+  | "listRole";
+
+/** A style as reads name it: without its look and the fields only the host uses. */
+function namedStyle({
+  look: _look,
+  inUse: _inUse,
+  firstRowLook: _firstRowLook,
+  role: _role,
+  defaultTable: _defaultTable,
+  listRole: _listRole,
+  ...style
+}: WordSnapshotStyle): Omit<
+  WordSnapshotStyle,
+  WordHostOnlyStyleField | "look"
+> {
+  return style;
+}
+
+/** The style catalogue a read returns: every style by name, and for the styles the body uses and the
+ * role styles (the default paragraph style, Title, Heading 1–3, List Bullet, List Number, the default
+ * table style), the look a block keeps when its plan sets no format. */
 export function wordReadableStyles(
   styles: WordAuthoringSnapshot["styles"],
-): Omit<WordAuthoringSnapshot["styles"][number], "inUse" | "firstRowLook">[] {
-  return styles.map(({ look, inUse, firstRowLook: _firstRowLook, ...style }) =>
-    inUse && look ? { ...style, look } : style,
+): Omit<WordSnapshotStyle, WordHostOnlyStyleField>[] {
+  return styles.map((style) =>
+    (style.inUse || style.role) && style.look
+      ? { ...namedStyle(style), look: style.look }
+      : namedStyle(style),
   );
 }
 
@@ -19,14 +46,8 @@ export function wordReadableStyles(
 export function wordStyleNamesBytes(
   styles: readonly WordAuthoringSnapshot["styles"][number][],
 ): number {
-  return new TextEncoder().encode(
-    JSON.stringify(
-      styles.map(
-        ({ look: _look, inUse: _inUse, firstRowLook: _firstRowLook, ...s }) =>
-          s,
-      ),
-    ),
-  ).length;
+  return new TextEncoder().encode(JSON.stringify(styles.map(namedStyle)))
+    .length;
 }
 
 /** What a read's style catalogue may cost in names alone. */

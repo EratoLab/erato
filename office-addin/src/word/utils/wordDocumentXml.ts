@@ -5,6 +5,9 @@ import {
   readWordParagraphFormatting,
   readWordRunFormatting,
   wordHeadingStyle,
+  wordBuiltInParagraphStyle,
+  wordListStyleRole,
+  isDefaultTableStyle,
   MAX_DOCUMENT_BLOCKS,
   MAX_SOURCE_BYTES,
   wordPlanOutput,
@@ -38,6 +41,7 @@ import {
   wordHousekeepingDifferences,
   wordHousekeepingTokens,
   wordParagraphStyleLooks,
+  wordTableStyleLook,
   wordCommentAttribution,
   wordCommentAttributionChanged,
 } from "@erato/frontend/word-review";
@@ -63,6 +67,7 @@ import type {
   WordCrossReference,
   WordDocumentPlan,
   WordHousekeepingCounts,
+  WordListStyleRole,
   WordPlanBlock,
   WordSourceBlock,
 } from "@erato/frontend/word-review";
@@ -137,6 +142,139 @@ function paragraphText(p: Element): string {
   visit(p);
   return result;
 }
+
+const isOn = (node: Element, name: string) =>
+  ["1", "true", "on"].includes(attr(node, name));
+
+/** The root of a main part by its exact name: a glossary has styles, numbering and settings of its
+ * own, and Word for Mac often lists it first. A bare part outside a package is its own root. */
+function mainPart(
+  doc: Document,
+  name: "styles" | "numbering" | "settings",
+): Element | undefined {
+  const parts = Array.from(doc.getElementsByTagNameNS(PKG, "part"));
+  if (!parts.length) return all(doc, name)[0];
+  const named = parts.find(
+    (p) => p.getAttributeNS(PKG, "name") === `/word/${name}.xml`,
+  );
+  return named && all(named, name)[0];
+}
+
+/** A List Bullet or List Number style whose own numbering makes items of its kind at its level. */
+interface WordListRole extends WordListStyleRole {
+  styleId: string;
+  numId: string;
+  abstractId: string;
+  /** The level's own start, where a new numbered list restarts. */
+  start: string;
+}
+
+/** Word's List Bullet and List Number styles (by canonical name) whose numbering makes new list
+ * items of their kind at their level, read as the capture reads list items: the w:numPr of the style
+ * or what it is based on, at the style's level (w:ilvl, which the capture reads as the item's level),
+ * and that level's format in the list definition it names. The first such style per kind and level;
+ * a definition that only links a numbering style has no levels of its own and counts as none. */
+function wordListRoles(doc: Document): WordListRole[] {
+  const styles = mainPart(doc, "styles");
+  const definitions = mainPart(doc, "numbering");
+  if (!styles || !definitions) return [];
+  const paragraphStyles = all(styles, "style").filter(
+    (s) => attr(s, "type") === "paragraph",
+  );
+  const byId = new Map(paragraphStyles.map((s) => [attr(s, "styleId"), s]));
+  /** A style inherits its list and its level apart, each from the nearest style that sets it. */
+  const numbering = (style: Element, property: "numId" | "ilvl"): string => {
+    const visited = new Set<Element>();
+    for (
+      let current: Element | undefined = style;
+      current && !visited.has(current);
+      current = byId.get(attr(child(current, "basedOn")))
+    ) {
+      visited.add(current);
+      const value = all(current, "numPr").flatMap((n) => all(n, property))[0];
+      if (value) return attr(value);
+    }
+    return "";
+  };
+  const roles: WordListRole[] = [];
+  for (const style of paragraphStyles) {
+    const role = wordListStyleRole(attr(child(style, "name")));
+    if (
+      !role ||
+      roles.some((r) => r.ordered === role.ordered && r.level === role.level)
+    )
+      continue;
+    const numId = numbering(style, "numId");
+    const level = numbering(style, "ilvl") || "0";
+    if (!numId || numId === "0" || level !== String(role.level)) continue;
+    const num = all(definitions, "num").find((n) => attr(n, "numId") === numId);
+    const abstractId = num ? attr(all(num, "abstractNumId")[0]) : "";
+    const abstract = all(definitions, "abstractNum").find(
+      (n) => attr(n, "abstractNumId") === abstractId,
+    );
+    const definition = abstract
+      ? all(abstract, "lvl").find((n) => attr(n, "ilvl") === level)
+      : undefined;
+    const format = definition ? attr(all(definition, "numFmt")[0]) : "";
+    if (
+      !definition ||
+      !format ||
+      (format === "bullet") === role.ordered ||
+      (role.ordered && format === "none")
+    )
+      continue;
+    roles.push({
+      ...role,
+      styleId: attr(style, "styleId"),
+      numId,
+      abstractId,
+      start: attr(child(definition, "start")) || "1",
+    });
+  }
+  return roles;
+}
+
+/** The table style new tables take: the one w:defaultTableStyle in the settings names, else the
+ * table style marked default; never Normal Table, which is no style to give a table. */
+function wordDefaultTableStyle(doc: Document): string | undefined {
+  const styles = mainPart(doc, "styles");
+  const tableStyles = styles
+    ? all(styles, "style").filter((s) => attr(s, "type") === "table")
+    : [];
+  const usable = (style: Element | undefined) =>
+    style &&
+    !isDefaultTableStyle(attr(style, "styleId"), attr(child(style, "name")))
+      ? attr(style, "styleId")
+      : undefined;
+  const settings = mainPart(doc, "settings");
+  const named = settings ? attr(child(settings, "defaultTableStyle")) : "";
+  return (
+    (named
+      ? usable(tableStyles.find((s) => attr(s, "styleId") === named))
+      : undefined) ??
+    tableStyles
+      .filter((s) => isOn(s, "default"))
+      .map(usable)
+      .find((id) => id !== undefined)
+  );
+}
+
+/** Role styles by canonical name; the default paragraph style and default table style are roles
+ * as well. */
+const ROLE_PARAGRAPH_STYLES = new Set([
+  "Normal",
+  "Title",
+  "Heading1",
+  "Heading2",
+  "Heading3",
+]);
+const isRoleParagraphStyle = (name: string) => {
+  const builtIn = wordBuiltInParagraphStyle(name);
+  return (
+    (builtIn !== undefined && ROLE_PARAGRAPH_STYLES.has(builtIn)) ||
+    wordListStyleRole(name)?.level === 0
+  );
+};
 
 export function captureWordAuthoringSnapshot(
   ooxml: string,
@@ -405,15 +543,29 @@ export function captureWordAuthoringSnapshot(
         }
         return false;
       };
+      const listRoles = wordListRoles(doc);
+      const defaultTable = wordDefaultTableStyle(doc);
       for (const style of base.styles) {
-        if (style.type === "table" && firstRowLook(style.id))
-          style.firstRowLook = true;
+        if (style.type === "table") {
+          if (firstRowLook(style.id)) style.firstRowLook = true;
+          if (style.id !== defaultTable) continue;
+          style.defaultTable = true;
+          style.role = true;
+          const look = wordTableStyleLook(doc, style.id);
+          if (look) style.look = look;
+          continue;
+        }
         if (style.type !== "paragraph") continue;
         const look = looks.get(style.id);
         if (look) style.look = look;
         if (fallback && style.id === attr(fallback, "styleId"))
           style.default = true;
         if (style.default || used.has(style.id)) style.inUse = true;
+        if (style.default || isRoleParagraphStyle(style.name))
+          style.role = true;
+        const listRole = listRoles.find((role) => role.styleId === style.id);
+        if (listRole)
+          style.listRole = { ordered: listRole.ordered, level: listRole.level };
       }
     }
     if (
@@ -445,14 +597,7 @@ export function captureWordAuthoringSnapshot(
 }
 
 function ensurePart(doc: Document, name: "styles" | "numbering"): Element {
-  // By the part's exact name: a glossary has styles of its own, and Word for Mac often lists it first.
-  const parts = Array.from(doc.getElementsByTagNameNS(PKG, "part"));
-  const named = parts.find(
-    (p) => p.getAttributeNS(PKG, "name") === `/word/${name}.xml`,
-  );
-  const existing = parts.length
-    ? named && all(named, name)[0]
-    : all(doc, name)[0];
+  const existing = mainPart(doc, name);
   if (existing) return existing;
   const pkg = doc.getElementsByTagNameNS(PKG, "package")[0];
   if (!pkg)
@@ -595,14 +740,16 @@ function listLevel(doc: Document, level: number, ordered: boolean): Element {
   return lvl;
 }
 
-/** A new list's levels all take the first item's type until an item of a level sets its own. */
-interface NewList {
+/** The definition a new list gets where the document has no list style for it: its levels all take
+ * the first item's type until an item of a level sets its own. */
+interface GenericList {
   numId: string;
+  abstractId: string;
   abstract: Element;
   levels: Set<number>;
 }
 
-function newList(doc: Document, level: number, ordered: boolean): NewList {
+function newList(doc: Document, level: number, ordered: boolean): GenericList {
   const numbering = ensurePart(doc, "numbering");
   const next = (name: string, attribute: string) =>
     String(
@@ -623,12 +770,12 @@ function newList(doc: Document, level: number, ordered: boolean): NewList {
   const firstNum = all(numbering, "num")[0];
   numbering.insertBefore(abstract, firstNum ?? null);
   numbering.append(num);
-  return { numId, abstract, levels: new Set([level]) };
+  return { numId, abstractId, abstract, levels: new Set([level]) };
 }
 
 function setListLevel(
   doc: Document,
-  list: NewList,
+  list: GenericList,
   level: number,
   ordered: boolean,
 ) {
@@ -638,6 +785,106 @@ function setListLevel(
     (lvl) => attr(lvl, "ilvl") === String(level),
   );
   old?.replaceWith(listLevel(doc, level, ordered));
+}
+
+/** A new instance of a list definition whose `level` starts again: Word counts on across instances
+ * of one definition unless one says where it starts. The instance it is made from keeps its own
+ * level formats. */
+function restartedList(
+  doc: Document,
+  abstractId: string,
+  level: number,
+  start: string,
+  from?: string,
+): string {
+  const numbering = ensurePart(doc, "numbering");
+  const nums = all(numbering, "num");
+  const numId = String(
+    Math.max(0, ...nums.map((n) => Number(attr(n, "numId")) || 0)) + 1,
+  );
+  const num = make(doc, "num");
+  num.setAttributeNS(W, "w:numId", numId);
+  num.append(make(doc, "abstractNumId", abstractId));
+  const base = from ? nums.find((n) => attr(n, "numId") === from) : undefined;
+  const overrides = (parent: Element) =>
+    Array.from(parent.children).filter(
+      (e) => e.namespaceURI === W && e.localName === "lvlOverride",
+    );
+  for (const override of base ? overrides(base) : []) {
+    const copy = override.cloneNode(true) as Element;
+    for (const old of Array.from(copy.children))
+      if (old.namespaceURI === W && old.localName === "startOverride")
+        old.remove();
+    if (copy.children.length) num.append(copy);
+  }
+  let restart = overrides(num).find((o) => attr(o, "ilvl") === String(level));
+  if (!restart) {
+    restart = make(doc, "lvlOverride");
+    restart.setAttributeNS(W, "w:ilvl", String(level));
+    num.append(restart);
+  }
+  restart.insertBefore(make(doc, "startOverride", start), restart.firstChild);
+  numbering.insertBefore(num, child(numbering, "numIdMacAtCleanup") ?? null);
+  return numId;
+}
+
+/** A list the plan starts. Each of its levels takes, at its first item, the document's List Bullet
+ * or List Number style for that kind and level (wordListRoles) where the item names no other style,
+ * else the generic definition, as a document without those styles always does. */
+interface NewList {
+  generic?: GenericList;
+  levels: Map<number, WordListRole | "generic">;
+  /** The instance (w:numId) this list's numbered items take per definition (w:abstractNumId). */
+  instances: Map<string, string>;
+  last?: { level: number; abstractId: string };
+}
+
+/** A new list item's paragraph style (when its level takes a list style) and numbering. Bullets
+ * number with the style's own list; numbers with an instance of its definition that starts at the
+ * list's first item, and again for a sublist under each item of a level of another definition, as
+ * one definition's sublevels restart under their parent by themselves. */
+function newListItem(
+  doc: Document,
+  list: NewList,
+  block: WordPlanBlock,
+  roles: () => readonly WordListRole[],
+  roleStyles: () => ReadonlySet<string>,
+): { styleId?: string; level: number; numId: string } {
+  const level = block.level ?? 0;
+  const ordered = !!block.ordered;
+  const named = !block.styleRef || roleStyles().has(block.styleRef);
+  let source = list.levels.get(level);
+  if (!source) {
+    source =
+      (named &&
+        roles().find((r) => r.ordered === ordered && r.level === level)) ||
+      "generic";
+    list.levels.set(level, source);
+  }
+  if (source === "generic") {
+    if (!list.generic) list.generic = newList(doc, level, ordered);
+    else setListLevel(doc, list.generic, level, ordered);
+  }
+  const abstractId =
+    source === "generic" ? list.generic!.abstractId : source.abstractId;
+  const last = list.last;
+  list.last = { level, abstractId };
+  const styleId = source !== "generic" && named ? source.styleId : undefined;
+  if (source !== "generic" && !ordered)
+    return { styleId, level, numId: source.numId };
+  const current = list.instances.get(abstractId);
+  const sublist =
+    ordered && !!last && last.level < level && last.abstractId !== abstractId;
+  let numId: string;
+  if (current && !sublist) numId = current;
+  else if (source === "generic" && !current) numId = list.generic!.numId;
+  else
+    numId =
+      source === "generic"
+        ? restartedList(doc, abstractId, level, "1")
+        : restartedList(doc, abstractId, level, source.start, source.numId);
+  list.instances.set(abstractId, numId);
+  return { styleId, level, numId };
 }
 
 export function compileWordDocumentPlan(
@@ -656,6 +903,20 @@ export function compileWordDocumentPlan(
       .filter((b) => b.type === "list-item" && b.list)
       .map((b) => [b.list!, b.list!.slice("existing-".length)]),
   );
+  // The document's list styles, read before the plan adds any list of its own.
+  let roles: WordListRole[] | undefined;
+  const listRoles = () => (roles ??= wordListRoles(doc));
+  let roleStyles: Set<string> | undefined;
+  const listRoleStyles = () =>
+    (roleStyles ??= new Set(
+      all(mainPart(doc, "styles") ?? doc, "style")
+        .filter(
+          (s) =>
+            attr(s, "type") === "paragraph" &&
+            wordListStyleRole(attr(child(s, "name"))) !== undefined,
+        )
+        .map((s) => attr(s, "styleId")),
+    ));
   const outputBlocks = new Map<string, Element>();
   const anchorBlocks = new Map<string, Element[]>();
   const output = wordPlanOutput(plan, snapshot);
@@ -786,22 +1047,35 @@ export function compileWordDocumentPlan(
             make(doc, "pStyle", ensureHeading(doc, b.level ?? 1)),
             make(doc, "outlineLvl", String((b.level ?? 1) - 1)),
           );
-        else props.append(make(doc, "pStyle", b.styleRef ?? "Normal"));
-        if (b.type === "list-item" && b.list) {
-          if (b.list.startsWith("existing-") && !lists.has(b.list))
-            throw new Error("Unknown captured list");
-          const level = b.level ?? 0;
-          let list = lists.get(b.list);
-          if (list === undefined)
-            lists.set(b.list, (list = newList(doc, level, !!b.ordered)));
-          else if (typeof list !== "string")
-            setListLevel(doc, list, level, !!b.ordered);
-          const num = make(doc, "numPr");
-          num.append(
-            make(doc, "ilvl", String(level)),
-            make(doc, "numId", typeof list === "string" ? list : list.numId),
+        else {
+          let numbering:
+            | { styleId?: string; level: number; numId: string }
+            | undefined;
+          if (b.type === "list-item" && b.list) {
+            if (b.list.startsWith("existing-") && !lists.has(b.list))
+              throw new Error("Unknown captured list");
+            let list = lists.get(b.list);
+            if (list === undefined)
+              lists.set(
+                b.list,
+                (list = { levels: new Map(), instances: new Map() }),
+              );
+            numbering =
+              typeof list === "string"
+                ? { level: b.level ?? 0, numId: list }
+                : newListItem(doc, list, b, listRoles, listRoleStyles);
+          }
+          props.append(
+            make(doc, "pStyle", numbering?.styleId ?? b.styleRef ?? "Normal"),
           );
-          props.append(num);
+          if (numbering) {
+            const num = make(doc, "numPr");
+            num.append(
+              make(doc, "ilvl", String(numbering.level)),
+              make(doc, "numId", numbering.numId),
+            );
+            props.append(num);
+          }
         }
         if (b.format) applyWordParagraphFormatting(props, b.format);
         p.append(props);

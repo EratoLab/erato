@@ -13,6 +13,7 @@ import type {
   WordParagraphFormatting,
   WordRunFormatting,
 } from "./wordBlockFormatting";
+import type { WordListStyleRole } from "./wordBuiltInStyles";
 import type { WordBodyReadHousekeeping } from "./wordHousekeeping";
 import type { WordImageAsset, WordImageAssetIssue } from "./wordImageAssetData";
 import type {
@@ -133,6 +134,14 @@ export interface WordAuthoringSnapshot {
     look?: WordStyleLook;
     /** Host-only: a table style that formats its first row (w:tblStylePr firstRow). */
     firstRowLook?: true;
+    /** Host-only: a role style (the default paragraph style, Title, Heading 1–3, List Bullet,
+     * List Number, the default table style), whose look reads give before the body uses it. */
+    role?: true;
+    /** Host-only: the table style new tables take (w:defaultTableStyle in the settings, else the
+     * table style marked default), never Normal Table. */
+    defaultTable?: true;
+    /** Host-only: new list items of this kind and level take this style (wordListRoleStyle). */
+    listRole?: WordListStyleRole;
   }[];
   /** Blocks every read and plan; "too-large" here means the file itself exceeds the capture limit. */
   issue?:
