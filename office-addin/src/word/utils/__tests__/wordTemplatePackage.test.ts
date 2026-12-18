@@ -15,6 +15,7 @@ import {
 } from "../wordDocumentPackageCodec";
 import {
   buildWordTemplateForBlankDocument,
+  keepResidentRunDefaults,
   readWordTemplate,
   wordDocumentBlankIssue,
   wordTemplateHash,
@@ -227,6 +228,61 @@ describe("building the package for a blank document", () => {
         ),
       ).code,
     ).toBe("document_not_blank");
+  });
+});
+
+describe("run defaults and latent styles", () => {
+  it("keeps the document's, and writes the template's run defaults into its root styles", () => {
+    const parts = readWordPackage(
+      buildWordTemplateForBlankDocument(
+        pack(liveBlank()),
+        readWordTemplate(bytesOf(fictiveTemplate())),
+      ).bytes,
+    );
+    const styles = text(parts, "word/styles.xml");
+    const defaults = styles.slice(
+      styles.indexOf("<w:docDefaults>"),
+      styles.indexOf("</w:docDefaults>"),
+    );
+    expect(defaults).toContain('<w:sz w:val="22"/>');
+    expect(defaults).toContain('<w:lang w:val="en-US"/>');
+    expect(defaults).toContain('<w:spacing w:after="120"/>');
+    expect(styles).not.toContain("Subtle Emphasis");
+    const normal = styles.slice(
+      styles.indexOf('w:styleId="Normal"'),
+      styles.indexOf("</w:style>", styles.indexOf('w:styleId="Normal"')),
+    );
+    expect(normal).toContain('<w:kern w:val="2"/>');
+    expect(normal).toContain('<w:sz w:val="21"/>');
+    expect(normal).toContain('<w:lang w:val="nb-NO"/>');
+    // CT_RPr order: rFonts, kern, sz, lang.
+    expect(normal.indexOf("rFonts")).toBeLessThan(normal.indexOf("kern"));
+    expect(normal.indexOf("sz")).toBeLessThan(normal.indexOf("lang"));
+  });
+
+  it("leaves a style's own setting and derived styles alone", () => {
+    const parse = (xml: string) =>
+      new DOMParser().parseFromString(xml, "application/xml");
+    const styles = parse(
+      `<w:styles xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:docDefaults><w:rPrDefault><w:rPr><w:sz w:val="21"/></w:rPr></w:rPrDefault></w:docDefaults><w:style w:type="paragraph" w:styleId="Normal"><w:name w:val="Normal"/><w:rPr><w:sz w:val="24"/></w:rPr></w:style><w:style w:type="paragraph" w:styleId="Quote"><w:name w:val="Quote"/><w:basedOn w:val="Normal"/></w:style><w:style w:type="character" w:styleId="Strong"><w:name w:val="Strong"/></w:style></w:styles>`,
+    );
+    keepResidentRunDefaults(
+      styles,
+      parse(
+        `<w:styles xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:docDefaults><w:rPrDefault><w:rPr><w:sz w:val="22"/></w:rPr></w:rPrDefault></w:docDefaults></w:styles>`,
+      ),
+    );
+    const xml = new XMLSerializer().serializeToString(styles);
+    expect(xml).toContain(
+      '<w:rPrDefault><w:rPr><w:sz w:val="22"/></w:rPr></w:rPrDefault>',
+    );
+    expect(xml).toContain(
+      '<w:name w:val="Normal"/><w:rPr><w:sz w:val="24"/></w:rPr>',
+    );
+    expect(xml).toContain(
+      '<w:name w:val="Quote"/><w:basedOn w:val="Normal"/></w:style>',
+    );
+    expect(xml).toContain('<w:name w:val="Strong"/></w:style>');
   });
 });
 

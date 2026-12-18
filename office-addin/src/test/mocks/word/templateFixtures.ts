@@ -94,7 +94,7 @@ export function liveBlank({
     [
       "/word/styles.xml",
       `${WML}.styles+xml`,
-      `<w:styles xmlns:w="${W}">${style("Normal", "Normal", "Calibri")}${style("Heading1", "heading 1", "Calibri Light")}</w:styles>`,
+      `<w:styles xmlns:w="${W}"><w:docDefaults><w:rPrDefault><w:rPr><w:sz w:val="22"/><w:lang w:val="en-US"/></w:rPr></w:rPrDefault><w:pPrDefault><w:pPr><w:spacing w:after="160"/></w:pPr></w:pPrDefault></w:docDefaults><w:latentStyles w:defQFormat="0" w:count="376"/>${style("Normal", "Normal", "Calibri")}${style("Heading1", "heading 1", "Calibri Light")}</w:styles>`,
     ],
     [
       "/word/settings.xml",
@@ -183,7 +183,7 @@ export function fictiveTemplate({
           [
             "/word/styles.xml",
             `${WML}.styles+xml`,
-            `<w:styles xmlns:w="${W}">${style("Normal", "Normal", "Fictive Serif")}${style("berschrift1", "heading 1", "Fictive Serif")}${style("Titel", "Title", "Fictive Serif")}${style("Aufzhlungszeichen", "List Bullet", "Fictive Serif")}${style("Fliesstext", "Fliesstext", "Fictive Serif")}${style("TableGrid", "Table Grid", "Fictive Serif", "table")}</w:styles>`,
+            `<w:styles xmlns:w="${W}"><w:docDefaults><w:rPrDefault><w:rPr><w:kern w:val="2"/><w:sz w:val="21"/><w:lang w:val="nb-NO"/></w:rPr></w:rPrDefault><w:pPrDefault><w:pPr><w:spacing w:after="120"/></w:pPr></w:pPrDefault></w:docDefaults><w:latentStyles w:defQFormat="0" w:count="376"><w:lsdException w:name="Subtle Emphasis" w:semiHidden="1"/></w:latentStyles>${style("Normal", "Normal", "Fictive Serif")}${style("berschrift1", "heading 1", "Fictive Serif")}${style("Titel", "Title", "Fictive Serif")}${style("Aufzhlungszeichen", "List Bullet", "Fictive Serif")}${style("Fliesstext", "Fliesstext", "Fictive Serif")}${style("TableGrid", "Table Grid", "Fictive Serif", "table")}</w:styles>`,
           ],
         ]
       : []) as Part[]),

@@ -282,6 +282,16 @@ export function buildWordTemplateForBlankDocument(
   // The open document's own settings, document properties and task panes.
   replaceWithLive(out, types, live, template);
 
+  // Word keeps the document's own run defaults and latent styles (Phase 0 item 1, Word for
+  // Windows 16.0.20625); the template's run defaults go into its root styles instead.
+  const stylesPath = partOfType(out, MAIN, "styles");
+  const liveStylesPath = partOfType(live, MAIN, "styles");
+  if (stylesPath && liveStylesPath) {
+    const styles = xml(out, stylesPath);
+    keepResidentRunDefaults(styles, xml(live, liveStylesPath));
+    out.set(stylesPath, serialize(styles));
+  }
+
   // Notes keep only their separators; the template's sample notes went with its body.
   for (const path of storiesOf(out, MAIN, ["footnotes", "endnotes"])) {
     const notes = xml(out, path);
@@ -440,6 +450,161 @@ function replaceWithLive(
             rel.getAttribute("Target") ?? "",
           ),
         );
+  }
+}
+
+/** CT_RPr child order (ECMA-376 Part 1, 17.3.2.28). */
+const RUN_PROPERTY_ORDER = [
+  "rStyle",
+  "rFonts",
+  "b",
+  "bCs",
+  "i",
+  "iCs",
+  "caps",
+  "smallCaps",
+  "strike",
+  "dstrike",
+  "outline",
+  "shadow",
+  "emboss",
+  "imprint",
+  "noProof",
+  "snapToGrid",
+  "vanish",
+  "webHidden",
+  "color",
+  "spacing",
+  "w",
+  "kern",
+  "position",
+  "sz",
+  "szCs",
+  "highlight",
+  "u",
+  "effect",
+  "bdr",
+  "shd",
+  "fitText",
+  "vertAlign",
+  "rtl",
+  "cs",
+  "em",
+  "lang",
+  "eastAsianLayout",
+  "specVanish",
+  "oMath",
+];
+
+/** CT_Style child order (ECMA-376 Part 1, 17.7.4.17). */
+const STYLE_ORDER = [
+  "name",
+  "aliases",
+  "basedOn",
+  "next",
+  "link",
+  "autoRedefine",
+  "hidden",
+  "uiPriority",
+  "semiHidden",
+  "unhideWhenUsed",
+  "qFormat",
+  "locked",
+  "personal",
+  "personalCompose",
+  "personalReply",
+  "rsid",
+  "pPr",
+  "rPr",
+  "tblPr",
+  "trPr",
+  "tcPr",
+  "tblStylePr",
+];
+
+function insertInOrder(parent: Element, element: Element, order: string[]) {
+  const rank = (e: Element) => {
+    const index = e.namespaceURI === W ? order.indexOf(e.localName) : -1;
+    return index < 0 ? order.length : index;
+  };
+  const before = Array.from(parent.children).find(
+    (e) => rank(e) > rank(element),
+  );
+  parent.insertBefore(element, before ?? null);
+}
+
+/**
+ * Word keeps the open document's run defaults (size, language) and latent styles on import and
+ * writes the template's defaults into the styles that relied on them. The package does the same
+ * itself: the document's run defaults and latent styles, and each template run default the
+ * document lacks or sets otherwise written into the template's root paragraph and table styles
+ * where they don't set it, so every template style looks as in the template.
+ */
+export function keepResidentRunDefaults(
+  styles: Document,
+  resident: Document,
+): void {
+  const root = styles.documentElement;
+  const theirDefaults = child(root, "docDefaults");
+  const ownDefaults = child(resident.documentElement, "docDefaults");
+  const runDefaults = (defaults: Element | undefined) => {
+    const rPrDefault = defaults && child(defaults, "rPrDefault");
+    return rPrDefault && child(rPrDefault, "rPr");
+  };
+  const theirs = runDefaults(theirDefaults);
+  const own = runDefaults(ownDefaults);
+  const moved = theirs
+    ? wChildren(theirs).filter((property) => {
+        const mine =
+          own && wChildren(own).find((e) => e.localName === property.localName);
+        return (
+          !mine ||
+          new XMLSerializer().serializeToString(mine) !==
+            new XMLSerializer().serializeToString(property)
+        );
+      })
+    : [];
+  if (theirDefaults) {
+    for (const rPrDefault of wChildren(theirDefaults).filter(
+      (e) => e.localName === "rPrDefault",
+    ))
+      rPrDefault.remove();
+    const ownRunDefault = ownDefaults && child(ownDefaults, "rPrDefault");
+    if (ownRunDefault)
+      theirDefaults.insertBefore(
+        styles.importNode(ownRunDefault, true),
+        theirDefaults.firstChild,
+      );
+  }
+  for (const style of wChildren(root).filter((e) => e.localName === "style")) {
+    const type = style.getAttributeNS(W, "type");
+    if ((type !== "paragraph" && type !== "table") || child(style, "basedOn"))
+      continue;
+    let rPr = child(style, "rPr");
+    for (const property of moved) {
+      if (rPr && child(rPr, property.localName)) continue;
+      if (!rPr) {
+        rPr = styles.createElementNS(W, "w:rPr");
+        insertInOrder(style, rPr, STYLE_ORDER);
+      }
+      insertInOrder(
+        rPr,
+        property.cloneNode(true) as Element,
+        RUN_PROPERTY_ORDER,
+      );
+    }
+  }
+  for (const latent of wChildren(root).filter(
+    (e) => e.localName === "latentStyles",
+  ))
+    latent.remove();
+  const ownLatent = child(resident.documentElement, "latentStyles");
+  if (ownLatent) {
+    const anchor = child(root, "docDefaults");
+    root.insertBefore(
+      styles.importNode(ownLatent, true),
+      anchor ? anchor.nextSibling : root.firstChild,
+    );
   }
 }
 

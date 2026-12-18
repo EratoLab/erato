@@ -62,10 +62,17 @@ function setup({
   live = liveBlank(),
   template = fictiveTemplate(),
   residentStylesWin = false,
-}: { live?: Part[]; template?: Part[]; residentStylesWin?: boolean } = {}) {
+  residentRunDefaults = false,
+}: {
+  live?: Part[];
+  template?: Part[];
+  residentStylesWin?: boolean;
+  residentRunDefaults?: boolean;
+} = {}) {
   const host = installWordOoxmlHost(flat(live), {
     profile: "word-pc-16.0.20326",
     residentStylesWin,
+    residentRunDefaults,
   });
   const pane = bridge();
   const submit = createWordSubmitTemplateExecutor({
@@ -256,6 +263,21 @@ describe("apply_template", () => {
       "stale",
     );
     expect(host.insert).not.toHaveBeenCalled();
+  });
+
+  it("verifies on a Word that keeps the document's run defaults and latent styles", async () => {
+    const { submit, apply } = setup({ residentRunDefaults: true });
+    await submit({ fileId: "f-1" }, call("submit-1"));
+    const answer = await apply(
+      { proposal_call_id: "submit-1" },
+      call("apply-1"),
+    );
+    expect(
+      (answer as { result: Record<string, unknown> }).result,
+    ).toMatchObject({
+      status: "applied",
+      verified: true,
+    });
   });
 
   it("reports an import Word did not take as written but not verified", async () => {

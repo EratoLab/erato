@@ -94,6 +94,10 @@ export interface WordOoxmlHostOptions {
   /** Adversarial (plan "apply template", Phase 0 item 1): a style the open document already
    * defines keeps its own definition on import, as Microsoft documents for OOXML inserts. */
   residentStylesWin?: boolean;
+  /** Word for Windows 16.0.20625 (plan "apply template", Phase 0 item 1): the open document's run
+   * defaults (w:rPrDefault) and latent styles stay on import; every style definition is the
+   * imported one. */
+  residentRunDefaults?: boolean;
 }
 
 /** Adversarial insertText "Replace" behaviour, switchable mid-test. */
@@ -946,6 +950,8 @@ function merged(
       importWordCustomProperties(doc, source);
     closeWordTrailingTables(doc);
     if (settings.residentStylesWin) keepResidentStyles(doc, target);
+    if (settings.residentRunDefaults)
+      keepResidentRunDefaultsOnImport(doc, target);
     if ((settings.profile ?? "word-web") === "word-web") return;
     dropWordTaskPanes(doc);
     renameWordNsids(doc, nsid);
@@ -971,6 +977,22 @@ function keepResidentStyles(doc: Document, target: Document): void {
   for (const style of elements(imported, W, "style")) {
     const kept = own.get(style.getAttributeNS(W, "styleId"));
     if (kept) style.replaceWith(doc.importNode(kept, true));
+  }
+}
+
+/** The open document's w:rPrDefault and w:latentStyles replace the imported ones. */
+function keepResidentRunDefaultsOnImport(
+  doc: Document,
+  target: Document,
+): void {
+  const imported = partRoot(doc, "/word/styles.xml");
+  const resident = partRoot(target, "/word/styles.xml");
+  if (!imported || !resident) return;
+  for (const name of ["rPrDefault", "latentStyles"]) {
+    const own = elements(resident, W, name)[0];
+    const theirs = elements(imported, W, name)[0];
+    if (own && theirs) theirs.replaceWith(doc.importNode(own, true));
+    else if (theirs) theirs.remove();
   }
 }
 
