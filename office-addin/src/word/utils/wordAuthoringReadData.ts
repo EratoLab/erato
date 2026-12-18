@@ -71,7 +71,8 @@ export function wordCatalogueStyles<
   const rank = (style: T) =>
     style.default || style.inUse
       ? 0
-      : ROLE_STYLE.test(style.name.split(",", 1)[0].trim().toLowerCase())
+      : style.role ||
+          ROLE_STYLE.test(style.name.split(",", 1)[0].trim().toLowerCase())
         ? 1
         : 2;
   const kept = new Set<number>();
@@ -80,13 +81,7 @@ export function wordCatalogueStyles<
   for (const { style, index } of styles
     .map((style, index) => ({ style, index }))
     .sort((a, b) => rank(a.style) - rank(b.style) || a.index - b.index)) {
-    const {
-      look: _look,
-      inUse: _inUse,
-      firstRowLook: _firstRowLook,
-      ...listed
-    } = style;
-    const cost = encoder.encode(JSON.stringify(listed)).length + 1;
+    const cost = encoder.encode(JSON.stringify(namedStyle(style))).length + 1;
     if (bytes + cost > WORD_STYLE_NAMES_BUDGET) continue;
     kept.add(index);
     bytes += cost;
