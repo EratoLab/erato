@@ -29,12 +29,13 @@ export class WordDocumentTooLargeError extends Error {
   }
 }
 
-export function readWordPackage(bytes: Uint8Array): WordDocumentParts {
-  if (
-    bytes.length > MAX_WORD_DOCX_BYTES ||
-    bytes[0] !== 0x50 ||
-    bytes[1] !== 0x4b
-  )
+/** `maxBytes` raises the limit for files the pane only reads parts from, such as a template; a
+ * package it imports stays within Word's 4 MB (`writeWordPackage`). */
+export function readWordPackage(
+  bytes: Uint8Array,
+  maxBytes = MAX_WORD_DOCX_BYTES,
+): WordDocumentParts {
+  if (bytes.length > maxBytes || bytes[0] !== 0x50 || bytes[1] !== 0x4b)
     throw new Error("Word document import supports DOCX files up to 4 MB.");
   inspectZipDirectory(bytes);
   // CFB mutates its input; copy the bytes to preserve the original recovery file.

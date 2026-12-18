@@ -10,6 +10,12 @@ import {
   WORD_APPLY_PLAN_TOOL,
 } from "./wordApplyCall";
 import { createWordApplyCommentsExecutor } from "./wordApplyCommentCall";
+import {
+  createWordApplyTemplateExecutor,
+  createWordSubmitTemplateExecutor,
+  WORD_APPLY_TEMPLATE_TOOL,
+  WORD_SUBMIT_TEMPLATE_TOOL,
+} from "./wordApplyTemplate";
 import { wordApprovalScopeOptions } from "./wordApprovalScope";
 import {
   wordCommentReadSession,
@@ -72,6 +78,7 @@ export function registerWordClientTools({
   const submit = createWordDocumentSubmissionExecutor(wordDocumentReadSession);
   const parts = createWordDocumentPartExecutors(wordDocumentReadSession);
   const readRevisions = createWordReadRevisionsExecutor();
+  const submitTemplate = createWordSubmitTemplateExecutor();
   const submitRevisions = createWordSubmitRevisionChangesExecutor();
   const read: ClientToolExecutor = (input, context) => {
     if (readEnabled()) return wordDocumentReadSession.execute(input, context);
@@ -121,6 +128,15 @@ export function registerWordClientTools({
     registerClientToolExecutor(
       WORD_APPLY_REVISION_CHANGES_TOOL,
       createWordApplyRevisionChangesExecutor({ readEnabled }),
+      readEnabled,
+    ),
+    // A template is proposed and applied only while the document is included, like a plan.
+    registerClientToolExecutor(WORD_SUBMIT_TEMPLATE_TOOL, (input, context) =>
+      readEnabled() ? submitTemplate(input, context) : inclusionOff(),
+    ),
+    registerClientToolExecutor(
+      WORD_APPLY_TEMPLATE_TOOL,
+      createWordApplyTemplateExecutor({ readEnabled }),
       readEnabled,
     ),
     // The answer has no Apply of its own, so a comment change made without the document applies too.

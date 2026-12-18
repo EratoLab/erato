@@ -67,10 +67,11 @@ export const FILE_TYPES: Record<FileType, FileTypeConfig> = {
   },
   document: {
     displayName: "Document",
-    extensions: ["doc", "docx", "rtf", "odt"],
+    extensions: ["doc", "docx", "dotx", "rtf", "odt"],
     mimeTypes: [
       "application/msword",
       "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+      "application/vnd.openxmlformats-officedocument.wordprocessingml.template",
       "application/rtf",
       "application/vnd.oasis.opendocument.text",
     ],

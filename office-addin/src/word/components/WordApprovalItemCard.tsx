@@ -12,12 +12,14 @@ import {
 } from "./WordDecisionChoices";
 import { WordDocumentPlanCard } from "./WordDocumentPlanCard";
 import { WordProposalApprovalCard } from "./WordProposalApprovalCard";
+import { WordTemplateApprovalCard } from "./WordTemplateApprovalCard";
 import { useWordLiveCapture } from "../hooks/useWordChainedApply";
 import { wordAcceptedPlan } from "../utils/wordAcceptedSubmissions";
 import {
   WORD_APPLY_COMMENTS_TOOL,
   WORD_APPLY_PLAN_TOOL,
 } from "../utils/wordApplyCall";
+import { WORD_APPLY_TEMPLATE_TOOL } from "../utils/wordApplyTemplate";
 import { WORD_CLIENT_ACTIONS } from "../utils/wordClientActions";
 import { wordCommentDraft } from "../utils/wordCommentSubmission";
 import { wordProposalActionOf } from "../utils/wordProposalApply";
@@ -48,6 +50,12 @@ export function WordApprovalItemCard(props: ApprovalItemCardProps) {
     wordProposalActionOf(item.tool_name)
   )
     return <WordProposalApprovalCard {...props} />;
+  if (
+    serverId === WORD_NAMESPACE &&
+    item.follows &&
+    item.tool_name === WORD_APPLY_TEMPLATE_TOOL
+  )
+    return <WordTemplateApprovalCard {...props} />;
   if (
     serverId !== WORD_NAMESPACE ||
     !item.follows ||

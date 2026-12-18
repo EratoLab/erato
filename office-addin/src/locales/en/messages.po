@@ -8637,6 +8637,76 @@ msgstr "Upload the XML to the Apps for Office library in your SharePoint app cat
 msgid "officeAddin.word.setup.webSignInInstruction"
 msgstr "Word on the web has no Office sign-in for add-ins, so users sign in through this deployment's oauth2-proxy login in a popup. That login uses the proxy's web redirect URI, which every deployment already registers for the Erato web app. The proxy must set <0>cookie_samesite = \"none\"</0> so the session cookie reaches the add-in inside Word:"
 
+#. js-lingui-explicit-id
+#: src/word/utils/wordApplyTemplate.ts
+msgid "officeAddin.word.template.cardLeftOut"
+msgstr "Some parts of the template are left out; Erato names them in its answer."
+
+#. js-lingui-explicit-id
+#: src/word/utils/wordApplyTemplate.ts
+msgid "officeAddin.word.template.cardSummary"
+msgstr "Use the template {name}: {what}. Your document stays blank; the template's own text is not added."
+
+#. js-lingui-explicit-id
+#: src/word/utils/wordApplyTemplate.ts
+msgid "officeAddin.word.template.headersFooters"
+msgstr "headers and footers"
+
+#. js-lingui-explicit-id
+#: src/word/components/WordTemplateApprovalCard.tsx
+msgid "officeAddin.word.template.keep"
+msgstr "Keep"
+
+#. js-lingui-explicit-id
+#: src/word/utils/wordApplyTemplate.ts
+msgid "officeAddin.word.template.page"
+msgstr "the page setup"
+
+#. js-lingui-explicit-id
+#: src/word/components/WordTemplateApprovalCard.tsx
+msgid "officeAddin.word.template.revert"
+msgstr "Revert template"
+
+#. js-lingui-explicit-id
+#: src/word/components/WordTemplateApprovalCard.tsx
+msgid "officeAddin.word.template.revertConfirm"
+msgstr "Revert"
+
+#. js-lingui-explicit-id
+#: src/word/components/WordTemplateApprovalCard.tsx
+msgid "officeAddin.word.template.reverted"
+msgstr "The document is back as it was. Styles Word kept from the template may still show in the Styles gallery."
+
+#. js-lingui-explicit-id
+#: src/word/components/WordTemplateApprovalCard.tsx
+msgid "officeAddin.word.template.revertFailed"
+msgstr "Word did not take the revert. Use Undo in Word instead."
+
+#. js-lingui-explicit-id
+#: src/word/components/WordTemplateApprovalCard.tsx
+msgid "officeAddin.word.template.reverting"
+msgstr "Reverting…"
+
+#. js-lingui-explicit-id
+#: src/word/components/WordTemplateApprovalCard.tsx
+msgid "officeAddin.word.template.revertStale"
+msgstr "The document changed after the template was applied. Revert the later changes first, or use Undo in Word."
+
+#. js-lingui-explicit-id
+#: src/word/components/WordTemplateApprovalCard.tsx
+msgid "officeAddin.word.template.revertWarning"
+msgstr "Bring back the document as it was before the template? This works only while nothing was written after it; revert later changes first."
+
+#. js-lingui-explicit-id
+#: src/word/utils/wordApplyTemplate.ts
+msgid "officeAddin.word.template.styles"
+msgstr "{styles, plural, one {# style} other {# styles}}"
+
+#. js-lingui-explicit-id
+#: src/word/utils/wordApplyTemplate.ts
+msgid "officeAddin.word.template.theme"
+msgstr "the theme"
+
 # ==============================
 # Unstable IDs
 # ==============================

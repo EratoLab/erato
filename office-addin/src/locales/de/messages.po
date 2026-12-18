@@ -8637,6 +8637,76 @@ msgstr "Lade die XML-Datei in die Bibliothek „Apps für Office“ deines Share
 msgid "officeAddin.word.setup.webSignInInstruction"
 msgstr ""
 
+#. js-lingui-explicit-id
+#: src/word/utils/wordApplyTemplate.ts
+msgid "officeAddin.word.template.cardLeftOut"
+msgstr "Einige Teile der Vorlage werden nicht übernommen; Erato nennt sie in der Antwort."
+
+#. js-lingui-explicit-id
+#: src/word/utils/wordApplyTemplate.ts
+msgid "officeAddin.word.template.cardSummary"
+msgstr "Vorlage {name} verwenden: {what}. Das Dokument bleibt leer; der eigene Text der Vorlage wird nicht übernommen."
+
+#. js-lingui-explicit-id
+#: src/word/utils/wordApplyTemplate.ts
+msgid "officeAddin.word.template.headersFooters"
+msgstr "Kopf- und Fußzeilen"
+
+#. js-lingui-explicit-id
+#: src/word/components/WordTemplateApprovalCard.tsx
+msgid "officeAddin.word.template.keep"
+msgstr "Behalten"
+
+#. js-lingui-explicit-id
+#: src/word/utils/wordApplyTemplate.ts
+msgid "officeAddin.word.template.page"
+msgstr "die Seiteneinrichtung"
+
+#. js-lingui-explicit-id
+#: src/word/components/WordTemplateApprovalCard.tsx
+msgid "officeAddin.word.template.revert"
+msgstr "Vorlage zurücksetzen"
+
+#. js-lingui-explicit-id
+#: src/word/components/WordTemplateApprovalCard.tsx
+msgid "officeAddin.word.template.revertConfirm"
+msgstr "Zurücksetzen"
+
+#. js-lingui-explicit-id
+#: src/word/components/WordTemplateApprovalCard.tsx
+msgid "officeAddin.word.template.reverted"
+msgstr "Das Dokument ist wieder wie vorher. Formatvorlagen, die Word aus der Vorlage behalten hat, können noch im Formatvorlagenkatalog stehen."
+
+#. js-lingui-explicit-id
+#: src/word/components/WordTemplateApprovalCard.tsx
+msgid "officeAddin.word.template.revertFailed"
+msgstr "Word hat das Zurücksetzen nicht übernommen. Nutzen Sie stattdessen „Rückgängig“ in Word."
+
+#. js-lingui-explicit-id
+#: src/word/components/WordTemplateApprovalCard.tsx
+msgid "officeAddin.word.template.reverting"
+msgstr "Wird zurückgesetzt …"
+
+#. js-lingui-explicit-id
+#: src/word/components/WordTemplateApprovalCard.tsx
+msgid "officeAddin.word.template.revertStale"
+msgstr "Das Dokument hat sich geändert, nachdem die Vorlage angewendet wurde. Setzen Sie zuerst die späteren Änderungen zurück oder nutzen Sie „Rückgängig“ in Word."
+
+#. js-lingui-explicit-id
+#: src/word/components/WordTemplateApprovalCard.tsx
+msgid "officeAddin.word.template.revertWarning"
+msgstr "Das Dokument so zurückholen, wie es vor der Vorlage war? Das geht nur, solange danach nichts geschrieben wurde; setzen Sie spätere Änderungen zuerst zurück."
+
+#. js-lingui-explicit-id
+#: src/word/utils/wordApplyTemplate.ts
+msgid "officeAddin.word.template.styles"
+msgstr "{styles, plural, one {# Formatvorlage} other {# Formatvorlagen}}"
+
+#. js-lingui-explicit-id
+#: src/word/utils/wordApplyTemplate.ts
+msgid "officeAddin.word.template.theme"
+msgstr "das Design"
+
 # ==============================
 # Unstable IDs
 # ==============================
