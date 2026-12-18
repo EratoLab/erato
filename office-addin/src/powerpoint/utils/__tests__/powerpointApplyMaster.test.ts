@@ -19,6 +19,7 @@ import {
   DEFAULT_LAYOUTS,
   placeholder,
   templateDeckParts,
+  withMasterCustomXml,
 } from "../../../test/mocks/powerpoint/templateDeck";
 import { bytesSource, openOfficeZip } from "../../../utils/officeZipReader";
 import { writeOfficeZip } from "../../../utils/officeZipWriter";
@@ -664,6 +665,83 @@ describe("after apply_master in a chat", () => {
       receipt as { result: { approval_preview: { summary: string } } }
     ).result.approval_preview.summary;
     expect(summary).toContain("NW Inhalt");
+  });
+
+  it("inserts slides built on the raw upload without the master's link to its custom XML", async () => {
+    const { deck, download } = await openDeck({ fileSize: [720, 405] });
+    const host = installFakePowerPoint(deck);
+    expect((await submit(download, change())).ok).toBe(true);
+    expect((await apply()).status).toBe("applied");
+    const parts = withMasterCustomXml(
+      templateDeckParts({
+        layouts: NORDWIND,
+        photoBytes: 1000,
+        slideLayouts: [NORDWIND[1].sldLayoutId],
+      }),
+    );
+    const main = "ppt/presentation.xml";
+    parts.set(
+      main,
+      new TextEncoder().encode(
+        new TextDecoder()
+          .decode(parts.get(main))
+          .replace(
+            '<p:sldSz cx="12192000" cy="6858000"/>',
+            `<p:sldSz cx="${720 * 12700}" cy="${405 * 12700}"/>`,
+          ),
+      ),
+    );
+    const built = await writeOfficeZip(
+      [...parts].map(([name, data]) => ({ name, data })),
+    );
+    deck.insertedSlides = [
+      {
+        id: "new",
+        layout: NORDWIND[1].name,
+        layoutId: live(NORDWIND[1].sldLayoutId),
+        masterId: NW_ID,
+        shapes: [],
+      },
+    ];
+    const withBuilt: FileDownloader = async (fileId, ...rest) =>
+      fileId === "built"
+        ? { ok: true, file: { name: "deck.pptx", bytes: built } }
+        : download(fileId, ...rest);
+    forgetPowerPointChangesForTests();
+    const receipt = await submit(
+      withBuilt,
+      {
+        op: "insert_slides",
+        fileId: "erato-file://built",
+        afterSlideId: "256#1",
+        applyLayoutId: null,
+      },
+      { call: "call-2" },
+    );
+    expect(receipt.ok).toBe(true);
+    const answer = await createPowerPointApplyExecutor({
+      readEnabled: () => true,
+      identity: () => "https://files.example/fictive.pptx",
+    })(
+      { proposal_call_id: "call-2", draft_id: "call-2", confirmation: null },
+      { toolCallId: "call-2.apply", messageId: "m1", chatId: "c1" },
+    );
+    // The fake's slides are bare, so the checks after the insert do not matter here: what the
+    // pane sends PowerPoint does.
+    expect(answer).toMatchObject({ ok: true });
+    expect(
+      (answer as { result: PowerPointApplyResult }).result.changed?.join(" "),
+    ).toContain("inserted");
+    const sent = host.inserts.at(-1)!;
+    expect(sent.options?.formatting).toBe("UseDestinationTheme");
+    const zip = await openOfficeZip(
+      bytesSource(Uint8Array.from(atob(sent.base64), (c) => c.charCodeAt(0))),
+    );
+    const master = new TextDecoder().decode(
+      await zip.read("ppt/slideMasters/slideMaster1.xml", 1 << 20),
+    );
+    expect(master).not.toContain("custData ");
+    expect(master).toContain("<p:tags ");
   });
 
   it("refuses slides on another master once one was applied, and says to ask", async () => {

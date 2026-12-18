@@ -6,6 +6,7 @@ import {
   START,
 } from "./powerpointChanges";
 import { bytesToBase64, plainFileId } from "./powerpointGeneratedFile";
+import { withoutCustomXmlLinks } from "./powerpointInsertFile";
 import {
   placeholdersOf,
   rankKey,
@@ -321,7 +322,10 @@ export async function checkGeneratedFile(
       file: {
         fileId,
         name,
-        base64: bytesToBase64(bytes),
+        // What PowerPoint refuses to insert goes; a file it cannot clean goes in as downloaded.
+        base64: bytesToBase64(
+          (await withoutCustomXmlLinks(bytes).catch(() => null)) ?? bytes,
+        ),
         bytes: bytes.length,
         slideCount: list.length,
         titles,
