@@ -81,6 +81,79 @@ function themeFonts(doc: Document): { major?: string; minor?: string } {
   return { major: typeface("majorFont"), minor: typeface("minorFont") };
 }
 
+interface WordStyleLayer {
+  pPr?: Element;
+  rPr?: Element;
+}
+
+const isOn = (e: Element, name: string) =>
+  ["1", "true", "on"].includes(val(e, name));
+
+/** The styles of one type by ID, and the chain a style's look builds up from: the document defaults
+ * first, then each style it is based on, itself last. */
+function styleLayers(styles: Element, type: string) {
+  const byId = new Map(
+    Array.from(styles.children)
+      .filter(
+        (e) =>
+          e.namespaceURI === W &&
+          e.localName === "style" &&
+          val(e, "type") === type,
+      )
+      .map((s) => [val(s, "styleId"), s]),
+  );
+  const chain = (style: Element): WordStyleLayer[] => {
+    const styleChain: Element[] = [];
+    for (
+      let current: Element | undefined = style;
+      current && styleChain.length < 32 && !styleChain.includes(current);
+      current = byId.get(val(child(current, "basedOn")))
+    )
+      styleChain.unshift(current);
+    return styleChain.map((s) => ({
+      pPr: child(s, "pPr"),
+      rPr: child(s, "rPr"),
+    }));
+  };
+  return { byId, chain };
+}
+
+function documentDefaults(styles: Element): WordStyleLayer {
+  const defaults = child(styles, "docDefaults");
+  return {
+    pPr: child(child(defaults, "pPrDefault"), "pPr"),
+    rPr: child(child(defaults, "rPrDefault"), "rPr"),
+  };
+}
+
+function resolvedLook(
+  layers: readonly WordStyleLayer[],
+  theme: { major?: string; minor?: string },
+): WordStyleLook {
+  let paragraph: WordParagraphFormatting = {};
+  let font: WordRunFormatting = {};
+  for (const { pPr, rPr } of layers) {
+    paragraph = { ...paragraph, ...readWordParagraphFormatting(pPr) };
+    font = { ...font, ...readWordRunFormatting(rPr) };
+    const fonts = child(rPr, "rFonts");
+    const themed = val(fonts, "asciiTheme") || val(fonts, "hAnsiTheme");
+    if (themed && !val(fonts, "ascii") && !val(fonts, "hAnsi")) {
+      const family = themed.startsWith("major") ? theme.major : theme.minor;
+      if (family) font = { ...font, fontFamily: family };
+    }
+  }
+  const look: WordStyleLook = {};
+  for (const key of PARAGRAPH_KEYS)
+    if (paragraph[key] !== undefined && paragraph[key] !== false)
+      Object.assign(look, { [key]: paragraph[key] });
+  const visible: NonNullable<WordStyleLook["font"]> = {};
+  for (const key of FONT_KEYS)
+    if (font[key] !== undefined && font[key] !== false)
+      Object.assign(visible, { [key]: font[key] });
+  if (Object.keys(visible).length) look.font = visible;
+  return look;
+}
+
 /** Looks of every paragraph style in a package (or a bare styles part), keyed by style ID. */
 export function wordParagraphStyleLooks(
   doc: Document,
@@ -89,55 +162,35 @@ export function wordParagraphStyleLooks(
   const looks = new Map<string, WordStyleLook>();
   if (!styles) return looks;
   const theme = themeFonts(doc);
-  const paragraphStyles = Array.from(styles.children).filter(
-    (e) =>
-      e.namespaceURI === W &&
-      e.localName === "style" &&
-      val(e, "type") === "paragraph",
-  );
-  const byId = new Map(paragraphStyles.map((s) => [val(s, "styleId"), s]));
-  const defaults = child(styles, "docDefaults");
-  const layers = (style: Element) => {
-    const chain: Element[] = [];
-    for (
-      let current: Element | undefined = style;
-      current && chain.length < 32 && !chain.includes(current);
-      current = byId.get(val(child(current, "basedOn")))
-    )
-      chain.unshift(current);
-    return [
-      {
-        pPr: child(child(defaults, "pPrDefault"), "pPr"),
-        rPr: child(child(defaults, "rPrDefault"), "rPr"),
-      },
-      ...chain.map((s) => ({ pPr: child(s, "pPr"), rPr: child(s, "rPr") })),
-    ];
-  };
-  for (const [id, style] of byId) {
-    let paragraph: WordParagraphFormatting = {};
-    let font: WordRunFormatting = {};
-    for (const { pPr, rPr } of layers(style)) {
-      paragraph = { ...paragraph, ...readWordParagraphFormatting(pPr) };
-      font = { ...font, ...readWordRunFormatting(rPr) };
-      const fonts = child(rPr, "rFonts");
-      const themed = val(fonts, "asciiTheme") || val(fonts, "hAnsiTheme");
-      if (themed && !val(fonts, "ascii") && !val(fonts, "hAnsi")) {
-        const family = themed.startsWith("major") ? theme.major : theme.minor;
-        if (family) font = { ...font, fontFamily: family };
-      }
-    }
-    const look: WordStyleLook = {};
-    for (const key of PARAGRAPH_KEYS)
-      if (paragraph[key] !== undefined && paragraph[key] !== false)
-        Object.assign(look, { [key]: paragraph[key] });
-    const visible: NonNullable<WordStyleLook["font"]> = {};
-    for (const key of FONT_KEYS)
-      if (font[key] !== undefined && font[key] !== false)
-        Object.assign(visible, { [key]: font[key] });
-    if (Object.keys(visible).length) look.font = visible;
-    looks.set(id, look);
-  }
+  const defaults = documentDefaults(styles);
+  const { byId, chain } = styleLayers(styles, "paragraph");
+  for (const [id, style] of byId)
+    looks.set(id, resolvedLook([defaults, ...chain(style)], theme));
   return looks;
+}
+
+/** What text in a table of this style looks like: a cell paragraph in the default paragraph style,
+ * once the document defaults, the table style and then the paragraph style apply, in the order
+ * ECMA-376 layers them (17.7.2). Borders and shading are no part of a look. */
+export function wordTableStyleLook(
+  doc: Document,
+  styleId: string,
+): WordStyleLook | undefined {
+  const styles = doc.getElementsByTagNameNS(W, "styles")[0];
+  if (!styles) return undefined;
+  const table = styleLayers(styles, "table");
+  const style = table.byId.get(styleId);
+  if (!style) return undefined;
+  const paragraph = styleLayers(styles, "paragraph");
+  const body = [...paragraph.byId.values()].find((s) => isOn(s, "default"));
+  return resolvedLook(
+    [
+      documentDefaults(styles),
+      ...table.chain(style),
+      ...(body ? paragraph.chain(body) : []),
+    ],
+    themeFonts(doc),
+  );
 }
 
 /** OOXML's values for properties no level of the style chain sets. */
