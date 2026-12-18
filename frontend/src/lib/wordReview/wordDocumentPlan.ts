@@ -861,7 +861,11 @@ export function validateWordDocumentPlan(
               "list-reference",
               "Continue a captured list using its returned list name, level and ordered value; use a new group name to create a separate list.",
             );
-        } else if (lists.has(levelKey) && lists.get(levelKey) !== block.ordered)
+        } else if (
+          lists.has(levelKey) &&
+          // A missing ordered value is a bulleted item, as the compiler reads it.
+          lists.get(levelKey) !== !!block.ordered
+        )
           return reject(
             `${blockPath}/ordered`,
             "list-consistency",
