@@ -13,7 +13,9 @@ import { checkWordApprovalScope } from "./wordApprovalScope";
 import { wordAuthoringContract } from "./wordAuthoringContract";
 import {
   wordReadableSourceBlock,
-  wordReadableStyles,
+  WORD_STYLE_NAMES_BUDGET,
+  wordCatalogueStyles,
+  wordStyleCatalogue,
   wordStyleNamesBytes,
 } from "./wordAuthoringReadData";
 import { WordDocumentDraftStore } from "./wordDocumentDrafts";
@@ -511,7 +513,11 @@ export class WordDocumentReadSession {
       layout = plain;
     }
     const { pages } = layout;
-    if (layout.tooLarge || wordStyleNamesBytes(snapshot.styles) > 16384)
+    if (
+      layout.tooLarge ||
+      wordStyleNamesBytes(wordCatalogueStyles(snapshot.styles).styles) >
+        WORD_STYLE_NAMES_BUDGET
+    )
       snapshot.completeReadIssue = "too-large";
     this.session = {
       snapshot,
@@ -890,7 +896,7 @@ export class WordDocumentReadSession {
           blocks: session.pages[index],
           ...(index === 0
             ? {
-                styles: wordReadableStyles(snapshot.styles),
+                ...wordStyleCatalogue(snapshot.styles),
                 limits: {
                   maxSourceBytes: MAX_SOURCE_BYTES,
                   maxPages: MAX_PAGES,

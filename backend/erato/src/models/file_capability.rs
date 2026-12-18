@@ -210,13 +210,16 @@ pub fn get_file_capabilities(
     };
 
     vec![
-        // Word documents - supported by Xberg
+        // Word documents and templates - supported by Xberg. Macro-enabled files
+        // (docm, dotm) stay unsupported.
         FileCapability::new(
             "word",
-            vec!["doc".to_string(), "docx".to_string()],
+            vec!["doc".to_string(), "docx".to_string(), "dotx".to_string()],
             vec![
                 "application/msword".to_string(),
                 "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+                    .to_string(),
+                "application/vnd.openxmlformats-officedocument.wordprocessingml.template"
                     .to_string(),
             ],
             vec![FileOperation::ExtractText],
@@ -405,6 +408,13 @@ mod tests {
         // Test Word document
         let cap = find_file_capability_by_filename(&caps, "document.docx");
         assert_eq!(cap.id, "word");
+
+        // A Word template is a Word file; a macro-enabled one is not supported
+        let cap = find_file_capability_by_filename(&caps, "letter.dotx");
+        assert_eq!(cap.id, "word");
+        assert_eq!(cap.operations, vec![FileOperation::ExtractText]);
+        let cap = find_file_capability_by_filename(&caps, "letter.dotm");
+        assert_eq!(cap.id, "other");
 
         // Test PDF
         let cap = find_file_capability_by_filename(&caps, "file.pdf");

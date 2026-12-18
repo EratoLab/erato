@@ -3,6 +3,7 @@ import {
   isAcceptedWordSectionPart,
   isAcceptedWordSectionPlan,
   WORD_MORE_CHANGES_ARGUMENT,
+  wordDocumentListStyle,
   wordDocumentTableStyle,
   wordIndexRuns,
   wordPartsLayout,
@@ -529,6 +530,7 @@ export function assembleWordParts(
   const index = wordBlockIndex(snapshot);
   const sourceOf = (ref: string) => snapshot.blocks[index.get(ref)!];
   const table = wordDocumentTableStyle(snapshot);
+  const listStyle = wordDocumentListStyle(snapshot);
   const entries: WordPlanEntry[] = [];
   const entryOrigins: WordPartOrigin[] = [];
   const deleted: WordDocumentPlan["deleted"] = [];
@@ -585,6 +587,7 @@ export function assembleWordParts(
       const converted = wordPlainTextBlocks(op.text, {
         idPrefix: `r${r + 1}_${k + 1}`,
         table,
+        listStyle,
         replaced: op.kind === "replace" ? op.refs.map(sourceOf) : [],
       });
       const issues = textIssues.get(r) ?? [];

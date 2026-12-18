@@ -71,6 +71,10 @@ import {
   WordScopedSubmissionError,
 } from "./wordScopedSubmission";
 import {
+  wordSubmissionAllowances,
+  wordTemplateImitationRefusal,
+} from "./wordTemplateGuard";
+import {
   guardWordDocumentPlan,
   wordCrossReferenceIssues,
   wordGuardOutcome,
@@ -130,7 +134,16 @@ export function createWordDocumentSubmissionExecutor(
   session: WordDocumentReadSession,
 ): ClientToolExecutor {
   const execute = createSubmissionExecutor(session);
-  return async (input, context) => {
+  return async (submittedInput, context) => {
+    const allowances = wordSubmissionAllowances(submittedInput);
+    if ("refusal" in allowances) return allowances.refusal;
+    const { input } = allowances;
+    const imitation = wordTemplateImitationRefusal(
+      input,
+      context?.chatId,
+      allowances.allow,
+    );
+    if (imitation) return imitation;
     const result = await execute(input, context);
     if (result.ok)
       return context ? accepted(session, result, input, context) : result;

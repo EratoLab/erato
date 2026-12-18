@@ -408,19 +408,22 @@ describe("scoped object editing", () => {
     expect(after.blocks[0].xml).toBe(s.snapshot.blocks[0].xml);
     expect(after.blocks[2].xml).toBe(s.snapshot.blocks[2].xml);
   });
-  it("includes guidance and metadata in the scoped response byte budget", async () => {
+  it("keeps a large style catalogue within the scoped response byte budget", async () => {
     const s = setup();
     s.snapshot.styles = Array.from({ length: 1000 }, (_, i) => ({
       id: `style-${i}`,
       name: "A long unused style name",
       type: "paragraph",
     }));
+    // A template with hundreds of styles: the read lists what fits and counts the rest.
+    const formatting = await s.read({ ref: "b2" }, { include: ["formatting"] });
+    expect(formatting).toMatchObject({ result: { status: "ready" } });
+    const result = (formatting as { result: { stylesOmitted?: number } })
+      .result;
+    expect(result.stylesOmitted).toBeGreaterThan(0);
     expect(
-      await s.read({ ref: "b2" }, { include: ["formatting"] }),
-    ).toMatchObject({
-      result: { status: "unsupported", reason: "scope-context-limit" },
-    });
-    expect(s.snapshot.readScopes?.size).toBe(0);
+      new TextEncoder().encode(JSON.stringify(result)).length,
+    ).toBeLessThanOrEqual(24 * 1024);
     expect(await s.read({ ref: "b2" })).toMatchObject({
       result: { status: "ready" },
     });

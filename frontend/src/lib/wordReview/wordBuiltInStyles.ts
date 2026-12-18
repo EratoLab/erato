@@ -59,6 +59,37 @@ export function wordBuiltInParagraphStyle(
   return BUILT_IN_PARAGRAPH_STYLES[own.toLowerCase()];
 }
 
+/** The kind and level of new list item a style is for. */
+export interface WordListStyleRole {
+  ordered: boolean;
+  /** 0-based, as a list item's level. */
+  level: number;
+}
+
+/** Word's List Bullet and List Number styles by their canonical w:name, which every locale keeps:
+ * "list bullet" is for bullets at level 0, "list number 3" for numbers at level 2. Kept apart from
+ * wordBuiltInParagraphStyle, whose names Paragraph.styleBuiltIn sets in place. */
+export function wordListStyleRole(name: string): WordListStyleRole | undefined {
+  const own = name.split(",", 1)[0].trim();
+  const match = /^list (bullet|number)(?: ([2-9]))?$/i.exec(own);
+  if (!match) return undefined;
+  return {
+    ordered: match[1].toLowerCase() === "number",
+    level: match[2] ? Number(match[2]) - 1 : 0,
+  };
+}
+
+/** The style new list items of a kind and level take: the document's List Bullet or List Number
+ * style for that level, where the capture found that its own numbering makes such items there. */
+export function wordListRoleStyle<
+  T extends { id: string; listRole?: WordListStyleRole },
+>(styles: readonly T[], ordered: boolean, level: number): T | undefined {
+  return styles.find(
+    (style) =>
+      style.listRole?.ordered === ordered && style.listRole.level === level,
+  );
+}
+
 /** The paragraph style a heading of `level` compiles to: Word's built-in heading by its canonical
  * name, which localized Word keeps under another ID (e.g. "berschrift2"), else a style with the
  * built-in heading's ID. */
