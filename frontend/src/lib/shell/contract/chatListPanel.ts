@@ -32,12 +32,18 @@ export const CHAT_LIST_PANEL_BESIDE_VERSION = 3;
  * its right edge (`divider`).
  */
 export const CHAT_LIST_PANEL_DIVIDER_VERSION = 4;
+/**
+ * From this version the column comes in only as far as the room the page has
+ * made for it (`chatListPanel.room`).
+ */
+export const CHAT_LIST_PANEL_ROOM_VERSION = 5;
 
 export const CHAT_LIST_PANEL_METHOD = {
   set: "chatListPanel.set",
   open: "chatListPanel.open",
   close: "chatListPanel.close",
   hide: "chatListPanel.hide",
+  room: "chatListPanel.room",
 } as const satisfies Record<string, Request["method"]>;
 
 export const CHAT_LIST_PANEL_EVENT = {

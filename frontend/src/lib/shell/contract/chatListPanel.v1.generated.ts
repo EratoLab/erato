@@ -17,7 +17,12 @@ export type ChatListPanel1 = Request | AppMessage;
 /**
  * A call the page makes with `request(method, params)`.
  */
-export type Request = SetRequest | OpenRequest | CloseRequest | HideRequest;
+export type Request =
+  | SetRequest
+  | OpenRequest
+  | CloseRequest
+  | HideRequest
+  | RoomRequest;
 /**
  * The lists below the header: still loading, failed, or the sections.
  */
@@ -300,6 +305,19 @@ export interface CloseRequest {
  */
 export interface HideRequest {
   method: "chatListPanel.hide";
+}
+/**
+ * How much room the page has made at its left for the column beside it (from version 5): told once it is laid out wide with `beside`, and again every frame while that room changes. The column comes in only as far as the room the page has made, so it never covers the page's content on the way; a page that tells none gets the column at once.
+ */
+export interface RoomRequest {
+  method: "chatListPanel.room";
+  params: Room;
+}
+export interface Room {
+  /**
+   * CSS pixels from the viewport's left edge to where the page's content starts; 0 while the page makes none.
+   */
+  width: number;
 }
 export interface SetResultMessage {
   result: "chatListPanel.set";
