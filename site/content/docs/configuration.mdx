@@ -4604,6 +4604,7 @@ assistant_author = false
 {/* erato_toml_config_key: integrations.ms_office.addin.default_settings.powerpoint_limits.kb_per_template_picture */}
 {/* erato_toml_config_key: integrations.ms_office.addin.default_settings.powerpoint_limits.kb_template_pictures_total */}
 {/* erato_toml_config_key: integrations.ms_office.addin.default_settings.powerpoint_limits.kb_per_inserted_file */}
+{/* erato_toml_config_key: integrations.ms_office.addin.default_settings.powerpoint_limits.kb_per_master_file */}
 {/* erato_toml_config_key: integrations.ms_office.addin.default_settings.powerpoint_limits.template_file_timeout_ms */}
 {/* erato_toml_config_key: integrations.ms_office.addin.default_settings.powerpoint_limits.template_copies_per_pane */}
 {/* erato_toml_config_key: integrations.ms_office.addin.default_settings.powerpoint_limits.footer_evidence_slides */}
@@ -4639,6 +4640,9 @@ description needs no number.
   fills first. Keep it below the design server's file limit.
 - `kb_per_inserted_file`: the PPTX file of one `insert_slides` or
   `replace_slide` operation, 1 to 51200. Default 5120.
+- `kb_per_master_file`: the PPTX or POTX file of one `apply_master`
+  operation, 1 to 102400. Default 30720. The master comes into the deck with
+  all its pictures unchanged, so this is larger than the insert limit.
 - `template_file_timeout_ms`: how long `powerpoint_template_file` may take to
   read the deck, build the file and upload it, 1 to 600000. Default 45000; keep
   it below the tool's own `timeout_ms`.

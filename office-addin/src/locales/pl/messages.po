@@ -1755,6 +1755,41 @@ msgid "officeAddin.powerpoint.changes.altText"
 msgstr ""
 
 #. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApplyMaster.ts
+msgid "officeAddin.powerpoint.changes.applyMaster"
+msgstr ""
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApplyMaster.ts
+msgid "officeAddin.powerpoint.changes.applyMasterLeavesText"
+msgstr ""
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApplyMaster.ts
+msgid "officeAddin.powerpoint.changes.applyMasterMore"
+msgstr ""
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApplyMaster.ts
+msgid "officeAddin.powerpoint.changes.applyMasterOld"
+msgstr ""
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.applyMasterShort"
+msgstr ""
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApplyMaster.ts
+msgid "officeAddin.powerpoint.changes.applyMasterSize"
+msgstr ""
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApplyMaster.ts
+msgid "officeAddin.powerpoint.changes.applyMasterSlide"
+msgstr ""
+
+#. js-lingui-explicit-id
 #: src/powerpoint/utils/powerpointApprovalPreview.ts
 msgid "officeAddin.powerpoint.changes.atEnd"
 msgstr ""
@@ -2047,6 +2082,11 @@ msgstr ""
 #. js-lingui-explicit-id
 #: src/powerpoint/utils/powerpointApprovalPreview.ts
 msgid "officeAddin.powerpoint.changes.link"
+msgstr ""
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApplyMaster.ts
+msgid "officeAddin.powerpoint.changes.masterHead"
 msgstr ""
 
 #. js-lingui-explicit-id
@@ -2394,6 +2434,11 @@ msgstr ""
 #. js-lingui-explicit-id
 #: src/powerpoint/utils/powerpointApprovalPreview.ts
 msgid "officeAddin.powerpoint.changes.warning.notesFormat"
+msgstr ""
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.warning.otherDesign"
 msgstr ""
 
 #. js-lingui-explicit-id

@@ -281,6 +281,7 @@ chat_provider_ids = ["test-token-limit"]
 # kb_per_template_picture = 256   # template file pictures above this become plain fills (1-10240)
 # kb_template_pictures_total = 4096 # template file pictures together; the largest go first (1-10240)
 # kb_per_inserted_file = 5120     # the PPTX file of one insert_slides or replace_slide (1-51200)
+# kb_per_master_file = 30720      # the PPTX or POTX file of one apply_master, pictures included (1-102400)
 # template_file_timeout_ms = 45000 # powerpoint_template_file's own deadline, reading and upload (1-600000)
 # template_copies_per_pane = 32   # template copies one pane remembers to upload an unchanged master once (1-200)
 # footer_evidence_slides = 3      # below this many footers on a master's visible slides, an added slide takes the previous slide's footer first (1-200)
