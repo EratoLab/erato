@@ -71,7 +71,15 @@ const TYPES = {
   core: "application/vnd.openxmlformats-package.core-properties+xml",
   app: "application/vnd.openxmlformats-officedocument.extended-properties+xml",
   custom: "application/vnd.openxmlformats-officedocument.custom-properties+xml",
+  slide:
+    "application/vnd.openxmlformats-officedocument.presentationml.slide+xml",
+  tags: "application/vnd.openxmlformats-officedocument.presentationml.tags+xml",
 };
+
+/** The tag (upper case, as PowerPoint keeps tag names) on the one slide of an apply_master carrier. */
+export const CARRIER_TAG = "ERATO_MASTER_CARRIER";
+const CARRIER_SLIDE = "ppt/slides/eratoCarrier1.xml";
+const CARRIER_TAGS = "ppt/tags/eratoCarrier1.xml";
 const MEDIA_TYPES: Record<string, string> = {
   png: "image/png",
   jpg: "image/jpeg",
@@ -628,6 +636,17 @@ export async function buildTemplateFile(
   zip: OfficeZip,
   sldMasterId: string,
   { maxPictureBytes, maxPicturesBytes }: TemplateFileLimits,
+  {
+    carrier = false,
+  }: {
+    /**
+     * The apply_master carrier instead: the master as it is (pictures under the limits unchanged,
+     * its own tags kept, layouts' footer settings untouched) and one empty slide on its first
+     * layout tagged CARRIER_TAG, which an insert that keeps source formatting brings the master in
+     * with.
+     */
+    carrier?: boolean;
+  } = {},
 ): Promise<TemplateFileBuild> {
   const presentation = await presentationParts(zip);
   const masterEntry = children(
@@ -675,8 +694,8 @@ export async function buildTemplateFile(
     [...layoutParts],
     [...(await readPptxHiddenSlides(zip))],
   );
-  const footer = packageFooter(masterFooter.footer);
-  const hiddenFooters = masterFooter.hiddenOnly
+  const footer = carrier ? null : packageFooter(masterFooter.footer);
+  const hiddenFooters = (carrier ? [] : masterFooter.hiddenOnly)
     .filter((text) => text.length <= powerpointLimit("characters_per_footer"))
     .slice(0, MAX_HIDDEN_FOOTERS);
 
@@ -772,11 +791,21 @@ export async function buildTemplateFile(
     return name;
   };
 
+  /** The carrier keeps the tag parts its master and layouts name. */
+  const tagParts = new Set<string>();
   for (const item of kept) {
     const dropped = new Set<string>();
     const rels: Relationship[] = [];
     for (const rel of item.rels) {
-      if (isImageRel(rel)) {
+      if (
+        carrier &&
+        !rel.external &&
+        typeEnds(rel, "tags") &&
+        zip.has(rel.target)
+      ) {
+        rels.push(rel);
+        tagParts.add(rel.target);
+      } else if (isImageRel(rel)) {
         const target =
           rel.external || !media.has(rel.target)
             ? placeholderPicture()
@@ -851,6 +880,21 @@ export async function buildTemplateFile(
       external: false,
     },
   ];
+  if (carrier) {
+    presentationRels.push({
+      id: "rIdCarrier",
+      type: relType("slide"),
+      target: CARRIER_SLIDE,
+      external: false,
+    });
+    const list = presentationDoc.createElementNS(P, "p:sldIdLst");
+    const entry = presentationDoc.createElementNS(P, "p:sldId");
+    entry.setAttribute("id", "256");
+    entry.setAttributeNS(R, "r:id", "rIdCarrier");
+    list.appendChild(entry);
+    const masters = child(root, P, "sldMasterIdLst");
+    root.insertBefore(list, masters?.nextSibling ?? null);
+  }
   const takenIds = new Set([masterRel.id]);
   for (const rel of presentationRels.slice(1)) {
     let id = rel.id;
@@ -979,6 +1023,43 @@ export async function buildTemplateFile(
     files.push({ name: item.part, data: serialize(item.doc) });
     overrides.set(item.part, item.contentType);
     addRels(item.part, item.rels);
+  }
+  for (const part of [...tagParts].sort()) {
+    files.push({ name: part, data: await zip.read(part, MAX_XML_PART_BYTES) });
+    overrides.set(part, TYPES.tags);
+  }
+  if (carrier) {
+    const first = layouts[0];
+    if (!first)
+      throw new TemplateFileError("the master has no layout to carry it in");
+    files.push({
+      name: CARRIER_SLIDE,
+      data: text(
+        `${XML_HEAD}<p:sld xmlns:a="${A}" xmlns:r="${R}" xmlns:p="${P}"><p:cSld><p:spTree><p:nvGrpSpPr><p:cNvPr id="1" name=""/><p:cNvGrpSpPr/><p:nvPr/></p:nvGrpSpPr><p:grpSpPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="0" cy="0"/><a:chOff x="0" y="0"/><a:chExt cx="0" cy="0"/></a:xfrm></p:grpSpPr></p:spTree><p:custDataLst><p:tags r:id="rIdCarrierTags"/></p:custDataLst></p:cSld><p:clrMapOvr><a:masterClrMapping/></p:clrMapOvr></p:sld>`,
+      ),
+    });
+    overrides.set(CARRIER_SLIDE, TYPES.slide);
+    addRels(CARRIER_SLIDE, [
+      {
+        id: "rIdCarrierLayout",
+        type: relType("slideLayout"),
+        target: first.part,
+        external: false,
+      },
+      {
+        id: "rIdCarrierTags",
+        type: relType("tags"),
+        target: CARRIER_TAGS,
+        external: false,
+      },
+    ]);
+    files.push({
+      name: CARRIER_TAGS,
+      data: text(
+        `${XML_HEAD}<p:tagLst xmlns:p="${P}"><p:tag name="${CARRIER_TAG}" val="1"/></p:tagLst>`,
+      ),
+    });
+    overrides.set(CARRIER_TAGS, TYPES.tags);
   }
   const defaults = new Map(sourceDefaults);
   defaults.set(

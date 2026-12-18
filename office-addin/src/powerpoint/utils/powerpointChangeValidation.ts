@@ -18,6 +18,7 @@ import {
   readPptxLayouts,
   readPptxSlide,
   readPptxSlideLayouts,
+  readPptxMasterThemes,
   readPptxSlideList,
   readPptxSlidePlaceholders,
   sameLayoutTwin,
@@ -44,6 +45,7 @@ import { intendedOrder } from "./powerpointSlideOrder";
 import { sameNotes } from "./powerpointSlidePatch";
 import { bytesSource, openOfficeZip } from "../../utils/officeZipReader";
 
+import type { ApplyMasterDraft } from "./powerpointApplyMaster";
 import type {
   PowerPointChange,
   PowerPointChangeCode,
@@ -201,6 +203,8 @@ export interface DraftFile {
   footers?: (string | null)[];
   /** Each slide's text placeholders with their own size and box; null where not read. */
   texts?: (FileText[] | null)[];
+  /** The theme name of the file's (first) master; null where not read. */
+  masterName?: string | null;
 }
 
 /** A text placeholder of a file slide, as the evening-out compares it. */
@@ -261,6 +265,8 @@ export async function checkGeneratedFile(
     const list = await readPptxSlideList(zip);
     if (list.length === 0) return notPptx;
     const { slideSize } = await readPptxLayouts(zip, []);
+    const masterName =
+      (await readPptxMasterThemes(zip).catch(() => []))[0]?.theme?.name ?? null;
     const parts = list
       .slice(0, powerpointLimit("slides_per_inserted_file"))
       .map(({ part }) => part);
@@ -324,6 +330,7 @@ export async function checkGeneratedFile(
         placeholders,
         footers,
         texts,
+        masterName,
       },
     };
   } catch {
@@ -396,7 +403,8 @@ export type DraftOp =
     }
   | AddShapeOp
   | ShapeDraftOp
-  | RoundTripDraftOp;
+  | RoundTripDraftOp
+  | ApplyMasterDraft;
 
 /** A new shape on an existing slide; PowerPoint names it only once it is written. */
 export type AddShapeOp =
@@ -454,6 +462,7 @@ export function placementOf(op: DraftOp): SlidePlacement | null {
     case "hide_slide":
     case "unhide_slide":
       return { kind: "replace", index: op.index, slideId: op.slideId };
+    case "apply_master":
     case "change_layout":
     case "replace_text":
     case "set_paragraph":
@@ -490,6 +499,8 @@ export type ValidationWarning =
   /** Where exports are not measured to keep them, a copy may lack the slide's notes and comments. */
   | { kind: "copy_losses"; slideId: string }
   | { kind: "layout_leaves_text"; slideId: string }
+  /** Slides made on another master take the deck's: its look, not the file's. */
+  | { kind: "other_design"; slideId: string; file: string; deck: string }
   | {
       kind:
         | "mixed_format"
@@ -660,6 +671,7 @@ export function validatePowerPointChanges({
   files,
   targets = { slides: new Map(), ranges: new Map() },
   templates = [],
+  applied,
   deckFile = new Map(),
   roundTrips = new Map(),
   roundTrip = { supported: false, exportKeepsNotes: false },
@@ -672,6 +684,8 @@ export function validatePowerPointChanges({
   targets?: EditTargets;
   /** The template copies this pane made, the latest first. */
   templates?: readonly TemplateCopy[];
+  /** The master apply_master brought into this chat's deck, by its file's layouts. */
+  applied?: TemplateCopy;
   /** Each deck layout as the presentation file has it, by layout id. */
   deckFile?: ReadonlyMap<string, DeckFileLayout>;
   /** The dry runs of the slides that take notes, chart data or a hidden state. */
@@ -774,7 +788,7 @@ export function validatePowerPointChanges({
       add(
         path,
         "slide_size_differs",
-        `The file's slides are ${file.slideSize.width}×${file.slideSize.height} pt, the presentation's ${size.width}×${size.height} pt: make the slides again in the presentation's size.`,
+        `The file's slides are ${file.slideSize.width}×${file.slideSize.height} pt, the presentation's ${size.width}×${size.height} pt. To keep the presentation's master, make the slides again in its size, on powerpoint_template_file's file; if the user wants the file's own master and size, call apply_master with this fileId first, alone, and insert after its result.`,
       );
       return undefined;
     }
@@ -843,9 +857,20 @@ export function validatePowerPointChanges({
       const key = refKey(part, own.sldLayoutId, own.name);
       if (!sameLayout.has(key)) sameLayout.set(key, own.liveId);
     }
+  // The applied master's own record wins: the deck's file may be as last saved, and a master made
+  // from the same template as an old one can name its layouts with the same part, id and name.
+  const appliedLive = applied
+    ? [...applied.layouts.values()].filter(({ liveId }) =>
+        deck.layouts.has(liveId),
+      )
+    : [];
+  for (const [part, own] of applied?.layouts ?? [])
+    if (deck.layouts.has(own.liveId))
+      sameLayout.set(refKey(part, own.sldLayoutId, own.name), own.liveId);
   const twinOf = new Map(
     [...deckFile].map(([id, own]) => [id, own.twin] as const),
   );
+  for (const own of appliedLive) twinOf.set(own.liveId, own.twin);
   for (const copy of templates)
     for (const own of copy.layouts.values())
       if (!twinOf.has(own.liveId)) twinOf.set(own.liveId, own.twin);
@@ -912,7 +937,9 @@ export function validatePowerPointChanges({
         add(
           path,
           "other_master",
-          `${slide} is built on layout ${name} of the master ${masterName(elsewhere)}, and the slide the new slides follow is on the master ${masterName(masterId)}: place them after a slide on ${masterName(elsewhere)}, or build them on powerpoint_template_file's file for ${masterName(masterId)}.`,
+          deck.slides.some((item) => item.masterId === elsewhere)
+            ? `${slide} is built on layout ${name} of the master ${masterName(elsewhere)}, and the slide the new slides follow is on the master ${masterName(masterId)}: place them after a slide on ${masterName(elsewhere)}, or build them on powerpoint_template_file's file for ${masterName(masterId)}.`
+            : `${slide} is built on layout ${name} of the master ${masterName(elsewhere)}, which no slide of the presentation is on, and the slide the new slides follow is on the master ${masterName(masterId)}: build them on powerpoint_template_file's file for ${masterName(masterId)}; if the user wants ${masterName(elsewhere)} for the deck, call apply_master with the file it came from first, alone.`,
         );
         return undefined;
       }
@@ -934,7 +961,9 @@ export function validatePowerPointChanges({
         add(
           path,
           "invalid",
-          `${slide} is on layout ${name}, which matches ${twins.length} layouts of this master; build the slides on powerpoint_template_file's file, or give applyLayoutId.`,
+          twins.length === 0
+            ? `${slide} is on layout ${name}, which matches no layout of this master. To keep the presentation's master, build the slides on powerpoint_template_file's file, or give applyLayoutId; if the user wants the file's own master, call apply_master with this fileId first, alone.`
+            : `${slide} is on layout ${name}, which matches ${twins.length} layouts of this master; build the slides on powerpoint_template_file's file, or give applyLayoutId.`,
         );
         return undefined;
       }
@@ -1322,7 +1351,7 @@ export function validatePowerPointChanges({
             anchored && file
               ? ownLayoutsOf(file, masterId, `${path}/fileId`)
               : undefined;
-          if (file && own)
+          if (file && own) {
             ops.push({
               op: "insert_slides",
               index,
@@ -1332,6 +1361,26 @@ export function validatePowerPointChanges({
               file,
               twinned: own.twinned,
             });
+            const deckDesign = deck.masters.get(own.layouts[0]?.masterId ?? "");
+            const near =
+              change.afterSlideId === START
+                ? deck.slides[0]?.id
+                : change.afterSlideId === END
+                  ? deck.slides.at(-1)?.id
+                  : change.afterSlideId;
+            if (
+              file.masterName &&
+              deckDesign &&
+              near &&
+              file.masterName !== deckDesign
+            )
+              warnings.push({
+                kind: "other_design",
+                slideId: near,
+                file: capText(file.masterName, MAX_NAME_CHARACTERS),
+                deck: capText(deckDesign, MAX_NAME_CHARACTERS),
+              });
+          }
           return;
         }
         const layout = layoutOf(change.applyLayoutId, `${path}/applyLayoutId`);

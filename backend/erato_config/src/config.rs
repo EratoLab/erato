@@ -12772,7 +12772,8 @@ pub struct MsOfficeAddinCommentRowCaps {
 
 /// Unset keys keep the add-in's defaults: 50 operations per change, 40 slides per inserted file,
 /// slide pictures up to `generation.pictures_per_message`, 8 layouts per detail read, template pictures up to 256 KB each and
-/// 4096 KB together, inserted files up to 5120 KB, 45 s for a template file, 32 template copies
+/// 4096 KB together, inserted files up to 5120 KB, master files up to 30720 KB, 45 s for a
+/// template file, 32 template copies
 /// per pane, a footer decided by more than 50 % of at least 3 slides, and design-tool footers of up
 /// to 200 characters.
 #[derive(Debug, Deserialize, PartialEq, Eq, Clone, Default, Facet, HeapSize)]
@@ -12793,6 +12794,8 @@ pub struct MsOfficeAddinPowerPointLimits {
     pub kb_template_pictures_total: Option<u32>,
     /// KB of the PPTX file of one `insert_slides` or `replace_slide` operation.
     pub kb_per_inserted_file: Option<u32>,
+    /// KB of the PPTX or POTX file of one `apply_master` operation, pictures included.
+    pub kb_per_master_file: Option<u32>,
     /// Milliseconds `powerpoint_template_file` may take to read the deck and upload the file.
     pub template_file_timeout_ms: Option<u32>,
     /// Template copies one pane remembers across chats, to upload an unchanged master once.
@@ -12808,7 +12811,7 @@ pub struct MsOfficeAddinPowerPointLimits {
 
 impl MsOfficeAddinPowerPointLimits {
     /// Each key with its largest allowed value.
-    fn ranges(&self) -> [(&'static str, Option<u32>, u32); 12] {
+    fn ranges(&self) -> [(&'static str, Option<u32>, u32); 13] {
         [
             ("changes_per_call", self.changes_per_call, 200),
             (
@@ -12833,6 +12836,7 @@ impl MsOfficeAddinPowerPointLimits {
                 10240,
             ),
             ("kb_per_inserted_file", self.kb_per_inserted_file, 51200),
+            ("kb_per_master_file", self.kb_per_master_file, 102400),
             (
                 "template_file_timeout_ms",
                 self.template_file_timeout_ms,
