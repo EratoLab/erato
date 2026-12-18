@@ -1761,6 +1761,11 @@ msgstr "den Folienmaster „{master}“ aus {file} verwenden"
 
 #. js-lingui-explicit-id
 #: src/powerpoint/utils/powerpointApplyMaster.ts
+msgid "officeAddin.powerpoint.changes.applyMasterLeavesText"
+msgstr "auf Folie {leaving} bleibt Text in Platzhaltern, die das neue Layout nicht hat, an seiner Stelle"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApplyMaster.ts
 msgid "officeAddin.powerpoint.changes.applyMasterMore"
 msgstr "{more, plural, one {, und # weitere Folie} other {, und # weitere Folien}}"
 

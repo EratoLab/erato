@@ -1487,6 +1487,11 @@ msgstr ""
 
 #. js-lingui-explicit-id
 #: src/powerpoint/utils/powerpointApplyMaster.ts
+msgid "officeAddin.powerpoint.changes.applyMasterLeavesText"
+msgstr ""
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApplyMaster.ts
 msgid "officeAddin.powerpoint.changes.applyMasterMore"
 msgstr ""
 

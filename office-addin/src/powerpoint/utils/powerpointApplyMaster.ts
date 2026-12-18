@@ -77,6 +77,8 @@ export interface MasterFileLayout {
   index: number;
   /** The layout's part in the file, as slides built on the file name it. */
   part: string;
+  /** Its text placeholders (body, content, subtitle). */
+  texts: number;
   twin: PptxLayoutTwin;
 }
 
@@ -101,6 +103,8 @@ export interface ApplyMasterSlide {
   /** The slide's layout before the change. */
   from: string;
   layout: MasterFileLayout;
+  /** The new layout has fewer text placeholders: what the others hold stays where it is. */
+  leavesText: boolean;
 }
 
 /** An accepted apply_master with what its write and its card need. */
@@ -226,6 +230,7 @@ export async function checkMasterFile(
           index,
           part: layout.part,
           twin: layout.twin,
+          texts: textCount(layout.placeholders),
         })),
         carrier: bytesToBase64(build.bytes),
         bytes: build.bytes.length,
@@ -271,6 +276,7 @@ export function deckLayoutRoles(
       out.set(analysis.id, {
         role: roles[i] ?? null,
         type: analysis.twin?.type ?? null,
+        texts: analysis.placeholders ? textCount(analysis.placeholders) : null,
       }),
     );
   }
@@ -281,7 +287,21 @@ export function deckLayoutRoles(
 export interface DeckLayoutRole {
   role: LayoutRole | null;
   type: string | null;
+  /** Its text placeholders (body, content, subtitle); null where its shapes were not read. */
+  texts: number | null;
 }
+
+/** Placeholder types a slide's text sits in, besides the title (Office.js wording). */
+const TEXT_PLACEHOLDERS = new Set([
+  "Body",
+  "Content",
+  "Object",
+  "Subtitle",
+  "VerticalBody",
+  "VerticalObject",
+]);
+const textCount = (placeholders: readonly { type: string | null }[]) =>
+  placeholders.filter(({ type }) => type && TEXT_PLACEHOLDERS.has(type)).length;
 
 /** Roles that stand in for each other where the file has none of a slide's own. */
 const NEAR_ROLES: Partial<Record<LayoutRole, LayoutRole[]>> = {
@@ -357,6 +377,11 @@ export function planApplyMaster({
           "No slide of the presentation has this id: read the overview again.",
       });
   const carriers = new Set(leftovers);
+  /** Where the new layout has fewer text placeholders than the slide's, as far as both were read. */
+  const leaves = (layoutId: string, layout: MasterFileLayout) => {
+    const own = roles.get(layoutId)?.texts;
+    return own !== null && own !== undefined && layout.texts < own;
+  };
   const slides: ApplyMasterSlide[] = [];
   for (const [position, slide] of deck.slides.entries()) {
     if (carriers.has(slide.id)) continue;
@@ -372,7 +397,13 @@ export function planApplyMaster({
         (layout) => layout.name.toLowerCase() === named.layout.toLowerCase(),
       );
       const layout = byId ?? (byName.length === 1 ? byName[0] : undefined);
-      if (layout) slides.push({ slideId: slide.id, from, layout });
+      if (layout)
+        slides.push({
+          slideId: slide.id,
+          from,
+          layout,
+          leavesText: leaves(slide.layoutId, layout),
+        });
       else
         issues.push({
           path: `${path}/slides/${listed.indexOf(named)}/layout`,
@@ -411,7 +442,12 @@ export function planApplyMaster({
       if (sameName.length === 1) candidates = sameName;
     }
     if (candidates.length === 1) {
-      slides.push({ slideId: slide.id, from, layout: candidates[0] });
+      slides.push({
+        slideId: slide.id,
+        from,
+        layout: candidates[0],
+        leavesText: leaves(slide.layoutId, candidates[0]),
+      });
       continue;
     }
     issues.push({
@@ -497,6 +533,18 @@ export function applyMasterSummary(
           : ""
       }`,
     );
+  const leaving = draft.slides
+    .filter((slide) => slide.leavesText)
+    .map((slide) => positions.get(slide.slideId) ?? 0)
+    .slice(0, MAX_LISTED)
+    .join(", ");
+  if (leaving)
+    parts.push(
+      t({
+        id: "officeAddin.powerpoint.changes.applyMasterLeavesText",
+        message: `on slide ${leaving} text in placeholders the new layout lacks stays where it is`,
+      }),
+    );
   const old = draft.mastersBefore.map((item) => `“${item.name}”`).join(", ");
   if (old)
     parts.push(
@@ -527,6 +575,16 @@ export function applyMasterReceipt(
             `${positions.get(slide.slideId) ?? 0} → "${slide.layout.name}"`,
         )
         .join(", ")}${draft.slides.length > 20 ? ", …" : ""}.`,
+    );
+  const leaving = draft.slides.filter((slide) => slide.leavesText);
+  if (leaving.length > 0)
+    lines.push(
+      `On ${count(leaving.length, "slide", "slides")} ${leaving
+        .slice(0, 20)
+        .map((slide) => positions.get(slide.slideId) ?? 0)
+        .join(
+          ", ",
+        )} the new layout has fewer text placeholders than the slide uses: the text of the others stays where it is, outside the layout. Choose a layout with as many, or tell the user.`,
     );
   if (draft.leftovers.length > 0)
     lines.push(

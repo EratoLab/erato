@@ -394,6 +394,58 @@ describe("apply_master on a blank deck", () => {
   });
 });
 
+describe("apply_master onto a layout with fewer text placeholders", () => {
+  it("says on the card and in the receipt that the text stays where it is", async () => {
+    const { deck, download } = await openDeck({
+      slides: [
+        {
+          id: "257#2",
+          layout: "Title and Content",
+          shapes: [titleShape("Ergebnisse")],
+        },
+      ],
+    });
+    installFakePowerPoint(deck);
+    const receipt = await submit(
+      download,
+      change([{ slideId: "257", layout: "NW Abschluss" }]),
+    );
+    expect(receipt.ok).toBe(true);
+    const result = (
+      receipt as {
+        result: { warnings: string[]; approval_preview: { summary: string } };
+      }
+    ).result;
+    expect(result.warnings).toContainEqual(
+      expect.stringContaining("fewer text placeholders"),
+    );
+    expect(result.approval_preview.summary).toContain(
+      "on slide 1 text in placeholders the new layout lacks stays where it is",
+    );
+  });
+
+  it("stays quiet where the new layout has room for the slide's text", async () => {
+    const { deck, download } = await openDeck({
+      slides: [
+        {
+          id: "257#2",
+          layout: "Title and Content",
+          shapes: [titleShape("Ergebnisse")],
+        },
+      ],
+    });
+    installFakePowerPoint(deck);
+    const receipt = await submit(
+      download,
+      change([{ slideId: "257", layout: "NW Inhalt" }]),
+    );
+    expect(receipt.ok).toBe(true);
+    expect(
+      (receipt as { result: { warnings: string[] } }).result.warnings.join(" "),
+    ).not.toContain("fewer text placeholders");
+  });
+});
+
 describe("apply_master with another slide size", () => {
   it("scales the slides' own shapes back to one scale and their explicit font sizes", async () => {
     const picture: FakeShape = {

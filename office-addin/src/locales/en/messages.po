@@ -1761,6 +1761,11 @@ msgstr "use the slide master “{master}” from {file}"
 
 #. js-lingui-explicit-id
 #: src/powerpoint/utils/powerpointApplyMaster.ts
+msgid "officeAddin.powerpoint.changes.applyMasterLeavesText"
+msgstr "on slide {leaving} text in placeholders the new layout lacks stays where it is"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApplyMaster.ts
 msgid "officeAddin.powerpoint.changes.applyMasterMore"
 msgstr "{more, plural, one {, and # more slide} other {, and # more slides}}"
 
