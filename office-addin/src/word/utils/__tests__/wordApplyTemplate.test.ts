@@ -23,6 +23,7 @@ import {
   wordTemplateBackup,
 } from "../wordApplyTemplate";
 import { readWordPackage, wordXmlText } from "../wordDocumentPackageCodec";
+import { captureWordAuthoringSnapshot } from "../wordDocumentXml";
 import { wordTemplateStepInChat } from "../wordTemplateGuard";
 
 import type { Part } from "../../../test/mocks/word/templateFixtures";
@@ -236,6 +237,26 @@ describe("apply_template", () => {
     // A redelivered apply never imports twice.
     await apply({ proposal_call_id: "submit-1" }, call("apply-1"));
     expect(host.insert).toHaveBeenCalledTimes(1);
+  });
+
+  it("makes the template's table style the default for new tables in this document", async () => {
+    const { host, submit, apply } = setup();
+    await submit({ fileId: "f-1" }, call("submit-1"));
+    await apply({ proposal_call_id: "submit-1" }, call("apply-1"));
+    const tableStyle = (identity: string) =>
+      captureWordAuthoringSnapshot(
+        host.ooxml(),
+        identity,
+        "Off",
+        true,
+        "read",
+      ).styles.find((style) => style.defaultTable)?.id;
+    // Word drops the template's w:defaultTableStyle; the pane keeps it for this document.
+    expect(
+      wordXmlText(readWordPackage(host.get()).get("word/settings.xml")!),
+    ).not.toContain("defaultTableStyle");
+    expect(tableStyle("doc-1")).toBe("TableGrid");
+    expect(tableStyle("another-document")).toBeUndefined();
   });
 
   it("Revert restores the blank document, after which the template can be applied again", async () => {

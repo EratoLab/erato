@@ -335,6 +335,39 @@ describe("checking an import by role", () => {
     expect(verifyWordTemplateImport(expected(), actual)).toEqual([]);
   });
 
+  it("accepts a numbered style's indent Word dropped as equal to its level's, and repeated tab stops", () => {
+    const numbered = (keepIndent: boolean) => (path: string, xml: string) =>
+      path === "word/styles.xml"
+        ? xml
+            .replace(
+              '<w:style w:type="paragraph" w:styleId="Aufzhlungszeichen"><w:name w:val="List Bullet"/>',
+              `<w:style w:type="paragraph" w:styleId="Aufzhlungszeichen"><w:name w:val="List Bullet"/><w:pPr><w:numPr><w:numId w:val="1"/></w:numPr>${keepIndent ? '<w:ind w:left="357" w:hanging="357"/>' : ""}</w:pPr>`,
+            )
+            .replace(
+              '<w:style w:type="paragraph" w:styleId="Normal"><w:name w:val="Normal"/>',
+              '<w:style w:type="paragraph" w:styleId="Normal"><w:name w:val="Normal"/><w:pPr><w:tabs><w:tab w:val="center" w:pos="4535"/><w:tab w:val="right" w:pos="9070"/></w:tabs></w:pPr>',
+            )
+        : path === "word/numbering.xml"
+          ? xml.replace(
+              '<w:numFmt w:val="bullet"/>',
+              '<w:numFmt w:val="bullet"/><w:pPr><w:ind w:left="357" w:hanging="357"/></w:pPr>',
+            )
+          : xml;
+    expect(
+      verifyWordTemplateImport(edited(numbered(true)), edited(numbered(false))),
+    ).toEqual([]);
+    // An indent that differs from the level's is a change.
+    const flattened = edited((path, xml) =>
+      numbered(false)(path, xml).replace(
+        '<w:numPr><w:numId w:val="1"/></w:numPr>',
+        '<w:numPr><w:numId w:val="1"/></w:numPr><w:ind w:left="0" w:firstLine="0"/>',
+      ),
+    );
+    expect(verifyWordTemplateImport(edited(numbered(true)), flattened)).toEqual(
+      ["style List Bullet: paragraph formatting"],
+    );
+  });
+
   it("reports a flattened style, a changed font, a lost header and other theme fonts", () => {
     const actual = edited((path, xml) =>
       path === "word/styles.xml"

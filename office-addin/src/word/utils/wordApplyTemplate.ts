@@ -37,6 +37,7 @@ import { beginWithin } from "./wordPlanApply";
 import {
   forgetWordTemplateSteps,
   noteWordTemplateStep,
+  noteWordTemplateTableStyle,
 } from "./wordTemplateGuard";
 import {
   buildWordTemplateForBlankDocument,
@@ -596,6 +597,7 @@ export function createWordApplyTemplateExecutor({
         const hashes = applied.get(identity) ?? new Set<string>();
         hashes.add(draft.hash);
         applied.set(identity, hashes);
+        noteWordTemplateTableStyle(identity, draft.roleStyles.table);
       }
       if (backup) backups.set(submissionCallId, backup);
       if (
@@ -639,6 +641,7 @@ export async function revertWordTemplate(
     if (result.status === "reverted") {
       backups.delete(submissionCallId);
       applied.get(backup.identity)?.delete(backup.hash);
+      noteWordTemplateTableStyle(backup.identity, undefined);
       return "reverted";
     }
     return result.status === "stale" ? "stale" : "failed";

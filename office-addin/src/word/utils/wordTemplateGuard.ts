@@ -12,8 +12,25 @@ export function noteWordTemplateStep(chatId: string | null | undefined): void {
 export const wordTemplateStepInChat = (chatId: string | null | undefined) =>
   !!chatId && templateChats.has(chatId);
 
+/** Per document, the table style of the template applied to it. Word drops the template's
+ * w:defaultTableStyle on import (Phase 0 item 15), so the pane keeps it for new tables. Pane memory
+ * only. */
+const templateTableStyles = new Map<string, string>();
+
+export function noteWordTemplateTableStyle(
+  identity: string,
+  styleId: string | undefined,
+): void {
+  if (styleId) templateTableStyles.set(identity, styleId);
+  else templateTableStyles.delete(identity);
+}
+
+export const wordTemplateTableStyle = (identity: string | undefined) =>
+  identity ? templateTableStyles.get(identity) : undefined;
+
 export function forgetWordTemplateSteps(): void {
   templateChats.clear();
+  templateTableStyles.clear();
 }
 
 /** What a submission may pass in `allow` to lift a template guard. */

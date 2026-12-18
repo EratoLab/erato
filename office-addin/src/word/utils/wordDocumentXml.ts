@@ -56,6 +56,7 @@ import {
   wordTrackedWritingAvailable,
 } from "./wordInPlaceSwitch";
 import { WORD_REVISION_ELEMENTS } from "./wordRevisionViews";
+import { wordTemplateTableStyle } from "./wordTemplateGuard";
 
 import type {
   WordApplyAdjustment,
@@ -236,7 +237,12 @@ function wordListRoles(doc: Document): WordListRole[] {
 
 /** The table style new tables take: the one w:defaultTableStyle in the settings names, else the
  * table style marked default; never Normal Table, which is no style to give a table. */
-function wordDefaultTableStyle(doc: Document): string | undefined {
+function wordDefaultTableStyle(
+  doc: Document,
+  /** A template's table style the pane applied to this document, which Word does not keep as its
+   * default (Phase 0 item 15). */
+  preferred?: string,
+): string | undefined {
   const styles = mainPart(doc, "styles");
   const tableStyles = styles
     ? all(styles, "style").filter((s) => attr(s, "type") === "table")
@@ -249,6 +255,9 @@ function wordDefaultTableStyle(doc: Document): string | undefined {
   const settings = mainPart(doc, "settings");
   const named = settings ? attr(child(settings, "defaultTableStyle")) : "";
   return (
+    (preferred
+      ? usable(tableStyles.find((s) => attr(s, "styleId") === preferred))
+      : undefined) ??
     (named
       ? usable(tableStyles.find((s) => attr(s, "styleId") === named))
       : undefined) ??
@@ -544,7 +553,10 @@ export function captureWordAuthoringSnapshot(
         return false;
       };
       const listRoles = wordListRoles(doc);
-      const defaultTable = wordDefaultTableStyle(doc);
+      const defaultTable = wordDefaultTableStyle(
+        doc,
+        wordTemplateTableStyle(identity),
+      );
       for (const style of base.styles) {
         if (style.type === "table") {
           if (firstRowLook(style.id)) style.firstRowLook = true;

@@ -445,6 +445,11 @@ export function normalizeWordDocumentPlan(
     return style?.type === "table" ? style.id : undefined;
   };
   const normalized = JSON.parse(JSON.stringify(plan)) as WordDocumentPlan;
+  // A new table that names no style takes the document's default table style, as one inserted in
+  // Word does; without one it stays Word's plain table.
+  const defaultTable = snapshot.styles.find(
+    (s) => s.type === "table" && s.defaultTable,
+  )?.id;
   const visit = (blocks: WordPlanBlock[]) => {
     for (const block of blocks) {
       const tableStyle = misplacedTableStyle(block);
@@ -453,6 +458,14 @@ export function normalizeWordDocumentPlan(
         delete block.styleRef;
         block.format = { ...block.format, styleRef: tableStyle };
       }
+      if (
+        defaultTable &&
+        block.type === "table" &&
+        !block.sourceRef &&
+        !block.styleRef &&
+        !block.format?.styleRef
+      )
+        block.format = { ...block.format, styleRef: defaultTable };
       visit(wordBlockChildEntries(block, "").map((child) => child.block));
     }
   };

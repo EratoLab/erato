@@ -1040,10 +1040,12 @@ function contains(
 ): boolean {
   if (!expected) return true;
   if (!actual) return !wChildren(expected).length;
-  return wChildren(expected).every((e) => {
-    const mine = wChildren(actual).find((m) => m.localName === e.localName);
-    return !!mine && subsumes(mine, e);
-  });
+  // Repeated children (tab stops) match any of their kind, not only the first.
+  return wChildren(expected).every((e) =>
+    wChildren(actual).some(
+      (m) => m.localName === e.localName && subsumes(m, e),
+    ),
+  );
 }
 
 /** `actual` has every attribute of `expected` with its value, and every child, recursively. */
@@ -1067,36 +1069,35 @@ function sameParagraphFormat(
   actualParts: WordDocumentParts,
   actual: Element,
 ): boolean {
-  const props = (style: Element) =>
-    wChildren(child(style, "pPr") ?? style).filter(
-      (e) =>
-        child(style, "pPr") !== undefined &&
-        e.localName !== "numPr" &&
-        e.localName !== "rPr",
-    );
+  const props = (style: Element) => {
+    const pPr = child(style, "pPr");
+    return pPr
+      ? wChildren(pPr).filter(
+          (e) => e.localName !== "numPr" && e.localName !== "rPr",
+        )
+      : [];
+  };
+  const theirLevel = numberingLevel(expectedParts, expected);
+  const myLevel = numberingLevel(actualParts, actual);
+  // Word drops a numbered style's own indent when it equals its level's: the look is the same.
+  const levelProps = theirLevel && child(theirLevel, "pPr");
+  const levelIndent = levelProps && child(levelProps, "ind");
+  const redundant = (e: Element) =>
+    e.localName === "ind" &&
+    !!levelIndent &&
+    subsumes(levelIndent, e) &&
+    subsumes(e, levelIndent);
   const theirs = props(expected);
   const mine = props(actual);
   // Nothing added: Word's indent 0 on numbered styles shows as an added w:ind.
   if (
-    theirs
-      .map((e) => e.localName)
-      .sort()
-      .join() !==
-    mine
-      .map((e) => e.localName)
-      .sort()
-      .join()
-  )
-    return false;
-  if (
+    mine.some((own) => !theirs.some((e) => e.localName === own.localName)) ||
     !theirs.every((e) => {
       const own = mine.find((m) => m.localName === e.localName);
-      return !!own && subsumes(own, e);
+      return own ? subsumes(own, e) : redundant(e);
     })
   )
     return false;
-  const theirLevel = numberingLevel(expectedParts, expected);
-  const myLevel = numberingLevel(actualParts, actual);
   if (!theirLevel || !myLevel) return theirLevel === myLevel;
   return ["numFmt", "lvlText", "start", "pPr"].every((name) => {
     const e = child(theirLevel, name);
