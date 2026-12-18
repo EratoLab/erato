@@ -12,6 +12,7 @@ import {
   wordCount,
 } from "./overVoiceTurn";
 import { foldSpokenWords } from "./spokenWords";
+import { stopMatcher } from "./stopWords";
 
 import type { NumberWords } from "@/lib/toolCallGist/spokenNumbers";
 
@@ -319,6 +320,74 @@ describe("a turn that only repeats a wait line", () => {
       classifyOverVoiceTurn("Alles klar. Nett", {
         voiceText: "",
         spokeOn: false,
+      }),
+    ).toBe("message");
+  });
+});
+
+describe("a word too short to be a turn over the reply", () => {
+  const isStop = stopMatcher(
+    { stop: ["stopp", "halt", "hoer auf", "einen moment"], fillers: ["bitte"] },
+    ["ja", "genau", "okay", "mhm"],
+  );
+  const burst = (text: string, voiceText = VOICE) =>
+    classifyOverVoiceTurn(text, {
+      voiceText,
+      spokeOn: false,
+      speechMs: 190,
+      minSpeechMs: 300,
+      isListening,
+      burst: true,
+      isStop,
+    });
+
+  it("stops the reply where it only says stop", () => {
+    for (const said of ["Stopp!", "Stopp, bitte.", "Hör auf!", "Okay, stopp."])
+      expect(burst(said), said).toBe("message");
+  });
+
+  it("lets the voice go on where it says anything else: an echo burst, a word", () => {
+    for (const said of ["Fertigungsstraße", "Angebote", "Berlin", "Ja"])
+      expect(burst(said), said).toBe("burst");
+  });
+
+  it("lets the voice go on where the voice was saying the stop itself", () => {
+    // "Einen Moment" stands in the reply: its echo is no stop.
+    expect(burst("Einen Moment")).toBe("burst");
+    expect(burst("Einen Moment, ja")).toBe("burst");
+    expect(burst("Halt", "Halten Sie die Unterlagen bereit, halt alles.")).toBe(
+      "burst",
+    );
+  });
+
+  it("stops the reply where the voice's own words came before the stop", () => {
+    // The word's lead-in held the echo of what the voice was saying.
+    expect(burst("Angebote. Stopp.")).toBe("message");
+    expect(burst("Fertigungsstraße, stopp bitte")).toBe("message");
+  });
+
+  it("is still echo over a wait line, and empty without words", () => {
+    expect(
+      classifyOverVoiceTurn("Stopp", {
+        voiceText: "",
+        spokeOn: false,
+        overWaitLine: true,
+        burst: true,
+        isStop,
+      }),
+    ).toBe("echo");
+    expect(burst("")).toBe("empty");
+  });
+
+  it("leaves turns that were confirmed as they were", () => {
+    expect(
+      classifyOverVoiceTurn("Berlin", {
+        voiceText: VOICE,
+        spokeOn: false,
+        speechMs: 400,
+        minSpeechMs: 300,
+        isListening,
+        isStop,
       }),
     ).toBe("message");
   });
