@@ -756,47 +756,18 @@ async fn ask_parks_the_chained_call_and_approve_applies_before_any_request(pool:
     assert!(chat.stop().await.is_none());
 }
 
-#[sqlx::test(migrator = "crate::MIGRATOR")]
-async fn cancel_ends_without_a_request(pool: Pool<Postgres>) {
-    let mut chat = Chat::new(
-        pool,
-        vec![submit("call_one", Some(false))],
-        vec![receipt()],
-        Options {
-            decision: Some("ask"),
-            ..Default::default()
-        },
-    )
-    .await;
-    chat.submit().await;
-    chat.decide(json!({"decision":"reject"}))
-        .await
-        .assert_status_ok();
-    assert_eq!(chat.requests().len(), 1);
-    assert_eq!(chat.dispatched_names(), [SUBMIT]);
-    let parts = parts(&chat.message().await);
-    assert_eq!(
-        tool_use(&parts, "call_one.apply")["output"]["status"],
-        "rejected"
-    );
-}
-
-#[sqlx::test(migrator = "crate::MIGRATOR")]
-async fn cancel_of_one_step_of_several_asks_the_model_once(pool: Pool<Postgres>) {
-    one_step_of_several_declined(pool, "reject").await;
-}
-
-#[sqlx::test(migrator = "crate::MIGRATOR")]
-async fn never_on_one_step_of_several_asks_the_model_once(pool: Pool<Postgres>) {
-    one_step_of_several_declined(pool, "reject_always").await;
-}
-
-async fn one_step_of_several_declined(pool: Pool<Postgres>, decision: &str) {
+/// A denied apply is a denied call, as an MCP tool's is: its result says so,
+/// and the model goes on with its tools to answer or plan again.
+async fn denied_and_answered(
+    pool: Pool<Postgres>,
+    more_changes: bool,
+    decision: &str,
+) -> (Chat, Vec<Value>) {
     let mut chat = Chat::new(
         pool,
         vec![
-            submit("call_one", Some(true)),
-            Step::Text("SAID_WHAT_IS_LEFT"),
+            submit("call_one", Some(more_changes)),
+            Step::Text("ANSWERED_THE_DENIAL"),
         ],
         vec![receipt()],
         Options {
@@ -809,27 +780,25 @@ async fn one_step_of_several_declined(pool: Pool<Postgres>, decision: &str) {
     chat.decide(json!({"decision":decision}))
         .await
         .assert_status_ok();
-    assert_eq!(
-        chat.requests().len(),
-        1,
-        "the closing request offers no tools"
+    assert_eq!(chat.dispatched_names(), [SUBMIT]);
+    let requests = chat.requests();
+    assert_eq!(requests.len(), 2, "the denial goes back to the model");
+    let parts = parts(&chat.message().await);
+    let apply = tool_use(&parts, "call_one.apply");
+    assert_eq!(apply["output"]["status"], "rejected");
+    assert_eq!(apply["output"]["error"], "The user denied this tool call.");
+    let last = requests[1]["messages"].as_array().unwrap().last().unwrap();
+    assert_eq!(last["role"], "tool", "no note follows the denial");
+    assert!(
+        last["content"]
+            .as_str()
+            .unwrap()
+            .contains("The user denied this tool call.")
     );
-    let note = erato::services::chained_apply::DECLINED_REMAINING_CHANGES_NOTE;
-    let closing: Vec<Value> = chat
-        .recorder
-        .bodies()
-        .iter()
-        .map(|body| serde_json::from_str::<Value>(body).unwrap())
-        .filter(|body| body.to_string().contains(note))
-        .collect();
-    assert_eq!(closing.len(), 1);
-    let last = closing[0]["messages"].as_array().unwrap().last().unwrap();
-    assert_eq!(last["role"], "user");
-    assert_eq!(last["content"], note);
     assert!(
         chat.events
             .iter()
-            .any(|event| event.to_string().contains("SAID_WHAT_IS_LEFT"))
+            .any(|event| event.to_string().contains("ANSWERED_THE_DENIAL"))
     );
     assert!(
         !chat
@@ -837,26 +806,43 @@ async fn one_step_of_several_declined(pool: Pool<Postgres>, decision: &str) {
             .iter()
             .any(|event| event.to_string().contains(UNEXPECTED))
     );
+    (chat, requests)
 }
 
 #[sqlx::test(migrator = "crate::MIGRATOR")]
-async fn withdraw_ends_without_a_request(pool: Pool<Postgres>) {
-    let mut chat = Chat::new(
-        pool,
-        vec![submit("call_one", Some(true))],
-        vec![receipt()],
-        Options {
-            decision: Some("ask"),
-            ..Default::default()
-        },
-    )
-    .await;
-    chat.submit().await;
-    chat.decide(json!({"decision":"withdraw"}))
-        .await
-        .assert_status_ok();
-    assert_eq!(chat.requests().len(), 1);
-    assert_eq!(chat.dispatched_names(), [SUBMIT]);
+async fn a_denied_single_change_goes_back_to_the_model_with_its_tools(pool: Pool<Postgres>) {
+    let (_, requests) = denied_and_answered(pool, false, "reject").await;
+    let tools = offered(&requests[1]);
+    assert!(tools.contains(&READ.to_string()));
+    assert!(tools.contains(&SUBMIT.to_string()));
+}
+
+#[sqlx::test(migrator = "crate::MIGRATOR")]
+async fn a_denied_step_of_several_goes_back_to_the_model_with_its_tools(pool: Pool<Postgres>) {
+    let (_, requests) = denied_and_answered(pool, true, "reject").await;
+    let tools = offered(&requests[1]);
+    assert!(tools.contains(&READ.to_string()));
+    assert!(tools.contains(&SUBMIT.to_string()));
+}
+
+/// As for an MCP tool, Never is saved and the answer goes on: a later apply in
+/// it is refused by the gate, and the next answer offers no change tools.
+#[sqlx::test(migrator = "crate::MIGRATOR")]
+async fn never_on_a_step_goes_back_to_the_model(pool: Pool<Postgres>) {
+    let (_, requests) = denied_and_answered(pool, true, "reject_always").await;
+    assert!(offered(&requests[1]).contains(&READ.to_string()));
+}
+
+#[sqlx::test(migrator = "crate::MIGRATOR")]
+async fn withdraw_goes_back_to_the_model_with_its_tools(pool: Pool<Postgres>) {
+    let (chat, requests) = denied_and_answered(pool, true, "withdraw").await;
+    assert!(offered(&requests[1]).contains(&SUBMIT.to_string()));
+    let message = chat.message().await;
+    assert_ne!(
+        message.generation_metadata.unwrap()["was_aborted"],
+        json!(true),
+        "a withdrawal is answered, not aborted"
+    );
 }
 
 #[sqlx::test(migrator = "crate::MIGRATOR")]
@@ -1778,10 +1764,13 @@ async fn a_proposed_action_asks_and_approve_carries_it_out_without_another_reque
 }
 
 #[sqlx::test(migrator = "crate::MIGRATOR")]
-async fn a_rejected_proposal_carries_out_nothing_and_ends(pool: Pool<Postgres>) {
+async fn a_rejected_proposal_carries_out_nothing_and_goes_back_to_the_model(pool: Pool<Postgres>) {
     let mut chat = Chat::new(
         pool,
-        vec![propose("call_p", "outlook.reply")],
+        vec![
+            propose("call_p", "outlook.reply"),
+            Step::Text("ANSWERED_THE_DENIAL"),
+        ],
         vec![],
         proposal_options(Some("ask"), vec![]),
     )
@@ -1791,7 +1780,11 @@ async fn a_rejected_proposal_carries_out_nothing_and_ends(pool: Pool<Postgres>) 
         .await
         .assert_status_ok();
     assert!(chat.dispatched().is_empty());
-    assert_eq!(chat.requests().len(), 1);
+    assert_eq!(
+        chat.requests().len(),
+        2,
+        "the denial goes back to the model"
+    );
     let parts = parts(&chat.message().await);
     assert_eq!(
         tool_use(&parts, "call_p.apply")["output"]["status"],
