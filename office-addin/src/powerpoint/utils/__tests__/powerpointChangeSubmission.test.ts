@@ -427,12 +427,11 @@ describe("powerpoint_submit_changes", () => {
       file: "Nordwind",
       deck: "Board",
     };
-    expect(powerpointModelWarning(warning, 1)).toContain(
-      "the presentation's master cannot be changed from here",
+    expect(powerpointModelWarning(warning, 1)).toBe(
+      'After slide 1: made on "Nordwind", these slides take the deck\'s master "Board"; it cannot be changed from here (Design > Themes, or a separate file).',
     );
-    expect(powerpointModelWarning(warning, 1)).not.toContain("apply_master");
-    expect(powerpointModelWarning(warning, 1, true)).toContain(
-      "call apply_master with the file that master came from first, alone",
+    expect(powerpointModelWarning(warning, 1, true)).toBe(
+      'After slide 1: made on "Nordwind", these slides take the deck\'s master "Board"; for "Nordwind", call apply_master with its file first, alone.',
     );
   });
 

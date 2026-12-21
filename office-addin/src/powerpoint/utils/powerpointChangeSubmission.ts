@@ -133,8 +133,14 @@ export function powerpointModelWarning(
       return `Slide ${position}: the copy may lack the slide's speaker notes and comments.`;
     case "layout_leaves_text":
       return `Slide ${position}: text in placeholders the new layout lacks stays where it is.`;
-    case "other_design":
-      return `After slide ${position}: the file's slides were made on the master "${warning.file}"; inserted here they take the presentation's master "${warning.deck}". If the user wants "${warning.file}"'s design for the deck, ${applyMaster ? "call apply_master with the file that master came from first, alone" : "the presentation's master cannot be changed from here: the user can apply that design by hand (Design > Themes > Browse for Themes) or keep these slides in a separate file"}.`;
+    case "other_design": {
+      // Within a receipt line, names and all: the action at its end is what the model needs.
+      const file = cutWarning(warning.file, MAX_DESIGN_NAME_BYTES);
+      const deck = cutWarning(warning.deck, MAX_DESIGN_NAME_BYTES);
+      return applyMaster
+        ? `After slide ${position}: made on "${file}", these slides take the deck's master "${deck}"; for "${file}", call apply_master with its file first, alone.`
+        : `After slide ${position}: made on "${file}", these slides take the deck's master "${deck}"; it cannot be changed from here (Design > Themes, or a separate file).`;
+    }
     case "mixed_format":
       return `Slide ${position}: the mixed formatting in the changed text of ${shapeLabelModelText(warning.shape)} becomes one style.`;
     case "link_removed":
@@ -249,8 +255,8 @@ function receiptWarnings(
   applyMaster = false,
 ): string[] {
   const flagged = flagWarning(flags);
-  const lines: string[] = flagged ? [flagged] : [];
-  for (const text of [
+  const whole = [
+    ...(flagged ? [flagged] : []),
     ...warnings.map((warning) =>
       powerpointModelWarning(
         warning,
@@ -260,11 +266,46 @@ function receiptWarnings(
     ),
     ...footerLines,
     ...new Set(patchNotes),
-  ]) {
-    if (jsonBytes([...lines, text]) > MAX_WARNING_BYTES) break;
-    lines.push(text);
-  }
-  return lines;
+  ];
+  if (jsonBytes(whole) <= MAX_WARNING_BYTES) return whole;
+  // Where they do not all fit, a line too long for its share is cut where it shows ("…"), never
+  // dropped with the lines after it; a line that does not fit any more is counted, and the later
+  // ones still get their turn.
+  const texts = whole.map((text) => cutWarning(text, MAX_WARNING_LINE_BYTES));
+  const fill = (budget: number) => {
+    const lines: string[] = [];
+    let left = 0;
+    for (const text of texts)
+      if (jsonBytes([...lines, text]) <= budget) lines.push(text);
+      else left += 1;
+    return { lines, left };
+  };
+  const all = fill(MAX_WARNING_BYTES);
+  if (all.left === 0) return all.lines;
+  const some = fill(
+    MAX_WARNING_BYTES - jsonBytes([moreWarnings(texts.length)]),
+  );
+  return [...some.lines, moreWarnings(some.left)];
+}
+
+/** Each receipt line takes at most this much of MAX_WARNING_BYTES, so one long line leaves room. */
+const MAX_WARNING_LINE_BYTES = 220;
+/** A master's name in a receipt line. */
+const MAX_DESIGN_NAME_BYTES = 34;
+
+const moreWarnings = (count: number) =>
+  `${count} more warning${count === 1 ? "" : "s"} left out.`;
+
+/** `text` within `max` bytes as JSON, cut at a word with "…" where it is longer. */
+export function cutWarning(text: string, max: number): string {
+  if (jsonBytes(text) <= max) return text;
+  let end = text.length;
+  while (end > 0 && jsonBytes(`${text.slice(0, end).trimEnd()}…`) > max)
+    end =
+      text.lastIndexOf(" ", end - 1) > 0
+        ? text.lastIndexOf(" ", end - 1)
+        : end - 1;
+  return `${text.slice(0, end).trimEnd()}…`;
 }
 
 /** Every deck layout as the presentation file has it; empty where the file is not read. */
