@@ -21,6 +21,8 @@ export const POWERPOINT_PRESENTATION_FACET_ID = "powerpoint_presentation";
  * `language`: powerpoint_submit_changes takes the conversation's language.
  */
 export const POWERPOINT_PANE_FEATURES = ["language"] as const;
+/** The facet argument that carries the tokens. */
+export const PANE_FEATURES_ARG = "pane_features";
 
 /**
  * `notes_chart_write`: this pane writes speaker notes, chart data and the hidden state by replacing
@@ -137,15 +139,19 @@ export function powerpointTierText(support: PowerPointReadSupport): string {
 }
 
 /**
- * The package offers the slide round trip's operations (set_notes, set_chart_data, hide_slide,
- * unhide_slide) where its presentation facet advertises write_support: they ship together.
+ * One switch for notes, chart data and the hidden state: the pane declares notes_chart_write where
+ * it writes them on this host (powerpointPaneFeatures), and the package hears the token where its
+ * facet allows pane_features; the package shows set_notes, set_chart_data, hide_slide and
+ * unhide_slide only on that token. So the reads, the token and the submission follow this, and
+ * write_support is the informational write line only: whether a package advertises it decides
+ * nothing.
  */
 export const powerpointRoundTripOffered = (
   availableFacetArgs: ReadonlyMap<string, ReadonlySet<string>>,
 ): boolean =>
   availableFacetArgs
     .get(POWERPOINT_PRESENTATION_FACET_ID)
-    ?.has(POWERPOINT_WRITE_SUPPORT_ARG) ?? false;
+    ?.has(PANE_FEATURES_ARG) ?? false;
 
 export function resolvePowerPointFacet(input: {
   support: PowerPointReadSupport;

@@ -249,12 +249,13 @@ describe("the package's offer of the round trip", () => {
   const advertising = (...keys: string[]) =>
     new Map([[POWERPOINT_PRESENTATION_FACET_ID, new Set(keys)]]);
 
-  it("is the facet advertising write_support, which then carries the host's line", () => {
+  it("is the facet hearing pane_features, where the pane declares notes_chart_write; write_support is only the line", () => {
     const withArg = advertising(
       "presentation_name",
       "read_tier",
       "selection_summary",
       POWERPOINT_WRITE_SUPPORT_ARG,
+      "pane_features",
     );
     expect(powerpointRoundTripOffered(withArg)).toBe(true);
     expect(
@@ -281,7 +282,7 @@ describe("the package's offer of the round trip", () => {
     expect(web?.args?.[POWERPOINT_WRITE_SUPPORT_ARG]).toBe(
       "nothing: this PowerPoint cannot change the presentation from the pane",
     );
-    // An older package does not advertise it: the argument is not sent at all.
+    // An older package lists neither: nothing is sent, and notes stay flags.
     const older = resolvePowerPointFacet({
       support: HOSTS.mac,
       presentationName: "Q3",
@@ -294,5 +295,37 @@ describe("the package's offer of the round trip", () => {
       ),
     });
     expect(older?.args).not.toHaveProperty(POWERPOINT_WRITE_SUPPORT_ARG);
+  });
+
+  it("lets the declared token alone decide, where write_support and pane_features would have disagreed", () => {
+    // A package that advertises write_support but hears no pane_features (the old switch said
+    // offered), and one that hears pane_features without write_support (the old switch said not
+    // offered): the notes follow the token the pane declares, every time.
+    for (const keys of [
+      ["presentation_name", POWERPOINT_WRITE_SUPPORT_ARG],
+      ["presentation_name", "pane_features"],
+      ["presentation_name", POWERPOINT_WRITE_SUPPORT_ARG, "pane_features"],
+    ])
+      for (const support of [HOSTS.mac, HOSTS.windows, HOSTS.web]) {
+        const args = advertising(...keys);
+        const declared =
+          resolvePowerPointFacet({
+            support,
+            presentationName: "Q3",
+            selectionSummary: "",
+            availableFacetIds: available,
+            availableFacetArgs: args,
+          })
+            ?.args?.pane_features?.split(" ")
+            .includes("notes_chart_write") ?? false;
+        const caps = powerpointCapabilities(support, {
+          roundTripOffered: powerpointRoundTripOffered(args),
+        });
+        expect([keys, support.writes, caps.notes === "slide_copy"]).toEqual([
+          keys,
+          support.writes,
+          declared,
+        ]);
+      }
   });
 });

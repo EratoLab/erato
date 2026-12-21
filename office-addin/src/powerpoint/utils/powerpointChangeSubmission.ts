@@ -122,6 +122,8 @@ export function currentPowerPointIdentity(): string | null {
 export function powerpointModelWarning(
   warning: ValidationWarning,
   position: number,
+  /** apply_master works on this host: only then does a warning name it. */
+  applyMaster = false,
 ): string {
   switch (warning.kind) {
     case "replace_losses":
@@ -131,7 +133,7 @@ export function powerpointModelWarning(
     case "layout_leaves_text":
       return `Slide ${position}: text in placeholders the new layout lacks stays where it is.`;
     case "other_design":
-      return `After slide ${position}: the file's slides were made on the master "${warning.file}"; inserted here they take the presentation's master "${warning.deck}". If the user wants "${warning.file}"'s design for the deck, call apply_master with the file that master came from first, alone.`;
+      return `After slide ${position}: the file's slides were made on the master "${warning.file}"; inserted here they take the presentation's master "${warning.deck}". If the user wants "${warning.file}"'s design for the deck, ${applyMaster ? "call apply_master with the file that master came from first, alone" : "the presentation's master cannot be changed from here: the user can apply that design by hand (Design > Themes > Browse for Themes) or keep these slides in a separate file"}.`;
     case "mixed_format":
       return `Slide ${position}: the mixed formatting in the changed text of ${shapeLabelModelText(warning.shape)} becomes one style.`;
     case "link_removed":
@@ -243,12 +245,17 @@ function receiptWarnings(
   positions: ReadonlyMap<string, number>,
   footerLines: readonly string[],
   patchNotes: readonly string[],
+  applyMaster = false,
 ): string[] {
   const flagged = flagWarning(flags);
   const lines: string[] = flagged ? [flagged] : [];
   for (const text of [
     ...warnings.map((warning) =>
-      powerpointModelWarning(warning, positions.get(warning.slideId) ?? 0),
+      powerpointModelWarning(
+        warning,
+        positions.get(warning.slideId) ?? 0,
+        applyMaster,
+      ),
     ),
     ...footerLines,
     ...new Set(patchNotes),
@@ -494,6 +501,11 @@ export interface PowerPointSubmissionDeps {
   presentationName?: () => string;
   identity?: () => string | null;
   mac?: () => boolean;
+  /**
+   * Whether the pane declared notes_chart_write to the package (powerpointRoundTripOffered): the
+   * one switch for notes, chart data and the hidden state. Without it they stay flags.
+   */
+  roundTripOffered?: () => boolean;
 }
 
 /**
@@ -507,6 +519,7 @@ export function createPowerPointSubmissionExecutor({
   presentationName = currentPowerPointPresentationName,
   identity = currentPowerPointIdentity,
   mac = powerpointIsMac,
+  roundTripOffered = () => true,
 }: PowerPointSubmissionDeps): ClientToolExecutor {
   const answers = new Map<
     string,
@@ -873,9 +886,11 @@ export function createPowerPointSubmissionExecutor({
         deckFile,
         roundTrips,
         roundTrip: {
-          supported: support.roundTrip,
+          // The same switch as the reads' and the declared token's.
+          supported: support.writes && support.roundTrip && roundTripOffered(),
           exportKeepsNotes: support.exportKeepsNotes,
         },
+        applyMaster: support.writes && support.applyMaster,
       }),
     );
     if (!validated.ok) return reject(validated.issues);
@@ -983,6 +998,7 @@ export function createPowerPointSubmissionExecutor({
       positions,
       footerLines,
       patchNotes,
+      support.writes && support.applyMaster,
     );
     const titles = new Map(
       deck.slides.flatMap((slide) =>

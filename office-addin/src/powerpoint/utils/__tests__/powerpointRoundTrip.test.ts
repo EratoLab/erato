@@ -602,6 +602,40 @@ describe("set_notes through the slide round trip", () => {
     ]);
     expect(host.writeSyncs).toEqual([]);
   });
+
+  it("stays a flag where the pane declared no notes_chart_write, whatever write_support says", async () => {
+    // The one switch: a package that hears no pane_features gets no token, so notes stay flags on
+    // a host that could write them.
+    const host = installFakePowerPoint(roundTripDeck());
+    const executor = createPowerPointSubmissionExecutor({
+      support: CHANGE_SUPPORT,
+      readEnabled: () => true,
+      presentationName: () => "Board review",
+      identity: () => null,
+      mac: () => false,
+      roundTripOffered: () => false,
+    });
+    const answer = await executor(
+      {
+        intent: "Update the notes",
+        changes: [
+          {
+            op: "set_notes",
+            slideId: S2,
+            old: "Lead with the West.",
+            paragraphs: ["Close with the outlook."],
+          },
+        ],
+      },
+      { toolCallId: "flag-2", messageId: "m1", chatId: "c1" },
+    );
+    const result = receiptOf(answer);
+    expect(result).toMatchObject({ nothing_to_apply: true });
+    expect(result.flags).toEqual([
+      expect.objectContaining({ slide: 2, kind: "speaker_notes" }),
+    ]);
+    expect(host.writeSyncs).toEqual([]);
+  });
 });
 
 describe("hide_slide and unhide_slide", () => {

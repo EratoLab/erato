@@ -130,7 +130,11 @@ export function registerPowerPointClientTools({
     unregister.push(
       registerClientToolExecutor(
         POWERPOINT_SUBMIT_CHANGES_TOOL,
-        createPowerPointSubmissionExecutor({ support, readEnabled }),
+        createPowerPointSubmissionExecutor({
+          support,
+          readEnabled,
+          roundTripOffered,
+        }),
         writesListed,
       ),
       registerClientToolExecutor(

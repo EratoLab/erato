@@ -773,6 +773,7 @@ export function validatePowerPointChanges({
   deckFile = new Map(),
   roundTrips = new Map(),
   roundTrip = { supported: false, exportKeepsNotes: false },
+  applyMaster = false,
 }: {
   changes: readonly PowerPointChange[];
   flags?: readonly PowerPointFlagInput[];
@@ -789,7 +790,12 @@ export function validatePowerPointChanges({
   /** The dry runs of the slides that take notes, chart data or a hidden state. */
   roundTrips?: ReadonlyMap<string, RoundTripSlideCheck>;
   roundTrip?: { supported: boolean; exportKeepsNotes: boolean };
+  /** apply_master works on this host (the capability matrix's master): only then is it named. */
+  applyMaster?: boolean;
 }): ValidationResult {
+  // Where the host applies no master, the way to another master is by hand or a separate file.
+  const byHand =
+    "the presentation's master cannot be changed from here: the user can apply that design by hand (Design > Themes > Browse for Themes) or keep these slides in a separate file";
   const issues: PowerPointChangeIssue[] = [];
   const add = (path: string, code: PowerPointChangeCode, message: string) => {
     if (issues.length < MAX_POWERPOINT_ISSUES)
@@ -886,7 +892,7 @@ export function validatePowerPointChanges({
       add(
         path,
         "slide_size_differs",
-        `The file's slides are ${file.slideSize.width}×${file.slideSize.height} pt, the presentation's ${size.width}×${size.height} pt. To keep the presentation's master, make the slides again in its size, on powerpoint_template_file's file; if the user wants the file's own master and size, call apply_master with this fileId first, alone, and insert after its result.`,
+        `The file's slides are ${file.slideSize.width}×${file.slideSize.height} pt, the presentation's ${size.width}×${size.height} pt. To keep the presentation's master, make the slides again in its size, on powerpoint_template_file's file; ${applyMaster ? "if the user wants the file's own master and size, call apply_master with this fileId first, alone, and insert after its result" : `if the user wants the file's own master and size, ${byHand}`}.`,
       );
       return undefined;
     }
@@ -1037,7 +1043,7 @@ export function validatePowerPointChanges({
           "other_master",
           deck.slides.some((item) => item.masterId === elsewhere)
             ? `${slide} is built on layout ${name} of the master ${masterName(elsewhere)}, and the slide the new slides follow is on the master ${masterName(masterId)}: place them after a slide on ${masterName(elsewhere)}, or build them on powerpoint_template_file's file for ${masterName(masterId)}.`
-            : `${slide} is built on layout ${name} of the master ${masterName(elsewhere)}, which no slide of the presentation is on, and the slide the new slides follow is on the master ${masterName(masterId)}: build them on powerpoint_template_file's file for ${masterName(masterId)}; if the user wants ${masterName(elsewhere)} for the deck, call apply_master with the file it came from first, alone.`,
+            : `${slide} is built on layout ${name} of the master ${masterName(elsewhere)}, which no slide of the presentation is on, and the slide the new slides follow is on the master ${masterName(masterId)}: build them on powerpoint_template_file's file for ${masterName(masterId)}; if the user wants ${masterName(elsewhere)} for the deck, ${applyMaster ? "call apply_master with the file it came from first, alone" : byHand}.`,
         );
         return undefined;
       }
@@ -1060,7 +1066,7 @@ export function validatePowerPointChanges({
           path,
           "invalid",
           twins.length === 0
-            ? `${slide} is on layout ${name}, which matches no layout of this master. To keep the presentation's master, build the slides on powerpoint_template_file's file, or give applyLayoutId; if the user wants the file's own master, call apply_master with this fileId first, alone.`
+            ? `${slide} is on layout ${name}, which matches no layout of this master. To keep the presentation's master, build the slides on powerpoint_template_file's file, or give applyLayoutId; if the user wants the file's own master, ${applyMaster ? "call apply_master with this fileId first, alone" : byHand}.`
             : `${slide} is on layout ${name}, which matches ${twins.length} layouts of this master; build the slides on powerpoint_template_file's file, or give applyLayoutId.`,
         );
         return undefined;
