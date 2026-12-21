@@ -27,12 +27,23 @@ export const CHAT_LIST_PANEL_ACCOUNT_BUTTON_VERSION = 2;
  * out wide (`beside`) and tells its width (`chatListPanel.column`).
  */
 export const CHAT_LIST_PANEL_BESIDE_VERSION = 3;
+/**
+ * From this version the column draws the line the page's sidebar draws at
+ * its right edge (`divider`).
+ */
+export const CHAT_LIST_PANEL_DIVIDER_VERSION = 4;
+/**
+ * From this version the column comes in only as far as the room the page has
+ * made for it (`chatListPanel.room`).
+ */
+export const CHAT_LIST_PANEL_ROOM_VERSION = 5;
 
 export const CHAT_LIST_PANEL_METHOD = {
   set: "chatListPanel.set",
   open: "chatListPanel.open",
   close: "chatListPanel.close",
   hide: "chatListPanel.hide",
+  room: "chatListPanel.room",
 } as const satisfies Record<string, Request["method"]>;
 
 export const CHAT_LIST_PANEL_EVENT = {

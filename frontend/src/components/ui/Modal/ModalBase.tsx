@@ -18,6 +18,8 @@ interface ModalBaseProps {
   title?: string;
   className?: string;
   contentClassName?: string;
+  /** Layout of the body between the fixed header and footer. */
+  bodyClassName?: string;
   /**
    * `bottom` docks the dialog as a near-full-width sheet at the foot of the
    * viewport, for narrow panes. `fullscreen` covers the screen inside the safe
@@ -80,6 +82,7 @@ export const ModalBase: React.FC<ModalBaseProps> = ({
   title,
   className,
   contentClassName,
+  bodyClassName,
   placement = "center",
   back,
   footer,
@@ -283,6 +286,7 @@ export const ModalBase: React.FC<ModalBaseProps> = ({
           className={clsx(
             "modal-section-geometry flex-1 overflow-y-auto",
             isSheet && "overscroll-y-contain",
+            bodyClassName,
           )}
         >
           {children}

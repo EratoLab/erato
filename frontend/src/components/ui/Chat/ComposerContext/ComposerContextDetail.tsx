@@ -17,6 +17,7 @@ import {
   observePopoverViewport,
   resolvePopoverViewport,
 } from "@/lib/popoverViewport";
+import { useAppLayout } from "@/lib/shell/appLayout";
 import { isImeComposing } from "@/utils/isImeComposing";
 
 import {
@@ -52,9 +53,16 @@ const subscribeToSheet = (onStoreChange: () => void) => {
 const getSheetSnapshot = () =>
   typeof window !== "undefined" && window.matchMedia(SHEET_MEDIA_QUERY).matches;
 
-/** Below about 480px the detail is a sheet; wider, a popover at the chip. */
-export const useComposerContextSheet = () =>
-  useSyncExternalStore(subscribeToSheet, getSheetSnapshot, () => false);
+/** Below about 480px the detail is a sheet; wider, a popover at the chip. In
+ * the app's regular arrangement (the phone's layout) a sheet at any width. */
+export const useComposerContextSheet = () => {
+  const narrow = useSyncExternalStore(
+    subscribeToSheet,
+    getSheetSnapshot,
+    () => false,
+  );
+  return useAppLayout() === "regular" || narrow;
+};
 
 const FOCUSABLE =
   'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';

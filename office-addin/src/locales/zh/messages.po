@@ -1481,6 +1481,41 @@ msgid "officeAddin.powerpoint.changes.altText"
 msgstr "将第 {position} 张幻灯片上“{name}”的替代文字设为“{text}”"
 
 #. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApplyMaster.ts
+msgid "officeAddin.powerpoint.changes.applyMaster"
+msgstr ""
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApplyMaster.ts
+msgid "officeAddin.powerpoint.changes.applyMasterLeavesText"
+msgstr ""
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApplyMaster.ts
+msgid "officeAddin.powerpoint.changes.applyMasterMore"
+msgstr ""
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApplyMaster.ts
+msgid "officeAddin.powerpoint.changes.applyMasterOld"
+msgstr ""
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.applyMasterShort"
+msgstr ""
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApplyMaster.ts
+msgid "officeAddin.powerpoint.changes.applyMasterSize"
+msgstr ""
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApplyMaster.ts
+msgid "officeAddin.powerpoint.changes.applyMasterSlide"
+msgstr ""
+
+#. js-lingui-explicit-id
 #: src/powerpoint/utils/powerpointApprovalPreview.ts
 msgid "officeAddin.powerpoint.changes.atEnd"
 msgstr "在末尾"
@@ -1774,6 +1809,11 @@ msgstr "将第 {position} 张幻灯片上的“{from}”设为第 {level} 级缩
 #: src/powerpoint/utils/powerpointApprovalPreview.ts
 msgid "officeAddin.powerpoint.changes.link"
 msgstr "将第 {position} 张幻灯片上的“{what}”链接到 {address}"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApplyMaster.ts
+msgid "officeAddin.powerpoint.changes.masterHead"
+msgstr ""
 
 #. js-lingui-explicit-id
 #: src/powerpoint/utils/powerpointApprovalPreview.ts
@@ -2131,6 +2171,11 @@ msgstr "第 {position} 张幻灯片：“{shape}”中被修改文本的多种�
 #: src/powerpoint/utils/powerpointApprovalPreview.ts
 msgid "officeAddin.powerpoint.changes.warning.notesFormat"
 msgstr "第 {position} 张幻灯片：演讲者备注中的混合格式将变为统一格式。"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.warning.otherDesign"
+msgstr ""
 
 #. js-lingui-explicit-id
 #: src/powerpoint/utils/powerpointApprovalPreview.ts

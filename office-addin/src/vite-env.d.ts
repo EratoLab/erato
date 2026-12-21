@@ -47,6 +47,7 @@ interface OfficeAddinPowerPointLimits {
   kb_per_template_picture?: number;
   kb_template_pictures_total?: number;
   kb_per_inserted_file?: number;
+  kb_per_master_file?: number;
   template_file_timeout_ms?: number;
   template_copies_per_pane?: number;
   footer_evidence_slides?: number;

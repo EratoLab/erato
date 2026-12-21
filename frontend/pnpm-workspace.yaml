@@ -16,9 +16,7 @@ minimumReleaseAgeExclude:
   - "@storybook/react@11.0.1"
   - "@storybook/react-vite@11.0.1"
   - "eslint-plugin-storybook@11.0.1"
-  - "@dukelib/sheets-wasm@0.1.21"
   - "@extend-ai/react-pptx@0.1.2"
-  - "@extend-ai/react-xlsx@0.15.0"
 overrides:
   # A lot of packages depend on it, they make a lot of major version bumps and most are just about build env/packaging.
   uuid: 14.0.0
@@ -30,3 +28,5 @@ overrides:
   react-dom: 19.2.7
   # react-markdown -> mdast-util-to-hast pulls 1.3.0, deprecated for CWE-502; 1.3.1 is the patched release.
   "@ungap/structured-clone": "^1.3.1"
+patchedDependencies:
+  "@kenjiuno/msgreader@1.29.0": patches/@kenjiuno__msgreader@1.29.0.patch

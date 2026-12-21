@@ -1,0 +1,30 @@
+diff --git a/lib/DataStream.js b/lib/DataStream.js
+index 182d9c7ef9883e0efcc2802a091a42563e4c287c..724f26953c459cf93629f3a54809a9732b6287fc 100644
+--- a/lib/DataStream.js
++++ b/lib/DataStream.js
+@@ -1,6 +1,6 @@
+ "use strict";
+ Object.defineProperty(exports, "__esModule", { value: true });
+-var iconv = require('iconv-lite');
++// Browser preview only reads MSG. Avoid iconv-lite's Node buffer and stream dependencies.
+ /**
+  * This DataStream is for internal use.
+  */
+@@ -1102,7 +1102,7 @@ var DataStream = /** @class */ (function () {
+             return DataStream.createStringFromArray(this.mapUint8Array(length == null ? this.byteLength - this.position : length));
+         }
+         else {
+-            return iconv.decode(this.mapUint8Array(length), encoding);
++            return new TextDecoder(encoding).decode(this.mapUint8Array(length));
+         }
+     };
+     ;
+@@ -1133,7 +1133,7 @@ var DataStream = /** @class */ (function () {
+             }
+         }
+         else {
+-            this.writeUint8Array(iconv.encode(s.substring(0, length), encoding));
++            throw new Error("Writing encoded MSG strings is unsupported");
+         }
+     };
+     ;

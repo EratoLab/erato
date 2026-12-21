@@ -98,6 +98,40 @@ const chipFor = (sources: CitationSource[]): Element => ({
   children: [],
 });
 
+// A chip is an inline box, and a line may break before one: it would start
+// the next line, away from the word it cites. A short element such as a bold
+// date stays with it too; a longer one may still wrap.
+const KEPT_ELEMENT_LENGTH = 30;
+
+const keepWithPrevious = (
+  children: (RootContent | ElementContent)[],
+  chip: Element,
+): RootContent | ElementContent => {
+  const previous = children.at(-1);
+  let kept: ElementContent | null = null;
+  if (previous?.type === "text") {
+    const match = /(\S+)\s*$/.exec(previous.value);
+    if (match) {
+      previous.value = previous.value.slice(0, match.index);
+      if (previous.value === "") children.pop();
+      kept = { type: "text", value: match[1] };
+    }
+  } else if (
+    previous?.type === "element" &&
+    toText(previous).length <= KEPT_ELEMENT_LENGTH
+  ) {
+    children.pop();
+    kept = previous;
+  }
+  if (!kept) return chip;
+  return {
+    type: "element",
+    tagName: "span",
+    properties: { className: ["whitespace-nowrap"] },
+    children: [kept, chip],
+  };
+};
+
 const groupReferences = (
   parent: Parent,
   definitions: Map<string, CitationSource[]>,
@@ -143,7 +177,9 @@ const groupReferences = (
         return true;
       });
     // Footnotes without text drop their markers, whose list is gone.
-    if (sources.length > 0) children.push(chipFor(sources));
+    if (sources.length > 0) {
+      children.push(keepWithPrevious(children, chipFor(sources)));
+    }
     index = next;
   }
   parent.children = children;

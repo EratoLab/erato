@@ -145,6 +145,13 @@ export interface FakeDeck {
         base64: string,
         options?: PowerPoint.InsertSlideOptions,
       ) => FakeSlide[]);
+  /**
+   * An insert that keeps source formatting also brings this master in, unless the deck has one
+   * of its id, as PowerPoint reuses a master it already holds (measured 2026-12-18).
+   */
+  insertAddsMaster?: FakeMaster;
+  /** A master no slide sits on goes with the last slide deleted from it (measured 2026-12-18). */
+  dropsUnusedMasters?: boolean;
   /** An insert also adds this layout to the master of the slide it follows, as a file's own layout. */
   insertAddsLayout?: FakeLayout;
   /** applyLayout moves the title but adds none of the layout's placeholders. */
@@ -168,6 +175,7 @@ export interface FakeDeck {
 }
 
 export type FakeWriteKind =
+  | "pageSetup"
   | "insert"
   | "applyLayout"
   | "add"
@@ -991,9 +999,58 @@ export function installFakePowerPoint(deck: FakeDeck): FakePowerPointHost {
   const removeSlide = (slideId: string) => {
     const at = deck.slides.findIndex((slide) => slide.id === slideId);
     if (at < 0) return;
-    deck.slides.splice(at, 1);
+    const [removed] = deck.slides.splice(at, 1);
     slides.splice(at, 1);
+    const masterId = removed.masterId ?? layoutOfSlide(removed)?.master.id;
+    if (
+      deck.dropsUnusedMasters &&
+      masterId &&
+      (deck.masters?.length ?? 0) > 1 &&
+      !deck.slides.some(
+        (slide) =>
+          (slide.masterId ?? layoutOfSlide(slide)?.master.id) === masterId,
+      )
+    ) {
+      const index = deck.masters!.findIndex((master) => master.id === masterId);
+      if (index >= 0) {
+        deck.masters!.splice(index, 1);
+        masterProxies.splice(index, 1);
+      }
+    }
   };
+  /**
+   * As PowerPoint applies pageSetup (measured 2026-12-18): each dimension alone, as an "ensure
+   * fit" step that scales the slides' own boxes and font sizes by the smaller ratio, centred.
+   * Placeholders that take their layout's box are left to the layout.
+   */
+  const resizeDeck = (width: number, height: number) => {
+    const oldWidth = deck.slideWidth ?? 960;
+    const oldHeight = deck.slideHeight ?? 540;
+    const f = Math.min(width / oldWidth, height / oldHeight);
+    for (const slide of deck.slides)
+      for (const shape of slide.shapes) {
+        if (shape.type === "Placeholder") continue;
+        if (
+          shape.left === undefined ||
+          shape.top === undefined ||
+          shape.width === undefined ||
+          shape.height === undefined
+        )
+          continue;
+        const cx =
+          width / 2 + (shape.left + shape.width / 2 - oldWidth / 2) * f;
+        const cy =
+          height / 2 + (shape.top + shape.height / 2 - oldHeight / 2) * f;
+        shape.width *= f;
+        shape.height *= f;
+        shape.left = cx - shape.width / 2;
+        shape.top = cy - shape.height / 2;
+        if (shape.fontSize !== undefined) shape.fontSize *= f;
+      }
+    deck.slideWidth = width;
+    deck.slideHeight = height;
+  };
+  let masterProxies: Fake[] = [];
   const FOOTER_ROLES = new Set(["Footer", "Date", "SlideNumber"]);
   // A host installed again on the same deck must not hand out an id a slide already has.
   let nextSlideId = Math.max(
@@ -1426,6 +1483,7 @@ export function installFakePowerPoint(deck: FakeDeck): FakePowerPointHost {
       state.hang = false;
       const slideCollection = presentation();
       const masters = (deck.masters ?? []).map(masterProxy);
+      masterProxies = masters;
       context.presentation = {
         slides: slideCollection,
         slideMasters: Object.assign(collection(state, masters), {
@@ -1465,6 +1523,15 @@ export function installFakePowerPoint(deck: FakeDeck): FakePowerPointHost {
                 shapes: slide.shapes.map((shape) => ({ ...shape })),
               }),
             );
+            const brought = deck.insertAddsMaster;
+            if (
+              brought &&
+              options?.formatting === "KeepSourceFormatting" &&
+              !(deck.masters ?? []).some((master) => master.id === brought.id)
+            ) {
+              (deck.masters ??= []).push(brought);
+              masters.push(masterProxy(brought));
+            }
             added.forEach((slide, i) => placeSlide(at + i, slide));
             const extra = deck.insertAddsLayout;
             if (extra && owner && !owner.layouts.includes(extra)) {
@@ -1499,10 +1566,24 @@ export function installFakePowerPoint(deck: FakeDeck): FakePowerPointHost {
           if (deck.selectedText === undefined) fail("no text selected");
           return fake(state, { text: () => deck.selectedText ?? "" });
         },
-        pageSetup: fake(state, {
-          slideWidth: () => deck.slideWidth ?? 960,
-          slideHeight: () => deck.slideHeight ?? 540,
-        }),
+        pageSetup: fake(
+          state,
+          {
+            slideWidth: () => deck.slideWidth ?? 960,
+            slideHeight: () => deck.slideHeight ?? 540,
+          },
+          {},
+          {
+            slideWidth: (value) =>
+              queueWrite("pageSetup", () =>
+                resizeDeck(Number(value), deck.slideHeight ?? 540),
+              ),
+            slideHeight: (value) =>
+              queueWrite("pageSetup", () =>
+                resizeDeck(deck.slideWidth ?? 960, Number(value)),
+              ),
+          },
+        ),
       };
       return batch(context);
     },

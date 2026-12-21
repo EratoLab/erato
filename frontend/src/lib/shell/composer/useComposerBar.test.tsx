@@ -12,6 +12,7 @@ import {
 
 import { COMPOSER_BAR_FIXTURES } from "./__fixtures__/composerBar.fixtures";
 import { describeComposerBar } from "./describeComposerBar";
+import { appKeyboard } from "./keyboardLift";
 import { useComposerBar } from "./useComposerBar";
 
 import type { ComposerBarHandlers, ComposerBarOptions } from "./useComposerBar";
@@ -199,6 +200,10 @@ describe("useComposerBar", () => {
       });
       emitHostShellEvent("composerBar.noticeDismissed", { noticeId: "queued" });
       emitHostShellEvent("composerBar.height", { height: 64 });
+      emitHostShellEvent("composerBar.keyboard", {
+        overlap: 335,
+        duration: 0.38,
+      });
     });
     expect(heard.send).toHaveBeenCalledWith("Go");
     expect(heard.stop).toHaveBeenCalled();
@@ -217,6 +222,7 @@ describe("useComposerBar", () => {
     expect(heard.noticeAction).toHaveBeenCalledWith("queued", "edit");
     expect(heard.noticeDismissed).toHaveBeenCalledWith("queued");
     expect(result.current.height).toBe(64);
+    expect(appKeyboard.get()).toEqual({ overlap: 335, duration: 0.38 });
   });
 
   it("steps aside while the web composer shows, and for good when unsupported", async () => {

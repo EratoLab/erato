@@ -72,6 +72,9 @@ pub struct Completion {
     /// Text before the last tool step, kept separately from the answer.
     pub earlier_text: String,
     pub output_ids: Vec<Uuid>,
+    /// Documents a call kept: it told the model a file reaches the user only
+    /// when the answer links it, so one is sent only then.
+    pub kept_ids: Vec<Uuid>,
     /// The open tool approvals the turn stopped on, answered together.
     pub approvals: Option<PendingApprovalSet>,
     /// The turn stopped on a client tool, which only the web app can run.
@@ -96,7 +99,12 @@ impl Completion {
         citations::referenced_file_ids(&format!("{}\n\n{}", self.text, self.earlier_text))
             .into_iter()
             .filter_map(|id| id.parse().ok())
-            .chain(self.output_ids.iter().copied())
+            .chain(
+                self.output_ids
+                    .iter()
+                    .copied()
+                    .filter(|id| !self.kept_ids.contains(id)),
+            )
             .collect()
     }
 }
@@ -1112,6 +1120,7 @@ fn completion_from_content(
                 _ => None,
             })
             .collect(),
+        kept_ids: kept_documents(since_earlier_stop(content), content),
         approvals,
         needs_client: client_tool_approval
             || matches!(content.last(), Some(ContentPart::ClientToolPending(_))),
@@ -1125,6 +1134,40 @@ fn completion_from_content(
             })
             .collect(),
     }
+}
+
+fn kept_documents(parts: &[ContentPart], content: &[ContentPart]) -> Vec<Uuid> {
+    fn names(value: &serde_json::Value, ids: &mut std::collections::HashSet<Uuid>) {
+        match value {
+            serde_json::Value::String(text) => {
+                let id = text.strip_prefix("erato-file://").unwrap_or(text);
+                if let Ok(id) = id.parse() {
+                    ids.insert(id);
+                }
+            }
+            serde_json::Value::Array(items) => items.iter().for_each(|item| names(item, ids)),
+            serde_json::Value::Object(fields) => fields.values().for_each(|item| names(item, ids)),
+            _ => {}
+        }
+    }
+    let mut named = std::collections::HashSet::new();
+    for part in content {
+        if let ContentPart::ToolUse(tool_use) = part
+            && let Some(output) = &tool_use.output
+            && output.get("filesNotice").is_some()
+        {
+            names(output, &mut named);
+        }
+    }
+    parts
+        .iter()
+        .filter_map(|part| match part {
+            ContentPart::TextFilePointer(pointer) if named.contains(&pointer.file_upload_id) => {
+                Some(pointer.file_upload_id)
+            }
+            _ => None,
+        })
+        .collect()
 }
 
 /// The parts a reply has not shown yet: those before an approval stop that
@@ -1644,6 +1687,43 @@ mod tests {
                 text("Done"),
             ])
             .is_empty()
+        );
+    }
+
+    #[test]
+    fn a_document_a_call_kept_is_sent_only_when_the_answer_links_it() {
+        let [kept, linked, old] = [Uuid::new_v4(), Uuid::new_v4(), Uuid::new_v4()];
+        let call = |id: &str, output: serde_json::Value| {
+            ContentPart::ToolUse(crate::models::message::ToolUse {
+                tool_call_id: id.into(),
+                tool_name: "render".into(),
+                output: Some(output),
+                ..Default::default()
+            })
+        };
+        let pointer = |file_upload_id| {
+            ContentPart::TextFilePointer(crate::models::message::ContentPartTextFilePointer {
+                file_upload_id,
+            })
+        };
+        let content = [
+            call(
+                "a",
+                json!({"files": [{"fileId": kept}, {"fileReference": format!("erato-file://{linked}")}],
+                       "filesNotice": "These files stay with this tool call."}),
+            ),
+            pointer(kept),
+            pointer(linked),
+            call("b", json!({"files": [{"fileId": old}]})),
+            pointer(old),
+            ContentPart::Text(format!("Here is [the deck](erato-file://{linked}).").into()),
+        ];
+        let completion =
+            completion_from_content(&FacetsConfig::default(), Uuid::nil(), Uuid::nil(), &content);
+
+        assert_eq!(
+            completion.requested_ids(),
+            std::collections::HashSet::from([linked, old])
         );
     }
 

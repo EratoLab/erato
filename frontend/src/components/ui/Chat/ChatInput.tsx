@@ -164,9 +164,11 @@ import {
   drawsComposerBarHighlights,
   drawsComposerBarMute,
   offersComposerBar,
+  tellsComposerBarKeyboard,
   useComposerBar,
   useComposerBarColors,
 } from "@/lib/shell/composer/useComposerBar";
+import { useComposerKeyboardLift } from "@/lib/shell/composer/useComposerKeyboardLift";
 import { useComposerSlot } from "@/lib/shell/composer/useComposerSlot";
 import { COMPOSER_ICONS } from "@/lib/shell/icons/composerIcons";
 import { compactChatLabel } from "@/lib/shell/menus/addMenuTexts";
@@ -486,6 +488,11 @@ interface ChatInputProps {
    */
   centered?: boolean;
   /**
+   * The composer stands at the foot of a conversation: in the app, what
+   * stands with it rides up with the app's keyboard (useComposerKeyboardLift).
+   */
+  liftsWithKeyboard?: boolean;
+  /**
    * Whether this host proposes actions of its own that the per-chat write
    * switch pauses too (the Outlook add-in's Reply and Send). Only the
    * toggle's description changes; the switch stays one control.
@@ -614,6 +621,7 @@ export const ChatInput = ({
   onControlledIsAudioModeChange,
   renderUsageAdvisory = true,
   centered = false,
+  liftsWithKeyboard = false,
   stagedFilesInRow = false,
   pausesHostActionsWhenWritesOff = false,
   ref,
@@ -4709,6 +4717,11 @@ export const ChatInput = ({
       (!barColors || !barAddMenu || !barSlot || barDescription !== null),
   );
   useKeyboardCoversPage(composerBar.active && centered);
+  useComposerKeyboardLift(
+    composerShellRef,
+    composerBar.active && liftsWithKeyboard && tellsComposerBarKeyboard(),
+    barSlot && barSlot.y + barSlot.height,
+  );
   const focusBarInstead = (event: ReactFocusEvent) => {
     if (event.target instanceof HTMLElement) event.target.blur();
     void composerBar.focus();
@@ -4951,7 +4964,10 @@ export const ChatInput = ({
               in-flow anchor would add a row of spacing to every composer.
               Flex, so the anchor sits on the shell's top edge, not a baseline. */}
           {canMentionAssistants && (
-            <div className="pointer-events-none absolute inset-x-0 top-0 flex h-0">
+            <div
+              className="pointer-events-none absolute inset-x-0 top-0 flex h-0"
+              data-keyboard-lifted=""
+            >
               <AssistantMentionPopover
                 ref={mentionPopoverRef}
                 isOpen={isMentionPickerOpen}

@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { themeColor, toHex } from "./colors";
+import { paintedOver, themeColor, toHex } from "./colors";
 
 describe("toHex", () => {
   afterEach(() => {
@@ -70,5 +70,27 @@ describe("themeColor", () => {
     expect(themeColor("--missing")).toBeUndefined();
     expect(themeColor("--spacing")).toBeUndefined();
     expect(document.querySelectorAll("span")).toHaveLength(0);
+  });
+});
+
+describe("paintedOver", () => {
+  it("lays a see-through colour over the one under it", () => {
+    expect(paintedOver(["rgb(255, 255, 255)", "rgba(0, 0, 0, 0.5)"])).toBe(
+      "#808080",
+    );
+    expect(paintedOver(["rgb(247, 246, 243)", "rgb(197 196 194 / 100%)"])).toBe(
+      "#c5c4c2",
+    );
+  });
+
+  it("leaves the colour under a transparent one as it is", () => {
+    expect(paintedOver(["rgb(247, 246, 243)", "rgba(0, 0, 0, 0)"])).toBe(
+      "#f7f6f3",
+    );
+  });
+
+  it("needs an opaque first colour", () => {
+    expect(paintedOver(["rgba(255, 255, 255, 0.72)"])).toBeUndefined();
+    expect(paintedOver([])).toBeUndefined();
   });
 });

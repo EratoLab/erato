@@ -55,3 +55,17 @@ licenses:
 
 office-validate:
     pnpm run office:validate
+
+# Local editor with fixed samples, no mailbox or backend required.
+compose-font:
+    pnpm i18n:compile
+    pnpm exec vite --host 127.0.0.1 --open /office-addin/compose-font.html
+
+# Sideload alongside Erato using the HTTPS origin from the normal dev setup.
+compose-font-manifest source="manifests/manifest-funnel.xml":
+    mkdir -p tmp
+    sed -e 's|/office-addin/"|/office-addin/compose-font.html?outlook=1"|g' \
+        -e 's|<Id>[^<]*</Id>|<Id>71b23917-6d3b-406e-81e9-dadb79b20d81</Id>|' \
+        -e 's|ReadWriteMailbox|ReadWriteItem|' \
+        -e 's|Erato Office Extension (Local)|Erato Compose Font Test|' \
+        -e 's|Open Erato|Test compose font|g' "{{source}}" > tmp/compose-font.xml

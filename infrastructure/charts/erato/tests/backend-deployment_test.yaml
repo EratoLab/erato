@@ -291,6 +291,19 @@ tests:
           path: spec.template.spec.initContainers[0].args
           content: "-c"
 
+      - notMatchRegex:
+          path: spec.template.spec.initContainers[0].args[1]
+          pattern: pg_isready
+
+  - it: should optionally wait for the configured database before migrations
+    template: backend-deployment.yaml
+    set:
+      backend.migrations.waitForDatabase: true
+    asserts:
+      - matchRegex:
+          path: spec.template.spec.initContainers[0].args[1]
+          pattern: '(?s)pg_isready.*DATABASE_URL.*SECONDS >= 90.*deploy_distributed.sh'
+
   - it: should include liveness and readiness probes
     template: backend-deployment.yaml
     asserts:

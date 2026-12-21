@@ -744,11 +744,13 @@ describe("powerpoint change parsing", () => {
       "set_chart_data",
       "hide_slide",
       "unhide_slide",
+      "apply_master",
     ]);
     expect(Object.values(POWERPOINT_CHANGE_ACTIONS)).toEqual([
       "powerpoint.change_slides",
       "powerpoint.delete_slides",
       "powerpoint.replace_slides",
+      "powerpoint.apply_master",
     ]);
   });
 

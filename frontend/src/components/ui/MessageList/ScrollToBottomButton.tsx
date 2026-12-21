@@ -33,7 +33,7 @@ export const ScrollToBottomButton = memo(
     });
 
     return (
-      <div className="pointer-events-none absolute inset-x-0 bottom-[calc(1rem+var(--chat-composer-overlap,0px))] z-10 flex justify-center">
+      <div className="pointer-events-none absolute inset-x-0 bottom-[calc(1rem+var(--chat-composer-overlap,0px)+var(--chat-keyboard-lift,0px))] z-10 flex justify-center [transition:bottom_var(--chat-keyboard-lift-duration,0s)_cubic-bezier(0.38,0.7,0.125,1)]">
         <button
           type="button"
           onClick={onClick}

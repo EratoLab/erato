@@ -18,47 +18,22 @@ import {
 import { createLogger } from "@/utils/debugLogger";
 
 import { FilePreviewContent } from "./FilePreviewContent";
+import { formatMailbox } from "./email";
 
-import type { Address, Attachment } from "postal-mime";
+import type { ParsedAttachment, ParsedEmail } from "./email";
+import type { Address, Attachment, Email } from "postal-mime";
 
 const logger = createLogger("UI", "EmlPreview");
 
-interface ParsedAttachment {
-  filename: string;
-  mimeType: string;
-  size: number;
-  blobUrl: string;
-}
-
-interface ParsedEml {
-  subject: string | null;
-  from: string | null;
-  to: string | null;
-  cc: string | null;
-  date: string | null;
-  html: string;
-  text: string;
-  attachments: ParsedAttachment[];
-  cidToBlobUrl: Map<string, string>;
-}
-
 type LoadState =
   | { kind: "loading" }
+  | { kind: "unsupported" }
   | { kind: "error"; partial: PartialHeaders }
-  | { kind: "ready"; parsed: ParsedEml };
+  | { kind: "ready"; parsed: ParsedEmail };
 
 interface PartialHeaders {
   subject: string | null;
   date: string | null;
-}
-
-function formatMailbox(m: { name?: string; address?: string }): string | null {
-  const name = m.name?.trim();
-  const address = m.address?.trim();
-  if (name && address) return `${name} <${address}>`;
-  if (address) return address;
-  if (name) return name;
-  return null;
 }
 
 function formatAddress(addr: Address | undefined): string | null {
@@ -135,12 +110,49 @@ function matchHeader(headerBlock: string, name: string): string | null {
   return match[1].replace(/\r?\n[\t ]+/g, " ").trim();
 }
 
+type ParsedEml = Omit<ParsedEmail, "attachments"> & {
+  attachments: ParsedAttachment[];
+};
+
+function normalizeEml(email: Email, blobUrls: string[]): ParsedEml {
+  const cidToBlobUrl = new Map<string, string>();
+  const attachments = email.attachments.map((att) => {
+    const blob = attachmentBlob(att);
+    const blobUrl = URL.createObjectURL(blob);
+    blobUrls.push(blobUrl);
+    const cid = att.contentId?.replace(/^<|>$/g, "");
+    if (cid) cidToBlobUrl.set(cid, blobUrl);
+    return {
+      filename: nullIfEmpty(att.filename?.trim()) ?? t`attachment`,
+      mimeType: recoverMimeType(att.mimeType, att.filename),
+      size: blob.size,
+      blobUrl,
+    };
+  });
+  return {
+    subject: nullIfEmpty(email.subject?.trim()),
+    from: formatAddress(email.from),
+    to: formatAddressList(email.to),
+    cc: formatAddressList(email.cc),
+    date: email.date ?? null,
+    html: email.html ?? "",
+    text: email.text ?? "",
+    attachments,
+    cidToBlobUrl,
+  };
+}
+
 interface EmlPreviewProps {
   filename: string;
   url: string;
+  format?: "eml" | "msg";
 }
 
-export const EmlPreview: React.FC<EmlPreviewProps> = ({ url }) => {
+export const EmlPreview: React.FC<EmlPreviewProps> = (props) => (
+  <EmailPreview key={`${props.format}-${props.url}`} {...props} />
+);
+
+const EmailPreview: React.FC<EmlPreviewProps> = ({ url, format = "eml" }) => {
   const [state, setState] = useState<LoadState>({ kind: "loading" });
 
   useEffect(() => {
@@ -157,102 +169,50 @@ export const EmlPreview: React.FC<EmlPreviewProps> = ({ url }) => {
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
         bytes = await res.arrayBuffer();
       } catch (err) {
-        logger.error("failed to fetch eml", err);
+        logger.error("failed to fetch email", err);
         if (!aborted)
           setState({ kind: "error", partial: { subject: null, date: null } });
         return;
       }
 
       try {
-        const email = await PostalMime.parse(bytes);
-        if (aborted) return;
-
-        // Build attachments locally and only commit URLs into the shared
-        // cleanup list once we know we're going to setState. If the effect
-        // was torn down mid-parse, every URL we created here gets revoked
-        // before we bail out.
-        const localBlobUrls: string[] = [];
-        const attachments: ParsedAttachment[] = [];
-        const cidToBlobUrl = new Map<string, string>();
-        for (const att of email.attachments) {
-          // `aborted` is mutated by the effect cleanup, which TS flow can't
-          // see from inside this async closure.
-          // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition
-          if (aborted) break;
-          const blob = attachmentBlob(att);
-          const objectUrl = URL.createObjectURL(blob);
-          localBlobUrls.push(objectUrl);
-          const trimmedName = att.filename?.trim();
-          attachments.push({
-            filename:
-              trimmedName && trimmedName.length > 0
-                ? trimmedName
-                : t`attachment`,
-            mimeType: recoverMimeType(att.mimeType, att.filename),
-            size: blob.size,
-            blobUrl: objectUrl,
-          });
-          if (att.contentId !== undefined) {
-            const cid = att.contentId.replace(/^<|>$/g, "");
-            if (cid.length > 0) {
-              if (cidToBlobUrl.has(cid)) {
-                logger.log("duplicate Content-ID; last write wins", cid);
-              }
-              cidToBlobUrl.set(cid, objectUrl);
-            }
-          }
-        }
-        // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition
-        if (aborted) {
-          for (const u of localBlobUrls) URL.revokeObjectURL(u);
+        if (format === "msg") {
+          // eslint-disable-next-line lingui/no-unlocalized-strings -- lazy module path
+          const { parseMsg } = await import("./parseMsg");
+          if (aborted) return;
+          const parsed = parseMsg(bytes);
+          setState(
+            parsed ? { kind: "ready", parsed } : { kind: "unsupported" },
+          );
           return;
         }
-
-        const trimmedSubject = email.subject?.trim();
-        const subject =
-          trimmedSubject && trimmedSubject.length > 0 ? trimmedSubject : null;
-        const from = formatAddress(email.from);
-        const to = formatAddressList(email.to);
-        const cc = formatAddressList(email.cc);
-        const html = email.html ?? "";
-        const text = email.text ?? "";
-
-        // postal-mime is permissive: it returns an empty envelope rather than
-        // throwing on garbage bytes. If nothing of substance came out, drop
-        // into the malformed-MIME fallback so the user sees an explicit
-        // error instead of a blank preview.
-        const looksEmpty =
-          !subject &&
-          !from &&
-          to === null &&
-          cc === null &&
-          !html &&
-          !text &&
-          attachments.length === 0;
-        if (looksEmpty) {
-          for (const u of localBlobUrls) URL.revokeObjectURL(u);
+        const email = await PostalMime.parse(bytes);
+        if (aborted) return;
+        const parsed = normalizeEml(email, blobUrls);
+        // PostalMime can return an empty envelope for garbage input.
+        if (
+          !parsed.subject &&
+          !parsed.from &&
+          !parsed.to &&
+          !parsed.cc &&
+          !parsed.html &&
+          !parsed.text &&
+          !parsed.attachments.length
+        ) {
           setState({ kind: "error", partial: tryDecodeRaw(bytes) });
           return;
         }
-
-        blobUrls.push(...localBlobUrls);
-        setState({
-          kind: "ready",
-          parsed: {
-            subject,
-            from,
-            to,
-            cc,
-            date: email.date ?? null,
-            html,
-            text,
-            attachments,
-            cidToBlobUrl,
-          },
-        });
-      } catch (err) {
-        logger.warn("postal-mime failed; falling back to header-only", err);
-        if (!aborted) setState({ kind: "error", partial: tryDecodeRaw(bytes) });
+        setState({ kind: "ready", parsed });
+      } catch (error) {
+        logger.warn("Email preview failed", error);
+        if (!aborted)
+          setState({
+            kind: "error",
+            partial:
+              format === "eml"
+                ? tryDecodeRaw(bytes)
+                : { subject: null, date: null },
+          });
       }
     };
 
@@ -262,7 +222,7 @@ export const EmlPreview: React.FC<EmlPreviewProps> = ({ url }) => {
       aborted = true;
       for (const objectUrl of blobUrls) URL.revokeObjectURL(objectUrl);
     };
-  }, [url]);
+  }, [url, format]);
 
   if (state.kind === "loading") {
     return (
@@ -274,6 +234,12 @@ export const EmlPreview: React.FC<EmlPreviewProps> = ({ url }) => {
       >
         <SpinnerIcon size="lg" aria-hidden />
       </div>
+    );
+  }
+
+  if (state.kind === "unsupported") {
+    return (
+      <Alert type="warning">{t`Preview unavailable: this Outlook item type is not supported.`}</Alert>
     );
   }
 
@@ -294,7 +260,7 @@ export const EmlPreview: React.FC<EmlPreviewProps> = ({ url }) => {
     );
   }
 
-  if (isThreadShape(state.parsed)) {
+  if (format === "eml" && isThreadShape(state.parsed)) {
     return <EmlThreadBody parsed={state.parsed} />;
   }
   return <EmlPreviewBody parsed={state.parsed} />;
@@ -306,38 +272,57 @@ export const EmlPreview: React.FC<EmlPreviewProps> = ({ url }) => {
  * `message/rfc822` part. Standalone forwards with an `.eml` attachment still
  * have a non-empty outer body, so they fall through to the normal preview.
  */
-function isThreadShape(parsed: ParsedEml): boolean {
+function isThreadShape(parsed: ParsedEmail): parsed is ParsedEml {
   if (parsed.html.length > 0 || parsed.text.length > 0) return false;
-  return parsed.attachments.some((attachment) =>
-    attachment.mimeType.toLowerCase().includes(MESSAGE_RFC822),
+  return (
+    parsed.attachments.every((a) => "blobUrl" in a) &&
+    parsed.attachments.some((attachment) =>
+      attachment.mimeType.toLowerCase().includes(MESSAGE_RFC822),
+    )
   );
 }
 
+// Set the sandbox in JSX before srcDoc loads. The empty sandbox isolates
+// scripts and origin, while CSP also blocks resource loads from CSS and markup.
+function useEmailHtml({
+  html,
+  cidToBlobUrl,
+}: Pick<ParsedEmail, "html" | "cidToBlobUrl">) {
+  return useMemo(() => {
+    if (!html.trim()) return "";
+    try {
+      const safe = sanitize(html, undefined, {
+        rewriteExternalResources(url) {
+          if (!url.startsWith("cid:")) return "";
+          return cidToBlobUrl.get(url.slice(4).replace(/^<|>$/g, "")) ?? "";
+        },
+      });
+      const template = document.createElement("template");
+      template.innerHTML = safe;
+      template.content
+        .querySelectorAll("style")
+        .forEach((style) => style.remove());
+
+      if (
+        !template.content.textContent.trim() &&
+        // eslint-disable-next-line lingui/no-unlocalized-strings -- selector for inline images
+        !template.content.querySelector('img[src^="blob:"]')
+      )
+        return "";
+      // eslint-disable-next-line lingui/no-unlocalized-strings -- iframe resource policy
+      return `<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src blob:; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">${safe}`;
+    } catch {
+      return "";
+    }
+  }, [html, cidToBlobUrl]);
+}
+
 const EmlPreviewBody: React.FC<{
-  parsed: ParsedEml;
+  parsed: ParsedEmail;
 }> = ({ parsed }) => {
   const [selected, setSelected] = useState<ParsedAttachment | null>(null);
 
-  // Pre-sanitize the HTML body up here so the iframe's `srcDoc` is rendered
-  // with `sandbox` already set on the element in JSX — applying sandbox in a
-  // post-mount effect would leave a window where the unsandboxed iframe has
-  // already begun parsing/executing the email HTML.
-  //
-  // The iframe runs in a *null-origin* sandbox (`sandbox=""` — no flags).
-  // No scripts, no same-origin access to the parent, no form submission, no
-  // top-level navigation. A sanitizer bypass therefore cannot read cookies
-  // or LocalStorage. The cost: we can't measure `contentDocument` to
-  // auto-resize, so the iframe gets a fixed CSS height with internal scroll.
-  const sanitizedHtml = useMemo(() => {
-    if (!parsed.html) return "";
-    return sanitize(parsed.html, parsed.text || undefined, {
-      rewriteExternalResources: (url) => {
-        if (!url.startsWith("cid:")) return url;
-        const cid = url.slice(4).replace(/^<|>$/g, "");
-        return parsed.cidToBlobUrl.get(cid) ?? url;
-      },
-    });
-  }, [parsed.html, parsed.text, parsed.cidToBlobUrl]);
+  const sanitizedHtml = useEmailHtml(parsed);
 
   return (
     <div data-testid="eml-preview" className="flex flex-col gap-4">
@@ -374,7 +359,7 @@ const EmlPreviewBody: React.FC<{
         </div>
       ) : (
         <>
-          {parsed.html ? (
+          {sanitizedHtml ? (
             <iframe
               data-testid="eml-preview-html"
               title={parsed.subject ?? t`Email preview`}
@@ -387,7 +372,10 @@ const EmlPreviewBody: React.FC<{
               data-testid="eml-preview-text"
               className="card-geometry max-h-[60vh] overflow-auto whitespace-pre-wrap border border-[var(--theme-border-attachment)] bg-[var(--theme-bg-accent)] p-3 text-sm text-[var(--theme-fg-primary)]"
             >
-              {parsed.text || t`(no body)`}
+              {parsed.text ||
+                (parsed.bodyUnavailable || parsed.html
+                  ? t`This email body cannot be displayed.`
+                  : t`(no body)`)}
             </pre>
           )}
           {parsed.attachments.length > 0 && (
@@ -433,37 +421,10 @@ const EmlThreadBody: React.FC<{ parsed: ParsedEml }> = ({ parsed }) => {
           const bytes = await response.arrayBuffer();
           const message = await PostalMime.parse(bytes);
           if (aborted) return;
-          const cidToBlobUrl = new Map<string, string>();
-          const childAttachments: ParsedAttachment[] = [];
-          for (const child of message.attachments) {
-            const blob = attachmentBlob(child);
-            const childUrl = URL.createObjectURL(blob);
-            blobUrls.push(childUrl);
-            const trimmedName = child.filename?.trim();
-            childAttachments.push({
-              filename:
-                trimmedName && trimmedName.length > 0
-                  ? trimmedName
-                  : t`attachment`,
-              mimeType: recoverMimeType(child.mimeType, child.filename),
-              size: blob.size,
-              blobUrl: childUrl,
-            });
-            if (child.contentId !== undefined) {
-              const cid = child.contentId.replace(/^<|>$/g, "");
-              if (cid.length > 0) cidToBlobUrl.set(cid, childUrl);
-            }
-          }
           const fallbackId = `thread-msg-${out.length}-${(message.subject ?? "").slice(0, 32)}`;
           out.push({
             id: message.messageId ?? fallbackId,
-            subject: nullIfEmpty(message.subject),
-            from: formatAddress(message.from),
-            date: message.date ?? null,
-            html: message.html ?? "",
-            text: message.text ?? "",
-            attachments: childAttachments,
-            cidToBlobUrl,
+            ...normalizeEml(message, blobUrls),
           });
         } catch (error) {
           logger.warn("postal-mime failed to parse nested message", error);
@@ -550,19 +511,7 @@ const ThreadMessageSection: React.FC<{
 }> = ({ message, defaultExpanded, onSelectAttachment, panelId }) => {
   const [expanded, setExpanded] = useState(defaultExpanded);
 
-  // Sanitised HTML body for the iframe `srcDoc`. The iframe is rendered
-  // with `sandbox=""` (null origin, no scripts, no same-origin) — see the
-  // matching note on `EmlPreviewBody`.
-  const sanitizedHtml = useMemo(() => {
-    if (!message.html) return "";
-    return sanitize(message.html, message.text || undefined, {
-      rewriteExternalResources: (url) => {
-        if (!url.startsWith("cid:")) return url;
-        const cid = url.slice(4).replace(/^<|>$/g, "");
-        return message.cidToBlobUrl.get(cid) ?? url;
-      },
-    });
-  }, [message.html, message.text, message.cidToBlobUrl]);
+  const sanitizedHtml = useEmailHtml(message);
 
   return (
     <div
@@ -612,7 +561,7 @@ const ThreadMessageSection: React.FC<{
           role="region"
           className="flex flex-col gap-3 px-3 pb-3"
         >
-          {message.html ? (
+          {sanitizedHtml ? (
             <iframe
               data-testid="eml-thread-message-html"
               title={message.subject ?? t`Email`}
@@ -696,7 +645,7 @@ const EmlHeader: React.FC<{
 };
 
 const EmlAttachmentList: React.FC<{
-  attachments: ParsedAttachment[];
+  attachments: ParsedEmail["attachments"];
   onSelect: (attachment: ParsedAttachment) => void;
 }> = ({ attachments, onSelect }) => {
   return (
@@ -707,21 +656,27 @@ const EmlAttachmentList: React.FC<{
     >
       {attachments.map((att, index) => (
         <li key={`${att.filename}-${index}`} className="min-w-0">
-          <AttachmentTile
-            file={{ id: `${att.filename}-${index}`, filename: att.filename }}
-            // The line under the name is the MIME type the message declared,
-            // not the extension, and the two disagree often enough here (the
-            // octet-stream PDFs below) that a per-type glyph would contradict
-            // it. One neutral page keeps them from arguing.
-            // eslint-disable-next-line lingui/no-unlocalized-strings -- Icon registry key
-            icon="Page"
-            metaLabel={
-              att.size > 0
-                ? `${att.mimeType} · ${formatFileSize(att.size)}`
-                : att.mimeType
-            }
-            onActivate={() => onSelect(att)}
-          />
+          {"blobUrl" in att ? (
+            <AttachmentTile
+              file={{ id: `${att.filename}-${index}`, filename: att.filename }}
+              // The line under the name is the MIME type the message declared,
+              // not the extension, and the two disagree often enough here (the
+              // octet-stream PDFs below) that a per-type glyph would contradict
+              // it. One neutral page keeps them from arguing.
+              // eslint-disable-next-line lingui/no-unlocalized-strings -- Icon registry key
+              icon="Page"
+              metaLabel={
+                att.size > 0
+                  ? `${att.mimeType} · ${formatFileSize(att.size)}`
+                  : att.mimeType
+              }
+              onActivate={() => onSelect(att)}
+            />
+          ) : (
+            <span className="block break-all rounded-md border border-[var(--theme-border-attachment)] px-3 py-2 text-sm">
+              {att.filename}
+            </span>
+          )}
         </li>
       ))}
     </ul>
