@@ -119,7 +119,10 @@ export type CardShapeItem = OnShape &
       }
   );
 
-export type CardSlideItem = { slide: number } & (
+export type CardSlideItem = {
+  slide: number;
+} /** apply_master: an empty slide an earlier, stopped master change left behind goes first. */ & (
+  | { kind: "leftover_slide" }
   | { kind: "add_table"; rows: number; columns: number; first?: string }
   | { kind: "add_text_box"; new: string }
   | { kind: "notes"; old: string; new: string }
@@ -472,7 +475,10 @@ export function powerpointCardItems({
       case "move_slide":
         break;
       case "apply_master": {
-        // The master and the size for the deck, then each slide onto its layout, then the old masters.
+        // What an earlier, stopped master change left goes first; then the master and the size
+        // for the deck, each slide onto its layout, and the old masters.
+        for (const slideId of op.leftovers)
+          items.push({ kind: "leftover_slide", slide: position(slideId) });
         items.push({
           kind: "master",
           slide: null,
@@ -491,13 +497,16 @@ export function powerpointCardItems({
             slide: position(slide.slideId),
             layout: slide.layout.name,
           });
-        if (op.mastersBefore.length > 0)
+        // A master the deck already holds under the file's master's name is the new one (a retry,
+        // or slides inserted from the same file before): it stays.
+        const old = op.mastersBefore.filter(
+          (master) => master.name !== op.file.masterName,
+        );
+        if (old.length > 0)
           items.push({
             kind: "remove_masters",
             slide: null,
-            names: op.mastersBefore.map((master) =>
-              capped(cardLine(master.name), 60),
-            ),
+            names: old.map((master) => capped(cardLine(master.name), 60)),
           });
         break;
       }

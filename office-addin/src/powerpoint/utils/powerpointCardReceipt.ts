@@ -198,6 +198,7 @@ const ITEM_FIELDS: Record<
     may: [["title", "string"]],
   },
   more: { slide: "null", needs: [["count", "number"]] },
+  leftover_slide: { slide: "number", needs: [] },
   master: {
     slide: "null",
     needs: [
@@ -327,36 +328,45 @@ export function readCardItems(value: unknown): CardItem[] {
   });
 }
 
-const WARNING_KINDS = new Set<CardWarning["kind"]>([
-  "replace_losses",
-  "copy_losses",
-  "layout_leaves_text",
-  "copy_risk",
-  "notes_format",
-  "mixed_format",
-  "link_removed",
-  "line_break_goes",
-  "height_from_text",
-  "format_stays",
-  "merge_joins_text",
-  "keep_out",
-  "overlap",
-  "copy_links",
-  "round_trip_unavailable",
-  "chart_not_written",
-]);
+/** Every warning kind the card shows; a record, so a new kind cannot be left out here. */
+const WARNING_KIND_RECORD: Record<CardWarning["kind"], true> = {
+  replace_losses: true,
+  copy_losses: true,
+  layout_leaves_text: true,
+  other_design: true,
+  copy_risk: true,
+  notes_format: true,
+  mixed_format: true,
+  link_removed: true,
+  line_break_goes: true,
+  height_from_text: true,
+  format_stays: true,
+  merge_joins_text: true,
+  keep_out: true,
+  overlap: true,
+  copy_links: true,
+  round_trip_unavailable: true,
+  chart_not_written: true,
+};
+const WARNING_KINDS = new Set(Object.keys(WARNING_KIND_RECORD));
 
 function readWarnings(value: unknown): CardWarning[] {
   if (!Array.isArray(value)) return [];
   return value.flatMap((warning): CardWarning[] => {
     if (
       !object(warning) ||
-      !WARNING_KINDS.has(warning.kind as CardWarning["kind"]) ||
+      typeof warning.kind !== "string" ||
+      !WARNING_KINDS.has(warning.kind) ||
       typeof warning.slide !== "number"
     )
       return [];
     if ("shape" in warning && !readShapeLabel(warning.shape)) return [];
     if ("other" in warning && !readShapeLabel(warning.other)) return [];
+    if (
+      warning.kind === "other_design" &&
+      (typeof warning.file !== "string" || typeof warning.deck !== "string")
+    )
+      return [];
     if (
       warning.kind === "copy_links" &&
       warning.references !== null &&

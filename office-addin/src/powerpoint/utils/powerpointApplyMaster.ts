@@ -1144,7 +1144,6 @@ export async function writeApplyMaster(
           warnings.push(
             `The master${remaining.length > 1 ? "s" : ""} ${remaining.map((master) => `"${master.name}"`).join(", ")} stayed in the presentation.`,
           );
-        const verified = missed.length === 0 && offMaster.length === 0;
         // The card's items as the deck is now: a slide still off the new master, the size or an
         // old master that stayed is not made. Slides are numbered as they are now.
         const finalIds = finalSlides.items.map((slide) => slide.id);
@@ -1156,11 +1155,15 @@ export async function writeApplyMaster(
           width: finalSize.slideWidth,
           height: finalSize.slideHeight,
         };
-        const oldStayed = op.mastersBefore.some((old) =>
-          finalMasters.items.some(
-            (master) => master.id === old.id || master.name === old.name,
-          ),
+        // An old master stayed where one by its id is still there; the new master is not one.
+        const stayed = op.mastersBefore.filter(
+          (old) =>
+            old.id !== masterId &&
+            old.name !== op.file.masterName &&
+            finalMasters.items.some((master) => master.id === old.id),
         );
+        const oldStayed = stayed.length > 0;
+        const sizeTaken = sameSize(sizeNow, op.sizeAfter);
         const items = draft.items ?? [];
         const notMadeItems = items.flatMap((item, index) => {
           const slideId =
@@ -1169,7 +1172,7 @@ export async function writeApplyMaster(
             (item.kind === "layout" &&
               slideId !== undefined &&
               notOn.has(slideId)) ||
-            (item.kind === "slide_size" && !sameSize(sizeNow, op.sizeAfter)) ||
+            (item.kind === "slide_size" && !sizeTaken) ||
             (item.kind === "remove_masters" && oldStayed);
           return notMade ? [index] : [];
         });
@@ -1192,6 +1195,13 @@ export async function writeApplyMaster(
                   : {}),
               }
             : {};
+        // Applied only where every part the card lists is: a slide still off the new master, the
+        // size not taken or an old master that stayed leaves it partly applied.
+        const verified =
+          missed.length === 0 &&
+          offMaster.length === 0 &&
+          sizeTaken &&
+          !oldStayed;
         return {
           status: verified ? "applied" : "partial",
           ...counts,
@@ -1200,10 +1210,20 @@ export async function writeApplyMaster(
           changed: [
             `master "${masterName}" applied to ${count(reports.length, "slide", "slides")}`,
           ],
-          left_out: offMaster.map(
-            (slide) =>
-              `slide ${finalSlides.items.indexOf(slide) + 1}: still on another master`,
-          ),
+          left_out: [
+            ...offMaster.map(
+              (slide) =>
+                `slide ${finalSlides.items.indexOf(slide) + 1}: still on another master`,
+            ),
+            ...(sizeTaken
+              ? []
+              : [
+                  `slide size: still ${sizeText(sizeNow)}, not ${sizeText(op.sizeAfter)}`,
+                ]),
+            ...stayed.map(
+              (old) => `master "${old.name}": still in the presentation`,
+            ),
+          ],
           warnings,
           undo_steps: committed,
           needs_follow_up: !verified,

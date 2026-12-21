@@ -41,6 +41,10 @@ import {
 } from "../powerpointChanges";
 import { forgetLayoutAnalysesForTests } from "../powerpointLayouts";
 import { powerpointReadSupport } from "../powerpointReadSupport";
+import {
+  forgetReplacedSlidesForTests,
+  rememberReplacedSlide,
+} from "../powerpointRoundTrip";
 import { CARRIER_TAG, buildTemplateFile } from "../powerpointTemplateFile";
 
 import type {
@@ -84,6 +88,7 @@ const PC = powerpointReadSupport(requirementsUpTo("1.10"), {
 
 beforeAll(() => activateEnglish());
 beforeEach(() => {
+  forgetReplacedSlidesForTests();
   forgetPowerPointChangesForTests();
   forgetLayoutAnalysesForTests();
   resetPowerPointApplyForTests();
@@ -840,7 +845,13 @@ describe("after apply_master in a chat", () => {
     deck.dropsUnusedMasters = false;
     installFakePowerPoint(deck);
     expect((await submit(download, change())).ok).toBe(true);
-    expect((await apply()).status).toBe("applied");
+    // The old master stays, which the card said goes: partly applied, that item not made.
+    expect(await apply()).toMatchObject({
+      status: "partial",
+      not_made_items: [2],
+      changes_left_out: 1,
+      left_out: ['master "Office Theme": still in the presentation'],
+    });
     expect(deck.masters!.map((master) => master.name)).toContain(
       "Office Theme",
     );
@@ -1099,5 +1110,93 @@ describe("the cards of a master change", () => {
     const shown = await resultCard(receipt.result, result);
     expect(shown[0]).toBe("Not confirmed – please check");
     expect(shown.join("\n")).not.toMatch(/undo/i);
+  });
+});
+
+describe("the card of slides that take the deck's design", () => {
+  it("shows the warning under the slide they follow, in English and German", async () => {
+    for (const [language, pattern] of [
+      [
+        "en",
+        /^The new slides after this one were made with the design “.+” and take this presentation's design “Office Theme”\.$/,
+      ],
+      [
+        "de",
+        /^Die neuen Folien nach dieser Folie wurden mit dem Design „.+“ erstellt und übernehmen das Design „Office Theme“ dieser Präsentation\.$/,
+      ],
+    ] as const) {
+      const { deck } = await openDeck();
+      installFakePowerPoint(deck);
+      const sameNames = await masterFile(DEFAULT_LAYOUTS, [960, 540], 1000);
+      const receipt = (await submit(
+        async () => ({
+          ok: true,
+          file: { name: "deck.pptx", bytes: sameNames },
+        }),
+        {
+          op: "insert_slides",
+          fileId: "erato-file://same",
+          afterSlideId: "256#1",
+          applyLayoutId: null,
+        },
+        { language },
+      )) as { ok: true; result: Record<string, unknown> };
+      const shown = await approvalCard(receipt.result);
+      const at = shown.indexOf(language === "de" ? "Folie 1" : "Slide 1");
+      expect(at, shown.join("\n")).toBeGreaterThanOrEqual(0);
+      expect(shown.slice(at).some((line) => pattern.test(line))).toBe(true);
+      removeFakePowerPoint();
+      forgetPowerPointChangesForTests();
+    }
+  });
+});
+
+describe("a master change the deck partly holds already", () => {
+  it("does not list the new master among those that go, and lists an empty slide a stopped change left", async () => {
+    const { deck, download } = await openDeck();
+    // A stopped apply left the new master and its empty carrier slide behind.
+    deck.masters!.push(deck.insertAddsMaster!);
+    deck.slides.push({
+      id: "300#9",
+      layout: NORDWIND[0].name,
+      layoutId: live(NORDWIND[0].sldLayoutId),
+      masterId: NW_ID,
+      shapes: [],
+      tags: { [CARRIER_TAG]: "1" },
+    });
+    installFakePowerPoint(deck);
+    const receipt = (await submit(download, change())) as {
+      ok: true;
+      result: Record<string, unknown>;
+    };
+    expect(receipt.ok).toBe(true);
+    const card = cardText(receipt.result);
+    expect(card).toContain(
+      "Delete the empty slide an earlier slide master change left behind",
+    );
+    expect(card).toContain(
+      "Remove the master “Office Theme” once no slide uses it",
+    );
+    expect(card).not.toContain("Fictive Nordwind”, ");
+    expect(card).not.toMatch(/Remove the masters/);
+    // The new master staying is no old master staying.
+    const result = await apply();
+    expect(result).toMatchObject({ status: "applied", changes_left_out: 0 });
+    expect(result).not.toHaveProperty("not_made_items");
+  });
+
+  it("follows a slide a round trip replaced, as every change does", async () => {
+    const { deck, download } = await openDeck();
+    installFakePowerPoint(deck);
+    // The model names the slide by the id it had before a round trip replaced it.
+    rememberReplacedSlide("300#9", "256#1");
+    const receipt = await submit(
+      download,
+      change([{ slideId: "300#9", layout: "NW Abschluss" }]),
+    );
+    expect(receipt.ok).toBe(true);
+    expect(cardText((receipt as { result: unknown }).result)).toContain(
+      "Slide 1\nNew layout: NW Abschluss",
+    );
   });
 });
