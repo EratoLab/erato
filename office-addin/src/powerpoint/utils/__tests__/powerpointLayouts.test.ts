@@ -27,6 +27,7 @@ import {
 } from "../powerpointClientTools";
 import { POWERPOINT_FILE_LIMITS } from "../powerpointFile";
 import {
+  fillKeys,
   forgetLayoutAnalysesForTests,
   layoutAnalysesForRequest,
 } from "../powerpointLayouts";
@@ -755,6 +756,20 @@ async function patchedMaster(patch: (xml: string) => string) {
 }
 
 describe("layout frames and placeholder keys", () => {
+  it("names the fill keys by type and rank, without footers, and no title where the layout has none", () => {
+    const of = (...types: (string | null)[]) =>
+      fillKeys(types.map((type) => ({ type })));
+    expect(of("Body", "Footer", "SlideNumber")).toEqual(["body:1"]);
+    expect(of("Title", "Body", "Date", "Body", "Picture")).toEqual([
+      "title",
+      "body:1",
+      "body:2",
+      "pic:1",
+    ]);
+    expect(of("CenterTitle", "Subtitle")).toEqual(["title", "sub:1"]);
+    expect(of(null, null)).toEqual(["placeholder:1", "placeholder:2"]);
+  });
+
   it("gives the frame the layout's background and colour map, so the design tools pick inks that read on it", async () => {
     const bytes = await patchedMaster((xml) =>
       xml

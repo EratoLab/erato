@@ -8,6 +8,7 @@ import {
 import { POWERPOINT_CHANGE_ACTIONS } from "./powerpointChanges";
 import { bytesToBase64, plainFileId } from "./powerpointGeneratedFile";
 import { layoutRoles } from "./powerpointLayoutRoles";
+import { fillKeys, placeholdersOf, readShapes } from "./powerpointLayouts";
 import { powerpointLimit } from "./powerpointLimits";
 import {
   readPptxLayouts,
@@ -1176,6 +1177,19 @@ export async function writeApplyMaster(
           .layouts.load("items/id,items/name");
         const finalSize = p.pageSetup.load("slideWidth,slideHeight");
         await context.sync();
+        // The keys add_slide fills the new layouts by, so slides on them need no guess and no
+        // second read. Writing needs the full tier, which reports placeholder types. A read that
+        // fails leaves them out: the master is in by now.
+        const layoutKeys = await readShapes(
+          context,
+          finalLayouts.items.map((layout) => layout.shapes),
+          true,
+          false,
+        ).then(
+          (lists) =>
+            lists.map((list) => (list ? fillKeys(placeholdersOf(list)) : null)),
+          () => finalLayouts.items.map(() => null),
+        );
         const reports: PowerPointSlideReport[] = finalSlides.items.map(
           (slide, i) => ({
             id: slide.id,
@@ -1225,9 +1239,10 @@ export async function writeApplyMaster(
           master: {
             id: masterId,
             name: masterName,
-            layouts: finalLayouts.items.map((layout) => ({
+            layouts: finalLayouts.items.map((layout, i) => ({
               id: layout.id,
               name: layout.name,
+              ...(layoutKeys[i] ? { fillKeys: layoutKeys[i] } : {}),
             })),
           },
           slideSize: {
