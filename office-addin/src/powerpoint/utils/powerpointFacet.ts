@@ -31,14 +31,23 @@ export const POWERPOINT_PANE_FEATURES = ["language"] as const;
  */
 export const POWERPOINT_NOTES_CHART_WRITE_FEATURE = "notes_chart_write";
 
-/** The pane_features tokens for this host: the fixed ones, and notes_chart_write where it applies. */
+/**
+ * `apply_master`: this pane applies a master from an uploaded file on this host (Windows; off on
+ * Mac until measured, not on the web). The package shows apply_master only to such a pane.
+ */
+export const POWERPOINT_APPLY_MASTER_FEATURE = "apply_master";
+
+/** The pane_features tokens for this host: the fixed ones, and those of the writes it has. */
 export function powerpointPaneFeatures(
-  support: Pick<PowerPointReadSupport, "writes" | "roundTrip">,
+  support: Pick<PowerPointReadSupport, "writes" | "roundTrip" | "applyMaster">,
 ): string[] {
   return [
     ...POWERPOINT_PANE_FEATURES,
     ...(support.writes && support.roundTrip
       ? [POWERPOINT_NOTES_CHART_WRITE_FEATURE]
+      : []),
+    ...(support.writes && support.applyMaster
+      ? [POWERPOINT_APPLY_MASTER_FEATURE]
       : []),
   ];
 }

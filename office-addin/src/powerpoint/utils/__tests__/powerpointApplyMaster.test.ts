@@ -673,6 +673,18 @@ describe("after apply_master in a chat", () => {
     });
   }
 
+  it("is refused on a Mac until apply_master is measured there, and nothing is written", async () => {
+    const { deck, download } = await openDeck({ fileSize: [720, 405] });
+    const host = installFakePowerPoint(deck);
+    const answer = await submit(download, change(), { support: MAC });
+    expect(answer).toMatchObject({ ok: false });
+    expect(JSON.stringify(answer)).toContain("only PowerPoint for Windows can");
+    expect(host.inserts).toEqual([]);
+    // On Windows the same change is staged.
+    forgetPowerPointChangesForTests();
+    expect((await submit(download, change())).ok).toBe(true);
+  });
+
   it("maps slides built on the upload through the applied master, on a Mac whose file is as last saved", async () => {
     const { deck, download } = await openDeck({ fileSize: [720, 405] });
     installFakePowerPoint(deck);

@@ -82,6 +82,11 @@ export interface PowerPointReadSupport {
    * whole file. Not on the web, where a user would insert the slides by hand after a slow file read.
    */
   templateFile: boolean;
+  /**
+   * apply_master, the deck's master from an uploaded file: PowerPoint for Windows, where it was
+   * measured (16.0.20625, 2026-12-18). Off on Mac until measured there, and not on the web.
+   */
+  applyMaster: boolean;
 }
 
 const has = (
@@ -134,6 +139,7 @@ export function powerpointReadSupport(
     writes: full && (platform === "PC" || platform === "Mac"),
     roundTrip: full && (platform === "PC" || platform === "Mac"),
     templateFile: full && fileApi && (platform === "PC" || platform === "Mac"),
+    applyMaster: full && platform === "PC",
   };
 }
 

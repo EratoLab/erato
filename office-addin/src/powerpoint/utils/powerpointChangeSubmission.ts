@@ -664,6 +664,19 @@ export function createPowerPointSubmissionExecutor({
       false,
     );
     let { changes, flags: flagInputs } = parsed;
+    // apply_master was measured on Windows only: elsewhere the master stays as it is.
+    if (
+      !support.applyMaster &&
+      changes.some((change) => change.op === "apply_master")
+    )
+      return reject([
+        {
+          path: `/changes/${changes.findIndex((change) => change.op === "apply_master")}`,
+          code: "invalid",
+          message:
+            "This PowerPoint cannot apply a master from the pane (only PowerPoint for Windows can): leave apply_master out, and tell the user how to apply the file's master by hand (Design > Themes > Browse for Themes).",
+        },
+      ]);
     if (changes.length === 1 && changes[0].op === "apply_master")
       return submitApplyMaster(changes[0], intent, context, {
         language,

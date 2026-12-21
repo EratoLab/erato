@@ -24,6 +24,7 @@ import {
   readPowerPointSelectionSummary,
   resolvePowerPointFacet,
   POWERPOINT_PRESENTATION_FACET_ID,
+  powerpointPaneFeatures,
 } from "../powerpointFacet";
 import { powerpointReadSupport } from "../powerpointReadSupport";
 
@@ -332,10 +333,7 @@ describe("PowerPoint facet", () => {
       });
     expect(facet(["presentation_name", "pane_features"])?.args).toEqual({
       presentation_name: "Q3",
-      pane_features:
-        FULL.writes && FULL.roundTrip
-          ? "language notes_chart_write"
-          : "language",
+      pane_features: powerpointPaneFeatures(FULL).join(" "),
     });
     // A package that does not list it gets none: an unlisted argument fails the whole request.
     expect(facet(["presentation_name"])?.args).not.toHaveProperty(
@@ -362,11 +360,12 @@ describe("PowerPoint facet", () => {
         platform,
         fileApi: true,
       });
-    // Mac and Windows: the slide round trip is there.
-    for (const platform of ["Mac", "PC"])
-      expect(facet(on(platform))?.pane_features).toBe(
-        "language notes_chart_write",
-      );
+    // Mac and Windows: the slide round trip is there; apply_master only on Windows, where it was
+    // measured.
+    expect(facet(on("PC"))?.pane_features).toBe(
+      "language notes_chart_write apply_master",
+    );
+    expect(facet(on("Mac"))?.pane_features).toBe("language notes_chart_write");
     // The web: no token, so the package keeps notes and charts as flags.
     expect(facet(on("OfficeOnline"))?.pane_features).toBe("language");
     // No round trip or no writes at all: no token either.

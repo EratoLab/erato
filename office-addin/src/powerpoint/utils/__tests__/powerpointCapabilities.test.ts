@@ -47,6 +47,7 @@ describe("the capability matrix", () => {
         notes: "slide_copy",
         chartData: "slide_copy",
         hidden: "slide_copy",
+        master: "operation",
         exportShowsNotes: true,
       },
       // Mac exports are not known to keep notes: a slide whose export has no notes page stays a flag.
@@ -55,6 +56,7 @@ describe("the capability matrix", () => {
         notes: "slide_copy",
         chartData: "slide_copy",
         hidden: "slide_copy",
+        master: "none",
         exportShowsNotes: false,
       },
       web: {
@@ -62,6 +64,7 @@ describe("the capability matrix", () => {
         notes: "none",
         chartData: "none",
         hidden: "none",
+        master: "none",
         exportShowsNotes: false,
       },
       ipad: {
@@ -69,6 +72,7 @@ describe("the capability matrix", () => {
         notes: "none",
         chartData: "none",
         hidden: "none",
+        master: "none",
         exportShowsNotes: false,
       },
       ltsc: {
@@ -76,6 +80,7 @@ describe("the capability matrix", () => {
         notes: "none",
         chartData: "none",
         hidden: "none",
+        master: "none",
         exportShowsNotes: false,
       },
     });
@@ -88,6 +93,15 @@ describe("the capability matrix", () => {
         "none",
       ]);
     }
+  });
+
+  it("applies a master from a file only where apply_master was measured: Windows", () => {
+    const master = (support: (typeof HOSTS)["mac"]) =>
+      powerpointCapabilities(support).master;
+    expect(master(HOSTS.windows)).toBe("operation");
+    for (const name of ["mac", "web", "ipad", "ltsc"] as const)
+      expect(master(HOSTS[name])).toBe("none");
+    expect(master({ ...HOSTS.windows, writes: false })).toBe("none");
   });
 
   it("follows each flag: no round trip, no copy writes; no writes, nothing", () => {
@@ -216,7 +230,10 @@ describe("the capability matrix", () => {
     expect(line(HOSTS.mac)).toBe(
       "slides, their text, tables and shapes, in place; speaker notes (set_notes), the data, labels and titles of embedded charts (set_chart_data) and whether a slide is hidden (hide_slide, unhide_slide), each by replacing the slide with an updated copy",
     );
-    expect(line(HOSTS.windows)).toBe(line(HOSTS.mac));
+    // Windows also applies a master from an uploaded file; Mac does not until it is measured.
+    expect(line(HOSTS.windows)).toBe(
+      `${line(HOSTS.mac)}; the deck's master from an uploaded file (apply_master)`,
+    );
     expect(line(HOSTS.mac, false)).toBe(
       "slides, their text, tables and shapes, in place; speaker notes, chart data and whether a slide is hidden only as flags",
     );

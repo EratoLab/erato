@@ -33,6 +33,8 @@ export interface PowerPointCapabilities {
   /** The data, labels and titles of embedded charts; the patch refuses some charts (see below). */
   chartData: "slide_copy" | "none";
   hidden: "slide_copy" | "none";
+  /** The deck's master from an uploaded file (apply_master): Windows only until Mac is measured. */
+  master: "operation" | "none";
   /**
    * A one-slide export without a notes page means the slide has none. Elsewhere such a slide's notes
    * are unknown, and the pane keeps a change to them as a flag (exportKeepsNotes).
@@ -43,7 +45,7 @@ export interface PowerPointCapabilities {
 export function powerpointCapabilities(
   support: Pick<
     PowerPointReadSupport,
-    "writes" | "roundTrip" | "exportKeepsNotes"
+    "writes" | "roundTrip" | "exportKeepsNotes" | "applyMaster"
   >,
   { roundTripOffered = false }: { roundTripOffered?: boolean } = {},
 ): PowerPointCapabilities {
@@ -53,6 +55,7 @@ export function powerpointCapabilities(
     notes: copy ? "slide_copy" : "none",
     chartData: copy ? "slide_copy" : "none",
     hidden: copy ? "slide_copy" : "none",
+    master: support.writes && support.applyMaster ? "operation" : "none",
     exportShowsNotes: support.exportKeepsNotes,
   };
 }
@@ -64,6 +67,7 @@ export const capabilitiesKey = (caps: PowerPointCapabilities): string =>
     caps.notes,
     caps.chartData,
     caps.hidden,
+    caps.master,
     caps.exportShowsNotes,
   ].join("/");
 
@@ -235,6 +239,9 @@ export function powerpointWriteSupportText(
       : []),
     ...(flagged.length > 0
       ? [`${joinWords(flagged.map((item) => item.what))} only as flags`]
+      : []),
+    ...(caps.master === "operation"
+      ? ["the deck's master from an uploaded file (apply_master)"]
       : []),
   ];
   return parts.join("; ");
