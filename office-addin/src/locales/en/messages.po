@@ -1755,6 +1755,41 @@ msgid "officeAddin.powerpoint.changes.altText"
 msgstr "on slide {position} set the alt text of “{name}” to “{text}”"
 
 #. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApplyMaster.ts
+msgid "officeAddin.powerpoint.changes.applyMaster"
+msgstr "use the slide master “{master}” from {file}"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApplyMaster.ts
+msgid "officeAddin.powerpoint.changes.applyMasterLeavesText"
+msgstr "on slide {leaving} text in placeholders the new layout lacks stays where it is"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApplyMaster.ts
+msgid "officeAddin.powerpoint.changes.applyMasterMore"
+msgstr "{more, plural, one {, and # more slide} other {, and # more slides}}"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApplyMaster.ts
+msgid "officeAddin.powerpoint.changes.applyMasterOld"
+msgstr "remove the master {old} once no slide uses it"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.applyMasterShort"
+msgstr "use the slide master “{master}”"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApplyMaster.ts
+msgid "officeAddin.powerpoint.changes.applyMasterSize"
+msgstr "change the slide size from {from} to {to}, scaling the slides' content with it"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApplyMaster.ts
+msgid "officeAddin.powerpoint.changes.applyMasterSlide"
+msgstr "slide {position} to {layout}"
+
+#. js-lingui-explicit-id
 #: src/powerpoint/utils/powerpointApprovalPreview.ts
 msgid "officeAddin.powerpoint.changes.atEnd"
 msgstr "at the end"
@@ -2048,6 +2083,11 @@ msgstr "on slide {position} put “{from}” at indent level {level}"
 #: src/powerpoint/utils/powerpointApprovalPreview.ts
 msgid "officeAddin.powerpoint.changes.link"
 msgstr "on slide {position} link “{what}” to {address}"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApplyMaster.ts
+msgid "officeAddin.powerpoint.changes.masterHead"
+msgstr "Change the slide master:"
 
 #. js-lingui-explicit-id
 #: src/powerpoint/utils/powerpointApprovalPreview.ts
@@ -2395,6 +2435,11 @@ msgstr "Slide {position}: the mixed formatting in the changed text of “{shape}
 #: src/powerpoint/utils/powerpointApprovalPreview.ts
 msgid "officeAddin.powerpoint.changes.warning.notesFormat"
 msgstr "Slide {position}: the mixed formatting of the speaker notes becomes one style."
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.warning.otherDesign"
+msgstr "After slide {position}: the new slides were made with the design “{file}” and take this presentation's “{deck}”."
 
 #. js-lingui-explicit-id
 #: src/powerpoint/utils/powerpointApprovalPreview.ts
