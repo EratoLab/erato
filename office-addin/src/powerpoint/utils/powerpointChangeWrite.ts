@@ -160,7 +160,8 @@ export interface PowerPointApplyResult {
   master?: {
     id: string;
     name: string;
-    layouts: { id: string; name: string }[];
+    /** fillKeys: the keys add_slide fills each layout by; absent where PowerPoint did not hand them over. */
+    layouts: { id: string; name: string; fillKeys?: string[] }[];
   };
   /** apply_master: the slide size before and after, in points. */
   slideSize?: {

@@ -404,6 +404,36 @@ describe("apply_master on a blank deck", () => {
     expect(result.undo_steps).toBeGreaterThanOrEqual(4);
   });
 
+  it("lists each new layout's fill keys, which an add_slide on that layout may use", async () => {
+    const { deck, download } = await openDeck();
+    installFakePowerPoint(deck);
+    expect((await submit(download, change())).ok).toBe(true);
+    const layouts = (await apply()).master!.layouts;
+    expect(layouts.map((layout) => [layout.name, layout.fillKeys])).toEqual([
+      ["NW Titel", ["title", "sub:1"]],
+      ["NW Inhalt", ["title", "body:1"]],
+      ["NW Kapitel", ["title"]],
+      ["NW Zwei Spalten", ["title"]],
+      ["NW Abschluss", ["title"]],
+    ]);
+    forgetPowerPointChangesForTests();
+    const content = layouts.find((layout) => layout.name === "NW Inhalt")!;
+    const receipt = await submit(
+      download,
+      {
+        op: "add_slide",
+        layoutId: content.id,
+        afterSlideId: "end",
+        fill: content.fillKeys!.map((key) => ({
+          key,
+          paragraphs: ["Fictive"],
+        })),
+      },
+      { call: "call-2" },
+    );
+    expect(receipt.ok).toBe(true);
+  });
+
   it("refuses a master of another aspect ratio and names the way out", async () => {
     const { deck, download } = await openDeck({ fileSize: [720, 540] });
     installFakePowerPoint(deck);

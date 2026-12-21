@@ -557,6 +557,20 @@ export function rankKey(type: string | null, rank: number) {
   return `${type ? (TYPE_ABBREVIATIONS[type] ?? type) : "placeholder"}:${rank}`;
 }
 
+/**
+ * The keys add_slide fills a layout's placeholders by, given in collection order: type and rank,
+ * as the validation ranks them, so each is accepted whether or not the file was read. Footer,
+ * date and slide-number placeholders are left out, as in the layout list.
+ */
+export function fillKeys(placeholders: readonly { type: string | null }[]) {
+  const ranks = new Map<string | null, number>();
+  return placeholders.flatMap(({ type }) => {
+    const rank = (ranks.get(type) ?? 0) + 1;
+    ranks.set(type, rank);
+    return type && NOT_SUMMARISED.has(type) ? [] : [rankKey(type, rank)];
+  });
+}
+
 const zoneKind = (type: string, picture = false) =>
   picture || type === "Image" || type === "Graphic"
     ? "picture"
