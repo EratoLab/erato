@@ -418,20 +418,86 @@ describe("apply_master on a blank deck", () => {
     );
   });
 
-  it("refuses a slide whose role fits several layouts, and takes the layout the call names", async () => {
-    const twoContents = [
-      ...NORDWIND.slice(0, 2),
-      { ...NORDWIND[1], sldLayoutId: 2147483799, name: "NW Inhalt breit" },
-    ];
+  const contentSlide = {
+    id: "257#2",
+    layout: "Title and Content",
+    shapes: [titleShape("Ergebnisse")],
+  };
+  const accepted = (receipt: Awaited<ReturnType<typeof submit>>) => {
+    expect(receipt.ok).toBe(true);
+    const result = (receipt as { result: Record<string, unknown> }).result;
+    return {
+      summary: (result.approval_preview as { summary: string }).summary,
+      warnings: result.warnings as string[],
+    };
+  };
+
+  it("puts a slide that fits several layouts on the master's first of them, and names the others", async () => {
+    // The wide one comes first in the master although its id is higher: the master's order decides.
     const { deck, download } = await openDeck({
-      slides: [
-        {
-          id: "257#2",
-          layout: "Title and Content",
-          shapes: [titleShape("Ergebnisse")],
-        },
+      slides: [contentSlide],
+      fileLayouts: [
+        NORDWIND[0],
+        { ...NORDWIND[1], sldLayoutId: 2147483799, name: "NW Inhalt breit" },
+        NORDWIND[1],
       ],
-      fileLayouts: twoContents,
+    });
+    installFakePowerPoint(deck);
+    const { summary, warnings } = accepted(await submit(download, change()));
+    expect(summary).toContain("slide 1 to NW Inhalt breit");
+    expect(warnings).toContainEqual(
+      expect.stringContaining(
+        `Slide 1 goes on "NW Inhalt breit", the master's first of the layouts that fit; "NW Inhalt" fits as well.`,
+      ),
+    );
+    const result = await apply();
+    expect(result.status).toBe("applied");
+    expect(deck.slides[0].layout).toBe("NW Inhalt breit");
+  });
+
+  it("takes the layout the call names over the master's first", async () => {
+    const { deck, download } = await openDeck({
+      slides: [contentSlide],
+      fileLayouts: [
+        ...NORDWIND.slice(0, 2),
+        { ...NORDWIND[1], sldLayoutId: 2147483799, name: "NW Inhalt breit" },
+      ],
+    });
+    installFakePowerPoint(deck);
+    const { summary, warnings } = accepted(
+      await submit(
+        download,
+        change([{ slideId: "257", layout: "NW Inhalt breit" }]),
+      ),
+    );
+    expect(summary).toContain("slide 1 to NW Inhalt breit");
+    expect(warnings.join(" ")).not.toContain("fits as well");
+  });
+
+  it("takes the master's first of two layouts with the name the call gives", async () => {
+    const { deck, download } = await openDeck({
+      slides: [contentSlide],
+      fileLayouts: [
+        ...NORDWIND.slice(0, 2),
+        { ...NORDWIND[1], sldLayoutId: 2147483799 },
+      ],
+    });
+    installFakePowerPoint(deck);
+    const { warnings } = accepted(
+      await submit(download, change([{ slideId: "257", layout: "NW Inhalt" }])),
+    );
+    expect(warnings).toContainEqual(expect.stringContaining('1 → "NW Inhalt"'));
+    expect(warnings).toContainEqual(
+      expect.stringContaining('"NW Inhalt" fits as well'),
+    );
+  });
+
+  it("refuses a slide no layout of the master plays, and lists the master's layouts", async () => {
+    const { deck, download } = await openDeck({
+      slides: [contentSlide],
+      fileLayouts: [
+        { sldLayoutId: 2147483760, name: "NW Leer", type: "blank", shapes: [] },
+      ],
     });
     installFakePowerPoint(deck);
     const refused = await submit(download, change());
@@ -440,13 +506,8 @@ describe("apply_master on a blank deck", () => {
       refused as { validationErrors: { code: string; message: string }[] }
     ).validationErrors[0];
     expect(issue.code).toBe("layout_unclear");
-    expect(issue.message).toContain("NW Inhalt breit");
-    forgetPowerPointChangesForTests();
-    const named = await submit(
-      download,
-      change([{ slideId: "257", layout: "NW Inhalt breit" }]),
-    );
-    expect(named.ok).toBe(true);
+    expect(issue.message).toContain("no layout of the master");
+    expect(issue.message).toContain('"NW Leer"');
   });
 });
 
