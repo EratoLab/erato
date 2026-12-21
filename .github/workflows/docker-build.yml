@@ -4,15 +4,29 @@ name: Build and Push Docker Images
 # depending on cost and performance considerations.
 
 on:
+  schedule:
+    - cron: '17 3 * * 2,5'
+  workflow_dispatch:
+    inputs:
+      force_rebuild:
+        description: Rebuild both mocks without reusing published images
+        type: boolean
+        default: true
   push:
     branches: [ main ]
     tags:
       - '[0-9]+.[0-9]+.[0-9]+*'
     paths:
-      - '.github/workflows/docker-build.yml' 
+      - '.github/workflows/docker-build.yml'
+      - '.github/workflows/actions.lock'
+      - '.dockerignore'
+      - '.gitattributes'
+      - 'scripts/normalize-pnpm-license-json.mjs'
       - 'backend/**'
+      - 'scripts/ci/**'
       - 'scripts/install-ocr-build-deps.sh'
       - 'scripts/config_metadata.py'
+      - 'scripts/config_reload_coverage.py'
       - 'scripts/prepare-release.py'
       - 'scripts/tag-release.py'
       - 'scripts/tests/**'
@@ -25,6 +39,13 @@ on:
       - 'e2e-tests/**'
       - 'infrastructure/charts/**'
       - 'infrastructure/k3d/**'
+      - 'infrastructure/vind/**'
+      - 'infrastructure/scripts/ci-vind'
+      - 'infrastructure/scripts/ci-k3d'
+      - 'infrastructure/scripts/setup-ci-registry-mirrors'
+      - 'infrastructure/scripts/setup-dev'
+      - 'infrastructure/scripts/switch-test-scenario'
+      - 'infrastructure/scripts/k3d_common.py'
       - 'Dockerfile.combined'
       - '.hadolint.yaml'
       - '**/Dockerfile'
@@ -33,9 +54,14 @@ on:
     paths:
       - '.github/workflows/**'
       - '.github/actions/**'
+      - '.dockerignore'
+      - '.gitattributes'
+      - 'scripts/normalize-pnpm-license-json.mjs'
       - 'backend/**'
+      - 'scripts/ci/**'
       - 'scripts/install-ocr-build-deps.sh'
       - 'scripts/config_metadata.py'
+      - 'scripts/config_reload_coverage.py'
       - 'scripts/prepare-release.py'
       - 'scripts/tag-release.py'
       - 'scripts/tests/**'
@@ -48,6 +74,13 @@ on:
       - 'e2e-tests/**'
       - 'infrastructure/charts/**'
       - 'infrastructure/k3d/**'
+      - 'infrastructure/vind/**'
+      - 'infrastructure/scripts/ci-vind'
+      - 'infrastructure/scripts/ci-k3d'
+      - 'infrastructure/scripts/setup-ci-registry-mirrors'
+      - 'infrastructure/scripts/setup-dev'
+      - 'infrastructure/scripts/switch-test-scenario'
+      - 'infrastructure/scripts/k3d_common.py'
       - 'Dockerfile.combined'
       - '.hadolint.yaml'
       - '**/Dockerfile'
@@ -75,6 +108,7 @@ env:
 
 jobs:
   lint-frontend:
+    if: github.event_name != 'schedule' && github.event_name != 'workflow_dispatch'
     timeout-minutes: 20
     name: "lint (frontend)"
     runs-on: blacksmith-4vcpu-ubuntu-2404 # blacksmith-8vcpu-ubuntu-2404
@@ -276,6 +310,7 @@ jobs:
         run: pnpm run office:validate:teams
 
   lint-backend:
+    if: github.event_name != 'schedule' && github.event_name != 'workflow_dispatch'
     timeout-minutes: 10
     name: "lint (backend)"
     runs-on: blacksmith-2vcpu-ubuntu-2404 # blacksmith-8vcpu-ubuntu-2404
@@ -311,6 +346,7 @@ jobs:
         run: ./generate_summary.sh --check
 
   lint-infrastructure:
+    if: github.event_name != 'schedule' && github.event_name != 'workflow_dispatch'
     timeout-minutes: 10
     name: "lint (infrastructure)"
     env:
@@ -471,18 +507,30 @@ jobs:
         run: helm unittest --with-subchart=false .
 
   lint-site-docs:
+    if: github.event_name != 'schedule' && github.event_name != 'workflow_dispatch'
     timeout-minutes: 10
     name: "lint (site-docs)"
     runs-on: blacksmith-4vcpu-ubuntu-2404 # blacksmith-8vcpu-ubuntu-2404
     steps:
       - uses: actions/checkout@v7.0.1
 
+      - name: "Check runtime reload coverage"
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: |
+          args=()
+          if [[ -n "$BASE_SHA" && ! "$BASE_SHA" =~ ^0+$ ]]; then
+            git fetch --no-tags --depth=1 origin "$BASE_SHA"
+            args+=(--base "$BASE_SHA")
+          fi
+          python3 scripts/config_reload_coverage.py "${args[@]}"
+
       - name: "Install uv"
         uses: astral-sh/setup-uv@v10.4.2
         with:
           enable-cache: true
 
-      - name: "Test config metadata history and release preparation"
+      - name: "Test CI helpers, config metadata history and release preparation"
         run: python3 -m unittest discover -s scripts/tests -v
 
       - name: "Check config documentation coverage"
@@ -492,7 +540,7 @@ jobs:
   lint:
     name: "lint"
     needs: [lint-frontend, lint-backend, lint-infrastructure, lint-site-docs]
-    if: ${{ !cancelled() }}
+    if: ${{ !cancelled() && github.event_name != 'schedule' && github.event_name != 'workflow_dispatch' }}
     runs-on: blacksmith-4vcpu-ubuntu-2404
     permissions: {}
     steps:
@@ -504,6 +552,7 @@ jobs:
           test "${{ needs.lint-site-docs.result }}" = "success"
 
   cargo-clippy:
+    if: github.event_name != 'schedule' && github.event_name != 'workflow_dispatch'
     runs-on: blacksmith-4vcpu-ubuntu-2404 # blacksmith-8vcpu-ubuntu-2404
     name: "cargo clippy"
     steps:
@@ -525,6 +574,7 @@ jobs:
           cargo clippy --all-targets --no-default-features --features=sentry --locked
 
   cargo-deny:
+    if: github.event_name != 'schedule' && github.event_name != 'workflow_dispatch'
     runs-on: blacksmith-4vcpu-ubuntu-2404 # blacksmith-8vcpu-ubuntu-2404
     name: "cargo deny"
     steps:
@@ -535,6 +585,7 @@ jobs:
           command: check licenses
 
   test-backend:
+    if: github.event_name != 'schedule' && github.event_name != 'workflow_dispatch'
     runs-on: blacksmith-4vcpu-ubuntu-2404 # blacksmith-8vcpu-ubuntu-2404
     name: "test backend"
     steps:
@@ -588,6 +639,7 @@ jobs:
         run: cargo run -p erato_config --bin gen-language-base -- --check
 
   frontend-test:
+    if: github.event_name != 'schedule' && github.event_name != 'workflow_dispatch'
     timeout-minutes: 10
     name: frontend-test
     runs-on: blacksmith-4vcpu-ubuntu-2404 # blacksmith-8vcpu-ubuntu-2404
@@ -635,6 +687,7 @@ jobs:
         run: pnpm exec vitest run
 
   frontend-storybook:
+    if: github.event_name != 'schedule' && github.event_name != 'workflow_dispatch'
     name: frontend-storybook
     runs-on: blacksmith-4vcpu-ubuntu-2404
     timeout-minutes: 30
@@ -670,7 +723,7 @@ jobs:
   frontend:
     name: "test frontend"
     needs: [frontend-test, frontend-storybook]
-    if: ${{ always() }}
+    if: ${{ always() && github.event_name != 'schedule' && github.event_name != 'workflow_dispatch' }}
     runs-on: blacksmith-4vcpu-ubuntu-2404
     permissions: {}
     steps:
@@ -679,56 +732,135 @@ jobs:
           test "${{ needs.frontend-test.result }}" = "success"
           test "${{ needs.frontend-storybook.result }}" = "success"
 
+  resolve-mock-images:
+    if: github.event_name != 'workflow_dispatch' || github.ref == 'refs/heads/main'
+    runs-on: blacksmith-2vcpu-ubuntu-2404
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      llm: ${{ steps.resolve.outputs.llm }}
+      mcp: ${{ steps.resolve.outputs.mcp }}
+      llm_key: ${{ steps.resolve.outputs.llm_key }}
+      mcp_key: ${{ steps.resolve.outputs.mcp_key }}
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          sparse-checkout: |
+            .github/workflows
+            backend
+            scripts/ci
+      - id: resolve
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REGISTRY_USER: ${{ secrets.ERATOLABS_REGISTRY_USERNAME }}
+          REGISTRY_PASSWORD: ${{ secrets.ERATOLABS_REGISTRY_PASSWORD }}
+          FORCE_REBUILD: ${{ github.event_name == 'schedule' || inputs.force_rebuild }}
+        run: |
+          if [[ "${{ vars.DISABLE_MOCK_REUSE == 'true' }}" == true ]]; then
+            echo "Mock image reuse disabled. Building both servers." >> "$GITHUB_STEP_SUMMARY"
+            echo "llm=miss" >> "$GITHUB_OUTPUT"
+            echo "mcp=miss" >> "$GITHUB_OUTPUT"
+          else
+            python3 scripts/ci/mock_images.py
+          fi
+
+  prepare-vind:
+    name: Prepare basic E2E snapshot
+    # Opt in only on same-repository draft PRs during the experiment.
+    if: >-
+      github.event.pull_request.draft && github.event.pull_request.head.repo.full_name == github.repository &&
+      contains(github.event.pull_request.title, '[vind]') &&
+      !cancelled() && needs.resolve-mock-images.result == 'success' &&
+      needs.build-and-push-amd64.result == 'success' &&
+      ((needs.resolve-mock-images.outputs.llm == 'hit' && needs.build-and-push-mock-llm-server-amd64.result == 'skipped') ||
+       (needs.resolve-mock-images.outputs.llm == 'miss' && needs.build-and-push-mock-llm-server-amd64.result == 'success')) &&
+      ((needs.resolve-mock-images.outputs.mcp == 'hit' && needs.build-and-push-mock-mcp-server-amd64.result == 'skipped') ||
+       (needs.resolve-mock-images.outputs.mcp == 'miss' && needs.build-and-push-mock-mcp-server-amd64.result == 'success'))
+    needs: [resolve-mock-images, build-and-push-amd64, build-and-push-mock-llm-server-amd64, build-and-push-mock-mcp-server-amd64]
+    runs-on: blacksmith-4vcpu-ubuntu-2404
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    outputs:
+      disk: ${{ steps.snapshot.outputs.disk }}
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - uses: astral-sh/setup-uv@v10.4.2
+      # The archive includes Kubernetes PKI. Never publish it as a PR artifact.
+      - uses: useblacksmith/stickydisk@v1.8.0
+        with:
+          key: vind-${{ github.run_id }}-${{ github.run_attempt }}
+          path: /tmp/erato-vind
+      - name: Boot basic, warm matrix images and snapshot vind
+        id: snapshot
+        working-directory: ./infrastructure
+        run: |
+          ./scripts/ci-vind prepare
+          echo "disk=vind-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT" >> "$GITHUB_OUTPUT"
+      - name: Diagnose vind preparation
+        if: failure()
+        run: |
+          docker ps -a
+          kubectl get pods,storageclass,pvc -A -o wide
+          kubectl get events -A --sort-by=.lastTimestamp | tail -60
+
   test-e2e:
+    if: >-
+      !cancelled() && needs.resolve-mock-images.result == 'success' &&
+      needs.build-and-push-amd64.result == 'success' &&
+      ((needs.resolve-mock-images.outputs.llm == 'hit' && needs.build-and-push-mock-llm-server-amd64.result == 'skipped') ||
+       (needs.resolve-mock-images.outputs.llm == 'miss' && needs.build-and-push-mock-llm-server-amd64.result == 'success')) &&
+      ((needs.resolve-mock-images.outputs.mcp == 'hit' && needs.build-and-push-mock-mcp-server-amd64.result == 'skipped') ||
+       (needs.resolve-mock-images.outputs.mcp == 'miss' && needs.build-and-push-mock-mcp-server-amd64.result == 'success'))
     name: "test e2e (${{ matrix.scenario }}${{ matrix.shard_name || '' }})"
-    needs: [build-and-push-amd64, build-and-push-mock-llm-server-amd64, build-and-push-mock-mcp-server-amd64]
+    needs: [resolve-mock-images, build-and-push-amd64, build-and-push-mock-llm-server-amd64, build-and-push-mock-mcp-server-amd64, prepare-vind]
     runs-on: ${{ matrix.runner || 'blacksmith-4vcpu-ubuntu-2404' }} # blacksmith-8vcpu-ubuntu-2404
     timeout-minutes: 30
+    env:
+      FAST_K3D: ${{ needs.build-and-push-amd64.outputs.fast_k3d }}
+      E2E_APP_DIGEST: ${{ needs.build-and-push-amd64.outputs.digest }}
+      E2E_PULL_LIMIT: ${{ matrix.runner == 'blacksmith-2vcpu-ubuntu-2404' && 2 || 3 }}
     strategy:
       fail-fast: false
-      matrix:
-        # many-models dominates the e2e critical path, so it runs sharded and
-        # with 2 Playwright workers per shard. The other scenarios keep a
-        # single sequential worker: entra_id talks to a real AAD tenant and
-        # tight-budget consumes a shared per-user budget, and the remaining
-        # jobs are too short for parallelism to pay off.
-        include:
-          - scenario: basic
-            projects: "--project chromium-basic --project firefox-basic"
-            workers: 2
-          - scenario: tight-budget
-            projects: "--project chromium-tight-budget --project firefox-tight-budget"
-            runner: blacksmith-2vcpu-ubuntu-2404
-          - scenario: tight-budget-enforced
-            projects: "--project chromium-tight-budget-enforced --project firefox-tight-budget-enforced"
-            runner: blacksmith-2vcpu-ubuntu-2404
-          - scenario: assistants
-            projects: "--project chromium-assistants --project firefox-assistants"
-            runner: blacksmith-2vcpu-ubuntu-2404
-          - scenario: approvals
-            projects: "--project chromium-approvals --project firefox-approvals"
-          - scenario: many-models
-            projects: "--project chromium-many-models --project firefox-many-models"
-            shard: "1/2"
-            shard_name: "-1of2"
-            workers: 2
-          - scenario: many-models
-            projects: "--project chromium-many-models --project firefox-many-models"
-            shard: "2/2"
-            shard_name: "-2of2"
-            workers: 2
-          - scenario: multi-replica
-            projects: "--project chromium-multi-replica --project firefox-multi-replica"
-            runner: blacksmith-2vcpu-ubuntu-2404
-          - scenario: entra_id
-            projects: "--project chromium-entra-id --project firefox-entra-id"
+      matrix: ${{ fromJSON(needs.build-and-push-amd64.outputs.e2e_matrix) }}
     permissions:
       contents: read
     steps:
+      - name: Record E2E start
+        run: echo "E2E_START=$(date +%s)" >> "$GITHUB_ENV"
       - name: Checkout repository
         uses: actions/checkout@v7.0.1
 
+      - name: Clone basic E2E snapshot
+        id: clone
+        if: needs.prepare-vind.result == 'success'
+        continue-on-error: true
+        uses: useblacksmith/stickydisk@v1.8.0
+        with:
+          key: ${{ needs.prepare-vind.outputs.disk }}
+          path: /tmp/erato-vind
+          commit: false
+
+      - name: Restore isolated vind cluster
+        id: restore
+        if: steps.clone.outcome == 'success'
+        continue-on-error: true
+        timeout-minutes: 5
+        working-directory: ./infrastructure
+        run: ./scripts/ci-vind restore "${{ matrix.scenario }}${{ matrix.shard_name }}"
+
+      - name: Fall back to k3d
+        if: needs.prepare-vind.result != 'skipped' && steps.restore.outcome != 'success'
+        run: |
+          echo "::warning::Using k3d because the vind snapshot was unavailable"
+          echo "Fell back to k3d" >> "$GITHUB_STEP_SUMMARY"
+          # Release ingress ports if restore failed partway through.
+          docker ps -q --filter network=vcluster.erato-e2e | xargs -r docker stop
+
       - name: Log in to Erato Labs registry
+        if: steps.restore.outcome != 'success'
         uses: docker/login-action@v4.8.0
         with:
           registry: ${{ env.REGISTRY }}
@@ -736,6 +868,7 @@ jobs:
           password: ${{ secrets.ERATOLABS_REGISTRY_PASSWORD }}
 
       - name: Install k3d
+        if: steps.restore.outcome != 'success'
         run: |
           curl --fail --silent --show-error --location \
             "https://raw.githubusercontent.com/k3d-io/k3d/${K3D_VERSION}/install.sh" |
@@ -762,6 +895,7 @@ jobs:
           ../../../scripts/setup-e2e-secrets check
 
       - name: Mount k3d registry cache
+        if: steps.restore.outcome != 'success'
         uses: useblacksmith/stickydisk@v1.8.0
         with:
           key: k3d-registry-amd64-${{ env.DOCKER_CACHE_SCOPE }}
@@ -769,17 +903,43 @@ jobs:
           # Each shard gets a writable clone. Publish one snapshot per run.
           commit: ${{ matrix.scenario == 'basic' }}
 
+      - name: Clone build image disk
+        if: env.FAST_K3D == 'true' && needs.build-and-push-amd64.outputs.disk != ''
+        uses: useblacksmith/stickydisk@v1.8.0
+        continue-on-error: true
+        with:
+          key: ${{ needs.build-and-push-amd64.outputs.disk }}
+          path: /tmp/erato-images
+          commit: false
+
+      - name: Start optimized k3d alongside Playwright setup
+        if: env.FAST_K3D == 'true'
+        working-directory: ./infrastructure
+        run: |
+          (
+            status=0
+            timeout 600 ./scripts/ci-k3d "${{ matrix.scenario }}" || status=$?
+            echo "$status" > "$RUNNER_TEMP/cluster.status"
+          ) > "$RUNNER_TEMP/cluster.log" 2>&1 </dev/null &
+
       - name: Configure k3d registry mirrors
+        if: steps.restore.outcome != 'success' && env.FAST_K3D != 'true'
         working-directory: ./infrastructure
         run: ./scripts/setup-ci-registry-mirrors
 
       - name: Spin up k3d cluster for tests
+        if: steps.restore.outcome != 'success' && env.FAST_K3D != 'true'
         working-directory: ./infrastructure
         run: |
           ./scripts/setup-dev --wait --chart-dep-update \
             --erato-image-repository ${{ env.REGISTRY }}/${{ env.COMBINED_IMAGE_NAME }} \
             --erato-image-tag ${{ env.SHA_TAG }}-amd64 \
             --scenario ${{ matrix.scenario }}
+
+      - name: Apply scenario to restored vind cluster and check HTTPS
+        if: steps.restore.outcome == 'success'
+        working-directory: ./infrastructure
+        run: ./scripts/ci-vind scenario "${{ matrix.scenario }}"
 
       - name: Install pnpm
         uses: pnpm/action-setup@v6.1.1
@@ -841,12 +1001,23 @@ jobs:
         working-directory: ./e2e-tests
         run: ./scripts/generate_test_files.sh
 
+      - name: Wait for optimized k3d and verify the image
+        if: env.FAST_K3D == 'true'
+        run: |
+          trap 'cat "$RUNNER_TEMP/cluster.log"' EXIT
+          timeout 610 bash -c 'until test -s "$RUNNER_TEMP/cluster.status"; do sleep 1; done'
+          exit "$(cat "$RUNNER_TEMP/cluster.status")"
+
       - name: Run e2e tests
         working-directory: ./e2e-tests
         env:
           PW_WORKERS: ${{ matrix.workers || 1 }}
+          PW_SHARD: ${{ matrix.shard }}
+          PW_SHARD_NAME: ${{ matrix.shard_name }}
+          PW_BROWSER: ${{ matrix.browser }}
         run: |
-          pnpm exec playwright test ${{ matrix.projects }} ${{ matrix.shard && format('--shard={0}', matrix.shard) || '' }} --retries 2 --trace on-first-retry --grep-invert "@no-ci"
+          echo "Playwright ready after $(($(date +%s)-E2E_START))s (vind restore ${{ steps.restore.outcome }})" >> "$GITHUB_STEP_SUMMARY"
+          ../scripts/ci/run-e2e ${{ matrix.scenario }} ${{ matrix.followups }}
 
       - name: Upload blob report
         uses: actions/upload-artifact@v7.0.2
@@ -857,7 +1028,7 @@ jobs:
           retention-days: 30
 
       - name: Stop registry mirrors before the cache snapshot
-        if: always()
+        if: always() && steps.restore.outcome != 'success'
         run: |
           for mirror in mirror-ghcr-io mirror-registry-eratolabs-com; do
             if docker container inspect "$mirror" >/dev/null 2>&1; then
@@ -871,9 +1042,9 @@ jobs:
   # edit.
   test-e2e-gate:
     name: "test e2e (many-models)"
-    needs: [test-e2e]
-    if: ${{ !cancelled() }}
-    runs-on: blacksmith-4vcpu-ubuntu-2404
+    needs: [test-e2e, build-and-push-amd64]
+    if: ${{ !cancelled() && github.event_name != 'schedule' && github.event_name != 'workflow_dispatch' }}
+    runs-on: ${{ needs.build-and-push-amd64.outputs.fast_k3d == 'true' && 'blacksmith-2vcpu-ubuntu-2404' || 'blacksmith-4vcpu-ubuntu-2404' }}
     permissions: {}
     steps:
       - name: Verify e2e matrix succeeded
@@ -882,9 +1053,9 @@ jobs:
 
   merge-e2e-reports:
     name: "merge e2e reports"
-    needs: [test-e2e]
-    if: ${{ !cancelled() }}
-    runs-on: blacksmith-4vcpu-ubuntu-2404
+    needs: [test-e2e, build-and-push-amd64]
+    if: ${{ !cancelled() && github.event_name != 'schedule' && github.event_name != 'workflow_dispatch' }}
+    runs-on: ${{ needs.build-and-push-amd64.outputs.fast_k3d == 'true' && 'blacksmith-2vcpu-ubuntu-2404' || 'blacksmith-4vcpu-ubuntu-2404' }}
     permissions:
       contents: read
     steps:
@@ -921,7 +1092,7 @@ jobs:
 
   build-and-push-helm-chart-dev:
     runs-on: blacksmith-4vcpu-ubuntu-2404 # blacksmith-4vcpu-ubuntu-2404
-    if: github.ref_type != 'tag'
+    if: github.ref_type != 'tag' && github.event_name != 'schedule' && github.event_name != 'workflow_dispatch'
     permissions:
       contents: read
 
@@ -939,7 +1110,7 @@ jobs:
 
   build-and-push-helm-chart-release:
     runs-on: blacksmith-4vcpu-ubuntu-2404 # blacksmith-4vcpu-ubuntu-2404
-    if: github.ref_type == 'tag'
+    if: github.event_name == 'push' && github.ref_type == 'tag'
     permissions:
       contents: read
 
@@ -956,17 +1127,29 @@ jobs:
         run: ./infrastructure/scripts/release_erato_chart_dev.sh --release
 
   build-frontend:
+    if: github.event_name != 'schedule' && github.event_name != 'workflow_dispatch'
     runs-on: blacksmith-4vcpu-ubuntu-2404 # blacksmith-8vcpu-ubuntu-2404
     permissions:
       contents: read
+      actions: read
 
     outputs:
-      digest: ${{ steps.frontend.outputs.digest }}
+      digest: ${{ steps.resolve.outputs.digest || steps.frontend.outputs.digest }}
     steps:
       - name: Checkout repository
         uses: actions/checkout@v7.0.1
 
+      - name: Resolve and retag verified frontend images
+        id: resolve
+        if: github.ref_type != 'tag' && vars.DISABLE_FRONTEND_REUSE != 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REGISTRY_USER: ${{ secrets.ERATOLABS_REGISTRY_USERNAME }}
+          REGISTRY_PASSWORD: ${{ secrets.ERATOLABS_REGISTRY_PASSWORD }}
+        run: python3 scripts/ci/frontend_images.py
+
       - name: Log in to Erato Labs registry
+        if: steps.resolve.outputs.digest == ''
         uses: docker/login-action@v4.8.0
         with:
           registry: registry.eratolabs.com
@@ -974,6 +1157,7 @@ jobs:
           password: ${{ secrets.ERATOLABS_REGISTRY_PASSWORD }}
 
       - name: Set up Blacksmith Docker builder
+        if: steps.resolve.outputs.digest == ''
         uses: useblacksmith/setup-docker-builder@v2.4.0
         with:
           # imagetools create --platform publishes each suffixed tag with its attestation.
@@ -982,6 +1166,7 @@ jobs:
 
       - name: Compile frontend assets and package both platform images
         id: frontend
+        if: steps.resolve.outputs.digest == ''
         uses: useblacksmith/build-push-action@v2.3.0
         with:
           context: .
@@ -990,6 +1175,7 @@ jobs:
           outputs: type=image,name=${{ env.REGISTRY }}/${{ env.FRONTEND_IMAGE_NAME }},push-by-digest=true,push=true
 
       - name: Publish platform frontend tags
+        if: steps.resolve.outputs.digest == ''
         env:
           DIGEST: ${{ steps.frontend.outputs.digest }}
         run: |
@@ -1005,16 +1191,89 @@ jobs:
             docker buildx imagetools create --platform "linux/$arch" "${tags[@]}" "$image@$DIGEST"
           done
 
-  build-native-amd64:
-    runs-on: blacksmith-4vcpu-ubuntu-2404 # blacksmith-8vcpu-ubuntu-2404
+      - name: Retain and record freshly built frontend index
+        id: record
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.resolve.outputs.key != '' && steps.frontend.outcome == 'success'
+        continue-on-error: true
+        env:
+          KEY: ${{ steps.resolve.outputs.key }}
+          DIGEST: ${{ steps.frontend.outputs.digest }}
+          REGISTRY_USER: ${{ secrets.ERATOLABS_REGISTRY_USERNAME }}
+          REGISTRY_PASSWORD: ${{ secrets.ERATOLABS_REGISTRY_PASSWORD }}
+        run: python3 scripts/ci/frontend_images.py --record
+
+      - uses: actions/upload-artifact@v7.0.2
+        if: steps.record.outcome == 'success'
+        continue-on-error: true
+        with:
+          name: ${{ steps.resolve.outputs.key }}
+          path: mapping.json
+          if-no-files-found: error
+          retention-days: 8
+          overwrite: true
+
+  backend-inputs:
+    if: github.event_name == 'push' || github.event_name == 'pull_request'
+    runs-on: blacksmith-2vcpu-ubuntu-2404
     permissions:
       contents: read
-
+    outputs:
+      amd64: ${{ steps.keys.outputs.amd64 }}
+      arm64: ${{ steps.keys.outputs.arm64 }}
+      sqitch_amd64: ${{ steps.sqitch.outputs.amd64 }}
+      sqitch_arm64: ${{ steps.sqitch.outputs.arm64 }}
     steps:
-      - name: Checkout repository
+      - &backend-checkout
         uses: actions/checkout@v7.0.1
+        with:
+          sparse-checkout: |
+            .github/workflows
+            backend
+            scripts/ci
+      - id: keys
+        if: github.ref_type != 'tag' && vars.DISABLE_BACKEND_REUSE != 'true'
+        run: python3 scripts/ci/backend_inputs.py backend
+      - id: sqitch
+        if: github.ref_type != 'tag' && vars.DISABLE_SQITCH_REUSE != 'true'
+        run: python3 scripts/ci/backend_inputs.py sqitch
+
+  build-native-amd64:
+    needs: backend-inputs
+    runs-on: blacksmith-4vcpu-ubuntu-2404
+    # Queue matching main pushes only. Resolve inside the queue so waiters
+    # see the preceding job's artifact, even while its E2E tests are running.
+    concurrency:
+      group: backend-amd64-${{ github.ref == 'refs/heads/main' && needs.backend-inputs.outputs.amd64 || github.run_id }}
+      queue: max
+    permissions: &native-permissions
+      contents: read
+      actions: read
+    env:
+      ARCH: amd64
+      KEY: ${{ needs.backend-inputs.outputs.amd64 }}
+      SQITCH_KEY: ${{ needs.backend-inputs.outputs.sqitch_amd64 }}
+    outputs: &native-outputs
+      digest: ${{ steps.resolve.outputs.digest || steps.backend.outputs.digest }}
+      sqitch_digest: ${{ steps.resolve_sqitch.outputs.digest || steps.sqitch.outputs.digest }}
+    steps: &native-steps
+      - *backend-checkout
+      - name: Resolve and retag verified backend image
+        id: resolve
+        if: env.KEY != ''
+        env: &native-registry
+          GH_TOKEN: ${{ github.token }}
+          REGISTRY_USER: ${{ secrets.ERATOLABS_REGISTRY_USERNAME }}
+          REGISTRY_PASSWORD: ${{ secrets.ERATOLABS_REGISTRY_PASSWORD }}
+        run: python3 scripts/ci/backend_images.py
+
+      - name: Resolve and retag verified Sqitch migrator image
+        id: resolve_sqitch
+        if: env.SQITCH_KEY != ''
+        env: *native-registry
+        run: python3 scripts/ci/backend_images.py --sqitch
 
       - name: Log in to Erato Labs registry
+        if: &needs-builder steps.resolve.outputs.digest == '' || steps.resolve_sqitch.outputs.digest == ''
         uses: docker/login-action@v4.8.0
         with:
           registry: registry.eratolabs.com
@@ -1022,88 +1281,114 @@ jobs:
           password: ${{ secrets.ERATOLABS_REGISTRY_PASSWORD }}
 
       - name: Set up Blacksmith Docker builder
+        if: *needs-builder
         uses: useblacksmith/setup-docker-builder@v2.4.0
         with:
-          cache-key: app-amd64-${{ env.DOCKER_CACHE_SCOPE }}
+          cache-key: app-${{ env.ARCH }}-${{ env.DOCKER_CACHE_SCOPE }}
 
       - name: Build and push Backend image
+        id: backend
+        if: steps.resolve.outputs.digest == ''
         uses: useblacksmith/build-push-action@v2.3.0
         with:
           context: ./backend
+          file: ./backend/Dockerfile
           push: true
-          platforms: linux/amd64
+          platforms: linux/${{ env.ARCH }}
           tags: |
-            ${{ env.PUBLISH_LATEST == 'true' && format('{0}/{1}:latest-amd64', env.REGISTRY, env.BACKEND_IMAGE_NAME) || '' }}
-            ${{ env.REGISTRY }}/${{ env.BACKEND_IMAGE_NAME }}:${{ env.SHA_TAG }}-amd64
-            ${{ env.RELEASE_VERSION != '' && format('{0}/{1}:{2}-amd64', env.REGISTRY, env.BACKEND_IMAGE_NAME, env.RELEASE_VERSION) || '' }}
+            ${{ env.PUBLISH_LATEST == 'true' && format('{0}/{1}:latest-{2}', env.REGISTRY, env.BACKEND_IMAGE_NAME, env.ARCH) || '' }}
+            ${{ env.REGISTRY }}/${{ env.BACKEND_IMAGE_NAME }}:${{ env.SHA_TAG }}-${{ env.ARCH }}
+            ${{ env.RELEASE_VERSION != '' && format('{0}/{1}:{2}-{3}', env.REGISTRY, env.BACKEND_IMAGE_NAME, env.RELEASE_VERSION, env.ARCH) || '' }}
 
       - name: Build and push Sqitch migrator image
+        id: sqitch
+        if: steps.resolve_sqitch.outputs.digest == ''
         uses: useblacksmith/build-push-action@v2.3.0
         with:
           context: ./backend
           file: ./backend/Dockerfile.sqitch-migrator
+          # Never reseed a fresh mapping from a stale apt layer.
+          no-cache: true
           push: true
-          platforms: linux/amd64
+          platforms: linux/${{ env.ARCH }}
           tags: |
-            ${{ env.PUBLISH_LATEST == 'true' && format('{0}/{1}:latest-amd64', env.REGISTRY, env.SQITCH_MIGRATOR_IMAGE_NAME) || '' }}
-            ${{ env.REGISTRY }}/${{ env.SQITCH_MIGRATOR_IMAGE_NAME }}:${{ env.SHA_TAG }}-amd64
-            ${{ env.RELEASE_VERSION != '' && format('{0}/{1}:{2}-amd64', env.REGISTRY, env.SQITCH_MIGRATOR_IMAGE_NAME, env.RELEASE_VERSION) || '' }}
+            ${{ env.PUBLISH_LATEST == 'true' && format('{0}/{1}:latest-{2}', env.REGISTRY, env.SQITCH_MIGRATOR_IMAGE_NAME, env.ARCH) || '' }}
+            ${{ env.REGISTRY }}/${{ env.SQITCH_MIGRATOR_IMAGE_NAME }}:${{ env.SHA_TAG }}-${{ env.ARCH }}
+            ${{ env.RELEASE_VERSION != '' && format('{0}/{1}:{2}-{3}', env.REGISTRY, env.SQITCH_MIGRATOR_IMAGE_NAME, env.RELEASE_VERSION, env.ARCH) || '' }}
+
+      - name: Record freshly built backend digest
+        if: github.ref == 'refs/heads/main' && env.KEY != '' && steps.backend.outcome == 'success'
+        env:
+          DIGEST: ${{ steps.backend.outputs.digest }}
+        run: python3 scripts/ci/backend_images.py --record
+
+      - uses: actions/upload-artifact@v7.0.2
+        if: github.ref == 'refs/heads/main' && env.KEY != '' && steps.backend.outcome == 'success'
+        # A mapping outage should only cost a rebuild on the next push.
+        continue-on-error: true
+        with:
+          name: ${{ env.KEY }}
+          path: mapping.json
+          if-no-files-found: error
+          retention-days: 8
+          overwrite: true
+
+      - name: Record freshly built Sqitch migrator digest
+        if: github.ref == 'refs/heads/main' && env.SQITCH_KEY != '' && steps.sqitch.outcome == 'success'
+        env:
+          DIGEST: ${{ steps.sqitch.outputs.digest }}
+        run: python3 scripts/ci/backend_images.py --sqitch --record
+
+      - uses: actions/upload-artifact@v7.0.2
+        if: github.ref == 'refs/heads/main' && env.SQITCH_KEY != '' && steps.sqitch.outcome == 'success'
+        # A mapping outage should only cost a rebuild on the next push.
+        continue-on-error: true
+        with:
+          name: ${{ env.SQITCH_KEY }}
+          path: mapping.json
+          if-no-files-found: error
+          retention-days: 8
+          overwrite: true
 
   build-native-arm64:
-    runs-on: blacksmith-8vcpu-ubuntu-2404-arm # blacksmith-8vcpu-ubuntu-2404-arm
-    permissions:
-      contents: read
-
-    steps:
-      - name: Checkout repository
-        uses: actions/checkout@v7.0.1
-
-      - name: Log in to Erato Labs registry
-        uses: docker/login-action@v4.8.0
-        with:
-          registry: registry.eratolabs.com
-          username: ${{ secrets.ERATOLABS_REGISTRY_USERNAME }}
-          password: ${{ secrets.ERATOLABS_REGISTRY_PASSWORD }}
-
-      - name: Set up Blacksmith Docker builder
-        uses: useblacksmith/setup-docker-builder@v2.4.0
-        with:
-          cache-key: app-arm64-${{ env.DOCKER_CACHE_SCOPE }}
-
-      - name: Build and push Backend image
-        uses: useblacksmith/build-push-action@v2.3.0
-        with:
-          context: ./backend
-          push: true
-          platforms: linux/arm64
-          tags: |
-            ${{ env.PUBLISH_LATEST == 'true' && format('{0}/{1}:latest-arm64', env.REGISTRY, env.BACKEND_IMAGE_NAME) || '' }}
-            ${{ env.REGISTRY }}/${{ env.BACKEND_IMAGE_NAME }}:${{ env.SHA_TAG }}-arm64
-            ${{ env.RELEASE_VERSION != '' && format('{0}/{1}:{2}-arm64', env.REGISTRY, env.BACKEND_IMAGE_NAME, env.RELEASE_VERSION) || '' }}
-
-      - name: Build and push Sqitch migrator image
-        uses: useblacksmith/build-push-action@v2.3.0
-        with:
-          context: ./backend
-          file: ./backend/Dockerfile.sqitch-migrator
-          push: true
-          platforms: linux/arm64
-          tags: |
-            ${{ env.PUBLISH_LATEST == 'true' && format('{0}/{1}:latest-arm64', env.REGISTRY, env.SQITCH_MIGRATOR_IMAGE_NAME) || '' }}
-            ${{ env.REGISTRY }}/${{ env.SQITCH_MIGRATOR_IMAGE_NAME }}:${{ env.SHA_TAG }}-arm64
-            ${{ env.RELEASE_VERSION != '' && format('{0}/{1}:{2}-arm64', env.REGISTRY, env.SQITCH_MIGRATOR_IMAGE_NAME, env.RELEASE_VERSION) || '' }}
+    needs: backend-inputs
+    runs-on: blacksmith-8vcpu-ubuntu-2404-arm
+    concurrency:
+      group: backend-arm64-${{ github.ref == 'refs/heads/main' && needs.backend-inputs.outputs.arm64 || github.run_id }}
+      queue: max
+    permissions: *native-permissions
+    env:
+      ARCH: arm64
+      KEY: ${{ needs.backend-inputs.outputs.arm64 }}
+      SQITCH_KEY: ${{ needs.backend-inputs.outputs.sqitch_arm64 }}
+    outputs: *native-outputs
+    steps: *native-steps
 
   build-and-push-amd64:
     runs-on: blacksmith-4vcpu-ubuntu-2404 # blacksmith-8vcpu-ubuntu-2404
     needs: [build-native-amd64, build-frontend]
     env:
+      BACKEND_DIGEST: ${{ needs.build-native-amd64.outputs.digest }}
+      FAST_K3D: ${{ github.event.pull_request.draft && github.event.pull_request.head.repo.full_name == github.repository && contains(github.event.pull_request.title, '[k3d]') && !contains(github.event.pull_request.title, '[vind]') }}
       ARCH: amd64
     permissions:
       contents: read
 
+    outputs:
+      fast_k3d: ${{ env.FAST_K3D }}
+      e2e_matrix: ${{ steps.matrix.outputs.jobs }}
+      digest: ${{ steps.publish.outputs.digest || steps.combined.outputs.digest }}
+      disk: ${{ steps.publish.outputs.disk }}
     steps: &combined-steps
       - name: Checkout repository
         uses: actions/checkout@v7.0.1
+
+      - name: Select E2E jobs
+        if: env.ARCH == 'amd64'
+        id: matrix
+        run: |
+          jobs=$(python3 scripts/ci/e2e_matrix.py)
+          echo "jobs=$jobs" >> "$GITHUB_OUTPUT"
 
       - name: Log in to Erato Labs registry
         uses: docker/login-action@v4.8.0
@@ -1117,12 +1402,25 @@ jobs:
         with:
           cache-key: combined-${{ env.ARCH }}-${{ env.DOCKER_CACHE_SCOPE }}
 
+      - name: Prepare image export disk
+        id: export
+        if: env.ARCH == 'amd64' && env.FAST_K3D == 'true'
+        uses: useblacksmith/stickydisk@v1.8.0
+        continue-on-error: true
+        with:
+          key: e2e-images-${{ github.run_id }}-${{ github.run_attempt }}
+          path: /tmp/erato-images
+
       - name: Build and push Combined image
+        id: combined
         uses: useblacksmith/build-push-action@v2.3.0
         with:
           context: .
           file: ./Dockerfile.combined
-          push: true
+          push: ${{ steps.export.outcome != 'success' }}
+          outputs: |
+            ${{ steps.export.outcome == 'success' && 'type=registry' || '' }}
+            ${{ steps.export.outcome == 'success' && 'type=oci,tar=false,dest=/tmp/erato-layout' || '' }}
           platforms: linux/${{ env.ARCH }}
           tags: |
             ${{ env.PUBLISH_LATEST == 'true' && format('{0}/{1}:latest-{2}', env.REGISTRY, env.COMBINED_IMAGE_NAME, env.ARCH) || '' }}
@@ -1130,13 +1428,20 @@ jobs:
             ${{ env.RELEASE_VERSION != '' && format('{0}/{1}:{2}-{3}', env.REGISTRY, env.COMBINED_IMAGE_NAME, env.RELEASE_VERSION, env.ARCH) || '' }}
           build-args: |
             REGISTRY=${{ env.REGISTRY }}
-            BACKEND_IMAGE=${{ env.BACKEND_IMAGE_NAME }}:${{ env.SHA_TAG }}-${{ env.ARCH }}
+            BACKEND_IMAGE=${{ env.BACKEND_IMAGE_NAME }}@${{ env.BACKEND_DIGEST }}
             FRONTEND_IMAGE=${{ env.FRONTEND_IMAGE_NAME }}@${{ needs.build-frontend.outputs.digest }}
+
+      - name: Verify and publish the AMD64 OCI archive
+        if: steps.export.outcome == 'success'
+        id: publish
+        continue-on-error: true
+        run: ./scripts/ci/export-e2e-image
 
   build-and-push-arm64:
     runs-on: blacksmith-8vcpu-ubuntu-2404-arm # blacksmith-8vcpu-ubuntu-2404-arm
     needs: [build-native-arm64, build-frontend]
     env:
+      BACKEND_DIGEST: ${{ needs.build-native-arm64.outputs.digest }}
       ARCH: arm64
     permissions:
       contents: read
@@ -1144,6 +1449,7 @@ jobs:
     steps: *combined-steps
 
   build-and-push-component-kit-example:
+    if: github.event_name != 'schedule' && github.event_name != 'workflow_dispatch'
     runs-on: blacksmith-4vcpu-ubuntu-2404 # blacksmith-8vcpu-ubuntu-2404
     permissions:
       contents: read
@@ -1176,7 +1482,13 @@ jobs:
             ${{ env.RELEASE_VERSION != '' && format('{0}/{1}:{2}', env.REGISTRY, env.COMPONENT_KIT_EXAMPLE_IMAGE_NAME, env.RELEASE_VERSION) || '' }}
 
   create-manifests:
-    needs: [build-and-push-amd64, build-and-push-arm64]
+    needs: [build-and-push-amd64, build-and-push-arm64, build-native-amd64, build-native-arm64, build-frontend]
+    env:
+      BACKEND_AMD64: ${{ needs.build-native-amd64.outputs.digest }}
+      BACKEND_ARM64: ${{ needs.build-native-arm64.outputs.digest }}
+      SQITCH_AMD64: ${{ needs.build-native-amd64.outputs.sqitch_digest }}
+      SQITCH_ARM64: ${{ needs.build-native-arm64.outputs.sqitch_digest }}
+      FRONTEND_DIGEST: ${{ needs.build-frontend.outputs.digest }}
     runs-on: blacksmith-2vcpu-ubuntu-2404 # blacksmith-4vcpu-ubuntu-2404
     steps:
       - name: Log in to Erato Labs registry
@@ -1200,10 +1512,23 @@ jobs:
             if [[ -n "$RELEASE_VERSION" ]]; then
               tags+=(-t "$image:$RELEASE_VERSION")
             fi
-            docker buildx imagetools create "${tags[@]}" "$image:$SHA_TAG-amd64" "$image:$SHA_TAG-arm64"
+            if [[ "$name" == "$BACKEND_IMAGE_NAME" ]]; then
+              docker buildx imagetools create "${tags[@]}" "$image@$BACKEND_AMD64" "$image@$BACKEND_ARM64"
+            elif [[ "$name" == "$SQITCH_MIGRATOR_IMAGE_NAME" ]]; then
+              docker buildx imagetools create "${tags[@]}" "$image@$SQITCH_AMD64" "$image@$SQITCH_ARM64"
+            elif [[ "$name" == "$FRONTEND_IMAGE_NAME" ]]; then
+              # Keep the original index referenced by the reuse mapping and both combined jobs.
+              docker buildx imagetools create "${tags[@]}" "$image@$FRONTEND_DIGEST"
+            else
+              docker buildx imagetools create "${tags[@]}" "$image:$SHA_TAG-amd64" "$image:$SHA_TAG-arm64"
+            fi
           done
 
   build-and-push-mock-llm-server-amd64:
+    needs: resolve-mock-images
+    if: needs.resolve-mock-images.outputs.llm == 'miss'
+    outputs:
+      digest: ${{ steps.build.outputs.digest }}
     runs-on: blacksmith-2vcpu-ubuntu-2404 # blacksmith-8vcpu-ubuntu-2404
     permissions:
       contents: read
@@ -1225,18 +1550,32 @@ jobs:
           cache-key: mock-llm-server-amd64-${{ env.DOCKER_CACHE_SCOPE }}
 
       - name: Build and push Mock LLM Server image
+        id: build
         uses: useblacksmith/build-push-action@v2.3.0
         with:
           context: ./backend
           file: ./backend/Dockerfile.mock-llm-server
           push: true
+          no-cache-filters: runtime
           platforms: linux/amd64
           tags: |
             ${{ env.PUBLISH_LATEST == 'true' && format('{0}/{1}:latest-amd64', env.REGISTRY, env.MOCK_LLM_SERVER_IMAGE_NAME) || '' }}
             ${{ env.REGISTRY }}/${{ env.MOCK_LLM_SERVER_IMAGE_NAME }}:${{ env.SHA_TAG }}-amd64
             ${{ env.RELEASE_VERSION != '' && format('{0}/{1}:{2}-amd64', env.REGISTRY, env.MOCK_LLM_SERVER_IMAGE_NAME, env.RELEASE_VERSION) || '' }}
 
+      - name: Verify published SHA tag
+        env:
+          DIGEST: ${{ steps.build.outputs.digest }}
+        run: |
+          image="$REGISTRY/$MOCK_LLM_SERVER_IMAGE_NAME"
+          docker buildx imagetools inspect --raw "$image:$SHA_TAG-amd64" > native.json
+          echo "${DIGEST#sha256:}  native.json" | sha256sum --check
+
   build-and-push-mock-llm-server-arm64:
+    needs: resolve-mock-images
+    if: needs.resolve-mock-images.outputs.llm == 'miss'
+    outputs:
+      digest: ${{ steps.build.outputs.digest }}
     runs-on: blacksmith-2vcpu-ubuntu-2404-arm # blacksmith-8vcpu-ubuntu-2404-arm
     permissions:
       contents: read
@@ -1258,22 +1597,55 @@ jobs:
           cache-key: mock-llm-server-arm64-${{ env.DOCKER_CACHE_SCOPE }}
 
       - name: Build and push Mock LLM Server image
+        id: build
         uses: useblacksmith/build-push-action@v2.3.0
         with:
           context: ./backend
           file: ./backend/Dockerfile.mock-llm-server
           push: true
+          no-cache-filters: runtime
           platforms: linux/arm64
           tags: |
             ${{ env.PUBLISH_LATEST == 'true' && format('{0}/{1}:latest-arm64', env.REGISTRY, env.MOCK_LLM_SERVER_IMAGE_NAME) || '' }}
             ${{ env.REGISTRY }}/${{ env.MOCK_LLM_SERVER_IMAGE_NAME }}:${{ env.SHA_TAG }}-arm64
             ${{ env.RELEASE_VERSION != '' && format('{0}/{1}:{2}-arm64', env.REGISTRY, env.MOCK_LLM_SERVER_IMAGE_NAME, env.RELEASE_VERSION) || '' }}
 
+      - name: Verify published SHA tag
+        env:
+          DIGEST: ${{ steps.build.outputs.digest }}
+        run: |
+          image="$REGISTRY/$MOCK_LLM_SERVER_IMAGE_NAME"
+          docker buildx imagetools inspect --raw "$image:$SHA_TAG-arm64" > native.json
+          echo "${DIGEST#sha256:}  native.json" | sha256sum --check
+
   create-manifests-mock-llm-server:
-    needs: [build-and-push-mock-llm-server-amd64, build-and-push-mock-llm-server-arm64]
+    needs: [resolve-mock-images, build-and-push-mock-llm-server-amd64, build-and-push-mock-llm-server-arm64]
+    if: >-
+      !cancelled() && needs.resolve-mock-images.result == 'success' &&
+      needs.resolve-mock-images.outputs.llm == 'miss' &&
+      needs.build-and-push-mock-llm-server-amd64.result == 'success' &&
+      needs.build-and-push-mock-llm-server-arm64.result == 'success'
+    permissions:
+      contents: read
+    env:
+      AMD64: ${{ needs.build-and-push-mock-llm-server-amd64.outputs.digest }}
+      ARM64: ${{ needs.build-and-push-mock-llm-server-arm64.outputs.digest }}
+      KEY: ${{ needs.resolve-mock-images.outputs.llm_key }}
     runs-on: blacksmith-4vcpu-ubuntu-2404 # blacksmith-4vcpu-ubuntu-2404
     steps:
+      - uses: actions/checkout@v7.0.1
+        if: vars.DISABLE_MOCK_REUSE != 'true'
+        with:
+          sparse-checkout: scripts/ci
+      - name: Assemble verified native indexes and publish tags
+        if: vars.DISABLE_MOCK_REUSE != 'true'
+        env:
+          REGISTRY_USER: ${{ secrets.ERATOLABS_REGISTRY_USERNAME }}
+          REGISTRY_PASSWORD: ${{ secrets.ERATOLABS_REGISTRY_PASSWORD }}
+        run: python3 scripts/ci/mock_images.py --assemble llm
+
       - name: Log in to Erato Labs registry
+        if: vars.DISABLE_MOCK_REUSE == 'true'
         uses: docker/login-action@v4.8.0
         with:
           registry: registry.eratolabs.com
@@ -1281,9 +1653,11 @@ jobs:
           password: ${{ secrets.ERATOLABS_REGISTRY_PASSWORD }}
 
       - name: Set up Docker Buildx
+        if: vars.DISABLE_MOCK_REUSE == 'true'
         uses: docker/setup-buildx-action@v4.4.1
 
       - name: Create and push Mock LLM Server manifests
+        if: vars.DISABLE_MOCK_REUSE == 'true'
         run: |
           image="$REGISTRY/$MOCK_LLM_SERVER_IMAGE_NAME"
           tags=(-t "$image:$SHA_TAG")
@@ -1293,9 +1667,22 @@ jobs:
           if [[ -n "$RELEASE_VERSION" ]]; then
             tags+=(-t "$image:$RELEASE_VERSION")
           fi
-          docker buildx imagetools create "${tags[@]}" "$image:$SHA_TAG-amd64" "$image:$SHA_TAG-arm64"
+          docker buildx imagetools create "${tags[@]}" "$image@$AMD64" "$image@$ARM64"
+
+      - uses: actions/upload-artifact@v7.0.2
+        if: github.ref == 'refs/heads/main' && env.KEY != ''
+        with:
+          name: ${{ env.KEY }}
+          path: mapping.json
+          if-no-files-found: error
+          retention-days: 8
+          overwrite: true
 
   build-and-push-mock-mcp-server-amd64:
+    needs: resolve-mock-images
+    if: needs.resolve-mock-images.outputs.mcp == 'miss'
+    outputs:
+      digest: ${{ steps.build.outputs.digest }}
     runs-on: blacksmith-2vcpu-ubuntu-2404 # blacksmith-8vcpu-ubuntu-2404
     permissions:
       contents: read
@@ -1317,18 +1704,32 @@ jobs:
           cache-key: mock-mcp-server-amd64-${{ env.DOCKER_CACHE_SCOPE }}
 
       - name: Build and push Mock MCP Server image
+        id: build
         uses: useblacksmith/build-push-action@v2.3.0
         with:
           context: ./backend
           file: ./backend/Dockerfile.mock-mcp-server
           push: true
+          no-cache-filters: runtime
           platforms: linux/amd64
           tags: |
             ${{ env.PUBLISH_LATEST == 'true' && format('{0}/{1}:latest-amd64', env.REGISTRY, env.MOCK_MCP_SERVER_IMAGE_NAME) || '' }}
             ${{ env.REGISTRY }}/${{ env.MOCK_MCP_SERVER_IMAGE_NAME }}:${{ env.SHA_TAG }}-amd64
             ${{ env.RELEASE_VERSION != '' && format('{0}/{1}:{2}-amd64', env.REGISTRY, env.MOCK_MCP_SERVER_IMAGE_NAME, env.RELEASE_VERSION) || '' }}
 
+      - name: Verify published SHA tag
+        env:
+          DIGEST: ${{ steps.build.outputs.digest }}
+        run: |
+          image="$REGISTRY/$MOCK_MCP_SERVER_IMAGE_NAME"
+          docker buildx imagetools inspect --raw "$image:$SHA_TAG-amd64" > native.json
+          echo "${DIGEST#sha256:}  native.json" | sha256sum --check
+
   build-and-push-mock-mcp-server-arm64:
+    needs: resolve-mock-images
+    if: needs.resolve-mock-images.outputs.mcp == 'miss'
+    outputs:
+      digest: ${{ steps.build.outputs.digest }}
     runs-on: blacksmith-2vcpu-ubuntu-2404-arm # blacksmith-8vcpu-ubuntu-2404-arm
     permissions:
       contents: read
@@ -1350,22 +1751,55 @@ jobs:
           cache-key: mock-mcp-server-arm64-${{ env.DOCKER_CACHE_SCOPE }}
 
       - name: Build and push Mock MCP Server image
+        id: build
         uses: useblacksmith/build-push-action@v2.3.0
         with:
           context: ./backend
           file: ./backend/Dockerfile.mock-mcp-server
           push: true
+          no-cache-filters: runtime
           platforms: linux/arm64
           tags: |
             ${{ env.PUBLISH_LATEST == 'true' && format('{0}/{1}:latest-arm64', env.REGISTRY, env.MOCK_MCP_SERVER_IMAGE_NAME) || '' }}
             ${{ env.REGISTRY }}/${{ env.MOCK_MCP_SERVER_IMAGE_NAME }}:${{ env.SHA_TAG }}-arm64
             ${{ env.RELEASE_VERSION != '' && format('{0}/{1}:{2}-arm64', env.REGISTRY, env.MOCK_MCP_SERVER_IMAGE_NAME, env.RELEASE_VERSION) || '' }}
 
+      - name: Verify published SHA tag
+        env:
+          DIGEST: ${{ steps.build.outputs.digest }}
+        run: |
+          image="$REGISTRY/$MOCK_MCP_SERVER_IMAGE_NAME"
+          docker buildx imagetools inspect --raw "$image:$SHA_TAG-arm64" > native.json
+          echo "${DIGEST#sha256:}  native.json" | sha256sum --check
+
   create-manifests-mock-mcp-server:
-    needs: [build-and-push-mock-mcp-server-amd64, build-and-push-mock-mcp-server-arm64]
+    needs: [resolve-mock-images, build-and-push-mock-mcp-server-amd64, build-and-push-mock-mcp-server-arm64]
+    if: >-
+      !cancelled() && needs.resolve-mock-images.result == 'success' &&
+      needs.resolve-mock-images.outputs.mcp == 'miss' &&
+      needs.build-and-push-mock-mcp-server-amd64.result == 'success' &&
+      needs.build-and-push-mock-mcp-server-arm64.result == 'success'
+    permissions:
+      contents: read
+    env:
+      AMD64: ${{ needs.build-and-push-mock-mcp-server-amd64.outputs.digest }}
+      ARM64: ${{ needs.build-and-push-mock-mcp-server-arm64.outputs.digest }}
+      KEY: ${{ needs.resolve-mock-images.outputs.mcp_key }}
     runs-on: blacksmith-4vcpu-ubuntu-2404 # blacksmith-4vcpu-ubuntu-2404
     steps:
+      - uses: actions/checkout@v7.0.1
+        if: vars.DISABLE_MOCK_REUSE != 'true'
+        with:
+          sparse-checkout: scripts/ci
+      - name: Assemble verified native indexes and publish tags
+        if: vars.DISABLE_MOCK_REUSE != 'true'
+        env:
+          REGISTRY_USER: ${{ secrets.ERATOLABS_REGISTRY_USERNAME }}
+          REGISTRY_PASSWORD: ${{ secrets.ERATOLABS_REGISTRY_PASSWORD }}
+        run: python3 scripts/ci/mock_images.py --assemble mcp
+
       - name: Log in to Erato Labs registry
+        if: vars.DISABLE_MOCK_REUSE == 'true'
         uses: docker/login-action@v4.8.0
         with:
           registry: registry.eratolabs.com
@@ -1373,9 +1807,11 @@ jobs:
           password: ${{ secrets.ERATOLABS_REGISTRY_PASSWORD }}
 
       - name: Set up Docker Buildx
+        if: vars.DISABLE_MOCK_REUSE == 'true'
         uses: docker/setup-buildx-action@v4.4.1
 
       - name: Create and push Mock MCP Server manifests
+        if: vars.DISABLE_MOCK_REUSE == 'true'
         run: |
           image="$REGISTRY/$MOCK_MCP_SERVER_IMAGE_NAME"
           tags=(-t "$image:$SHA_TAG")
@@ -1385,12 +1821,25 @@ jobs:
           if [[ -n "$RELEASE_VERSION" ]]; then
             tags+=(-t "$image:$RELEASE_VERSION")
           fi
-          docker buildx imagetools create "${tags[@]}" "$image:$SHA_TAG-amd64" "$image:$SHA_TAG-arm64"
+          docker buildx imagetools create "${tags[@]}" "$image@$AMD64" "$image@$ARM64"
+
+      - uses: actions/upload-artifact@v7.0.2
+        if: github.ref == 'refs/heads/main' && env.KEY != ''
+        with:
+          name: ${{ env.KEY }}
+          path: mapping.json
+          if-no-files-found: error
+          retention-days: 8
+          overwrite: true
 
   create-github-release:
-    needs: [create-manifests, create-manifests-mock-llm-server, create-manifests-mock-mcp-server]
+    needs: [resolve-mock-images, create-manifests, create-manifests-mock-llm-server, create-manifests-mock-mcp-server]
     runs-on: blacksmith-4vcpu-ubuntu-2404 # blacksmith-4vcpu-ubuntu-2404
-    if: github.ref_type == 'tag'
+    if: >-
+      !cancelled() && github.event_name == 'push' && github.ref_type == 'tag' &&
+      needs.resolve-mock-images.result == 'success' && needs.create-manifests.result == 'success' &&
+      needs.resolve-mock-images.outputs.llm == 'miss' && needs.create-manifests-mock-llm-server.result == 'success' &&
+      needs.resolve-mock-images.outputs.mcp == 'miss' && needs.create-manifests-mock-mcp-server.result == 'success'
     permissions:
       contents: write
     steps:

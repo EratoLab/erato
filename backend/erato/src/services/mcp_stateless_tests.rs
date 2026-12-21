@@ -1112,3 +1112,99 @@ async fn a_failed_call_says_whether_the_server_answered_it_or_never_got_it() {
         "{error}"
     );
 }
+
+#[tokio::test]
+async fn reload_resolves_all_four_hints_at_each_operator_scope() {
+    use crate::services::mcp_tool_annotations::McpToolAnnotationSource as Source;
+
+    let (_, server, _) = fixture().await;
+    let manager = manager(config(&server.url));
+    let auth = Default::default();
+    let listed = manager.enumerate_tools("files", &auth).await;
+    assert!(listed.tools[0].tool.annotations.is_none());
+    for source in [
+        Source::GlobalDefault,
+        Source::ServerDefault,
+        Source::ToolDefault,
+        Source::GlobalOverride,
+        Source::ServerOverride,
+        Source::ToolOverride,
+    ] {
+        for value in [true, false] {
+            let mut next = McpRuntimeConfig::default();
+            let files = next
+                .mcp_servers
+                .entry("files".into())
+                .or_insert_with(|| config(&server.url));
+            let tool = files.tools.entry("read_file".into()).or_default();
+            let hints = match source {
+                Source::GlobalDefault => &mut next.mcp_servers_global.default_tool_annotations,
+                Source::GlobalOverride => &mut next.mcp_servers_global.override_tool_annotations,
+                Source::ServerDefault => &mut files.default_tool_annotations,
+                Source::ServerOverride => &mut files.override_tool_annotations,
+                Source::ToolDefault => &mut tool.default_tool_annotations,
+                Source::ToolOverride => &mut tool.override_tool_annotations,
+                _ => unreachable!(),
+            };
+            *hints = crate::config::McpToolAnnotationsConfig {
+                read_only_hint: Some(value),
+                destructive_hint: Some(value),
+                idempotent_hint: Some(value),
+                open_world_hint: Some(value),
+            };
+            manager.reconfigure(&next).await;
+            let listed = manager.enumerate_tools("files", &auth).await;
+            let tool = &listed.tools[0];
+            let hints = tool.tool.annotations.as_ref().unwrap();
+            assert_eq!(
+                [
+                    hints.read_only_hint,
+                    hints.destructive_hint,
+                    hints.idempotent_hint,
+                    hints.open_world_hint
+                ],
+                [Some(value); 4]
+            );
+            let sources = tool.sources;
+            assert_eq!(
+                [
+                    sources.read_only_hint,
+                    sources.destructive_hint,
+                    sources.idempotent_hint,
+                    sources.open_world_hint
+                ],
+                [source; 4]
+            );
+        }
+    }
+}
+
+#[tokio::test]
+async fn reload_switches_protocol_and_filters_a_cached_tool_list() {
+    let server = serve(mock_mcp_server::app()).await;
+    let mut files = config(&format!("{}/mcp/dual/file", server.url));
+    files.protocol_mode = McpProtocolMode::Legacy;
+    let manager = manager(files.clone());
+    let auth = Default::default();
+    let before = manager.enumerate_tools("files", &auth).await;
+    assert!(before.tools.len() > 1);
+    assert_eq!(manager.active_session_count("files").await, 1);
+    let mut next = McpRuntimeConfig::default();
+    files.protocol_mode = McpProtocolMode::Stateless;
+    files.allow_tools = Some(vec!["read_file".into()]);
+    next.mcp_servers.insert("files".into(), files);
+    manager.reconfigure(&next).await;
+    let after = manager.enumerate_tools("files", &auth).await;
+    assert_eq!(after.tools.len(), 1);
+    assert_eq!(after.tools[0].tool.name, "read_file");
+    assert_eq!(manager.active_session_count("files").await, 0);
+    next.mcp_servers
+        .get_mut("files")
+        .unwrap()
+        .exclude_tools
+        .push("read_*".into());
+    manager.reconfigure(&next).await;
+    let excluded = manager.enumerate_tools("files", &auth).await;
+    assert_eq!(excluded.status, McpServerConnectionStatus::Success);
+    assert!(excluded.tools.is_empty());
+}

@@ -4,6 +4,11 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { defaultUrlTransform } from "react-markdown";
 
 import { AnchoredPopover } from "@/components/ui/Controls/AnchoredPopover";
+import {
+  PopoverChrome,
+  PopoverSectionHeader,
+} from "@/components/ui/Controls/PopoverPanel";
+import { Row } from "@/components/ui/Controls/Row";
 import { PageIcon, QuoteIcon } from "@/components/ui/icons";
 
 import type { CitationSource } from "./rehypeCitationChips";
@@ -131,10 +136,6 @@ function ItemIcon({ item }: { item: CitationItem }) {
   return <QuoteIcon className="size-3.5 shrink-0" />;
 }
 
-const ROW_CLASS =
-  // eslint-disable-next-line lingui/no-unlocalized-strings
-  "grid w-full grid-cols-[1rem_minmax(0,1fr)] items-center gap-x-2.5 gap-y-0.5 rounded-md px-2 py-1.5 text-left text-theme-fg-primary";
-
 function ItemRow({ item, onDone }: { item: CitationItem; onDone: () => void }) {
   const detail =
     item.kind === "web"
@@ -144,46 +145,51 @@ function ItemRow({ item, onDone }: { item: CitationItem; onDone: () => void }) {
       : item.kind === "file"
         ? item.detail
         : null;
-  const body = (
-    <>
-      <ItemIcon item={item} />
-      <span className="line-clamp-2 text-sm font-medium">{item.title}</span>
-      {detail ? (
-        <span className="col-start-2 truncate text-xs text-theme-fg-muted">
-          {detail}
-        </span>
-      ) : null}
-    </>
+  const shared = {
+    variant: "menu" as const,
+    leading: <ItemIcon item={item} />,
+    description: detail,
+    title: item.title,
+  };
+  const label = detail ? (
+    item.title
+  ) : (
+    <span className="min-w-0 flex-1 truncate">{item.title}</span>
   );
   if (item.kind === "web") {
     return (
-      <a
+      <Row
+        {...shared}
+        as="a"
         href={item.href}
+        // eslint-disable-next-line lingui/no-unlocalized-strings
         target="_blank"
         rel="noopener noreferrer"
-        className={clsx(ROW_CLASS, "hover:bg-theme-bg-hover")}
         onClick={onDone}
       >
-        {body}
-      </a>
+        {label}
+      </Row>
     );
   }
   if (item.kind === "file" && item.open) {
     const open = item.open;
     return (
-      <button
-        type="button"
-        className={clsx(ROW_CLASS, "hover:bg-theme-bg-hover")}
+      <Row
+        {...shared}
         onClick={() => {
           onDone();
           open();
         }}
       >
-        {body}
-      </button>
+        {label}
+      </Row>
     );
   }
-  return <div className={ROW_CLASS}>{body}</div>;
+  return (
+    <Row {...shared} as="div" interactive={false} data-ui="menu-item">
+      {label}
+    </Row>
+  );
 }
 
 /**
@@ -244,7 +250,7 @@ export function CitationChip({ items }: { items: CitationItem[] }) {
       anchorGap={6}
       width="content"
       widthFloor={false}
-      panelClassName="w-72 max-w-[calc(100vw-2rem)] p-1"
+      panelClassName="w-72 max-w-[calc(100vw-2rem)]"
       dataUi="citation-sources"
       trigger={({ onClick, ...triggerProps }) => (
         <button
@@ -259,7 +265,7 @@ export function CitationChip({ items }: { items: CitationItem[] }) {
           onPointerEnter={hoverOpen}
           onPointerLeave={hoverClose}
           className={clsx(
-            "mx-0.5 inline-flex h-5 items-center gap-1 rounded-[var(--theme-radius-pill)] border border-theme-border bg-theme-bg-tertiary px-1 align-[-0.25em] text-xs font-medium leading-none text-theme-fg-secondary",
+            "-my-0.5 mx-0.5 inline-flex h-5 items-center gap-1 rounded-[var(--theme-radius-pill)] border border-theme-border bg-theme-bg-tertiary px-1 align-middle text-xs font-medium leading-none text-theme-fg-secondary",
             "hover:bg-theme-bg-hover focus-visible:outline focus-visible:outline-2 focus-visible:outline-theme-border-focus",
             more > 0 && "pr-1.5",
             openedBy && "bg-theme-bg-hover",
@@ -274,9 +280,9 @@ export function CitationChip({ items }: { items: CitationItem[] }) {
         </button>
       )}
     >
-      <div onPointerEnter={hoverOpen} onPointerLeave={hoverClose}>
+      <PopoverChrome onPointerEnter={hoverOpen} onPointerLeave={hoverClose}>
         {more > 0 ? (
-          <p className="px-2 pb-1 pt-1.5 text-xs text-theme-fg-muted">
+          <PopoverSectionHeader>
             {t({
               id: "chat.citations.count",
               message: plural(count, {
@@ -284,12 +290,12 @@ export function CitationChip({ items }: { items: CitationItem[] }) {
                 other: "# sources",
               }),
             })}
-          </p>
+          </PopoverSectionHeader>
         ) : null}
         {items.map((item, index) => (
           <ItemRow key={index} item={item} onDone={close} />
         ))}
-      </div>
+      </PopoverChrome>
     </AnchoredPopover>
   );
 }

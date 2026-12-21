@@ -87,6 +87,43 @@ describe("useComposerSlot", () => {
     });
   });
 
+  it("follows a sideways slide every frame, and any other move once it stands", () => {
+    const seen = vi.fn();
+    const { rerender } = render(<Composer wanted seen={seen} />);
+    flushFrames();
+    const runFrame = () =>
+      act(() => {
+        const next = frames;
+        frames = [];
+        for (const frame of next) frame(0);
+      });
+
+    // The page makes room for the app's chat list column: its margin slides,
+    // and the composer with it, over several frames.
+    box = { ...box, x: 120, width: 300 };
+    rerender(<Composer wanted seen={seen} tick={1} />);
+    runFrame();
+    expect(seen).toHaveBeenLastCalledWith(
+      expect.objectContaining({ x: 120, width: 300 }),
+    );
+    box = { ...box, x: 240, width: 250 };
+    runFrame();
+    expect(seen).toHaveBeenLastCalledWith(
+      expect.objectContaining({ x: 240, width: 250 }),
+    );
+
+    // Up the page (a scroll, the keyboard): told only once it stands.
+    box = { ...box, y: 300 };
+    runFrame();
+    expect(seen).toHaveBeenLastCalledWith(
+      expect.objectContaining({ x: 240, y: 412 }),
+    );
+    flushFrames();
+    expect(seen).toHaveBeenLastCalledWith(
+      expect.objectContaining({ x: 240, y: 300 }),
+    );
+  });
+
   it("starts over once it is wanted again, from where the box stands then", () => {
     const seen = vi.fn();
     const { rerender } = render(<Composer wanted seen={seen} />);

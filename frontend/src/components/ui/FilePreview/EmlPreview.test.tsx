@@ -1,9 +1,13 @@
+import { Buffer } from "node:buffer";
+import { readFileSync } from "node:fs";
+
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { ThemeProvider } from "@/components/providers/ThemeProvider";
 
 import { EmlPreview } from "./EmlPreview";
+import { FilePreviewContent } from "./FilePreviewContent";
 
 import type React from "react";
 
@@ -47,11 +51,7 @@ const mockFetchEml = (bytes: ArrayBuffer | string) => {
     if (url.startsWith("blob:")) {
       const blob = blobUrlContent.get(url);
       if (!blob) throw new Error(`unmapped blob URL: ${url}`);
-      return {
-        ok: true,
-        status: 200,
-        arrayBuffer: async () => blobToArrayBuffer(blob),
-      } as Response;
+      return new Response(await blobToArrayBuffer(blob));
     }
     return {
       ok: true,
@@ -414,6 +414,17 @@ describe("EmlPreview", () => {
     ).toBeInTheDocument();
   });
 
+  it("previews a nested Python file with a generic MIME type", async () => {
+    mockFetchEml(
+      PDF_ATTACHMENT_EML.replace("application/pdf", "application/octet-stream")
+        .replace("report.pdf", "example.py")
+        .replace(MINIMAL_PDF_B64, globalThis.btoa("print(42)")),
+    );
+    renderEml(<EmlPreview filename={FILE.filename} url={FILE.url} />);
+    fireEvent.click(await screen.findByRole("button", { name: /example\.py/ }));
+    expect(await screen.findByText("print(42)")).toBeInTheDocument();
+  });
+
   it("opens a PDF attachment in the inline PDF viewer with a back button", async () => {
     mockFetchEml(PDF_ATTACHMENT_EML);
     renderEml(<EmlPreview filename={FILE.filename} url={FILE.url} />);
@@ -482,5 +493,113 @@ describe("EmlPreview", () => {
       await screen.findByTestId("file-preview-pdf")
     ).getAttribute("data-url");
     expect(blobUrlContent.get(blobUrl ?? "")?.type).toBe("application/pdf");
+  });
+});
+
+describe("Outlook MSG preview", () => {
+  const fixture = (name: string) =>
+    Uint8Array.from(readFileSync(`.storybook/fixtures/mail/${name}.msg`))
+      .buffer;
+
+  it("uses the shared email viewer for binary MSG with generic MIME metadata", async () => {
+    mockFetchEml(fixture("update"));
+    renderEml(
+      <FilePreviewContent
+        filename="MAIL.MSG"
+        mimeType="application/octet-stream"
+        url="/mail"
+      />,
+    );
+    expect(await screen.findByText("Team meeting – München")).toBeVisible();
+    expect(screen.getByText("Zoë Keller <zoe@example.com>")).toBeVisible();
+    expect(
+      screen.getByText("Renée <renee@example.com>, Mika <mika@example.com>"),
+    ).toBeVisible();
+    expect(screen.getByText("李 <li@example.com>")).toBeVisible();
+    expect(screen.getByText("Tue, 10 Mar 2026 09:00:00 GMT")).toBeVisible();
+    expect(screen.getByText("Agenda – März.txt")).toBeVisible();
+    expect(screen.getByText("attachment")).toBeVisible();
+    const body = screen.getByTestId("eml-preview-html");
+    expect(body).toHaveAttribute("sandbox", "");
+    expect(body.getAttribute("srcdoc")).toContain("Project update");
+    expect(body.getAttribute("srcdoc")).not.toMatch(/tracker\.invalid|<script/);
+    expect(createdBlobUrls).toHaveLength(0);
+  });
+
+  it("uses the text alternative when binary HTML cannot be decoded", async () => {
+    const bytes = fixture("update");
+    const htmlStart = Buffer.from(bytes).indexOf("<h2>");
+    expect(htmlStart).toBeGreaterThan(0);
+    new Uint8Array(bytes)[htmlStart] = 0xff;
+    mockFetchEml(bytes);
+    renderEml(<FilePreviewContent filename="mail.msg" url="/mail" />);
+    expect(await screen.findByTestId("eml-preview-text")).toHaveTextContent(
+      "Plain meeting update",
+    );
+    expect(screen.queryByTestId("eml-preview-html")).toBeNull();
+  });
+
+  it("routes by MIME alone and handles sparse Unicode mail", async () => {
+    mockFetchEml(fixture("plain"));
+    renderEml(
+      <FilePreviewContent
+        filename="mail"
+        mimeType="application/vnd.ms-outlook"
+        url="/plain"
+      />,
+    );
+    expect(await screen.findByTestId("eml-preview-text")).toHaveTextContent(
+      "Grüße aus München! こんにちは 👋",
+    );
+    expect(screen.queryByText("Subject")).toBeNull();
+  });
+
+  it("clears the previous email on file change and distinguishes unsupported Outlook items", async () => {
+    mockFetchEml(fixture("plain"));
+    const preview = renderEml(<FilePreviewContent filename="a.msg" url="/a" />);
+    await screen.findByTestId("eml-preview-text");
+    mockFetchEml(fixture("appointment"));
+    preview.rerender(
+      <ThemeProvider enableCustomTheme={false}>
+        <FilePreviewContent filename="b.msg" url="/b" />
+      </ThemeProvider>,
+    );
+    expect(screen.queryByTestId("eml-preview-text")).toBeNull();
+    expect(
+      await screen.findByText(/Outlook item type is not supported/),
+    ).toBeVisible();
+  });
+
+  it.each([
+    fixture("update").slice(0, 200),
+    stringToBuffer("Subject: Misleading header"),
+  ])("rejects malformed MSG without MIME recovery", async (bytes) => {
+    mockFetchEml(bytes);
+    renderEml(<FilePreviewContent filename="bad.msg" url="/bad" />);
+    expect(await screen.findByTestId("eml-preview-error")).toBeVisible();
+    expect(screen.queryByText("Misleading header")).toBeNull();
+  });
+
+  it("opens MSG attached to EML and returns to the parent", async () => {
+    mockFetchEml(
+      [
+        "Subject: Parent",
+        "Content-Type: multipart/mixed; boundary=part",
+        "",
+        "--part",
+        "Content-Type: application/octet-stream",
+        "Content-Disposition: attachment; filename=child.msg",
+        "Content-Transfer-Encoding: base64",
+        "",
+        Buffer.from(fixture("plain")).toString("base64"),
+        "--part--",
+        "",
+      ].join("\r\n"),
+    );
+    renderEml(<EmlPreview {...FILE} />);
+    fireEvent.click(await screen.findByText("child.msg"));
+    expect(await screen.findByText(/Grüße aus München/)).toBeVisible();
+    fireEvent.click(screen.getByText("Back to email"));
+    expect(screen.getByText("child.msg")).toBeVisible();
   });
 });

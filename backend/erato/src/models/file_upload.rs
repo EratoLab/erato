@@ -12,6 +12,38 @@ use std::collections::HashMap;
 use tracing::instrument;
 use utoipa::ToSchema;
 
+const MAX_EXTRACTION_ATTEMPTS: i32 = 3;
+
+pub(crate) fn extraction_attempts_exhausted(file: &file_uploads::Model) -> bool {
+    let version = crate::frontend_environment::DeploymentVersion::from_env();
+    file.extraction_attempts
+        .as_ref()
+        .and_then(|counts| counts.get(version.0.as_deref().unwrap_or_default()))
+        .and_then(serde_json::Value::as_i64)
+        .is_some_and(|count| count >= i64::from(MAX_EXTRACTION_ATTEMPTS))
+}
+
+/// PostgreSQL rechecks the predicate on the latest row after a competing update.
+pub(crate) async fn reserve_extraction_attempt(
+    db: &DatabaseConnection,
+    file_id: Uuid,
+    version: &crate::frontend_environment::DeploymentVersion,
+) -> Result<bool, Report> {
+    // An unset deployment version shares the budget for an empty version.
+    let key = version.0.as_deref().unwrap_or_default();
+    let result = db
+        .execute_raw(sea_orm::Statement::from_sql_and_values(
+            sea_orm::DbBackend::Postgres,
+            "UPDATE file_uploads
+         SET extraction_attempts = jsonb_set(COALESCE(extraction_attempts, '{}'::jsonb),
+             ARRAY[$2::text], to_jsonb(COALESCE((extraction_attempts ->> $2)::integer, 0) + 1))
+         WHERE id = $1 AND COALESCE((extraction_attempts ->> $2)::integer, 0) < $3",
+            [file_id.into(), key.into(), MAX_EXTRACTION_ATTEMPTS.into()],
+        ))
+        .await?;
+    Ok(result.rows_affected() == 1)
+}
+
 pub fn proxied_preview_url_for_file(file_id: &Uuid) -> String {
     format!("/api/v1beta/files/{file_id}/preview")
 }
@@ -24,6 +56,45 @@ fn subject_user_id(subject: &Subject) -> String {
 mod tests {
     use super::proxied_preview_url_for_file;
     use sqlx::types::Uuid;
+
+    static MIGRATOR: sqlx::migrate::Migrator = sqlx::migrate!("../sqitch/deploy");
+
+    /// # Test Categories
+    /// - `uses-db`
+    #[sqlx::test(migrator = "MIGRATOR")]
+    async fn concurrent_extraction_reservations_are_scoped_to_the_version(pool: sqlx::PgPool) {
+        use super::reserve_extraction_attempt;
+        use crate::frontend_environment::DeploymentVersion;
+
+        let id = sqlx::query_scalar::<_, Uuid>(
+            "INSERT INTO file_uploads (filename, file_storage_provider_id, file_storage_path, owner_user_id)
+             VALUES ('test.pdf', 'test', 'test.pdf', 'test') RETURNING id",
+        ).fetch_one(&pool).await.unwrap();
+        let db = sea_orm::SqlxPostgresConnector::from_sqlx_postgres_pool(pool.clone());
+        let a = DeploymentVersion(Some("release.a".into()));
+        let b = DeploymentVersion(Some("release.b".into()));
+        let attempts =
+            futures::future::join_all((0..12).map(|_| reserve_extraction_attempt(&db, id, &a)))
+                .await;
+
+        assert_eq!(
+            attempts
+                .into_iter()
+                .map(Result::unwrap)
+                .filter(|won| *won)
+                .count(),
+            3
+        );
+        assert!(reserve_extraction_attempt(&db, id, &b).await.unwrap());
+        assert!(!reserve_extraction_attempt(&db, id, &a).await.unwrap());
+        let counts: serde_json::Value =
+            sqlx::query_scalar("SELECT extraction_attempts FROM file_uploads WHERE id = $1")
+                .bind(id)
+                .fetch_one(&pool)
+                .await
+                .unwrap();
+        assert_eq!(counts, serde_json::json!({"release.a": 3, "release.b": 1}));
+    }
 
     #[test]
     fn proxied_preview_url_uses_file_preview_endpoint() {

@@ -5164,6 +5164,11 @@ msgstr "Aperçu indisponible : la visionneuse de fichiers n’a pas pu être cha
 
 #. js-lingui-explicit-id
 #: src/components/ui/FilePreview/XlsxPreview.tsx
+msgid "filePreview.spreadsheetTooLarge"
+msgstr "Ce classeur dépasse la limite de 25 Mio pour l’aperçu. Téléchargez-le pour le consulter."
+
+#. js-lingui-explicit-id
+#: src/components/ui/FilePreview/XlsxPreview.tsx
 msgid "filePreview.xlsxEmpty"
 msgstr "L'aperçu de la feuille de calcul est vide."
 
@@ -13066,6 +13071,10 @@ msgstr "Limite de tokens bientôt atteinte"
 #~ msgid "Archive"
 #~ msgstr ""
 
+#: src/components/ui/FilePreview/ZipPreview.tsx
+msgid "Archive path"
+msgstr "Chemin dans l’archive"
+
 #: src/pages/AssistantsListPage.tsx
 #~ msgid "Are you sure you want to archive this assistant?"
 #~ msgstr ""
@@ -13109,6 +13118,7 @@ msgid "Attach File"
 msgstr "Joindre un fichier"
 
 #: src/components/ui/FilePreview/EmlPreview.tsx
+#: src/components/ui/FilePreview/parseMsg.ts
 msgid "attachment"
 msgstr ""
 
@@ -13385,6 +13395,10 @@ msgstr "réduire la barre latérale"
 #~ msgid "Collecting evidence on this device"
 #~ msgstr "Collecte des éléments probants sur cet appareil"
 
+#: src/components/ui/FilePreview/CsvPreview.tsx
+msgid "Column limit reached."
+msgstr "Limite de colonnes atteinte."
+
 #: src/components/ui/Chat/ChatInput.tsx
 #~ msgid "Completed"
 #~ msgstr ""
@@ -13435,9 +13449,10 @@ msgstr "L'utilisation du contexte dépasse la capacité du modèle. L'assistant 
 msgid "Conversational"
 msgstr "Conversation"
 
-#: src/components/ui/Message/MessageContent.tsx
+#: src/components/ui/FilePreview/CsvPreview.tsx
+#: src/components/ui/FilePreview/TextPreview.tsx
 #~ msgid "Copied"
-#~ msgstr ""
+#~ msgstr "Copié"
 
 #: src/components/ui/Message/EratoEmailSuggestion.tsx
 #~ msgid "Copied!"
@@ -13450,6 +13465,18 @@ msgstr "Conversation"
 #: src/components/ui/Message/MessageContent.tsx
 #~ msgid "Copy code"
 #~ msgstr ""
+
+#: src/components/ui/FilePreview/CsvPreview.tsx
+msgid "Copy table"
+msgstr "Copier le tableau"
+
+#: src/components/ui/FilePreview/TextPreview.tsx
+msgid "Copy text"
+msgstr "Copier le texte"
+
+#: src/components/ui/FilePreview/TextPreview.tsx
+msgid "Copy visible text"
+msgstr "Copier le texte visible"
 
 #: src/components/ui/Chat/SubmissionNotice.tsx
 msgid "Correcting changes · attempt {attempt} of {total}"
@@ -13466,6 +13493,14 @@ msgstr "Impossible de capter l'audio du microphone. Veuillez réessayer."
 #: src/hooks/audio/useAudioTranscriptionRecorder.ts
 #~ msgid "Could not complete audio recording."
 #~ msgstr ""
+
+#: src/components/ui/FilePreview/CsvPreview.tsx
+msgid "Could not copy table."
+msgstr "Impossible de copier le tableau."
+
+#: src/components/ui/FilePreview/TextPreview.tsx
+msgid "Could not copy text. Select it and copy manually."
+msgstr "Impossible de copier le texte. Sélectionnez-le et copiez-le manuellement."
 
 #: src/hooks/audio/useAudioInputDevicePreference.ts
 msgid "Could not load audio input devices."
@@ -13523,6 +13558,10 @@ msgstr ""
 #: src/pages/AssistantsListPage.tsx
 #~ msgid "Create your first assistant to get started"
 #~ msgstr ""
+
+#: src/components/ui/FilePreview/CsvPreview.tsx
+msgid "CSV preview"
+msgstr "Aperçu du CSV"
 
 #: src/components/ui/Controls/UserProfileDropdown.tsx
 #~ msgid "Dark mode"
@@ -13649,6 +13688,10 @@ msgstr "E-mail {number}"
 msgid "Email preview"
 msgstr ""
 
+#: src/components/ui/FilePreview/ZipPreview.tsx
+msgid "Encrypted file"
+msgstr "Fichier chiffré"
+
 #: src/components/ui/Message/ConversationIndicator.tsx
 msgid "End of conversation"
 msgstr "Fin de la conversation"
@@ -13742,6 +13785,14 @@ msgstr ""
 msgid "File"
 msgstr "Fichier"
 
+#: src/components/ui/FilePreview/ZipPreview.tsx
+msgid "Files in archive: {total}"
+msgstr "Fichiers dans l’archive : {total}"
+
+#: src/components/ui/FilePreview/ZipPreview.tsx
+msgid "Files shown: {shown}"
+msgstr "Fichiers affichés : {shown}"
+
 #: src/pages/AssistantsListPage.tsx
 #~ msgid "Filter assistants"
 #~ msgstr ""
@@ -13789,6 +13840,14 @@ msgstr "Masquer les détails"
 #: src/components/ui/Settings/LocaleDetectionTest.tsx
 msgid "How to Test:"
 msgstr ""
+
+#: src/components/ui/FilePreview/TextPreview.tsx
+msgid "HTML attachment"
+msgstr "Pièce jointe HTML"
+
+#: src/components/ui/FilePreview/TextPreview.tsx
+msgid "HTML preview"
+msgstr "Aperçu HTML"
 
 #: src/components/ui/Teams/TeamsConversationView.tsx
 msgid "Image"
@@ -13851,6 +13910,10 @@ msgstr "Charger les messages plus anciens"
 msgid "Loading"
 msgstr "Chargement"
 
+#: src/components/ui/FilePreview/FilePreviewContent.tsx
+msgid "Loading archive…"
+msgstr "Chargement de l’archive…"
+
 #: src/pages/AssistantChatSpacePage.tsx
 #: src/pages/AssistantEditPage.tsx
 #~ msgid "Loading assistant..."
@@ -13867,6 +13930,10 @@ msgstr "Chargement"
 #: src/components/ui/FilePreview/TeamsTranscriptPreview.tsx
 msgid "Loading conversation…"
 msgstr "Chargement de la conversation…"
+
+#: src/components/ui/FilePreview/FilePreviewContent.tsx
+msgid "Loading CSV preview..."
+msgstr "Chargement de l’aperçu du CSV..."
 
 #: src/components/ui/FileUpload/FilePreviewLoading.tsx
 #~ msgid "Loading file..."
@@ -13955,6 +14022,7 @@ msgid "My Assistant"
 msgstr ""
 
 #: src/components/ui/Assistant/AssistantForm.tsx
+#: src/components/ui/FilePreview/ZipPreview.tsx
 msgid "Name"
 msgstr ""
 
@@ -13979,6 +14047,14 @@ msgstr ""
 msgid "No chats found"
 msgstr "Aucun chat trouvé"
 
+#: src/components/ui/FilePreview/CsvPreview.tsx
+msgid "No complete row fits in the preview. Showing text instead."
+msgstr "Aucune ligne complète ne tient dans l’aperçu. Le texte est affiché à la place."
+
+#: src/components/ui/FilePreview/ZipPreview.tsx
+msgid "No entries shown in this folder."
+msgstr "Aucune entrée affichée dans ce dossier."
+
 #: src/components/ui/Chat/ChatHistoryList.tsx
 #~ msgid "No files"
 #~ msgstr ""
@@ -13994,6 +14070,10 @@ msgstr "Aucun message."
 #: src/hooks/audio/useAudioTranscriptionRecorder.ts
 msgid "No microphone is available. Connect or enable a microphone and try again."
 msgstr ""
+
+#: src/components/ui/FilePreview/TextPreview.tsx
+msgid "No safe static preview is available. Showing the original source."
+msgstr "Aucun aperçu statique sécurisé disponible. Le code source original est affiché."
 
 #: src/components/ui/Teams/TeamsConversationView.tsx
 msgid "No text."
@@ -14039,6 +14119,10 @@ msgstr ""
 msgid "Only part of this conversation is included."
 msgstr "Seule une partie de cette conversation est incluse."
 
+#: src/components/ui/FilePreview/CsvPreview.tsx
+msgid "Only the first 256 KiB were read."
+msgstr "Seuls les 256 premiers Kio ont été lus."
+
 #: src/components/ui/FileUpload/GroupedFileAttachmentsPreview.tsx
 msgid "Open"
 msgstr "Ouvrir"
@@ -14076,6 +14160,10 @@ msgstr "Outlook n’a pas pu ouvrir cet e-mail. Il a peut-être été déplacé 
 #~ msgid "Output"
 #~ msgstr "Sortie"
 
+#: src/components/ui/FilePreview/ZipPreview.tsx
+msgid "Partial listing. Some entries exceed the preview limits for directory size, entry count or folder depth."
+msgstr "Liste partielle. La taille du répertoire, le nombre d’entrées ou la profondeur des dossiers dépasse les limites de l’aperçu."
+
 #: src/components/ui/FileUpload/FilePreviewLoading.tsx
 msgid "Please wait"
 msgstr ""
@@ -14083,6 +14171,10 @@ msgstr ""
 #: src/components/ui/Chat/ChatInput.tsx
 #~ msgid "Please wait for audio transcription to finish before sending this message."
 #~ msgstr ""
+
+#: src/components/ui/FilePreview/TextPreview.tsx
+msgid "Preview"
+msgstr "Aperçu"
 
 #: src/components/ui/FileUpload/AttachmentTile.tsx
 #: src/components/ui/FileUpload/GroupedFileAttachmentsPreview.tsx
@@ -14106,6 +14198,10 @@ msgstr ""
 #: src/components/ui/FilePreview/EmlPreview.tsx
 msgid "Preview unavailable: this email could not be parsed."
 msgstr ""
+
+#: src/components/ui/FilePreview/EmlPreview.tsx
+msgid "Preview unavailable: this Outlook item type is not supported."
+msgstr "Aperçu indisponible. Ce type d’élément Outlook n’est pas pris en charge."
 
 #: src/components/ui/Message/ClientToolFileApproval.tsx
 #: src/components/ui/Modal/FilePreviewModal.tsx
@@ -14252,6 +14348,14 @@ msgstr "Les résultats contenant des données de cet appareil sont vérifiés da
 #~ msgid "Review in desktop app"
 #~ msgstr "Vérifier dans l’application de bureau"
 
+#: src/components/ui/FilePreview/ZipPreview.tsx
+msgid "Root"
+msgstr "Racine"
+
+#: src/components/ui/FilePreview/CsvPreview.tsx
+msgid "Row limit reached."
+msgstr "Limite de lignes atteinte."
+
 #: src/components/ui/Trace/steps/ToolUseStep.tsx
 #~ msgid "Running"
 #~ msgstr "En cours"
@@ -14353,6 +14457,22 @@ msgstr "Afficher les appels d'outils"
 msgid "Showing {resultsCount} recent chats"
 msgstr "Affichage de {resultsCount} discussions récentes"
 
+#: src/components/ui/FilePreview/ZipPreview.tsx
+msgid "Showing {shown} of {total} files"
+msgstr "{shown} fichiers affichés sur {total}"
+
+#: src/components/ui/FilePreview/CsvPreview.tsx
+msgid "Showing only part of the file ({rowCount} × {columns})."
+msgstr "Seule une partie du fichier est affichée ({rowCount} × {columns})."
+
+#: src/components/ui/FilePreview/TextPreview.tsx
+msgid "Showing only the first 256 KiB. Download the file for the full text."
+msgstr "Seuls les 256 premiers Kio sont affichés. Téléchargez le fichier pour lire le texte intégral."
+
+#: src/components/ui/FilePreview/TextPreview.tsx
+msgid "Showing only the first 5 MiB. Download the file for the full HTML."
+msgstr "Seuls les 5 premiers Mio sont affichés. Téléchargez le fichier pour obtenir le code HTML complet."
+
 #: src/lib/shell/menus/describeAccountMenu.ts
 msgid "Sign out"
 msgstr "Se déconnecter"
@@ -14360,6 +14480,10 @@ msgstr "Se déconnecter"
 #: src/components/ui/Trace/NestedTraceView.tsx
 msgid "Skipped"
 msgstr "Ignoré"
+
+#: src/components/ui/FilePreview/TextPreview.tsx
+msgid "Some content was blocked for safety. This preview may look different or lack interactive features."
+msgstr "Certains éléments ont été bloqués par sécurité. L’apparence de cet aperçu peut différer de l’original et certaines fonctions interactives peuvent manquer."
 
 #: src/components/ui/Assistant/AssistantWelcomeScreen.tsx
 #~ msgid "Some default files are inaccessible due to missing permissions."
@@ -14376,6 +14500,10 @@ msgstr "Une erreur s'est produite"
 #: src/components/ui/Feedback/ChatErrorBoundary.tsx
 msgid "Something went wrong while loading the chat interface."
 msgstr "Une erreur s'est produite lors du chargement de l'interface de chat."
+
+#: src/components/ui/FilePreview/TextPreview.tsx
+msgid "Source"
+msgstr "Source"
 
 #: src/components/ui/FilePreview/OutlookSourceAction.tsx
 msgid "Source email"
@@ -14492,6 +14620,10 @@ msgstr "Le fournisseur d'IA n'a pas pu transcrire un passage. Veuillez réessaye
 msgid "The AI provider could not transcribe the passage starting at {passage}. Please try again."
 msgstr "Le fournisseur d'IA n'a pas pu transcrire le passage commençant à {passage}. Veuillez réessayer."
 
+#: src/components/ui/FilePreview/ZipPreview.tsx
+msgid "The archive directory is encrypted. Download the ZIP to view its contents."
+msgstr "Le répertoire de l’archive est chiffré. Téléchargez le fichier ZIP pour voir son contenu."
+
 #: src/components/ui/Chat/SubmissionNotice.tsx
 msgid "The correction attempts were exhausted."
 msgstr ""
@@ -14583,13 +14715,29 @@ msgstr "Réflexion"
 #~ msgid "Thinking…"
 #~ msgstr "Réflexion…"
 
+#: src/components/ui/FilePreview/ZipPreview.tsx
+msgid "This archive exceeds the 25 MiB preview limit. Download the ZIP to view its contents."
+msgstr "Cette archive dépasse la limite de 25 Mio de l’aperçu. Téléchargez le fichier ZIP pour voir son contenu."
+
 #: src/components/ui/FilePreview/TeamsTranscriptPreview.tsx
 msgid "This conversation could not be loaded."
 msgstr "Cette conversation n'a pas pu être chargée."
 
+#: src/components/ui/FilePreview/EmlPreview.tsx
+msgid "This email body cannot be displayed."
+msgstr "Impossible d’afficher le contenu de cet e-mail."
+
 #: src/components/ui/FilePreview/TeamsTranscriptPreview.tsx
 msgid "This file carries no conversation data, so it is shown as text."
 msgstr "Ce fichier ne contient aucune donnée de conversation ; il est donc affiché sous forme de texte."
+
+#: src/components/ui/FilePreview/TextPreview.tsx
+msgid "This file is empty."
+msgstr "Ce fichier est vide."
+
+#: src/components/ui/FilePreview/ZipPreview.tsx
+msgid "This folder is empty."
+msgstr "Ce dossier est vide."
 
 #: src/components/ui/Feedback/ChatWarnings/TokenUsageWarning.tsx
 msgid "This message exceeds the token limit of {maxTokensFormatted}. Please reduce the message length or remove attached files."
@@ -14606,6 +14754,10 @@ msgstr "Cette réponse attend une application connectée. Vous pouvez quitter ce
 #: src/components/ui/Message/MessageContent.tsx
 #~ msgid "This task is waiting for a connected app. You can leave this chat and return later."
 #~ msgstr "Cette tâche attend une application connectée. Vous pouvez quitter cette conversation et revenir plus tard."
+
+#: src/components/ui/FilePreview/ZipPreview.tsx
+msgid "This ZIP archive is empty."
+msgstr "Cette archive ZIP est vide."
 
 #: src/components/ui/Trace/TraceClusterHeader.tsx
 #~ msgid "Thought"
@@ -14680,9 +14832,25 @@ msgstr "Essayez des mots-clés différents ou vérifiez l'orthographe"
 msgid "Type a message..."
 msgstr "Tapez un message..."
 
+#: src/components/ui/FilePreview/CsvPreview.tsx
+msgid "Unable to parse CSV. Showing text instead."
+msgstr "Impossible d’analyser le CSV. Le texte est affiché à la place."
+
+#: src/components/ui/FilePreview/TextPreview.tsx
+msgid "Unable to preview this file as text."
+msgstr "Impossible de prévisualiser ce fichier sous forme de texte."
+
+#: src/components/ui/FilePreview/ZipPreview.tsx
+msgid "Unable to read the archive directory. It may be damaged, encrypted or unsupported."
+msgstr "Impossible de lire le répertoire de l’archive. Il est peut-être endommagé, chiffré ou dans un format non pris en charge."
+
 #: src/hooks/audio/useAudioTranscriptionRecorder.ts
 msgid "Unable to retry this transcription because the source audio is not available."
 msgstr ""
+
+#: src/components/ui/FilePreview/ZipPreview.tsx
+msgid "Uncompressed size"
+msgstr "Taille décompressée"
 
 #: src/components/ui/Teams/TeamsConversationView.tsx
 msgid "Unknown date"

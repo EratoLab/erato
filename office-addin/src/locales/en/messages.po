@@ -1975,6 +1975,11 @@ msgstr "Link “{what}” to {address}"
 
 #. js-lingui-explicit-id
 #: src/powerpoint/utils/powerpointCardText.ts
+msgid "officeAddin.powerpoint.card.master"
+msgstr "Use the slide master “{name}” from {file}"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointCardText.ts
 msgid "officeAddin.powerpoint.card.mergeCells"
 msgstr "Merge the cells of rows {rows}, columns {columns}"
 
@@ -2070,6 +2075,11 @@ msgstr "Remove a blank line"
 
 #. js-lingui-explicit-id
 #: src/powerpoint/utils/powerpointCardText.ts
+msgid "officeAddin.powerpoint.card.removeMasters"
+msgstr "{count, plural, =1 {Remove the master {names} once no slide uses it} other {Remove the masters {names} once no slide uses them}}"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointCardText.ts
 msgid "officeAddin.powerpoint.card.removeNotes"
 msgstr "Remove the speaker notes “{from}”"
 
@@ -2130,8 +2140,18 @@ msgstr "Show fewer"
 
 #. js-lingui-explicit-id
 #: src/powerpoint/utils/powerpointCardText.ts
+msgid "officeAddin.powerpoint.card.size"
+msgstr "{width} × {height} pt"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointCardText.ts
 msgid "officeAddin.powerpoint.card.slide"
 msgstr "Slide {slide}"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointCardText.ts
+msgid "officeAddin.powerpoint.card.slideSize"
+msgstr "Change the slide size from {from} to {to}, scaling the slides' content with it"
 
 #. js-lingui-explicit-id
 #: src/powerpoint/utils/powerpointCardText.ts
@@ -2290,6 +2310,11 @@ msgstr "The mixed formatting of the speaker notes becomes one style."
 
 #. js-lingui-explicit-id
 #: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.card.warning.otherDesign"
+msgstr "The new slides after this one were made with the design {file} and take this presentation's design {deck}."
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
 msgid "officeAddin.powerpoint.card.warning.overlap"
 msgstr "{shape}: will overlap {other}."
 
@@ -2387,6 +2412,41 @@ msgstr "Comments on slides {list} may not come along to the copies."
 #: src/powerpoint/utils/powerpointApprovalPreview.ts
 #~ msgid "officeAddin.powerpoint.changes.altText"
 #~ msgstr "on slide {position} set the alt text of “{name}” to “{text}”"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApplyMaster.ts
+#~ msgid "officeAddin.powerpoint.changes.applyMaster"
+#~ msgstr "use the slide master “{master}” from {file}"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApplyMaster.ts
+#~ msgid "officeAddin.powerpoint.changes.applyMasterLeavesText"
+#~ msgstr "on slide {leaving} text in placeholders the new layout lacks stays where it is"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApplyMaster.ts
+#~ msgid "officeAddin.powerpoint.changes.applyMasterMore"
+#~ msgstr "{more, plural, one {, and # more slide} other {, and # more slides}}"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApplyMaster.ts
+#~ msgid "officeAddin.powerpoint.changes.applyMasterOld"
+#~ msgstr "remove the master {old} once no slide uses it"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
+#~ msgid "officeAddin.powerpoint.changes.applyMasterShort"
+#~ msgstr "use the slide master “{master}”"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApplyMaster.ts
+#~ msgid "officeAddin.powerpoint.changes.applyMasterSize"
+#~ msgstr "change the slide size from {from} to {to}, scaling the slides' content with it"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApplyMaster.ts
+#~ msgid "officeAddin.powerpoint.changes.applyMasterSlide"
+#~ msgstr "slide {position} to {layout}"
 
 #. js-lingui-explicit-id
 #: src/powerpoint/utils/powerpointApprovalPreview.ts
@@ -2677,6 +2737,11 @@ msgstr "{layouts} (master {master})"
 #: src/powerpoint/utils/powerpointApprovalPreview.ts
 #~ msgid "officeAddin.powerpoint.changes.link"
 #~ msgstr "on slide {position} link “{what}” to {address}"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApplyMaster.ts
+#~ msgid "officeAddin.powerpoint.changes.masterHead"
+#~ msgstr "Change the slide master:"
 
 #. js-lingui-explicit-id
 #: src/powerpoint/utils/powerpointApprovalPreview.ts
@@ -9459,3 +9524,10 @@ msgstr "Word on the web has no Office sign-in for add-ins, so users sign in thro
 #: src/outlook/components/AddinChatInput.tsx
 #~ msgid "1 message"
 #~ msgstr "1 message"
+
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
+#~ msgid "officeAddin.powerpoint.changes.altText"
+#~ msgstr "on slide {position} set the alt text of “{name}” to “{text}”"
+
+#~ msgid "officeAddin.powerpoint.changes.warning.otherDesign"
+#~ msgstr "After slide {position}: the new slides were made with the design “{file}” and take this presentation's “{deck}”."

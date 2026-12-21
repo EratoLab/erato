@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 
+import { CHAT_LIST_PANEL_METHOD } from "@/lib/shell/contract/chatListPanel";
 import schema from "@/lib/shell/contract/chatListPanel.v1.schema.json";
 import { describeCatalogue, expectFixturesVary } from "@/test/shellCatalogue";
 
@@ -18,7 +19,7 @@ const panelOf = (document: unknown): ChatListPanel | undefined => {
     method?: string;
     params?: ChatListPanel;
   };
-  return method && params ? params : undefined;
+  return method === CHAT_LIST_PANEL_METHOD.set && params ? params : undefined;
 };
 
 const panels = catalogue.documents.flatMap(({ name, document }) => {

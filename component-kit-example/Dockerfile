@@ -17,6 +17,7 @@ COPY desktop-sidecar-protocol /app/desktop-sidecar-protocol
 RUN pnpm run build
 
 COPY frontend/package.json frontend/pnpm-lock.yaml frontend/pnpm-workspace.yaml /app/frontend/
+COPY frontend/patches /app/frontend/patches
 COPY frontend-utils /app/frontend-utils
 WORKDIR /app/frontend
 RUN --mount=type=cache,id=pnpm,target=/pnpm/store pnpm install --frozen-lockfile --ignore-scripts --config.confirmModulesPurge=false

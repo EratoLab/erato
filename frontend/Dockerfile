@@ -5,7 +5,7 @@ FROM --platform=$BUILDPLATFORM node:22.22.2-trixie@sha256:e61770466a526ffb31c33a
 ENV PNPM_HOME="/pnpm"
 ENV PATH="$PNPM_HOME:$PATH"
 # Install a newer version of corepack to avoid keyId issue (see https://github.com/nodejs/corepack/issues/612)
-RUN npm install --global corepack@latest
+RUN npm install --global corepack@0.37.0
 RUN corepack enable
 
 FROM base AS build
@@ -27,6 +27,7 @@ RUN pnpm run build
 # pnpm store that is empty in that build.
 COPY scripts/normalize-pnpm-license-json.mjs /app/scripts/normalize-pnpm-license-json.mjs
 COPY frontend/package.json frontend/pnpm-lock.yaml frontend/pnpm-workspace.yaml /app/frontend/
+COPY frontend/patches /app/frontend/patches
 COPY frontend-utils /app/frontend-utils
 WORKDIR /app/frontend
 RUN --mount=type=cache,id=pnpm,target=/pnpm/store pnpm install --frozen-lockfile --ignore-scripts --config.confirmModulesPurge=false

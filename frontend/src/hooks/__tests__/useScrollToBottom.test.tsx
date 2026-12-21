@@ -1,6 +1,8 @@
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { setKeyboardLift } from "@/lib/shell/composer/keyboardLift";
+
 import { CONTENT_RESIZED_EVENT, useScrollToBottom } from "../useScrollToBottom";
 
 const SIZES = [
@@ -88,11 +90,14 @@ const renderList = (clientHeight: number, initial: ListProps = {}) => {
   let scrollHeight = 4_000;
   let scrollTop = 0;
   let height = clientHeight;
+  let width = 600;
   const bottom = () => scrollHeight - height;
   Object.defineProperties(list, {
     clientHeight: { get: () => height },
-    scrollHeight: { get: () => scrollHeight },
+    clientWidth: { get: () => width },
+    scrollHeight: { get: () => scrollHeight, configurable: true },
     scrollTop: {
+      configurable: true,
       get: () => scrollTop,
       set: (next: number) => {
         scrollTop = Math.max(0, Math.min(next, bottom()));
@@ -138,6 +143,21 @@ const renderList = (clientHeight: number, initial: ListProps = {}) => {
       list.scrollTop = scrollTop + by - 90;
       fireEvent.scroll(list);
       resized();
+    },
+    /**
+     * The list gets narrower (the iPhone Duo folding, a window going into
+     * Split View): its box and then every message report a new size as the
+     * text rewraps, and the browser's anchoring then moves the view down as
+     * the rewrap settles, in a scroll event of its own.
+     */
+    narrows: (by: number, grows: number) => {
+      width -= by;
+      scrollHeight += grows;
+      resized(true);
+      resized();
+      scrollHeight += 300;
+      list.scrollTop = scrollTop + 150;
+      fireEvent.scroll(list);
     },
     /** Content grows that says nothing but its own event. */
     growQuietly: (by: number) => {
@@ -231,6 +251,17 @@ describe.each(SIZES)("useScrollToBottom ($name)", ({ clientHeight }) => {
     vi.spyOn(Date, "now").mockReturnValue(now + 5_000);
     grow(400);
     expect(list.scrollTop).toBe(before);
+  });
+
+  it("keeps following the end when the list narrows long after the messages settled", () => {
+    const now = Date.now();
+    vi.spyOn(Date, "now").mockReturnValue(now);
+    const { list, narrows, bottom, scrolledUp } = renderList(clientHeight);
+
+    vi.spyOn(Date, "now").mockReturnValue(now + 60_000);
+    narrows(200, 1_500);
+    expect(scrolledUp()).toBe(false);
+    expect(list.scrollTop).toBe(bottom());
   });
 
   it("takes a scroll up in the frame after its own move for the person's", () => {
@@ -391,5 +422,78 @@ describe.each(SIZES)("useScrollToBottom ($name)", ({ clientHeight }) => {
       expect(list.scrollTop).toBe(2_300);
       expect(scrolledUp()).toBe(true);
     });
+  });
+});
+
+describe("useScrollToBottom with the app's keyboard", () => {
+  /** The list's end is padded by the lift, as MessageList's stylesheet does. */
+  const renderLifted = () => {
+    const { list, scrollTo, grow, scrolledUp } = renderList(772);
+    const root = document.documentElement;
+    const lift = () =>
+      parseFloat(root.style.getPropertyValue("--chat-keyboard-lift") || "0");
+    const content = list.scrollHeight;
+    let top = list.scrollTop;
+    let grown = 0;
+    Object.defineProperties(list, {
+      scrollHeight: { get: () => content + grown + lift() },
+      scrollTop: {
+        get: () => Math.min(top, content + grown + lift() - 772),
+        set: (next: number) => {
+          top = Math.max(0, Math.min(next, content + grown + lift() - 772));
+        },
+      },
+    });
+    const view = screen.getByTestId("view");
+    return {
+      list,
+      view,
+      scrollTo,
+      scrolledUp,
+      grow: (by: number) => {
+        grown += by;
+        grow(0);
+      },
+      bottom: () => content + grown + lift() - 772,
+    };
+  };
+
+  afterEach(() => {
+    act(() => setKeyboardLift({ lift: 0, duration: 0 }));
+  });
+
+  it("goes up with the keyboard at the end, sliding in its time, and back", () => {
+    vi.useFakeTimers();
+    const { list, view, bottom, scrolledUp, grow } = renderLifted();
+    const end = bottom();
+    act(() => setKeyboardLift({ lift: 301, duration: 0.38 }));
+    expect(list.scrollTop).toBe(end + 301);
+    expect(view.style.transition).toContain("0.38s");
+    expect(view.style.transform).toBe("");
+    fireEvent.scroll(list);
+    expect(scrolledUp()).toBe(false);
+
+    // A reply growing during the slide is followed once the slide ends.
+    grow(200);
+    expect(list.scrollTop).toBe(end + 301);
+    act(() => vi.advanceTimersByTime(380));
+    expect(list.scrollTop).toBe(bottom());
+    expect(view.style.transition).toBe("");
+
+    act(() => setKeyboardLift({ lift: 0, duration: 0.38 }));
+    expect(list.scrollTop).toBe(bottom());
+    fireEvent.scroll(list);
+    expect(scrolledUp()).toBe(false);
+  });
+
+  it("leaves a person reading above the end where they are", () => {
+    const { list, view, scrollTo, scrolledUp } = renderLifted();
+    scrollTo(1_000);
+    expect(scrolledUp()).toBe(true);
+    act(() => setKeyboardLift({ lift: 301, duration: 0.38 }));
+    expect(list.scrollTop).toBe(1_000);
+    expect(view.style.transform).toBe("");
+    expect(view.style.transition).toBe("");
+    expect(scrolledUp()).toBe(true);
   });
 });

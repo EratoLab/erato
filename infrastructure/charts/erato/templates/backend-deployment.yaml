@@ -36,7 +36,23 @@ spec:
           command: ["/bin/bash"]
           args:
             - "-c"
+            {{- if .Values.backend.migrations.waitForDatabase }}
+            - |
+              set -e
+              cd /app/sqitch
+              until pg_isready -q -t 2 -d "$DATABASE_URL"; do
+                if (( SECONDS >= 90 )); then
+                  echo "Timed out waiting for PostgreSQL" >&2
+                  exit 1
+                fi
+                sleep 1
+              done
+              echo "PostgreSQL ready at $(date +%s)"
+              ./deploy_distributed.sh --db-uri "$DATABASE_URL"
+              echo "Migrations complete at $(date +%s)"
+            {{- else }}
             - "cd /app/sqitch && ./deploy_distributed.sh --db-uri $DATABASE_URL"
+            {{- end }}
           env:
             - name: ENVIRONMENT
               value: {{ .Values.global.environment | quote }}

@@ -1,10 +1,18 @@
+import { fromMarkdown } from "mdast-util-from-markdown";
+import { gfmFromMarkdown } from "mdast-util-gfm";
+import { gfm } from "micromark-extension-gfm";
+
+import { isRecord } from "@/lib/toolCallGist/serverText";
 import {
-  eratoFileIdsInText,
+  ERATO_FILE_URL_REGEX,
+  eratoFileIdOf,
   fileIdsNamedIn,
 } from "@/utils/file/eratoFileLinks";
+import { isImageFile } from "@/utils/file/fileTypeUtils";
 
 import type { FileUploadItem } from "@/lib/generated/v1betaApi/v1betaApiSchemas";
 import type { UiChatMessage } from "@/utils/adapters/messageAdapter";
+import type { Nodes } from "mdast";
 
 type ContentPart = UiChatMessage["content"][number];
 
@@ -36,52 +44,6 @@ export const messageFileIds = (message: UiChatMessage): string[] => [
   ]),
 ];
 
-interface CallFiles {
-  callId: string;
-  toolName: string;
-  /** The documents whose first mention is this call's output. */
-  returned: string[];
-}
-
-interface NamedFiles {
-  calls: CallFiles[];
-  /**
-   * Documents the call that returned them names by the bare id: a client
-   * tool's file list, which holds inputs it fetched, never versions of a
-   * document.
-   */
-  fetched: Set<string>;
-}
-
-const filesNamedByCalls = (
-  content: readonly ContentPart[],
-  documents: ReadonlySet<string>,
-): NamedFiles => {
-  const calls: CallFiles[] = [];
-  const fetched = new Set<string>();
-  const mentioned = new Set<string>();
-  for (const part of content) {
-    if (part.content_type !== "tool_use") continue;
-    const returned: string[] = [];
-    for (const { fileId, bare } of fileIdsNamedIn(part.output, documents)) {
-      if (!mentioned.has(fileId)) {
-        mentioned.add(fileId);
-        returned.push(fileId);
-        // A file a tool made and a client tool later read back stays made.
-        if (bare) fetched.add(fileId);
-      }
-    }
-    if (part.tool_call_id && returned.length > 0) {
-      calls.push({
-        callId: part.tool_call_id,
-        toolName: part.tool_name ?? "",
-        returned,
-      });
-    }
-  }
-  return { calls, fetched };
-};
-
 /** The documents each call returned, by its tool call id. */
 export const toolCallFileIds = (
   content: readonly ContentPart[],
@@ -91,110 +53,146 @@ export const toolCallFileIds = (
   if (documents.size === 0) {
     return byCall;
   }
-  for (const { callId, returned } of filesNamedByCalls(content, documents)
-    .calls) {
-    byCall.set(callId, [...(byCall.get(callId) ?? []), ...returned]);
+  const mentioned = new Set<string>();
+  for (const part of content) {
+    if (part.content_type !== "tool_use") continue;
+    const returned: string[] = [];
+    for (const fileId of fileIdsNamedIn(part.output, documents)) {
+      if (mentioned.has(fileId)) continue;
+      mentioned.add(fileId);
+      returned.push(fileId);
+    }
+    if (part.tool_call_id && returned.length > 0) {
+      byCall.set(part.tool_call_id, [
+        ...(byCall.get(part.tool_call_id) ?? []),
+        ...returned,
+      ]);
+    }
   }
   return byCall;
 };
 
-const isToolStep = (part: ContentPart): boolean => {
-  switch (part.content_type) {
-    case "tool_use":
-    case "tool_approval_request":
-    case "tool_approval":
-    case "tool_rejection":
-    case "client_tool_pending":
-      return true;
-    default:
-      return false;
-  }
-};
+/**
+ * A file-producing call tells the model how a file reaches the user beside
+ * the files it lists. Only then are its files work files that an answer
+ * offers by linking; a call stored before that rule offers what it returned.
+ */
+// eslint-disable-next-line lingui/no-unlocalized-strings
+const FILES_NOTICE = "filesNotice";
 
-/** Text between tool steps narrates the work, so only the answer's links count. */
-const answerLinks = (content: readonly ContentPart[]): Set<string> => {
-  const lastStep = content.findLastIndex(isToolStep);
-  return new Set(
-    content
-      .slice(lastStep + 1)
-      .flatMap((part) =>
-        part.content_type === "text" ? [...eratoFileIdsInText(part.text)] : [],
-      ),
+const keptByCalls = (
+  content: readonly ContentPart[],
+  documents: ReadonlySet<string>,
+): Set<string> =>
+  new Set(
+    content.flatMap((part) =>
+      part.content_type === "tool_use" &&
+      part.tool_call_id &&
+      isRecord(part.output) &&
+      FILES_NOTICE in part.output
+        ? fileIdsNamedIn(part.output, documents)
+        : [],
+    ),
   );
+
+/** Text after the last tool step: links in narration between calls are work. */
+const answerTexts = (content: readonly ContentPart[]): string[] => {
+  const lastCall = content.findLastIndex(
+    (part) => part.content_type === "tool_use",
+  );
+  return content
+    .slice(lastCall + 1)
+    .flatMap((part) => (part.content_type === "text" ? [part.text] : []));
 };
 
-const fileKind = (
-  fileId: string,
-  filesById: Partial<Record<string, FileUploadItem>>,
-): string => {
-  const name = filesById[fileId]?.filename;
-  if (name === undefined) {
-    // Unknown until it resolves, so it competes with no other file.
-    return `\0${fileId}`;
-  }
-  const dot = name.lastIndexOf(".");
-  return dot > 0 ? name.slice(dot + 1).toLowerCase() : "";
+/* eslint-disable lingui/no-unlocalized-strings -- mdast node types */
+const CITES_OR_QUOTES = new Set<Nodes["type"]>([
+  "code",
+  "definition",
+  "footnoteDefinition",
+  "html",
+  "image",
+  "imageReference",
+  "inlineCode",
+]);
+/* eslint-enable lingui/no-unlocalized-strings */
+
+const TRAILING_PUNCTUATION = /[.,;:!>]+$/;
+
+/**
+ * A link offers a file when it hands over the whole file. A footnote or a
+ * link to a place in a file (`#page=`, `?page=`, `#msg=`) cites it as a
+ * source, an image embed shows it in place, and code only quotes a reference.
+ */
+const linkedInText = (text: string): string[] => {
+  if (!text.includes("erato-file:")) return [];
+  const tree = fromMarkdown(text, {
+    extensions: [gfm()],
+    mdastExtensions: [gfmFromMarkdown()],
+  });
+  const definitions = new Map<string, string>();
+  const urls: string[] = [];
+  const visit = (node: Nodes, collect: (node: Nodes) => boolean) => {
+    if (collect(node) || !("children" in node)) return;
+    for (const child of node.children) visit(child, collect);
+  };
+  visit(tree, (node) => {
+    if (node.type === "definition") definitions.set(node.identifier, node.url);
+    return node.type === "footnoteDefinition";
+  });
+  visit(tree, (node) => {
+    switch (node.type) {
+      case "link":
+        urls.push(node.url);
+        return true;
+      case "linkReference": {
+        const url = definitions.get(node.identifier);
+        if (url) urls.push(url);
+        return true;
+      }
+      case "text":
+        for (const [match] of node.value.matchAll(ERATO_FILE_URL_REGEX)) {
+          urls.push(match.replace(TRAILING_PUNCTUATION, ""));
+        }
+        return true;
+      default:
+        return CITES_OR_QUOTES.has(node.type);
+    }
+  });
+  return urls.flatMap((url) => {
+    if (/[?#]/.test(url)) return [];
+    const fileId = eratoFileIdOf(url);
+    return fileId ? [fileId] : [];
+  });
 };
 
 /**
- * The files a message offers as attachments, in the order it attached them.
+ * The files a message offers as attachments.
  *
- * Calls of one tool can hand back several versions of a document on the way
- * to the answer. Of a tool's documents of one kind, the message offers those
- * of its last call. A link in the answer speaks for its tool instead: the
- * tool's documents from calls before the linked one's are dropped. Files a
- * client tool fetched are what it read, so only those the answer links are
- * offered. The dropped ones are in the details of the call that returned
- * them.
+ * Every file a tool made or fetched is a work file, kept in the details of the
+ * call that returned it. The answer offers one by linking it, so the message
+ * shows exactly those, in the order the answer links them. A link to an
+ * upload or an earlier message's file only refers to it, and images show in
+ * place, never as attachments. A document no call keeps has no details to
+ * live in, so it is offered as well.
  */
 export const messageAttachmentFileIds = (
   message: UiChatMessage,
-  filesById: Record<string, FileUploadItem> = {},
+  filesById: Partial<Record<string, FileUploadItem>> = {},
 ): string[] => {
-  const generated = generatedDocumentIds(message);
   const uploads = message.input_files_ids ?? [];
-  if (generated.length === 0) {
+  if (message.role === "user") {
     return [...new Set(uploads)];
   }
-  const { calls, fetched } = filesNamedByCalls(
-    message.content,
-    new Set(generated),
-  );
-  const linked = answerLinks(message.content);
-  const groups = new Map<
-    string,
-    { toolName: string; files: { call: number; fileId: string }[] }
-  >();
-  const firstLinkedCall = new Map<string, number>();
-  calls.forEach(({ toolName, returned }, call) => {
-    for (const fileId of returned) {
-      if (fetched.has(fileId)) continue;
-      if (linked.has(fileId) && !firstLinkedCall.has(toolName)) {
-        firstLinkedCall.set(toolName, call);
-      }
-      const key = JSON.stringify([toolName, fileKind(fileId, filesById)]);
-      const group = groups.get(key) ?? { toolName, files: [] };
-      group.files.push({ call, fileId });
-      groups.set(key, group);
-    }
-  });
-
-  const superseded = new Set<string>();
-  for (const { toolName, files } of groups.values()) {
-    const since = firstLinkedCall.get(toolName) ?? files[files.length - 1].call;
-    for (const { call, fileId } of files) {
-      if (call < since) superseded.add(fileId);
-    }
-  }
-
-  return [
-    ...new Set([
-      ...uploads,
-      ...generated.filter(
-        (fileId) =>
-          !superseded.has(fileId) &&
-          (!fetched.has(fileId) || linked.has(fileId)),
-      ),
-    ]),
-  ];
+  const generated = generatedDocumentIds(message);
+  const own = new Set(generated);
+  const linked = answerTexts(message.content)
+    .flatMap(linkedInText)
+    .filter((fileId) => {
+      const file = filesById[fileId];
+      return own.has(fileId) && !(file && isImageFile(file.filename));
+    });
+  const kept = keptByCalls(message.content, own);
+  const rest = generated.filter((fileId) => !kept.has(fileId));
+  return [...new Set([...uploads, ...linked, ...rest])];
 };

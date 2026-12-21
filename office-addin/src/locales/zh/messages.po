@@ -1701,6 +1701,11 @@ msgstr ""
 
 #. js-lingui-explicit-id
 #: src/powerpoint/utils/powerpointCardText.ts
+msgid "officeAddin.powerpoint.card.master"
+msgstr ""
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointCardText.ts
 msgid "officeAddin.powerpoint.card.mergeCells"
 msgstr ""
 
@@ -1796,6 +1801,11 @@ msgstr ""
 
 #. js-lingui-explicit-id
 #: src/powerpoint/utils/powerpointCardText.ts
+msgid "officeAddin.powerpoint.card.removeMasters"
+msgstr ""
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointCardText.ts
 msgid "officeAddin.powerpoint.card.removeNotes"
 msgstr ""
 
@@ -1856,7 +1866,17 @@ msgstr ""
 
 #. js-lingui-explicit-id
 #: src/powerpoint/utils/powerpointCardText.ts
+msgid "officeAddin.powerpoint.card.size"
+msgstr ""
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointCardText.ts
 msgid "officeAddin.powerpoint.card.slide"
+msgstr ""
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointCardText.ts
+msgid "officeAddin.powerpoint.card.slideSize"
 msgstr ""
 
 #. js-lingui-explicit-id
@@ -2016,6 +2036,11 @@ msgstr ""
 
 #. js-lingui-explicit-id
 #: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.card.warning.otherDesign"
+msgstr ""
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
 msgid "officeAddin.powerpoint.card.warning.overlap"
 msgstr ""
 
@@ -2113,6 +2138,41 @@ msgstr ""
 #: src/powerpoint/utils/powerpointApprovalPreview.ts
 #~ msgid "officeAddin.powerpoint.changes.altText"
 #~ msgstr "将第 {position} 张幻灯片上“{name}”的替代文字设为“{text}”"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApplyMaster.ts
+#~ msgid "officeAddin.powerpoint.changes.applyMaster"
+#~ msgstr ""
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApplyMaster.ts
+#~ msgid "officeAddin.powerpoint.changes.applyMasterLeavesText"
+#~ msgstr ""
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApplyMaster.ts
+#~ msgid "officeAddin.powerpoint.changes.applyMasterMore"
+#~ msgstr ""
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApplyMaster.ts
+#~ msgid "officeAddin.powerpoint.changes.applyMasterOld"
+#~ msgstr ""
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
+#~ msgid "officeAddin.powerpoint.changes.applyMasterShort"
+#~ msgstr ""
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApplyMaster.ts
+#~ msgid "officeAddin.powerpoint.changes.applyMasterSize"
+#~ msgstr ""
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApplyMaster.ts
+#~ msgid "officeAddin.powerpoint.changes.applyMasterSlide"
+#~ msgstr ""
 
 #. js-lingui-explicit-id
 #: src/powerpoint/utils/powerpointApprovalPreview.ts
@@ -2403,6 +2463,11 @@ msgstr "{layouts}（母版 {master}）"
 #: src/powerpoint/utils/powerpointApprovalPreview.ts
 #~ msgid "officeAddin.powerpoint.changes.link"
 #~ msgstr "将第 {position} 张幻灯片上的“{what}”链接到 {address}"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApplyMaster.ts
+#~ msgid "officeAddin.powerpoint.changes.masterHead"
+#~ msgstr ""
 
 #. js-lingui-explicit-id
 #: src/powerpoint/utils/powerpointApprovalPreview.ts
@@ -7603,3 +7668,9 @@ msgstr "将 XML 上传到 SharePoint 应用目录中的“Office 应用”库。
 #: src/pages/AddinSetupPage.tsx
 msgid "officeAddin.word.setup.webSignInInstruction"
 msgstr "网页版 Word 没有用于加载项的 Office 登录，因此用户通过此部署的 oauth2-proxy 登录弹窗进行登录。该登录使用代理的 Web 重定向 URI，每个部署已为 Erato Web 应用注册了该 URI。代理必须设置 <0>cookie_samesite = \"none\"</0>，以便会话 cookie 到达 Word 内的加载项："
+
+# ==============================
+# Unstable IDs
+# ==============================
+#~ msgid "officeAddin.powerpoint.changes.warning.otherDesign"
+#~ msgstr ""

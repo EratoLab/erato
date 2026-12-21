@@ -187,6 +187,8 @@ export type CardWarning =
       shape: ShapeLabel;
     }
   | { kind: "overlap"; slide: number; shape: ShapeLabel; other: ShapeLabel }
+  /** New slides after this one were made on another master's design and take the deck's. */
+  | { kind: "other_design"; slide: number; file: string; deck: string }
   | {
       kind: "copy_links";
       slide: number;
@@ -332,6 +334,14 @@ export function powerpointWarningText(warning: CardWarning): string {
         id: "officeAddin.powerpoint.card.warning.layoutLeavesText",
         message: "Text in placeholders the new layout lacks stays where it is.",
       });
+    case "other_design": {
+      const file = cardQuote(quote(warning.file));
+      const deck = cardQuote(quote(warning.deck));
+      return t({
+        id: "officeAddin.powerpoint.card.warning.otherDesign",
+        message: `The new slides after this one were made with the design ${file} and take this presentation's design ${deck}.`,
+      });
+    }
     case "mixed_format": {
       const shape = shapeLabelText(warning.shape);
       return t({
@@ -524,6 +534,13 @@ export function cardWarning(
         slide,
         shape: warning.shape,
         reason: warning.reason,
+      };
+    case "other_design":
+      return {
+        kind: warning.kind,
+        slide,
+        file: warning.file,
+        deck: warning.deck,
       };
     default:
       return { kind: warning.kind, slide };

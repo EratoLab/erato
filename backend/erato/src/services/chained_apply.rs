@@ -12,6 +12,9 @@
 //! asks for a follow-up) or the submission said more steps follow
 //! (`more_steps_key`).
 //!
+//! A denied or withdrawn apply is answered like a denied MCP call: its
+//! result says the user denied it, and the model goes on with its tools.
+//!
 //! A receipt with `nothing_to_apply: true` accepts the submission without an
 //! operation, as when the host keeps every change for the user to make by
 //! hand: nothing is applied and the model goes on to answer.
@@ -129,7 +132,6 @@ const MAX_SUMMARY_CHARS: usize = 500;
 const MAX_DRAFT_ID_CHARS: usize = 128;
 
 const SUBMISSION_NOTE: &str = "The checked change was accepted. Its result is shortened here; the result of applying it follows.";
-pub const DECLINED_REMAINING_CHANGES_NOTE: &str = "The user cancelled this change and the remaining changes of this answer. Do not make or plan any more changes. Tell the user briefly which changes were made in this answer and which were not. No tools are available.";
 const CONSUMED_READ_NOTE: &str = "This result is from before a change attempt in this answer, so its content is left out. Read again for the current state.";
 
 /// One chained apply of the answer, kept with the turn's consumption.

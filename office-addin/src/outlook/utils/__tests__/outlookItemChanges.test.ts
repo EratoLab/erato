@@ -904,11 +904,7 @@ describe("files for a reply", () => {
 
 describe("categories", () => {
   beforeEach(() =>
-    installMasterCategories(mailbox as unknown as Record<string, unknown>, [
-      "Follow up",
-      "Finance",
-      "Done",
-    ]),
+    installMasterCategories(mailbox, ["Follow up", "Finance", "Done"]),
   );
 
   it("categorizes a received email with the list's own spelling", async () => {

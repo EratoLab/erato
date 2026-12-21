@@ -306,12 +306,17 @@ export const InlineCitationChips: Story = {
   args: {
     content: textContent(
       [
-        "Yes. Trips longer than four hours each way may be booked in first class.[^1]",
+        "Yes. Trips longer than four hours each way[^1] may be booked in first class, and the ticket goes on the company card.[^5]",
         "",
         "Many companies draw the line at a similar trip length, and some tie it to whether you work during the trip instead.[^2][^3][^4]",
         "",
         "- Seat reservations count as part of the fare.[^5][^6]",
-        "- Submit the report within 30 days of your return.[^7]",
+        "- Submit the report within 30 days of your return.[^7][^8][^9][^2][^3][^4]",
+        "",
+        "| Trip | Class |",
+        "| --- | --- |",
+        "| Over four hours[^1] | First |",
+        "| Up to four hours | Second[^5] |",
         "",
         "[^1]: [Travel policy](erato-file://file_policy#page=4)",
         "[^2]: [When first class on the train pays off](https://travel-weekly.example/first-class)",
@@ -320,6 +325,8 @@ export const InlineCitationChips: Story = {
         "[^5]: [Expense guide](erato-file://file_expenses)",
         "[^6]: [Are rail discount cards tax-free?](https://tax-guide.example/rail-cards)",
         "[^7]: https://expense-deadlines.example/deadlines",
+        "[^8]: [Reisekostenabrechnung_Richtlinie_2026_final_freigegeben_v3.pdf](erato-file://file_long)",
+        "[^9]: [Every rule in one place: a very long page title about business travel, classes, seat reservations and deadlines](https://long-titles.example/travel)",
       ].join("\n"),
     ),
     filesById: {

@@ -391,7 +391,7 @@ describe("insert_slides with applyLayoutId null", () => {
         {
           code: "invalid",
           message:
-            'Slide 4 of the file is on layout "Finale", which matches 0 layouts of this master; build the slides on powerpoint_template_file\'s file, or give applyLayoutId.',
+            "Slide 4 of the file is on layout \"Finale\", which matches no layout of this master. To keep the presentation's master, build the slides on powerpoint_template_file's file, or give applyLayoutId; if the user wants the file's own master, call apply_master with this fileId first, alone.",
         },
       ],
     });

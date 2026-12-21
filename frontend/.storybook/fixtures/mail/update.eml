@@ -1,0 +1,5 @@
+From: Zoe <zoe@example.com>
+Subject: Project update
+Content-Type: text/html; charset=utf-8
+
+<h2>Project update</h2><p>The <strong>Berlin</strong> meeting starts at 10:00.</p><p style="background-image:url(https://tracker.invalid/css)">See you there,<br>Zoë</p><img src="https://tracker.invalid/pixel"><script>document.body.innerText="script ran"</script>

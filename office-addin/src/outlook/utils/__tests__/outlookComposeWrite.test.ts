@@ -6,6 +6,7 @@ import {
   installMockMailbox,
   uninstallMockMailbox,
 } from "../../../test/mocks/outlook/mailbox";
+import { isComposeSelectionPollingPaused } from "../../hooks/composeSelectionStore";
 import {
   getComposeBodyType,
   replaceComposeSelection,
@@ -174,6 +175,9 @@ describe("outlookComposeWrite", () => {
     function installBody(
       bodyType: Office.CoercionType,
       refuse?: Office.CoercionType,
+      getAsync = vi.fn((_type, callback) =>
+        callback(createMockAsyncResult("")),
+      ),
     ) {
       const setSelectedDataAsync = vi.fn((_data, options, callback) => {
         callback(
@@ -187,7 +191,7 @@ describe("outlookComposeWrite", () => {
       });
       mailbox.item = createMockMessageCompose({
         body: {
-          getAsync: vi.fn(),
+          getAsync,
           getTypeAsync: vi.fn((callback) =>
             callback(createMockAsyncResult(bodyType)),
           ),
@@ -236,7 +240,7 @@ describe("outlookComposeWrite", () => {
         false,
         Html,
         undefined,
-        [[Html, PLAIN_AS_HTML]],
+        [[Text, PLAIN_DRAFT]],
       ],
       [
         "plain draft",
@@ -248,13 +252,13 @@ describe("outlookComposeWrite", () => {
       ],
       [
         "plain draft",
-        "html body refusing Html",
+        "html body refusing Text",
         false,
         Html,
-        Html,
+        Text,
         [
-          [Html, PLAIN_AS_HTML],
           [Text, PLAIN_DRAFT],
+          [Html, PLAIN_AS_HTML],
         ],
       ],
       [
@@ -307,6 +311,117 @@ describe("outlookComposeWrite", () => {
         ]);
       },
     );
+
+    it.each([
+      ["<p>First &amp; second</p>", "First & second"],
+      ["<p>One</p><p>Two</p>", "One\n\nTwo"],
+      ["<div>One<br>Two</div>", "One\nTwo"],
+    ])(
+      "lets Outlook type %s in the current font without reading the draft",
+      async (draft, text) => {
+        const read = vi.fn();
+        const write = installBody(Html(), undefined, read);
+        await replaceComposeSelection(draft, true);
+        expect(written(write)).toEqual([[Text(), text]]);
+        expect(read).not.toHaveBeenCalled();
+      },
+    );
+
+    it("uses an empty body's explicit font for a rich inline insertion", async () => {
+      const read = vi.fn((_type, callback) =>
+        callback(
+          createMockAsyncResult(
+            '<body style="font-family: Georgia, serif; font-size: 19px"></body>',
+          ),
+        ),
+      );
+      const write = installBody(Html(), undefined, read);
+      await replaceComposeSelection("<p>Some <b>words</b></p>", true);
+      const [[type, data]] = written(write);
+      expect(type).toBe(Html());
+      const span = new DOMParser()
+        .parseFromString(data, "text/html")
+        .body.querySelector("span");
+      expect(span?.style.fontFamily).toBe("Georgia, serif");
+      expect(span?.style.fontSize).toBe("19px");
+      expect(span?.innerHTML).toBe("Some <b>words</b>");
+    });
+
+    it("keeps rich structure and uses only the editable draft's font and size", async () => {
+      const read = vi.fn((_type, callback) => {
+        expect(isComposeSelectionPollingPaused()).toBe(true);
+        callback(
+          createMockAsyncResult(
+            '<div style="font-family: Georgia; color: red"><span style="font-size: 15pt"><br></span></div>' +
+              '<div id="Signature" style="font: 10pt Arial">Sam</div><blockquote>History</blockquote>',
+          ),
+        );
+      });
+      const write = installBody(Html(), undefined, read);
+      await replaceComposeSelection(HTML_DRAFT, true);
+      expect(read).toHaveBeenCalledWith(Html(), expect.any(Function));
+      const [[type, data]] = written(write);
+      expect(type).toBe(Html());
+      const wrapper = new DOMParser().parseFromString(data, "text/html").body
+        .firstElementChild as HTMLElement;
+      expect(wrapper.style.fontFamily).toBe("Georgia");
+      expect(wrapper.style.fontSize).toBe("15pt");
+      expect(wrapper.style.length).toBe(2);
+      expect(wrapper.innerHTML).toBe(CLEAN_HTML);
+      expect(isComposeSelectionPollingPaused()).toBe(false);
+    });
+
+    it.each([
+      '<div id="Signature" style="font: 10pt Arial">Sam</div>',
+      '<div id="divRplyFwdMsg"><p style="font: 10pt Arial">Old</p></div>',
+      '<a name="_MailAutoSig"></a><p style="font: 10pt Arial">Sam</p>',
+      '<blockquote style="font: 10pt Arial">Old message</blockquote>',
+      '<div style="font: 10pt Arial">-- </div><div style="font: 10pt Arial">Sam</div>',
+      '<div style="font: 10pt Arial">One</div><div style="font: 12pt Arial">Two</div>',
+      '<p style="font: 10pt Arial">One</p><p>Two</p>',
+      '<p style="font-family:var(--other);font-size:12pt">Text</p>',
+    ])("leaves ambiguous or unsafe fonts to the host for %s", async (body) => {
+      const write = installBody(
+        Html(),
+        undefined,
+        vi.fn((_type, callback) => callback(createMockAsyncResult(body))),
+      );
+      await replaceComposeSelection(
+        '<p><b style="font: 10pt Arial">One</b></p>\n<p>Two</p>',
+        true,
+      );
+      expect(written(write)).toEqual([[Html(), "<b>One</b><br><br>Two"]]);
+    });
+
+    it("still inserts rich HTML if the optional body read never finishes", async () => {
+      vi.useFakeTimers();
+      try {
+        const write = installBody(Html(), undefined, vi.fn());
+        const pending = replaceComposeSelection(HTML_DRAFT, true);
+        await vi.advanceTimersByTimeAsync(1000);
+        await pending;
+        expect(written(write)).toEqual([[Html(), CLEAN_HTML]]);
+        expect(isComposeSelectionPollingPaused()).toBe(false);
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it("does not apply the insert after a change of draft during the font read", async () => {
+      const write = installBody(
+        Html(),
+        undefined,
+        vi.fn((_type, callback) => {
+          mailbox.item = createMockMessageCompose();
+          callback(createMockAsyncResult(""));
+        }),
+      );
+      await expect(replaceComposeSelection(HTML_DRAFT, true)).rejects.toThrow(
+        "draft changed",
+      );
+      expect(write).not.toHaveBeenCalled();
+      expect(isComposeSelectionPollingPaused()).toBe(false);
+    });
 
     it("keeps the paragraphs of inline tags with newline paragraphs in an html body", async () => {
       const setSelectedDataAsync = installBody(Office.CoercionType.Html);

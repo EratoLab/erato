@@ -697,7 +697,8 @@ CREATE TABLE public.file_uploads (
     audio_transcription text,
     external_id_ews_id text,
     outlook_provenance jsonb,
-    audio_synthesis jsonb
+    audio_synthesis jsonb,
+    extraction_attempts jsonb
 );
 
 

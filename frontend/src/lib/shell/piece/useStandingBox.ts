@@ -29,11 +29,18 @@ const boxOf = (element: Element): Box => {
 const sameBox = (a: Box, b: Box) =>
   a.x === b.x && a.y === b.y && a.width === b.width && a.height === b.height;
 
+/** Moved or resized sideways only: its top and height hold. */
+const sideways = (a: Box, b: Box) => a.y === b.y && a.height === b.height;
+
 /**
  * Where an element of the page stands, for the host app to draw something
  * of its own in its place: its box, in whole CSS pixels of the viewport,
  * while `wanted`; undefined until it has stood still once. The same object
  * while `samePlace` holds, so the app is told only of a move that matters.
+ * A box sliding sideways (the page making room for the app's chat list
+ * column) is told every frame, so that what the app draws there slides with
+ * the page instead of following once the page has stopped; any other move is
+ * told once it has stood still.
  */
 export function useStandingBox(
   wanted: boolean,
@@ -71,6 +78,11 @@ export function useStandingBox(
         frames += 1;
         still = sameBox(next, last) ? still + 1 : 0;
         if (still < STILL_FRAMES && frames < SETTLE_FRAMES) {
+          const from = committed.current;
+          if (from && sideways(from, next) && !same.current(from, next)) {
+            committed.current = next;
+            setBox(next);
+          }
           last = next;
           frame = window.requestAnimationFrame(check);
           return;

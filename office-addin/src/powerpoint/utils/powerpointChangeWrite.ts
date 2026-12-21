@@ -1,3 +1,4 @@
+import { writeApplyMaster } from "./powerpointApplyMaster";
 import { cardChangeCount } from "./powerpointCardItems";
 import {
   isAddShapeOp,
@@ -162,6 +163,19 @@ export interface PowerPointApplyResult {
   dependentsUnchecked?: true;
   /** Slides replaced by an updated copy: old id → the copy's id. */
   replacedSlideIds?: Record<string, string>;
+  /** apply_master: the master the deck now uses, with its layouts' ids for the next changes. */
+  master?: {
+    id: string;
+    name: string;
+    layouts: { id: string; name: string }[];
+  };
+  /** apply_master: the slide size before and after, in points. */
+  slideSize?: {
+    before: { width: number; height: number };
+    after: { width: number; height: number };
+  };
+  /** apply_master: the masters that went with the change. */
+  mastersRemoved?: string[];
   /**
    * The card's changes the checks found as intended, and the rest, counted as the card counts
    * them: the outcome says "N changes made", the same N as the card's summary where all are made.
@@ -709,6 +723,8 @@ export async function writePowerPointChange(
   { signal, beforeWrite }: { signal?: AbortSignal; beforeWrite: () => void },
 ): Promise<PowerPointApplyResult> {
   const { ops } = draft;
+  if (ops.length === 1 && ops[0].op === "apply_master")
+    return writeApplyMaster(draft, ops[0], { signal, beforeWrite });
   let committed = 0;
   let trips: RoundTrip[] = [];
   /** The round trip whose last sync is running; a failure there may have run part of it. */

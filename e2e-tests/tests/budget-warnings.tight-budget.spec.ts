@@ -30,7 +30,7 @@ test.describe("Budget warnings and Settings with a tight budget", () => {
       const { context: userContext, page: userPage } =
         await createAuthenticatedContext(
           browser,
-          "user01@example.com",
+          "user07@example.com",
           "admin",
         );
 

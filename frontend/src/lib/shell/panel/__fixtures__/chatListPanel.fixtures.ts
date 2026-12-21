@@ -309,6 +309,11 @@ export const CHAT_LIST_PANEL_FIXTURES: Record<string, ChatListPanelState> = {
   covered: fixture({ covered: true }),
   // A page laid out wide, from version 3: the column beside it.
   beside: fixture({ beside: true }),
+  // From version 4, the line the sidebar draws there, as the theme shows it.
+  besideWithDivider: fixture({
+    beside: true,
+    divider: { color: "#c5c4c2", width: 1 },
+  }),
 };
 
 /** The state's own fields; each takes more than one value across the fixtures. */
@@ -332,4 +337,5 @@ export const CHAT_LIST_PANEL_STATE_KEYS = everyValue<
   "generation",
   "covered",
   "beside",
+  "divider",
 );

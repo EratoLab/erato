@@ -40,6 +40,7 @@ export const POWERPOINT_CHANGE_OPS = [
   "set_chart_data",
   "hide_slide",
   "unhide_slide",
+  "apply_master",
 ] as const;
 export type PowerPointChangeOp = (typeof POWERPOINT_CHANGE_OPS)[number];
 
@@ -48,6 +49,7 @@ export const POWERPOINT_CHANGE_ACTIONS = {
   change: "powerpoint.change_slides",
   delete: "powerpoint.delete_slides",
   replace: "powerpoint.replace_slides",
+  master: "powerpoint.apply_master",
 } as const;
 
 /** The backend keeps no more validation issues of one call (MAX_VALIDATION_ISSUES). */
@@ -143,6 +145,13 @@ export interface PowerPointChartOld {
   categories: string[] | null;
   /** Each series the change touches, by index: its name as read, and its values where they change. */
   series: { index: number; name: string; values: (number | null)[] | null }[];
+}
+
+/** apply_master: which layout of the file's master a slide of the deck goes on. */
+export interface PowerPointMasterSlide {
+  slideId: string;
+  /** The layout's name in the file, or its sldLayoutId as a refusal listed it. */
+  layout: string;
 }
 
 export interface PowerPointLabelChange {
@@ -338,7 +347,14 @@ export type PowerPointChange =
       old: PowerPointChartOld;
     }
   | { op: "hide_slide"; slideId: string }
-  | { op: "unhide_slide"; slideId: string };
+  | { op: "unhide_slide"; slideId: string }
+  | {
+      op: "apply_master";
+      /** A PPTX or POTX of this chat whose slide master the presentation takes. */
+      fileId: string;
+      /** null: every slide goes on the file's layout of the same role. */
+      slides: PowerPointMasterSlide[] | null;
+    };
 
 export type PowerPointChangeCode =
   | "unknown_field"
@@ -364,6 +380,10 @@ export type PowerPointChangeCode =
   | "file_too_large"
   | "too_many_slides"
   | "slide_size_differs"
+  | "aspect_differs"
+  | "master_alone"
+  | "master_unclear"
+  | "layout_unclear"
   | "unsupported_text"
   | "text_too_long"
   | "slide_not_found"
@@ -487,7 +507,8 @@ type FieldKind =
   | "seriesChangesOrNull"
   | "newSeriesOrNull"
   | "labelsOrNull"
-  | "chartOld";
+  | "chartOld"
+  | "masterSlidesOrNull";
 
 const NULLABLE: ReadonlySet<FieldKind> = new Set([
   "idOrNull",
@@ -515,6 +536,7 @@ const NULLABLE: ReadonlySet<FieldKind> = new Set([
   "seriesChangesOrNull",
   "newSeriesOrNull",
   "labelsOrNull",
+  "masterSlidesOrNull",
 ]);
 
 const FIELDS: Record<PowerPointChangeOp, Record<string, FieldKind>> = {
@@ -636,6 +658,7 @@ const FIELDS: Record<PowerPointChangeOp, Record<string, FieldKind>> = {
   },
   hide_slide: { slideId: "id" },
   unhide_slide: { slideId: "id" },
+  apply_master: { fileId: "id", slides: "masterSlidesOrNull" },
 };
 
 const LINE_BREAK = /[\r\n\v\u2028\u2029]/;
@@ -1210,6 +1233,29 @@ function field(
           : undefined;
       });
     }
+    case "masterSlidesOrNull":
+      return list(value, path, issues, "slides", (item, itemPath) => {
+        issues.unknownFields(item, ["slideId", "layout"], itemPath);
+        const slideId = field(
+          "id",
+          item.slideId,
+          `${itemPath}/slideId`,
+          issues,
+        );
+        const layout =
+          typeof item.layout === "string" && item.layout.trim().length > 0
+            ? item.layout.trim()
+            : undefined;
+        if (layout === undefined)
+          issues.add(
+            `${itemPath}/layout`,
+            "invalid",
+            "Give the layout's name in the file, or the id a refusal listed for it.",
+          );
+        return slideId !== undefined && layout !== undefined
+          ? { slideId: slideId as string, layout }
+          : undefined;
+      });
     case "fill":
       return list(value, path, issues, "fill", (item, itemPath) => {
         issues.unknownFields(item, ["key", "paragraphs"], itemPath);
@@ -1449,6 +1495,14 @@ export function parsePowerPointChanges(input: unknown): PowerPointParseResult {
       const change = parseChange(item, `/changes/${i}`, issues);
       if (change) changes.push(change);
     });
+  // The master changes the whole deck: its own step, approved on its own card.
+  const master = changes.findIndex((change) => change.op === "apply_master");
+  if (master >= 0 && (changes.length > 1 || flags.length > 0))
+    issues.add(
+      `/changes/${master}`,
+      "master_alone",
+      "apply_master goes alone in its call: send it by itself with more_changes:true, then the other changes in the next call, on the slides as its result gives them.",
+    );
   if (issues.list.length > 0) return { ok: false, issues: issues.list };
   return {
     ok: true,
@@ -1471,6 +1525,8 @@ export function powerpointChangeActions(
   changes: readonly PowerPointChange[],
 ): string[] {
   const ops = new Set(changes.map((change) => change.op));
+  // The master step travels alone and is its own kind, which the package asks about every time.
+  if (ops.has("apply_master")) return [POWERPOINT_CHANGE_ACTIONS.master];
   // A change of notes, chart data or the hidden state replaces the slide with an updated copy.
   const replaces =
     ops.has("replace_slide") ||

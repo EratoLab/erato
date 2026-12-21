@@ -1972,6 +1972,7 @@ async fn insert_fixed_parent_file(
         external_id_ews_id: ActiveValue::Set(None),
         outlook_provenance: ActiveValue::Set(None),
         audio_synthesis: ActiveValue::Set(None),
+        extraction_attempts: ActiveValue::Set(None),
     };
     erato::db::entity::file_uploads::Entity::insert(file)
         .exec(db)
@@ -9770,7 +9771,7 @@ async fn a_placeholder_a_real_dispatch_wrote_is_settled_by_the_sweep(pool: Pool<
         generation_stale_after_secs: app_state.config.generation_status.stale_after_secs,
         result_max_chars: app_state.config.delegation.result_max_chars,
         durable_operations_enabled: false,
-        app_config: std::sync::Arc::new(app_state.config.clone()),
+        app_config: app_state.config.arc().clone(),
         waiting_parents_cursor: Default::default(),
     };
     let tick = || erato::actors::cleanup_worker::run_cleanup_tick(&cleanup_args);

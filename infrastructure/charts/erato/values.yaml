@@ -283,6 +283,8 @@ backend:
     # -- Backend image pull secrets
     pullSecrets: []
   migrations:
+    # -- Wait up to 90 seconds for PostgreSQL before running Sqitch (requires pg_isready)
+    waitForDatabase: false
     image:
       # -- Sqitch migrator image repository
       repository: registry.eratolabs.com/erato/app-sqitch-migrator

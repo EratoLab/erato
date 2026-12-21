@@ -31,7 +31,8 @@ type Field =
   | "strings"
   | "place"
   | "value"
-  | "address";
+  | "address"
+  | "size";
 
 /** The fields each kind needs; optional ones are checked only where present. */
 const ITEM_FIELDS: Record<
@@ -197,6 +198,21 @@ const ITEM_FIELDS: Record<
     may: [["title", "string"]],
   },
   more: { slide: "null", needs: [["count", "number"]] },
+  master: {
+    slide: "null",
+    needs: [
+      ["name", "string"],
+      ["file", "string"],
+    ],
+  },
+  slide_size: {
+    slide: "null",
+    needs: [
+      ["from", "size"],
+      ["to", "size"],
+    ],
+  },
+  remove_masters: { slide: "null", needs: [["names", "strings"]] },
   move: {
     slide: "null",
     needs: [
@@ -247,6 +263,14 @@ function fits(value: unknown, field: Field): boolean {
       return value === null || typeof value === "number";
     case "address":
       return value === null || typeof value === "string";
+    case "size":
+      return (
+        object(value) &&
+        typeof value.width === "number" &&
+        Number.isFinite(value.width) &&
+        typeof value.height === "number" &&
+        Number.isFinite(value.height)
+      );
   }
 }
 

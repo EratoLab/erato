@@ -20724,6 +20724,7 @@ mod summary_generation_tests {
             file_storage_path: format!("/fixtures/{filename}"),
             audio_transcription: audio_transcription.map(str::to_string),
             audio_synthesis: None,
+            extraction_attempts: None,
             external_id_ews_id: None,
             outlook_provenance: None,
             created_at: chrono::Utc::now().into(),
@@ -27726,9 +27727,9 @@ pub(crate) async fn run_continuation(
         .await;
     }
 
-    // A change the server was to apply, cancelled or withdrawn, ends the
-    // answer without asking the model: there is nothing to explain, unless
-    // the change was one step of several and the user cancelled it.
+    // A change the server was to apply, denied or withdrawn, goes back to the
+    // model with its tools, as a denied MCP call does: the denial is the
+    // call's result, and the model answers or plans again from it.
     let chained_items: Vec<&ApprovalItem> = plan_decisions
         .iter()
         .filter_map(|(approval_id, _)| {
@@ -27739,56 +27740,6 @@ pub(crate) async fn run_continuation(
                 .filter(|item| item.follows.is_some())
         })
         .collect();
-    let only_chained = !plan_decisions.is_empty()
-        && chained_items.len() == plan_decisions.len()
-        && mcp_decisions.is_empty()
-        && child_decisions.is_empty();
-    let declined_one_of_several = plan_decisions.iter().any(|(approval_id, decision)| {
-        matches!(
-            decision,
-            ToolApprovalDecision::Reject | ToolApprovalDecision::RejectAlways
-        ) && chained_items.iter().any(|item| {
-            &item.approval_id == approval_id
-                && generation_parameters
-                    .turn_consumption
-                    .chained_applies
-                    .get(&item.tool_call_id)
-                    .is_some_and(|state| state.more_steps)
-        })
-    });
-    let only_chained_declines =
-        only_chained && approved_calls.is_empty() && change_requests.is_empty();
-    if only_chained_declines && !declined_one_of_several {
-        let mut metadata = message
-            .generation_metadata
-            .as_ref()
-            .and_then(|value| serde_json::from_value::<GenerationMetadata>(value.clone()).ok())
-            .unwrap_or_default();
-        metadata.continuation_in_flight = None;
-        metadata.was_aborted = plan_decisions
-            .iter()
-            .all(|(_, decision)| *decision == ToolApprovalDecision::Withdraw)
-            .then_some(true)
-            .or(metadata.was_aborted);
-        update_message_generation_metadata(
-            &app_state.db,
-            policy,
-            &me_user.to_subject(),
-            &message.id,
-            metadata,
-        )
-        .await?;
-        return stream_update_assistant_message_completion::<MessageSubmitStreamingResponseMessage>(
-            tx,
-            task,
-            app_state,
-            policy,
-            parsed.content,
-            me_user,
-            message.id,
-        )
-        .await;
-    }
     // The user asked for the chained change to be different: the model plans
     // it again, and the next chained apply asks even under Always. The reads
     // before it run as usual.
@@ -27868,9 +27819,6 @@ pub(crate) async fn run_continuation(
         assistant_config.and_then(|assistant| assistant.mcp_server_ids),
         !change_requests.is_empty(),
         change_on_chained,
-        // One step of several cancelled: the model only reports what was
-        // and was not done, so it is given no tools to go on with the rest.
-        only_chained_declines && declined_one_of_several,
     )
     .await
 }
@@ -28056,7 +28004,6 @@ async fn resume_parked_generation(
     change_requested: bool,
     // That change request was on a chained apply's card.
     change_on_chained: bool,
-    declined_remaining_changes: bool,
 ) -> Result<(), Report> {
     // A change request past the turn's limit ends the turn the way the
     // budget's "answer now" does, so a misunderstanding cannot loop.
@@ -28506,7 +28453,6 @@ async fn resume_parked_generation(
     )
     .await?;
     let answer_without_tools = change_limit_reached
-        || declined_remaining_changes
         || crate::services::tool_call_budget::choices(&parsed.content)
             .last()
             .is_some_and(|(_, choice)| {
@@ -28546,11 +28492,6 @@ async fn resume_parked_generation(
         if change_limit_reached {
             format!(
                 "The turn ended after repeated change requests, so the tool '{}' was not run.",
-                tool_name
-            )
-        } else if declined_remaining_changes {
-            format!(
-                "The user declined the remaining changes, so the tool '{}' was not run.",
                 tool_name
             )
         } else if denied_mcp_tools
@@ -28649,10 +28590,6 @@ async fn resume_parked_generation(
     if change_limit_reached {
         chat_request.messages.push(GenAiChatMessage::user(
             app_state.config.approval_change_requests.limit_note.clone(),
-        ));
-    } else if declined_remaining_changes {
-        chat_request.messages.push(GenAiChatMessage::user(
-            crate::services::chained_apply::DECLINED_REMAINING_CHANGES_NOTE,
         ));
     } else if answer_without_tools {
         chat_request.messages.push(GenAiChatMessage::user(
@@ -29089,7 +29026,6 @@ pub(crate) async fn run_client_operation_continuation(
             .as_ref()
             .map_or(&[], |context| context.strict_mode_executors.as_slice()),
         assistant.and_then(|assistant| assistant.mcp_server_ids),
-        false,
         false,
         false,
     )
