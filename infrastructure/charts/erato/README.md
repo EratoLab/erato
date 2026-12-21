@@ -1,6 +1,6 @@
 # erato
 
-![Version: 0.10.0](https://img.shields.io/badge/Version-0.10.0-informational?style=flat-square) ![Type: application](https://img.shields.io/badge/Type-application-informational?style=flat-square) ![AppVersion: 0.10.0](https://img.shields.io/badge/AppVersion-0.10.0-informational?style=flat-square)
+![Version: 0.11.0](https://img.shields.io/badge/Version-0.11.0-informational?style=flat-square) ![Type: application](https://img.shields.io/badge/Type-application-informational?style=flat-square) ![AppVersion: 0.11.0](https://img.shields.io/badge/AppVersion-0.11.0-informational?style=flat-square)
 [![Artifact Hub](https://img.shields.io/endpoint?url=https://artifacthub.io/badge/repository/erato)](https://artifacthub.io/packages/helm/erato/erato)
 
 Helm chart for the Erato chat application
@@ -502,6 +502,7 @@ The endpoint carries only public settings.
 | backend.migrations.image.pullPolicy | string | `"IfNotPresent"` | Sqitch migrator image pull policy |
 | backend.migrations.image.repository | string | `"registry.eratolabs.com/erato/app-sqitch-migrator"` | Sqitch migrator image repository |
 | backend.migrations.image.tag | string | `""` | Sqitch migrator image tag. Defaults to backend.image.tag when empty. |
+| backend.migrations.waitForDatabase | bool | `false` | Wait up to 90 seconds for PostgreSQL before running Sqitch (requires pg_isready) |
 | backend.networkPolicy.enabled | bool | `true` | Enable NetworkPolicy for backend pods |
 | backend.podAnnotations | object | `{}` | Annotations to add to the backend pod |
 | backend.replicaCount | int | `1` | Number of backend replicas to deploy |

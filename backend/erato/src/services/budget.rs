@@ -129,11 +129,18 @@ const WINDOW_USAGE_SQL: &str = r#"
     WITH historical AS (
         SELECT m.created_at, m.generation_metadata AS metadata, m.generation_parameters
         FROM chats c
-        JOIN messages m ON m.chat_id = c.id
+        CROSS JOIN LATERAL (
+            SELECT created_at, generation_metadata, generation_parameters
+            FROM messages
+            WHERE chat_id = c.id
+              AND created_at > $2 AND created_at <= $3
+              AND raw_message->>'role' = 'assistant'
+              AND generation_metadata IS NOT NULL
+            -- Prevent flattening so generic plans probe idx_messages_assistant_usage
+            -- per owned chat instead of scanning the date range across all owners.
+            OFFSET 0
+        ) m
         WHERE c.owner_user_id = $1
-          AND m.raw_message->>'role' = 'assistant'
-          AND m.generation_metadata IS NOT NULL
-          AND m.created_at > $2 AND m.created_at <= $3
     ), usage AS (
         SELECT
             COALESCE(generation_parameters->>'generation_chat_provider_id', 'unknown') AS identifier,
@@ -166,13 +173,19 @@ const WINDOW_USAGE_SQL: &str = r#"
             (entry.value->>'completion_tokens')::numeric,
             (entry.value->>'total_tokens')::numeric
         FROM chats c
-        JOIN messages m ON m.chat_id = c.id
-        CROSS JOIN LATERAL jsonb_array_elements(m.generation_metadata->'budget_usage_settlements') AS settlement
+        CROSS JOIN LATERAL (
+            SELECT generation_metadata->'budget_usage_settlements' AS settlements
+            FROM messages
+            WHERE chat_id = c.id
+              AND raw_message->>'role' = 'assistant'
+              AND generation_metadata IS NOT NULL
+              AND generation_metadata ? 'budget_usage_settlements'
+            -- Keep the same per-chat lookup. Old messages can settle in this window.
+            OFFSET 0
+        ) m
+        CROSS JOIN LATERAL jsonb_array_elements(m.settlements) AS settlement
         CROSS JOIN LATERAL jsonb_each(settlement.value->'usage') AS entry
         WHERE c.owner_user_id = $1
-          AND m.raw_message->>'role' = 'assistant'
-          AND m.generation_metadata IS NOT NULL
-          AND m.generation_metadata ? 'budget_usage_settlements'
           AND (settlement.value->>'settled_at')::timestamptz > $2
           AND (settlement.value->>'settled_at')::timestamptz <= $3
     )
@@ -403,11 +416,12 @@ mod tests {
                 {"settled_at": (as_of + Duration::days(1) + Duration::microseconds(1)).to_rfc3339(), "usage": {"chat": tokens(999)}}
             ]
         })).await;
+        let older_chat = insert_chat(&pool, "budget-user").await;
         // This message was created long before the window and its tool ran
         // after a late approval. Neither its old total nor its rollup is billed.
         insert_usage(
             &pool,
-            chat,
+            older_chat,
             start - Duration::days(10),
             json!({
                 "budget_usage_at_creation": {"chat": tokens(50)},
@@ -431,6 +445,17 @@ mod tests {
         .await;
 
         let other = insert_chat(&pool, "other-user").await;
+        insert_usage(
+            &pool,
+            other,
+            start - Duration::days(10),
+            json!({
+                "budget_usage_settlements": [
+                    {"settled_at": cutoff.to_rfc3339(), "usage": {"chat": tokens(500)}}
+                ]
+            }),
+        )
+        .await;
         insert_usage(
             &pool,
             other,

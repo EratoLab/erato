@@ -646,3 +646,109 @@ async fn tips_outside_the_send_window_wait_for_the_next_slot(pool: Pool<Postgres
     assert!(waiting.outcome.get("attempts").is_none());
     assert!(channel.deliveries().is_empty());
 }
+
+/// A panel save changes the running producer's next scheduling pass and
+/// the content of a pending delivery, without rebuilding the producer.
+///
+/// # Test Categories
+/// - `uses-db`
+#[sqlx::test(migrator = "MIGRATOR")]
+async fn panel_overrides_reach_the_running_nudge_producer(pool: Pool<Postgres>) {
+    use crate::db::runtime_configuration::{TEST_ENCRYPTION_KEY, reload_admin_config};
+    use chrono::TimeZone;
+
+    let mut startup = crate::test_utils::hermetic_app_config(None, None);
+    startup.server.encryption_key = Some(TEST_ENCRYPTION_KEY.into());
+    startup.integrations.ms_office.teams.bot.enabled = true;
+    startup.scheduled_deliveries.enabled = true;
+    let state = test_app_state(startup, pool.clone()).await;
+    let db = &state.db;
+    let producer = InactivityNudgeProducer::reloadable(state.reloadable.clone(), APP_NAME, None);
+    let first = user(db, "first", "first@example.com").await;
+    let second = user(db, "second", "second@example.com").await;
+    let outside = user(db, "outside", "outside@example.com").await;
+    for (recipient, hours) in [(&first, 5.5), (&second, 3.5), (&outside, 8.5)] {
+        personal_conversation(db, recipient.id, &recipient.id.to_string()).await;
+        last_activity_hours_ago(db, recipient.id, hours).await;
+    }
+    let initial = r#"
+[integrations.ms_office.teams.bot.inactivity_nudge]
+enabled = true
+inactive_after = "1d"
+tips = ["Original"]
+"#;
+    reload_admin_config(&state, &pool, initial).await;
+    assert_eq!(producer.schedule_due(db).await.unwrap(), 0);
+
+    let base = r#"
+[integrations.ms_office.teams.bot.inactivity_nudge]
+enabled = true
+inactive_after = "2h"
+repeat = true
+max_per_run = 1
+pilot_users = ["first@example.com", "second@example.com"]
+tips = ["Updated"]
+"#;
+    let updated = format!(
+        r#"{base}
+[integrations.ms_office.teams.bot.inactivity_nudge.send_window]
+weekdays = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"]
+start_hour = 0
+end_hour = 24
+time_zone = "UTC"
+"#
+    );
+    reload_admin_config(&state, &pool, &updated).await;
+    assert_eq!(producer.schedule_due(db).await.unwrap(), 1);
+    let row = open_rows(db, first.id).await.remove(0);
+    assert_eq!(row.origin["sequence"], 2);
+    assert!(open_rows(db, outside.id).await.is_empty());
+    assert_eq!(producer.schedule_due(db).await.unwrap(), 1);
+    assert_eq!(open_rows(db, second.id).await.len(), 1);
+
+    let restricted = format!(
+        r#"{base}
+[integrations.ms_office.teams.bot.inactivity_nudge.send_window]
+weekdays = ["tue"]
+start_hour = 9
+end_hour = 12
+time_zone = "Europe/Berlin"
+"#
+    );
+    reload_admin_config(&state, &pool, &restricted).await;
+    // In January the Tuesday window is 08:00–11:00 UTC.
+    let at = |day, hour| Utc.with_ymd_and_hms(2026, 1, day, hour, 0, 0).unwrap();
+    let current = producer.settings().await.unwrap();
+    let window = current.window();
+    assert_eq!(window.next_slot(at(5, 9)), at(6, 8));
+    assert_eq!(window.next_slot(at(6, 10)), at(6, 10));
+    assert_eq!(window.next_slot(at(6, 11)), at(13, 8));
+
+    reload_admin_config(
+        &state,
+        &pool,
+        "[integrations.ms_office.teams.bot.inactivity_nudge]\nenabled = false",
+    )
+    .await;
+    assert_eq!(
+        producer.still_due(db, &row).await.unwrap(),
+        StillDue::No {
+            reason: "inactivity nudge switched off".into(),
+        }
+    );
+
+    reload_admin_config(&state, &pool, &updated.replace("Updated", "Latest")).await;
+    let channel = Arc::new(RecordingChannel::new(CHANNEL));
+    let mut registry = DeliveryRegistry::new();
+    let producer = Arc::new(producer);
+    registry.register_producer(producer.clone());
+    registry.register_channel(channel.clone());
+    let outcome = run_delivery_tick(db, &settings(), &registry).await;
+    assert_eq!(outcome.delivered, 2, "{outcome:?}");
+    assert!(
+        channel
+            .deliveries()
+            .iter()
+            .all(|d| d.content.text == "Latest")
+    );
+}

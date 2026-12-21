@@ -111,9 +111,11 @@ vi.mock("./ChatInput", () => ({
     disabled?: boolean;
     initialSelectedFacetIds?: string[];
     renderUsageAdvisory?: boolean;
+    liftsWithKeyboard?: boolean;
   }) => (
     <textarea
       data-testid="chat-input-stub"
+      data-lifts={String(Boolean(props.liftsWithKeyboard))}
       data-disabled={String(Boolean(props.disabled))}
       data-facets={JSON.stringify(props.initialSelectedFacetIds)}
       data-render-advisory={String(props.renderUsageAdvisory ?? true)}
@@ -1000,6 +1002,8 @@ describe("Chat empty-state shell", () => {
         emptyStateComponent: welcome,
       });
       const textbox = screen.getByTestId("chat-input-stub");
+      // Only a conversation's composer rides up with the app's keyboard.
+      expect(textbox).toHaveAttribute("data-lifts", "false");
       fireEvent.change(textbox, { target: { value: "draft in progress" } });
 
       testState.chatContext = { isPendingResponse: true };
@@ -1014,6 +1018,7 @@ describe("Chat empty-state shell", () => {
       expect(screen.getByTestId("message-list-stub")).toBeInTheDocument();
       expect(screen.getByTestId("chat-input-stub")).toBe(textbox);
       expect((textbox as HTMLTextAreaElement).value).toBe("draft in progress");
+      expect(textbox).toHaveAttribute("data-lifts", "true");
     },
   );
 

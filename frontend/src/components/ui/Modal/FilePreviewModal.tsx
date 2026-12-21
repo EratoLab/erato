@@ -131,35 +131,34 @@ export const FilePreviewModal: React.FC<FilePreviewModalProps> = ({
     file.file_contents_unavailable_missing_permissions;
   const { url, canPreview, kind } = resolvePreviewSource(file);
 
-  const actionButtons = (
-    <div className="mt-4 flex flex-wrap justify-center gap-3">
-      {!isUnavailableMissingPermissions && (
+  const actionButtons = !isUnavailableMissingPermissions &&
+    (file.download_url || file.outlook_provenance) && (
+      <div className="flex flex-wrap justify-center gap-3">
         <OutlookSourceAction
           key={file.id}
           provenance={file.outlook_provenance}
         />
-      )}
-      {!isUnavailableMissingPermissions && file.download_url && (
-        <Button
-          onClick={(event) => {
-            const { download_url: downloadUrl } = file;
-            downloadFile(
-              {
-                name: getFileName(file),
-                content: getFilePreviewUrl(file) ?? downloadUrl,
-              },
-              // eslint-disable-next-line lingui/no-unlocalized-strings
-              () => window.open(downloadUrl, "_blank"),
-              event.currentTarget,
-            );
-          }}
-          variant="primary"
-        >
-          {t`Download File`}
-        </Button>
-      )}
-    </div>
-  );
+        {file.download_url && (
+          <Button
+            onClick={(event) => {
+              const { download_url: downloadUrl } = file;
+              downloadFile(
+                {
+                  name: getFileName(file),
+                  content: getFilePreviewUrl(file) ?? downloadUrl,
+                },
+                // eslint-disable-next-line lingui/no-unlocalized-strings
+                () => window.open(downloadUrl, "_blank"),
+                event.currentTarget,
+              );
+            }}
+            variant="primary"
+          >
+            {t`Download File`}
+          </Button>
+        )}
+      </div>
+    );
 
   const renderPreview = () => {
     if (isUnavailableMissingPermissions) {
@@ -186,7 +185,6 @@ export const FilePreviewModal: React.FC<FilePreviewModalProps> = ({
             mimeType={file.file_capability.mime_types[0]}
             relatedFiles={relatedFiles}
           />
-          {actionButtons}
         </>
       );
     }
@@ -198,7 +196,6 @@ export const FilePreviewModal: React.FC<FilePreviewModalProps> = ({
           {notPreviewableReason ??
             t`Preview is not available for this file type.`}
         </Alert>
-        {actionButtons}
       </div>
     );
   };
@@ -208,6 +205,12 @@ export const FilePreviewModal: React.FC<FilePreviewModalProps> = ({
       isOpen={isOpen}
       onClose={onClose}
       title={`${t`Preview:`} ${getFileName(file)}`}
+      footer={actionButtons}
+      bodyClassName={
+        canPreview && (kind === "text" || kind === "html" || kind === "csv")
+          ? "flex flex-col"
+          : undefined
+      }
       contentClassName={canPreview ? previewWidthClass(kind) : "max-w-md"}
     >
       {renderPreview()}

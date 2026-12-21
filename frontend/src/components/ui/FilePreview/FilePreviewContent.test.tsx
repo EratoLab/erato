@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from "vitest";
 
 import { ThemeProvider } from "@/components/providers/ThemeProvider";
 
-import { FilePreviewContent } from "./FilePreviewContent";
+import { FilePreviewContent, resolvePreviewKind } from "./FilePreviewContent";
 
 import type React from "react";
 
@@ -116,6 +116,20 @@ const mockFetchBuffer = () => {
 };
 
 describe("FilePreviewContent", () => {
+  const xlsMime = "application/vnd.ms-excel";
+  const xlsxMime =
+    "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
+
+  it.each([
+    ["report.XLS", undefined, "xls"],
+    ["attachment", xlsMime, "xls"],
+    ["report.xls", xlsxMime, "xls"],
+    ["report.xlsx", xlsMime, "xlsx"],
+    ["attachment", xlsxMime, "xlsx"],
+  ])("routes %s with MIME %s to %s", (filename, mime, kind) => {
+    expect(resolvePreviewKind(filename, mime)).toBe(kind);
+  });
+
   it("renders PDF files through the client-side PDF viewer", async () => {
     renderWithTheme(
       <FilePreviewContent
@@ -315,5 +329,55 @@ describe("FilePreviewContent", () => {
     expect(
       screen.getByRole("button", { name: "Use light spreadsheet theme" }),
     ).toHaveAttribute("aria-pressed", "true");
+  });
+});
+
+describe("resolvePreviewKind", () => {
+  it.each([
+    ["notes.TXT", undefined],
+    ["tool.PY", "*/*"],
+    ["data.json", "application/octet-stream"],
+    ["doc.xml", "text/plain"],
+    ["log.ndjson", undefined],
+    ["config.yaml", undefined],
+    ["view.tsx", undefined],
+    ["page.xhtml", undefined],
+    ["download", "text/html"],
+    ["data.tsv", undefined],
+    ["download", "Text/Plain; charset=utf-8"],
+    ["download", "application/x-python"],
+    ["download", "application/json"],
+    ["download", "application/xml"],
+    ["download", "application/ld+json"],
+    ["download", "application/xhtml+xml"],
+  ])("previews %s (%s) as source", (name, mime) => {
+    expect(resolvePreviewKind(name, mime)).toBe("text");
+  });
+
+  it.each([
+    ["page.html", undefined, "html"],
+    ["report.HTM", "application/octet-stream", "html"],
+    ["mail.eml", "text/html", "eml"],
+    ["mail.msg", "text/html", "msg"],
+    ["data.csv", undefined, "csv"],
+    ["data.CSV", "text/plain", "csv"],
+    ["download", "Text/CSV; charset=utf-8", "csv"],
+    ["notes.md", "text/plain", "markdown"],
+    ["notes.markdown", "*/*", "markdown"],
+    ["notes", "TEXT/MARKDOWN; charset=utf-8", "markdown"],
+    ["drawing.svg", "application/xml", "image"],
+    ["report.pdf", "text/plain", "pdf"],
+    ["mail.eml", "text/plain", "eml"],
+    ["archive.ZIP", "application/octet-stream", "zip"],
+    ["download", "APPLICATION/ZIP; charset=utf-8", "zip"],
+    ["attachment", "application/x-zip-compressed", "zip"],
+    ["other.7z", "application/zip", null],
+    ["notes.docx", "application/zip", "docx"],
+    ["notes.xlsx", "application/zip", "xlsx"],
+    ["notes.pptx", "application/zip", "pptx"],
+    ["data.bin", "application/octet-stream", null],
+    ["unknown", "*/*", null],
+  ])("keeps the existing viewer for %s", (name, mime, kind) => {
+    expect(resolvePreviewKind(name, mime)).toBe(kind);
   });
 });

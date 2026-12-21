@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<inventory company="Acme Inc.">
+  <location city="München" units="12" />
+  <location city="東京" units="8" />
+  <location city="São Paulo" units="15" />
+  <note>Sales &amp; operations</note>
+</inventory>

@@ -6,7 +6,8 @@ use serde_json::{Map, Value, json};
 
 use crate::config_facet_attrs;
 use crate::config_metadata::{
-    ConfigMetadata, DefaultValueSecurity, SecurityRelevance, Stability, validate_version,
+    ConfigMetadata, DefaultValueSecurity, RuntimeReloadable, SecurityRelevance, Stability,
+    validate_version,
 };
 
 #[derive(Clone, Default)]
@@ -63,6 +64,9 @@ pub fn generate_reference_with_options(
         if metadata.contains_key("deprecated") {
             config_metadata.stability = Some(Stability::Deprecated);
         }
+        if let Some(status) = config_metadata.runtime_reloadable {
+            metadata.insert("runtime_reloadable".into(), serde_json::to_value(status)?);
+        }
         if let Some(stability) = config_metadata.stability {
             metadata.insert("stability".into(), serde_json::to_value(stability)?);
         }
@@ -116,6 +120,16 @@ pub fn validate_config_reference(reference: &Value) -> Result<()> {
                 "Config key '{key}' has deprecation metadata but stability is not deprecated"
             ));
         }
+        let _: RuntimeReloadable = serde_json::from_value(
+            entry
+                .get("runtime_reloadable")
+                .filter(|value| value.is_string())
+                .cloned()
+                .unwrap_or(Value::Null),
+        )
+        .map_err(|err| {
+            eyre!("Config key '{key}' has invalid or missing runtime_reloadable: {err}")
+        })?;
         let security_relevance: SecurityRelevance = serde_json::from_value(
             entry
                 .get("security_relevance")
@@ -538,6 +552,7 @@ mod tests {
     #[derive(Facet)]
     #[facet(erato_config::stability(level = "unstable"))]
     #[facet(erato_config::introduced_in(version = "0.6.1"))]
+    #[facet(erato_config::runtime_reloadable(status = "unreviewed"))]
     struct Sections {
         #[facet(erato_config::stability(level = "alpha"))]
         #[facet(erato_config::introduced_in(version = "0.6.0"))]
@@ -559,11 +574,11 @@ mod tests {
         let reference = generate_reference(Sections::SHAPE).unwrap();
         assert_eq!(
             reference["first.inherited"],
-            json!({"security_relevance":"unknown", "default_value_security":"unknown", "stability":"alpha", "introduced_in":"0.6.0"})
+            json!({"runtime_reloadable":"unreviewed", "security_relevance":"unknown", "default_value_security":"unknown", "stability":"alpha", "introduced_in":"0.6.0"})
         );
         assert_eq!(
             reference["first.beta"],
-            json!({"security_relevance":"unknown", "default_value_security":"unknown", "stability":"beta", "introduced_in":"0.6.0"})
+            json!({"runtime_reloadable":"unreviewed", "security_relevance":"unknown", "default_value_security":"unknown", "stability":"beta", "introduced_in":"0.6.0"})
         );
         assert_eq!(reference["first.later"]["introduced_in"], "0.7.0");
         assert_eq!(
@@ -581,21 +596,22 @@ mod tests {
         let reference = generate_reference(Sections::SHAPE).unwrap();
         assert_eq!(
             reference["second.<key>.beta"],
-            json!({"security_relevance":"unknown", "default_value_security":"unknown", "stability":"stable", "introduced_in":"0.6.2"})
+            json!({"runtime_reloadable":"unreviewed", "security_relevance":"unknown", "default_value_security":"unknown", "stability":"stable", "introduced_in":"0.6.2"})
         );
         assert_eq!(
             reference["second.<key>.later"],
-            json!({"security_relevance":"unknown", "default_value_security":"unknown", "stability":"alpha", "introduced_in":"0.8.1"})
+            json!({"runtime_reloadable":"unreviewed", "security_relevance":"unknown", "default_value_security":"unknown", "stability":"alpha", "introduced_in":"0.8.1"})
         );
         assert_eq!(
             reference["second_extra.inherited"],
-            json!({"security_relevance":"unknown", "default_value_security":"unknown", "stability":"unstable", "introduced_in":"0.6.1"})
+            json!({"runtime_reloadable":"unreviewed", "security_relevance":"unknown", "default_value_security":"unknown", "stability":"unstable", "introduced_in":"0.6.1"})
         );
         assert_eq!(reference["second_extra.beta"]["stability"], "beta");
     }
 
     #[derive(Facet)]
     #[facet(erato_config::stability(level = "unstable"))]
+    #[facet(erato_config::runtime_reloadable(status = "unreviewed"))]
     struct Aliases {
         #[facet(erato_config::deprecated_alias(name = "old"))]
         #[facet(erato_config::introduced_in(version = "0.7.0"))]
@@ -663,11 +679,11 @@ mod tests {
     fn config_metadata_validation_names_the_key() {
         for metadata in [
             json!({}),
-            json!({"security_relevance":"unknown", "default_value_security":"unknown", "stability":"preview", "introduced_in":"0.6.0"}),
-            json!({"security_relevance":"unknown", "default_value_security":"unknown", "stability":"stable"}),
-            json!({"security_relevance":"unknown", "default_value_security":"unknown", "stability":"stable", "introduced_in":"v0.6.0"}),
-            json!({"security_relevance":"unknown", "default_value_security":"unknown", "stability":"stable", "introduced_in":"0.6"}),
-            json!({"security_relevance":"unknown", "default_value_security":"unknown", "stability":"stable", "introduced_in":"0.6.0", "deprecated":{}}),
+            json!({"runtime_reloadable":"unreviewed", "security_relevance":"unknown", "default_value_security":"unknown", "stability":"preview", "introduced_in":"0.6.0"}),
+            json!({"runtime_reloadable":"unreviewed", "security_relevance":"unknown", "default_value_security":"unknown", "stability":"stable"}),
+            json!({"runtime_reloadable":"unreviewed", "security_relevance":"unknown", "default_value_security":"unknown", "stability":"stable", "introduced_in":"v0.6.0"}),
+            json!({"runtime_reloadable":"unreviewed", "security_relevance":"unknown", "default_value_security":"unknown", "stability":"stable", "introduced_in":"0.6"}),
+            json!({"runtime_reloadable":"unreviewed", "security_relevance":"unknown", "default_value_security":"unknown", "stability":"stable", "introduced_in":"0.6.0", "deprecated":{}}),
         ] {
             assert!(
                 validate_config_reference(&json!({"example": metadata}))
@@ -678,7 +694,7 @@ mod tests {
         }
         for version in ["0.6.0", "0.8.0-rc.1", "unreleased"] {
             validate_config_reference(
-                &json!({"example":{"stability":"alpha", "introduced_in":version, "security_relevance":"unknown", "default_value_security":"unknown"}}),
+                &json!({"example":{"stability":"alpha", "introduced_in":version, "runtime_reloadable":"unreviewed", "security_relevance":"unknown", "default_value_security":"unknown"}}),
             )
             .unwrap();
         }

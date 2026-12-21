@@ -1,0 +1,13 @@
+Acme Inc. — Field notes
+Monday, 09:30
+
+Inventory check
+	Location	Units
+	München	12
+	東京	8
+	São Paulo	15
+
+    Four spaces precede this sentence.
+    The line numbers on the left should stay out of copied text.
+
+Last line — all checks complete ✓

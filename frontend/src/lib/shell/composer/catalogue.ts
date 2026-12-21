@@ -222,6 +222,10 @@ const appMessages = (): CatalogueDocument[] => [
     payload: { noticeId: COMPOSER_NOTICE_ID.queued },
   }),
   eventDocument({ event: COMPOSER_BAR_EVENT.height, payload: { height: 58 } }),
+  eventDocument({
+    event: COMPOSER_BAR_EVENT.keyboard,
+    payload: { overlap: 335, duration: 0.25 },
+  }),
 ];
 
 /**

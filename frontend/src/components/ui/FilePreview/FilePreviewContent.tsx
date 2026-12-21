@@ -8,6 +8,7 @@ import { FilePreviewLoading } from "@/components/ui/FileUpload/FilePreviewLoadin
 import { AudioPreview } from "./AudioPreview";
 import { EmlPreview } from "./EmlPreview";
 import { TeamsTranscriptPreview } from "./TeamsTranscriptPreview";
+import { TextPreview } from "./TextPreview";
 
 import type { FileUploadItem } from "@/lib/generated/v1betaApi/v1betaApiSchemas";
 import type React from "react";
@@ -19,6 +20,8 @@ const PdfPreview = lazy(async () => ({
   // eslint-disable-next-line lingui/no-unlocalized-strings
   default: (await import("./PdfPreview")).PdfPreview,
 }));
+// eslint-disable-next-line lingui/no-unlocalized-strings
+const CsvPreview = lazy(() => import("./CsvPreview"));
 const DocxPreview = lazy(async () => ({
   // eslint-disable-next-line lingui/no-unlocalized-strings
   default: (await import("./DocxPreview")).DocxPreview,
@@ -30,6 +33,11 @@ const PptxPreview = lazy(async () => ({
 const XlsxPreview = lazy(async () => ({
   // eslint-disable-next-line lingui/no-unlocalized-strings
   default: (await import("./XlsxPreview")).XlsxPreview,
+}));
+
+const ZipPreview = lazy(async () => ({
+  // eslint-disable-next-line lingui/no-unlocalized-strings
+  default: (await import("./ZipPreview")).ZipPreview,
 }));
 
 const PdfPreviewUnavailable: React.FC = () => (
@@ -114,6 +122,8 @@ const PPT_MIME_TYPE =
 const PPTX_MIME_TYPE =
   // eslint-disable-next-line lingui/no-unlocalized-strings
   "application/vnd.openxmlformats-officedocument.presentationml.presentation";
+// eslint-disable-next-line lingui/no-unlocalized-strings
+const XLS_MIME_TYPE = "application/vnd.ms-excel";
 const XLSX_MIME_TYPE =
   // eslint-disable-next-line lingui/no-unlocalized-strings
   "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
@@ -129,16 +139,63 @@ function isAudioMime(mimeType: string | undefined): boolean {
   return mimeType?.startsWith(AUDIO_MIME_PREFIX) ?? false;
 }
 
+// Only used after all dedicated viewers have declined the file.
+const TEXT_EXTENSIONS = new Set([
+  "txt",
+  "py",
+  "pyw",
+  "json",
+  "xml",
+  "log",
+  "jsonl",
+  "ndjson",
+  "yaml",
+  "yml",
+  "toml",
+  "ini",
+  "cfg",
+  "conf",
+  "tsv",
+  "sql",
+  "js",
+  "jsx",
+  "ts",
+  "tsx",
+  "css",
+  "sh",
+  "bash",
+  "ps1",
+  "rb",
+  "go",
+  "rs",
+  "java",
+  "c",
+  "h",
+  "cpp",
+  "cs",
+  "php",
+  "xhtml",
+]);
+
+const TEXT_MIME =
+  /^(?:text\/.+|application\/(?:json|xml|(?:x-)?(?:python|javascript|yaml)|.+\+(?:json|xml)))$/;
+
 /** Which inline viewer draws a file; null when none can. */
 export type PreviewKind =
   | "image"
   | "audio"
   | "pdf"
   | "eml"
+  | "msg"
   | "docx"
   | "pptx"
+  | "xls"
   | "xlsx"
-  | "markdown";
+  | "zip"
+  | "markdown"
+  | "html"
+  | "csv"
+  | "text";
 
 /**
  * The single answer to "can this be previewed, and by what".
@@ -154,6 +211,7 @@ export function resolvePreviewKind(
   mimeType?: string,
 ): PreviewKind | null {
   const extension = getExtension(filename);
+  mimeType = mimeType?.split(";", 1)[0].trim().toLowerCase();
   if (
     IMAGE_EXTENSIONS.includes(extension as (typeof IMAGE_EXTENSIONS)[number]) ||
     isImageMime(mimeType)
@@ -167,6 +225,12 @@ export function resolvePreviewKind(
     return "audio";
   }
   if (extension === "pdf" || mimeType === "application/pdf") return "pdf";
+  if (
+    extension === "msg" ||
+    mimeType?.split(";")[0].trim().toLowerCase() ===
+      "application/vnd.ms-outlook"
+  )
+    return "msg";
   if (extension === "eml" || mimeType === "message/rfc822") return "eml";
   if (extension === "docx" || mimeType === DOCX_MIME_TYPE) return "docx";
   if (
@@ -177,11 +241,32 @@ export function resolvePreviewKind(
   ) {
     return "pptx";
   }
-  if (extension === "xlsx" || mimeType === XLSX_MIME_TYPE) return "xlsx";
+  // Both Excel formats share a capability whose first MIME type is legacy XLS.
+  if (extension === "xls" || extension === "xlsx") return extension;
+  if (extension === "csv" || mimeType === "text/csv") return "csv";
+  if (mimeType === XLS_MIME_TYPE) return "xls";
+  if (mimeType === XLSX_MIME_TYPE) return "xlsx";
+  // Archive capabilities can report the same first MIME for several formats.
+  if (
+    extension === "zip" ||
+    // eslint-disable-next-line lingui/no-unlocalized-strings -- archive extensions
+    (!["rar", "7z", "gz", "tar", "tgz"].includes(extension) &&
+      (mimeType === "application/zip" ||
+        mimeType === "application/x-zip-compressed"))
+  )
+    return "zip";
   // The preview endpoint types `.md` as application/octet-stream, so only the
   // extension identifies it; whether it is really a transcript is settled by
   // sniffing the bytes, and plain markdown still renders as text.
-  if (extension === "md" || mimeType === MARKDOWN_MIME_TYPE) return "markdown";
+  if (
+    extension === "md" ||
+    extension === "markdown" ||
+    mimeType === MARKDOWN_MIME_TYPE
+  )
+    return "markdown";
+  if (/\.html?$/i.test(filename)) return "html";
+  if (TEXT_EXTENSIONS.has(extension) || (mimeType && TEXT_MIME.test(mimeType)))
+    return "text";
   return null;
 }
 
@@ -262,8 +347,8 @@ export const FilePreviewContent: React.FC<FilePreviewContentProps> = ({
     );
   }
 
-  if (kind === "eml") {
-    return <EmlPreview filename={filename} url={url} />;
+  if (kind === "eml" || kind === "msg") {
+    return <EmlPreview format={kind} filename={filename} url={url} />;
   }
 
   if (kind === "docx") {
@@ -294,7 +379,7 @@ export const FilePreviewContent: React.FC<FilePreviewContentProps> = ({
     );
   }
 
-  if (kind === "xlsx") {
+  if (kind === "xls" || kind === "xlsx") {
     return (
       <LazyPreview
         errorTestId="file-preview-xlsx-chunk-error"
@@ -303,10 +388,21 @@ export const FilePreviewContent: React.FC<FilePreviewContentProps> = ({
           message: "Loading spreadsheet preview...",
         })}
       >
-        <XlsxPreview filename={filename} url={url} />
+        <XlsxPreview legacy={kind === "xls"} filename={filename} url={url} />
       </LazyPreview>
     );
   }
+
+  if (kind === "zip")
+    return (
+      <LazyPreview
+        key={url}
+        errorTestId="file-preview-zip-chunk-error"
+        loadingLabel={t`Loading archive…`}
+      >
+        <ZipPreview url={url} />
+      </LazyPreview>
+    );
 
   if (kind === "markdown") {
     return (
@@ -317,6 +413,21 @@ export const FilePreviewContent: React.FC<FilePreviewContentProps> = ({
       />
     );
   }
+
+  if (kind === "html")
+    return <TextPreview key={`html-${url}`} url={url} html />;
+  if (kind === "csv") {
+    return (
+      <LazyPreview
+        errorTestId="file-preview-csv-chunk-error"
+        loadingLabel={t`Loading CSV preview...`}
+      >
+        <TextPreview key={url} url={url} viewer={CsvPreview} />
+      </LazyPreview>
+    );
+  }
+
+  if (kind === "text") return <TextPreview key={url} url={url} />;
 
   return (
     <div className="text-center">

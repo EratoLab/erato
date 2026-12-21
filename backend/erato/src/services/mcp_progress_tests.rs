@@ -817,3 +817,42 @@ async fn successful_probe_does_not_wait_for_remote_session_deletion() {
     deletion.release();
     server.abort();
 }
+
+#[tokio::test]
+async fn reload_switches_transport_and_applies_idle_limits_to_new_sessions() {
+    let (address, server) = serve(
+        Router::new()
+            .route("/sse", get(sse_connect))
+            .route("/messages", post(sse_post))
+            .route("/mcp", post(http_post))
+            .with_state(WireServer::default()),
+    )
+    .await;
+    let mut app = AppConfig::default();
+    app.mcp_servers
+        .insert("files".into(), streamable(address, "mcp"));
+    let manager = McpSessionManager::new(&app);
+    let mut next = McpRuntimeConfig::from_app_config(&app);
+    for (transport, path, global, local) in [
+        ("streamable_http", "mcp", 30, None),
+        ("streamable_http", "mcp", 60, None),
+        ("streamable_http", "mcp", 60, Some(15)),
+        ("sse", "sse", 60, Some(15)),
+    ] {
+        next.mcp_servers_global.max_session_idle_seconds = Some(global);
+        let files = next.mcp_servers.get_mut("files").unwrap();
+        files.max_session_idle_seconds = local;
+        files.transport_type = transport.into();
+        files.url = format!("http://{address}/{path}");
+        manager.reconfigure(&next).await;
+        let result = manager.enumerate_tools("files", &Default::default()).await;
+        assert_eq!(result.status, McpServerConnectionStatus::Success);
+        let sessions = manager.sessions.read().await;
+        assert_eq!(sessions.len(), 1);
+        assert_eq!(
+            sessions.values().next().unwrap().max_idle_duration,
+            Duration::from_secs(local.unwrap_or(global))
+        );
+    }
+    server.abort();
+}

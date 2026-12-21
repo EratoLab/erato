@@ -1,5 +1,6 @@
 """Shared utilities for k3d test scenario management."""
 
+import json
 from typing import List
 
 # Valid scenario names
@@ -79,3 +80,38 @@ def get_helm_scenario_args(scenario: str) -> List[str]:
             ]
         )
     return args
+
+
+def scenario_secret_args(scenario: str) -> List[str]:
+    """Switch both the scenario data server and the backend secret mount.
+
+    Helm replaces the entire extraConfigFiles list when overriding an entry.
+    Keep the initial install and subsequent CI upgrades in sync.
+    """
+    scenario_k8s_name = scenario.replace("_", "-")
+    secret_name = f"erato-local-erato-scenario-{scenario_k8s_name}-secrets"
+    extra_config_files = [
+        {
+            "name": "file-storage",
+            "configMapName": "erato-local-erato-file-storage-config",
+            "configMapKey": "erato.file-storage.toml"
+        },
+        {
+            "name": "test-scenario",
+            "configMapName": "erato-local-erato-test-scenario-config",
+            "configMapKey": "erato.scenario.toml"
+        },
+        {
+            "name": "scenario-secrets",
+            "secretName": secret_name,
+            "secretKey": "erato.scenario.auto.toml"
+        },
+        {
+            "name": "frontend-env",
+            "inlineContent": "[frontend.additional_environment]\nFOO_BAR = \"true\""
+        }
+    ]
+    return [
+        "--set", f"scenarioSecretsConfig.scenario={scenario}",
+        "--set-json", f"erato.backend.extraConfigFiles={json.dumps(extra_config_files)}",
+    ]

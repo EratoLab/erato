@@ -795,11 +795,13 @@ pub struct I18nLanguageConfig {
     // Ordered list of language detection sources to try.
     // The default language is appended automatically as a final fallback.
     #[serde(default = "default_i18n_language_detection_priority")]
+    #[facet(erato_config::runtime_reloadable(status = "implemented"))]
     pub language_detection_priority: Vec<LanguageDetectionPriority>,
 
     // Default language used when no source provides a supported value.
     // This value is normalized to a supported language code at runtime.
     #[serde(default = "default_i18n_default_language")]
+    #[facet(erato_config::runtime_reloadable(status = "implemented"))]
     pub default_language: String,
 }
 
@@ -966,20 +968,31 @@ pub struct AppConfig {
     // but is never parsed/interpreted by the application to trigger environment-specific behavior.
     #[facet(erato_config::hide_in_docs(hidden = true))]
     #[facet(erato_config::introduced_in(version = "0.6.0"))]
+    #[facet(erato_config::runtime_reloadable(status = "unreviewed"))]
     pub environment: String,
     // The HTTP host to listen on.
     // Defaults to `127.0.0.1`.
     #[facet(erato_config::hide_in_docs(hidden = true))]
     #[facet(erato_config::introduced_in(version = "0.6.0"))]
+    #[facet(erato_config::runtime_reloadable(
+        status = "not_implemented_intentional",
+        reason = "The HTTP listener binds once at startup and requires a restart."
+    ))]
     pub http_host: String,
     // The HTTP port to listen on.
     // Defaults to `3130`.
     #[facet(erato_config::hide_in_docs(hidden = true))]
     #[facet(erato_config::introduced_in(version = "0.6.0"))]
+    #[facet(erato_config::runtime_reloadable(
+        status = "not_implemented_intentional",
+        reason = "The HTTP listener binds once at startup and requires a restart."
+    ))]
     pub http_port: i32,
     #[facet(sensitive)]
     #[facet(erato_config::introduced_in(version = "0.6.0"))]
+    #[facet(erato_config::runtime_reloadable(status = "unreviewed"))]
     pub database_url: SecretConfigString,
+    #[facet(erato_config::runtime_reloadable(status = "unreviewed"))]
     pub chat_providers: Option<ChatProvidersConfig>,
     // A list of file storage providers to use.
     //
@@ -987,43 +1000,53 @@ pub struct AppConfig {
     //
     // If multiple providers are configured, `default_file_storage_provider` must be set.
     #[facet(erato_config::introduced_in(version = "0.6.0"))]
+    #[facet(erato_config::runtime_reloadable(status = "unreviewed"))]
     pub file_storage_providers: HashMap<String, FileStorageProviderConfig>,
     // The default file storage provider to use.
     #[facet(erato_config::introduced_in(version = "0.6.0"))]
+    #[facet(erato_config::runtime_reloadable(status = "unreviewed"))]
     pub default_file_storage_provider: Option<String>,
 
     // A list of MCP servers that may be used in conjunction with the LLM providers.
     #[serde(default)]
+    #[facet(erato_config::runtime_reloadable(status = "unreviewed"))]
     pub mcp_servers: HashMap<String, McpServerConfig>,
     // Global settings for MCP servers.
     #[serde(default)]
+    #[facet(erato_config::runtime_reloadable(status = "unreviewed"))]
     pub mcp_servers_global: McpServersGlobalConfig,
 
     #[serde(default)]
     #[facet(erato_config::introduced_in(version = "0.6.0"))]
+    #[facet(erato_config::runtime_reloadable(status = "unreviewed"))]
     pub server: ServerConfig,
 
     #[serde(default)]
     #[facet(erato_config::introduced_in(version = "0.7.0"))]
+    #[facet(erato_config::runtime_reloadable(status = "unreviewed"))]
     pub runtime_configuration: RuntimeConfigurationConfig,
 
     #[serde(default)]
     #[facet(erato_config::introduced_in(version = "0.7.0"))]
+    #[facet(erato_config::runtime_reloadable(status = "unreviewed"))]
     pub generation: GenerationConfig,
 
     #[serde(default)]
+    #[facet(erato_config::runtime_reloadable(status = "unreviewed"))]
     pub frontend: FrontendConfig,
 
     #[serde(default)]
+    #[facet(erato_config::runtime_reloadable(status = "unreviewed"))]
     pub desktop_sidecar: DesktopSidecarConfig,
 
     /// Settings Erato's phone apps read from this server before anyone signs
     /// in, published at `/api/v1beta/mobile/description`. Everything here is
     /// public.
     #[serde(default)]
-    #[facet(erato_config::introduced_in(version = "unreleased"))]
+    #[facet(erato_config::introduced_in(version = "0.11.0"))]
     #[facet(erato_config::stability(level = "alpha"))]
     #[facet(erato_config::security_relevance(level = "none"))]
+    #[facet(erato_config::runtime_reloadable(status = "unreviewed"))]
     pub mobile: MobileConfig,
 
     #[serde(default)]
@@ -1031,64 +1054,77 @@ pub struct AppConfig {
     pub i18n: I18nConfig,
 
     #[serde(default)]
+    #[facet(erato_config::runtime_reloadable(status = "unreviewed"))]
     pub integrations: IntegrationsConfig,
 
     #[serde(default)]
     #[facet(erato_config::introduced_in(version = "0.6.0"))]
+    #[facet(erato_config::runtime_reloadable(status = "unreviewed"))]
     pub logging: LoggingConfig,
 
     // Global guardrail configuration.
     #[serde(default)]
     #[facet(erato_config::introduced_in(version = "0.6.1"))]
+    #[facet(erato_config::runtime_reloadable(status = "unreviewed"))]
     pub guardrails: GuardrailsConfig,
 
     // Model permissions configuration for controlling access to chat providers based on user attributes.
     #[serde(default)]
     #[facet(erato_config::introduced_in(version = "0.6.0"))]
+    #[facet(erato_config::runtime_reloadable(status = "unreviewed"))]
     pub model_permissions: ModelPermissionsConfig,
 
     // MCP server permissions configuration for controlling access to MCP servers based on user attributes.
     #[serde(default)]
     #[facet(erato_config::introduced_in(version = "0.6.0"))]
+    #[facet(erato_config::runtime_reloadable(status = "implemented"))]
     pub mcp_server_permissions: McpServerPermissionsConfig,
 
     // Facet permissions configuration for controlling access to facets based on user attributes.
     #[serde(default)]
     #[facet(erato_config::introduced_in(version = "0.6.0"))]
+    #[facet(erato_config::runtime_reloadable(status = "unreviewed"))]
     pub facet_permissions: FacetPermissionsConfig,
 
     // Budget configuration for tracking and displaying per-user spending.
     #[serde(default)]
     #[facet(erato_config::introduced_in(version = "0.6.0"))]
+    #[facet(erato_config::runtime_reloadable(status = "unreviewed"))]
     pub budget: BudgetConfig,
 
     // Assistants configuration.
     #[serde(default, alias = "experimental_assistants")]
+    #[facet(erato_config::runtime_reloadable(status = "unreviewed"))]
     pub assistants: AssistantsConfig,
 
     // Delegated runs: shared runtime keys, the @-mention route
     // (`[delegation.assistants]`) and the model-planned task route
     // (`[delegation.tasks]`). Replaces `[assistants.delegation]`.
     #[serde(default)]
+    #[facet(erato_config::runtime_reloadable(status = "unreviewed"))]
     pub delegation: DelegationConfig,
 
     // Assistant hub configuration.
     #[serde(default)]
+    #[facet(erato_config::runtime_reloadable(status = "unreviewed"))]
     pub assistant_hub: AssistantHubConfig,
 
     // Prompt optimizer configuration.
     #[serde(default)]
     #[facet(erato_config::introduced_in(version = "0.6.0"))]
+    #[facet(erato_config::runtime_reloadable(status = "unreviewed"))]
     pub prompt_optimizer: PromptOptimizerConfig,
 
     /// Actions offered on text the user marks in a chat message.
     #[serde(default)]
     #[facet(erato_config::introduced_in(version = "0.9.0"))]
+    #[facet(erato_config::runtime_reloadable(status = "unreviewed"))]
     pub message_text_actions: MessageTextActionsConfig,
 
     /// User-approved replacement of conversational context with a summary.
     #[serde(default)]
     #[facet(erato_config::introduced_in(version = "0.7.0"))]
+    #[facet(erato_config::runtime_reloadable(status = "unreviewed"))]
     pub chat_history_compaction: ChatHistoryCompactionConfig,
 
     /// A model that labels the MCP calls the generic rules cannot.
@@ -1097,6 +1133,7 @@ pub struct AppConfig {
     #[facet(erato_config::stability(level = "alpha"))]
     #[facet(erato_config::security_relevance(level = "medium"))]
     #[facet(erato_config::default_value_security(level = "more_secure"))]
+    #[facet(erato_config::runtime_reloadable(status = "unreviewed"))]
     pub tool_labels: ToolLabelsConfig,
 
     /// Understanding what the user says while an approval card waits in
@@ -1106,6 +1143,7 @@ pub struct AppConfig {
     #[facet(erato_config::stability(level = "alpha"))]
     #[facet(erato_config::security_relevance(level = "medium"))]
     #[facet(erato_config::default_value_security(level = "more_secure"))]
+    #[facet(erato_config::runtime_reloadable(status = "unreviewed"))]
     pub approval_voice_commands: ApprovalVoiceCommandsConfig,
 
     /// Deciding a waiting approval card by voice in conversational audio
@@ -1115,6 +1153,7 @@ pub struct AppConfig {
     #[facet(erato_config::stability(level = "alpha"))]
     #[facet(erato_config::security_relevance(level = "high"))]
     #[facet(erato_config::default_value_security(level = "more_secure"))]
+    #[facet(erato_config::runtime_reloadable(status = "unreviewed"))]
     pub approval_voice_decisions: ApprovalVoiceDecisionsConfig,
 
     /// What the model is told when the user asks for a waiting tool call to
@@ -1122,21 +1161,25 @@ pub struct AppConfig {
     #[serde(default)]
     #[facet(erato_config::introduced_in(version = "0.9.0"))]
     #[facet(erato_config::stability(level = "alpha"))]
+    #[facet(erato_config::runtime_reloadable(status = "unreviewed"))]
     pub approval_change_requests: ApprovalChangeRequestsConfig,
 
     // User preferences feature configuration.
     #[serde(default)]
+    #[facet(erato_config::runtime_reloadable(status = "unreviewed"))]
     pub user_preferences: UserPreferencesConfig,
 
     /// Deployment-configured notices for the Settings dialog.
     #[serde(default)]
     #[facet(erato_config::introduced_in(version = "0.10.0"))]
     #[facet(erato_config::stability(level = "beta"))]
+    #[facet(erato_config::runtime_reloadable(status = "unreviewed"))]
     pub disclaimers: DisclaimersConfig,
 
     // Starter prompts configuration.
     #[serde(default)]
     #[facet(erato_config::introduced_in(version = "0.6.0"))]
+    #[facet(erato_config::runtime_reloadable(status = "unreviewed"))]
     pub starter_prompts: StarterPromptsConfig,
 
     // Facets configuration. `experimental_facets` is a deprecated compatibility alias.
@@ -1144,10 +1187,12 @@ pub struct AppConfig {
     #[facet(erato_config::deprecated_alias(name = "experimental_facets"))]
     #[facet(erato_config::introduced_in(version = "0.7.0"))]
     #[facet(erato_config::introduced_in(version = "0.6.0", under = "experimental_facets"))]
+    #[facet(erato_config::runtime_reloadable(status = "unreviewed"))]
     pub facets: FacetsConfig,
 
     // Action facet definitions.
     #[serde(default)]
+    #[facet(erato_config::runtime_reloadable(status = "unreviewed"))]
     pub action_facets: ActionFacetsConfig,
 
     // Client-executed tools (returning round-trip), declared top-level under
@@ -1156,20 +1201,24 @@ pub struct AppConfig {
     // `outlook/*`), the same mechanism used for MCP tools. Dormant until an
     // active facet's `tool_call_allowlist` selects one.
     #[serde(default)]
+    #[facet(erato_config::runtime_reloadable(status = "unreviewed"))]
     pub client_tools: ClientToolsConfig,
 
     #[serde(default)]
     #[facet(erato_config::introduced_in(version = "0.6.0"))]
+    #[facet(erato_config::runtime_reloadable(status = "unreviewed"))]
     pub chat_sharing: ChatSharingConfig,
 
     // Caches configuration for file contents and token counts.
     #[serde(default)]
     #[facet(erato_config::introduced_in(version = "0.6.0"))]
+    #[facet(erato_config::runtime_reloadable(status = "unreviewed"))]
     pub caches: CachesConfig,
 
     // File type detection configuration.
     #[serde(default)]
     #[facet(erato_config::introduced_in(version = "0.7.0"))]
+    #[facet(erato_config::runtime_reloadable(status = "unreviewed"))]
     pub file_type_detection: FileTypeDetectionConfig,
 
     // File operations that make a file eligible for upload. `supported_operations`
@@ -1177,35 +1226,42 @@ pub struct AppConfig {
     // files with no supported operation.
     #[serde(default)]
     #[facet(erato_config::introduced_in(version = "0.7.0"))]
+    #[facet(erato_config::runtime_reloadable(status = "unreviewed"))]
     pub file_uploads: FileUploadsConfig,
 
     // File processor configuration for controlling which file parsing library to use.
     #[serde(default)]
+    #[facet(erato_config::runtime_reloadable(status = "unreviewed"))]
     pub file_processor: FileProcessorConfig,
 
     /// Attachment inclusion budgets, independent of extraction and upload limits.
     #[serde(default)]
     #[facet(erato_config::introduced_in(version = "0.7.0"))]
+    #[facet(erato_config::runtime_reloadable(status = "unreviewed"))]
     pub file_context: FileContextConfig,
 
     // Generation status tracking (persisted per-chat generation state surfaced
     // in the chat list).
     #[serde(default)]
     #[facet(erato_config::introduced_in(version = "0.7.0"))]
+    #[facet(erato_config::runtime_reloadable(status = "unreviewed"))]
     pub generation_status: GenerationStatusConfig,
 
     // Audio transcription feature configuration.
     #[serde(default)]
     #[facet(erato_config::introduced_in(version = "0.6.0"))]
+    #[facet(erato_config::runtime_reloadable(status = "unreviewed"))]
     pub audio_transcription: AudioTranscriptionConfig,
 
     // Audio dictation feature configuration.
     #[serde(default)]
     #[facet(erato_config::introduced_in(version = "0.6.0"))]
+    #[facet(erato_config::runtime_reloadable(status = "unreviewed"))]
     pub audio_dictation: AudioTranscriptionConfig,
 
     // Audio conversational feature configuration.
     #[serde(default)]
+    #[facet(erato_config::runtime_reloadable(status = "unreviewed"))]
     pub audio_conversational: AudioConversationalConfig,
 
     // Read aloud button on finished assistant messages. Independent of the
@@ -1213,11 +1269,13 @@ pub struct AppConfig {
     #[serde(default)]
     #[facet(erato_config::stability(level = "alpha"))]
     #[facet(erato_config::introduced_in(version = "0.9.0"))]
+    #[facet(erato_config::runtime_reloadable(status = "unreviewed"))]
     pub audio_read_aloud: AudioReadAloudConfig,
 
     /// Instructions the model gets on a single turn, by type.
     #[serde(default)]
     #[facet(erato_config::introduced_in(version = "0.9.0"))]
+    #[facet(erato_config::runtime_reloadable(status = "unreviewed"))]
     pub turn_instructions: TurnInstructionsConfig,
 
     /// How much a waiting approval card says aloud and how it is worded, in
@@ -1228,6 +1286,7 @@ pub struct AppConfig {
     )]
     #[facet(erato_config::introduced_in(version = "0.9.0"))]
     #[facet(erato_config::stability(level = "alpha"))]
+    #[facet(erato_config::runtime_reloadable(status = "unreviewed"))]
     pub approval_speech: ApprovalSpeechConfig,
 
     /// Words people say for a kind of server's machine names, by vocabulary
@@ -1238,6 +1297,7 @@ pub struct AppConfig {
         deserialize_with = "crate::spoken::deserialize_spoken_vocabularies"
     )]
     #[facet(erato_config::introduced_in(version = "0.9.0"))]
+    #[facet(erato_config::runtime_reloadable(status = "unreviewed"))]
     pub spoken_vocabularies: SpokenVocabulariesConfig,
 
     /// Number words by language tag, so that a number or date a person says
@@ -1251,6 +1311,7 @@ pub struct AppConfig {
     )]
     #[facet(erato_config::introduced_in(version = "0.9.0"))]
     #[facet(erato_config::stability(level = "alpha"))]
+    #[facet(erato_config::runtime_reloadable(status = "unreviewed"))]
     pub spoken_number_words: SpokenNumberWordsByLanguage,
 
     /// Readings by language tag for written forms a voice may not say well,
@@ -1263,21 +1324,25 @@ pub struct AppConfig {
     )]
     #[facet(erato_config::introduced_in(version = "0.9.0"))]
     #[facet(erato_config::stability(level = "alpha"))]
+    #[facet(erato_config::runtime_reloadable(status = "unreviewed"))]
     pub spoken_readings: crate::spoken_readings::SpokenReadingsByLanguage,
 
     /// Named text-to-speech providers, independent of chat/transcription providers.
     #[serde(default)]
     #[facet(erato_config::introduced_in(version = "0.8.0"))]
+    #[facet(erato_config::runtime_reloadable(status = "unreviewed"))]
     pub speech_providers: SpeechProvidersConfig,
 
     /// Named decision providers; consumers select a provider explicitly.
     #[serde(default)]
     #[facet(erato_config::introduced_in(version = "0.8.0"))]
+    #[facet(erato_config::runtime_reloadable(status = "unreviewed"))]
     pub decision_providers: DecisionProvidersConfig,
 
     /// Organization-managed policy definitions, evaluated explicitly by consumers.
     #[serde(default)]
     #[facet(erato_config::introduced_in(version = "0.8.0"))]
+    #[facet(erato_config::runtime_reloadable(status = "unreviewed"))]
     pub policy_guides: PolicyGuidesConfig,
 
     // If true, enables the data-retention half of the cleanup worker's tick,
@@ -1292,34 +1357,40 @@ pub struct AppConfig {
     // Defaults to `false`.
     #[facet(erato_config::needs_scoped_replacement(enabled = true))]
     #[facet(erato_config::introduced_in(version = "0.6.0"))]
+    #[facet(erato_config::runtime_reloadable(status = "unreviewed"))]
     pub cleanup_enabled: bool,
     // Number of days after which archived chats should be deleted by the cleanup worker.
     // Only has an effect if `cleanup_enabled` is `true`.
     // Defaults to 30.
     #[facet(erato_config::needs_scoped_replacement(enabled = true))]
     #[facet(erato_config::introduced_in(version = "0.6.0"))]
+    #[facet(erato_config::runtime_reloadable(status = "unreviewed"))]
     pub cleanup_archived_max_age_days: u32,
 
     // The executor that delivers scheduled messages (reminders, nudges and
     // other notifications) to users once they are due.
     #[serde(default)]
     #[facet(erato_config::introduced_in(version = "0.9.0"))]
+    #[facet(erato_config::runtime_reloadable(status = "unreviewed"))]
     pub scheduled_deliveries: ScheduledDeliveriesConfig,
 
     // Audience-targeted news in the authenticated browser inbox.
     #[serde(default)]
     #[facet(erato_config::introduced_in(version = "0.10.0"))]
     #[facet(erato_config::stability(level = "beta"))]
+    #[facet(erato_config::runtime_reloadable(status = "unreviewed"))]
     pub release_notes: ReleaseNotesConfig,
 
     // The web app's Scheduled page. The page itself is shown when
     // `scheduled_deliveries.enabled` is true.
     #[serde(default)]
     #[facet(erato_config::introduced_in(version = "0.9.0"))]
+    #[facet(erato_config::runtime_reloadable(status = "unreviewed"))]
     pub scheduled: ScheduledConfig,
 
     // **Deprecated**: Please use `chat_providers` instead for multiple provider support and better flexibility.
     #[facet(erato_config::hide_in_docs(hidden = true))]
+    #[facet(erato_config::runtime_reloadable(status = "unreviewed"))]
     pub chat_provider: Option<ChatProviderConfig>,
     // **Deprecated**: Please use `integrations.sentry.sentry_dsn` instead.
     //
@@ -1333,6 +1404,7 @@ pub struct AppConfig {
     #[facet(erato_config::hide_in_docs(hidden = true))]
     #[facet(sensitive)]
     #[facet(erato_config::introduced_in(version = "0.6.0"))]
+    #[facet(erato_config::runtime_reloadable(status = "unreviewed"))]
     pub sentry_dsn: Option<SecretConfigString>,
     // **Deprecated**: Please use `frontend.additional_environment` instead.
     //
@@ -1348,6 +1420,7 @@ pub struct AppConfig {
     #[facet(erato_config::hide_in_docs(hidden = true))]
     #[facet(opaque)]
     #[facet(erato_config::introduced_in(version = "0.6.0"))]
+    #[facet(erato_config::runtime_reloadable(status = "unreviewed"))]
     pub additional_frontend_environment: Option<HashMap<String, serde_json::Value>>,
     // **Deprecated**: Please use `frontend.web_frontend_bundle_path` instead.
     #[serde(default)]
@@ -1359,6 +1432,7 @@ pub struct AppConfig {
     ))]
     #[facet(erato_config::hide_in_docs(hidden = true))]
     #[facet(erato_config::introduced_in(version = "0.6.0"))]
+    #[facet(erato_config::runtime_reloadable(status = "unreviewed"))]
     pub frontend_bundle_path: Option<String>,
 }
 
@@ -4322,6 +4396,7 @@ pub struct GenerationConfig {
     // Defaults to 6.
     #[serde(default = "default_pictures_per_message")]
     #[facet(erato_config::introduced_in(version = "0.11.0"))]
+    #[facet(erato_config::stability(level = "beta"))]
     pub pictures_per_message: u32,
 }
 
@@ -4518,6 +4593,7 @@ pub struct PromptInjectionFilterConfig {
     // always blocks the turn.
     #[serde(default)]
     #[facet(erato_config::introduced_in(version = "0.11.0"))]
+    #[facet(erato_config::stability(level = "beta"))]
     pub untrusted_content_action: UntrustedContentAction,
 }
 
@@ -5327,34 +5403,41 @@ pub struct McpServerConfig {
     /// shown tidied up.
     #[serde(default)]
     #[facet(erato_config::introduced_in(version = "0.9.0"))]
+    #[facet(erato_config::runtime_reloadable(status = "implemented"))]
     pub display_name: Option<String>,
     // The type of transport that the MCP server uses.
     // Supported values are:
     // - "sse" (Server-Sent Events)
     // - "streamable_http" (Streamable HTTP)
     #[facet(erato_config::introduced_in(version = "0.6.0"))]
+    #[facet(erato_config::runtime_reloadable(status = "implemented"))]
     pub transport_type: String,
     /// Protocol selection for Streamable HTTP: auto prefers stateless with legacy fallback.
     #[serde(default)]
     #[facet(erato_config::introduced_in(version = "0.7.0"))]
+    #[facet(erato_config::runtime_reloadable(status = "implemented"))]
     pub protocol_mode: McpProtocolMode,
     // Url of the server.
     // For `transport_type = "sse"`, this will conventionally end with `/sse`.
     // For `transport_type = "streamable_http"`, this should be the base HTTP endpoint.
     #[facet(erato_config::introduced_in(version = "0.6.0"))]
+    #[facet(erato_config::runtime_reloadable(status = "implemented"))]
     pub url: String,
     // Optional static HTTP headers to be sent with every request.
     // This is useful for non-authentication headers that should accompany MCP requests.
     #[facet(erato_config::introduced_in(version = "0.6.0"))]
+    #[facet(erato_config::runtime_reloadable(status = "implemented"))]
     pub http_headers: Option<HashMap<String, String>>,
     // Optional wildcard patterns selecting the tools exposed by this MCP server.
     // When omitted, all tools are allowed. An explicitly empty list allows no tools.
     #[serde(default)]
     #[facet(erato_config::introduced_in(version = "0.7.0"))]
+    #[facet(erato_config::runtime_reloadable(status = "implemented"))]
     pub allow_tools: Option<Vec<String>>,
     // Wildcard patterns selecting tools to remove after `allow_tools` is applied.
     #[serde(default)]
     #[facet(erato_config::introduced_in(version = "0.7.0"))]
+    #[facet(erato_config::runtime_reloadable(status = "implemented"))]
     pub exclude_tools: Vec<String>,
     /// Hints used when a tool omits the corresponding server-supplied hint.
     #[serde(default)]
@@ -5375,6 +5458,7 @@ pub struct McpServerConfig {
     /// decision when the call is dispatched.
     #[serde(default)]
     #[facet(erato_config::introduced_in(version = "0.9.0"))]
+    #[facet(erato_config::runtime_reloadable(status = "implemented"))]
     pub approval_argument: Option<String>,
     /// How this server's machine names read on approval cards: names for its
     /// fields and the meaning of its choice values. Display only: it never
@@ -5396,6 +5480,7 @@ pub struct McpServerConfig {
     /// it. Off by default: other servers receive nothing.
     #[serde(default)]
     #[facet(erato_config::introduced_in(version = "0.9.0"))]
+    #[facet(erato_config::runtime_reloadable(status = "implemented"))]
     pub surface_hints: bool,
     /// Interactive views (MCP Apps) that this server's tools declare. Off by
     /// default: the server's tools then work as they always have.
@@ -5407,15 +5492,18 @@ pub struct McpServerConfig {
     // this server unless the global setting is enabled.
     #[serde(default)]
     #[facet(erato_config::introduced_in(version = "0.7.0"))]
+    #[facet(erato_config::runtime_reloadable(status = "implemented"))]
     pub wait_tools: Vec<String>,
     // Authentication settings for requests to this MCP server.
     #[serde(default)]
     #[facet(erato_config::introduced_in(version = "0.6.0"))]
+    #[facet(erato_config::runtime_reloadable(status = "implemented"))]
     pub authentication: McpServerAuthenticationConfig,
     // Maximum idle time (in seconds) for sessions created for this server.
     // When omitted, the global `mcp_servers_global.max_session_idle_seconds` is used.
     #[serde(default)]
     #[facet(erato_config::introduced_in(version = "0.6.0"))]
+    #[facet(erato_config::runtime_reloadable(status = "implemented"))]
     pub max_session_idle_seconds: Option<u64>,
 }
 
@@ -5429,6 +5517,7 @@ pub struct McpAppsConfig {
     /// the web app. A view never reaches the model.
     #[serde(default)]
     #[facet(erato_config::introduced_in(version = "0.9.0"))]
+    #[facet(erato_config::runtime_reloadable(status = "implemented"))]
     pub enabled: bool,
     /// The origin the web app loads this server's views from, such as
     /// `https://mcp-apps.example.net`: `http` or `https`, a host and an
@@ -5438,6 +5527,7 @@ pub struct McpAppsConfig {
     /// Required when `enabled` is set.
     #[serde(default)]
     #[facet(erato_config::introduced_in(version = "0.9.0"))]
+    #[facet(erato_config::runtime_reloadable(status = "implemented"))]
     pub sandbox_origin: Option<String>,
 }
 
@@ -5483,11 +5573,13 @@ pub struct McpGlossaryConfig {
     /// tool's arguments.
     #[serde(default)]
     #[facet(erato_config::introduced_in(version = "0.9.0"))]
+    #[facet(erato_config::runtime_reloadable(status = "implemented"))]
     pub field_names: HashMap<String, String>,
     /// What each value of a choice field means, keyed by the field's exact
     /// name and then by the value as the tool writes it.
     #[serde(default)]
     #[facet(erato_config::introduced_in(version = "0.9.0"))]
+    #[facet(erato_config::runtime_reloadable(status = "implemented"))]
     pub choice_labels: HashMap<String, HashMap<String, String>>,
     /// Names of `[spoken_vocabularies]` whose words the voice uses for this
     /// server's fields, choice values and tables, in the listener's language.
@@ -5496,6 +5588,7 @@ pub struct McpGlossaryConfig {
     /// field or value the names above cover is spoken with their word.
     #[serde(default)]
     #[facet(erato_config::introduced_in(version = "0.9.0"))]
+    #[facet(erato_config::runtime_reloadable(status = "implemented"))]
     pub vocabularies: Vec<String>,
 }
 
@@ -5571,12 +5664,16 @@ impl McpGlossaryConfig {
 #[serde(deny_unknown_fields)]
 pub struct McpToolAnnotationsConfig {
     #[serde(default, deserialize_with = "deserialize_optional_mcp_hint")]
+    #[facet(erato_config::runtime_reloadable(status = "implemented"))]
     pub read_only_hint: Option<bool>,
     #[serde(default, deserialize_with = "deserialize_optional_mcp_hint")]
+    #[facet(erato_config::runtime_reloadable(status = "implemented"))]
     pub destructive_hint: Option<bool>,
     #[serde(default, deserialize_with = "deserialize_optional_mcp_hint")]
+    #[facet(erato_config::runtime_reloadable(status = "implemented"))]
     pub idempotent_hint: Option<bool>,
     #[serde(default, deserialize_with = "deserialize_optional_mcp_hint")]
+    #[facet(erato_config::runtime_reloadable(status = "implemented"))]
     pub open_world_hint: Option<bool>,
 }
 
@@ -5617,6 +5714,8 @@ pub struct McpToolConfig {
     /// `mcp_servers.<server-id>.tools.<tool-name>.title`.
     #[serde(default)]
     #[facet(erato_config::introduced_in(version = "0.11.0"))]
+    #[facet(erato_config::stability(level = "beta"))]
+    #[facet(erato_config::runtime_reloadable(status = "implemented"))]
     pub title: Option<String>,
 }
 
@@ -5724,6 +5823,10 @@ pub struct McpCustomTokenExchangeConfig {
     pub grant_type: String,
     pub client_id: String,
     #[facet(sensitive)]
+    #[facet(erato_config::runtime_reloadable(
+        status = "not_implemented_intentional",
+        reason = "The backend redacts the operator's token exchange secret before mirroring TOML."
+    ))]
     pub client_secret: SecretConfigString,
     pub scope: String,
 }
@@ -5853,22 +5956,27 @@ pub struct McpServersGlobalConfig {
     // Defaults to 3600 seconds (1 hour) when not set.
     #[serde(default)]
     #[facet(erato_config::introduced_in(version = "0.6.0"))]
+    #[facet(erato_config::runtime_reloadable(status = "implemented"))]
     pub max_session_idle_seconds: Option<u64>,
 
     // Whether the MCP servers tab should be shown in the frontend preferences dialog.
     // Defaults to `false`.
     #[serde(default)]
     #[facet(erato_config::introduced_in(version = "0.6.0"))]
+    // The frontend environment snapshots all three visibility flags at startup.
+    #[facet(erato_config::runtime_reloadable(status = "not_implemented_yet"))]
     pub show_frontend_tab: bool,
 
     /// Show MCP connector controls in the chat input. Inherits `show_frontend_tab` when omitted.
     #[serde(default)]
     #[facet(erato_config::introduced_in(version = "0.7.0"))]
+    #[facet(erato_config::runtime_reloadable(status = "not_implemented_yet"))]
     pub show_in_chat_input: Option<bool>,
 
     /// Show the MCP selector in assistant create/edit forms. Inherits `show_frontend_tab` when omitted.
     #[serde(default)]
     #[facet(erato_config::introduced_in(version = "0.7.0"))]
+    #[facet(erato_config::runtime_reloadable(status = "not_implemented_yet"))]
     pub show_in_assistant_editor: Option<bool>,
 
     /// Whether the synthetic `wait` tool is available for all discovered MCP
@@ -5876,18 +5984,22 @@ pub struct McpServersGlobalConfig {
     /// `mcp_servers.<id>.wait_tools`.
     #[serde(default)]
     #[facet(erato_config::introduced_in(version = "0.7.0"))]
+    #[facet(erato_config::runtime_reloadable(status = "implemented"))]
     pub enable_wait: bool,
 
     /// Email domains that count as inside the organisation on approval cards
     /// and trace rows, next to the signed-in user's own domain.
     #[serde(default)]
     #[facet(erato_config::introduced_in(version = "0.9.0"))]
+    // Message streaming builds the organization context from startup config.
+    #[facet(erato_config::runtime_reloadable(status = "not_implemented_yet"))]
     pub organization_email_domains: Vec<String>,
 
     /// Maximum number of seconds the synthetic `wait` tool may defer a
     /// continuation. Defaults to one minute.
     #[serde(default = "default_mcp_wait_max_seconds")]
     #[facet(erato_config::introduced_in(version = "0.7.0"))]
+    #[facet(erato_config::runtime_reloadable(status = "implemented"))]
     pub max_wait_seconds: u64,
 
     /// Global policy for confirming MCP tool calls. Disabled by default to
@@ -5913,6 +6025,7 @@ pub struct McpSurfaceConfig {
     /// MIME types the surface can show, most preferred first, such as
     /// `["image/svg+xml", "image/png"]`. Exact `type/subtype` values only.
     #[facet(erato_config::introduced_in(version = "0.9.0"))]
+    #[facet(erato_config::runtime_reloadable(status = "implemented"))]
     pub accept: Vec<String>,
 }
 
@@ -6003,12 +6116,15 @@ fn default_mcp_wait_max_seconds() -> u64 {
 pub struct McpToolApprovalConfig {
     /// Whether the approval gate is enabled for MCP tool calls.
     #[serde(default)]
+    #[facet(erato_config::runtime_reloadable(status = "implemented"))]
     pub enabled: bool,
     /// How MCP tool annotations are interpreted when the gate is enabled.
     #[serde(default)]
+    #[facet(erato_config::runtime_reloadable(status = "implemented"))]
     pub preset: McpToolApprovalPreset,
     /// Whether users may create persistent, per-tool "Always allow" settings.
     #[serde(default)]
+    #[facet(erato_config::runtime_reloadable(status = "implemented"))]
     pub allow_always: bool,
 }
 
@@ -6095,6 +6211,7 @@ pub struct FrontendConfig {
     // Defaults to `precompiled`.
     #[serde(default)]
     #[facet(erato_config::introduced_in(version = "0.6.2"))]
+    #[facet(erato_config::runtime_reloadable(status = "implemented"))]
     pub translation_po_compilation_mode: TranslationPoCompilationMode,
 
     // The name of a theme to use for the frontend.
@@ -6105,7 +6222,8 @@ pub struct FrontendConfig {
 
     /// Seconds between on-demand checks of fixed-name frontend assets. Zero keeps the first snapshot.
     #[serde(default)]
-    #[facet(erato_config::introduced_in(version = "0.10.0"))]
+    #[facet(erato_config::introduced_in(version = "0.11.0"))]
+    #[facet(erato_config::stability(level = "beta"))]
     pub asset_revalidation_interval_seconds: u64,
 
     // Local source for the favicon. Defaults to `/favicon.svg`, which resolves
@@ -7201,6 +7319,8 @@ pub struct DelegationTasksConfig {
     // Defaults to `true`.
     #[serde(default = "default_delegation_tasks_propagate_child_mcp_approvals")]
     #[facet(erato_config::introduced_in(version = "0.7.0"))]
+    // Delegation settings are outside the reloadable MCP configuration.
+    #[facet(erato_config::runtime_reloadable(status = "not_implemented_yet"))]
     pub propagate_child_mcp_approvals: bool,
 
     // Whether the model's own task dispatch waits for the user's approval, and
@@ -8063,6 +8183,7 @@ pub struct StarterPromptConfig {
 #[derive(Debug, Deserialize, PartialEq, Eq, Clone, Default, Facet, HeapSize)]
 pub struct ReleaseNotesConfig {
     #[serde(default)]
+    #[facet(erato_config::runtime_reloadable(status = "implemented"))]
     pub enabled: bool,
     #[serde(default)]
     #[facet(sensitive)]
@@ -8072,10 +8193,15 @@ pub struct ReleaseNotesConfig {
 // The admin owns creation timestamps. Reader configuration only needs these fields.
 #[derive(Debug, Deserialize, PartialEq, Eq, Clone, Facet, HeapSize)]
 pub struct ReleaseNote {
+    #[facet(erato_config::runtime_reloadable(status = "implemented"))]
     pub id: String,
+    #[facet(erato_config::runtime_reloadable(status = "implemented"))]
     pub title: String,
+    #[facet(erato_config::runtime_reloadable(status = "implemented"))]
     pub body: String,
+    #[facet(erato_config::runtime_reloadable(status = "implemented"))]
     pub enabled: bool,
+    #[facet(erato_config::runtime_reloadable(status = "implemented"))]
     pub audience_ids: Vec<String>,
 }
 
@@ -8641,6 +8767,7 @@ pub struct ClientToolConfig {
     /// `client_tools.<namespace>/<name>.title`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[facet(erato_config::introduced_in(version = "0.11.0"))]
+    #[facet(erato_config::stability(level = "beta"))]
     pub title: Option<String>,
 
     /// The tool only reads. The chat then treats its calls like a read-only
@@ -8649,6 +8776,7 @@ pub struct ClientToolConfig {
     /// with a `label` or one with `client_actions`, which all write.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     #[facet(erato_config::introduced_in(version = "0.11.0"))]
+    #[facet(erato_config::stability(level = "beta"))]
     pub read_only: bool,
 
     /// Namespace used for `tool_call_allowlist` selection (e.g. `outlook` →
@@ -11839,29 +11967,35 @@ pub struct TeamsInactivityNudgeConfig {
     // Whether inactive users get a tip. Requires `scheduled_deliveries.enabled`
     // and the bot. Defaults to `false`.
     #[serde(default)]
+    #[facet(erato_config::runtime_reloadable(status = "implemented"))]
     pub enabled: bool,
     // How long a user has to be inactive (no chat activity on any surface:
     // web, Teams, Outlook, Word) before a tip is sent, as a duration such as
     // `7d`, `36h` or `90m`. Defaults to `7d`.
     #[serde(default = "default_teams_nudge_inactive_after")]
+    #[facet(erato_config::runtime_reloadable(status = "implemented"))]
     pub inactive_after: String,
     // Whether another tip follows after each further `inactive_after` of
     // silence. Defaults to `false`: one tip per inactivity period, and the
     // next one only after the user was active again.
     #[serde(default)]
+    #[facet(erato_config::runtime_reloadable(status = "implemented"))]
     pub repeat: bool,
     #[serde(default)]
     pub send_window: TeamsNudgeSendWindowConfig,
     // The tips, in the order a user first sees them; each user gets the next
     // one in turn. One language per deployment. Required when enabled.
     #[serde(default)]
+    #[facet(erato_config::runtime_reloadable(status = "implemented"))]
     pub tips: Vec<String>,
     // Email addresses of the users who get tips, for a pilot; empty means
     // every user. Defaults to empty.
     #[serde(default)]
+    #[facet(erato_config::runtime_reloadable(status = "implemented"))]
     pub pilot_users: Vec<String>,
     // How many tips one producer run schedules at most. Defaults to `200`.
     #[serde(default = "default_teams_nudge_max_per_run")]
+    #[facet(erato_config::runtime_reloadable(status = "implemented"))]
     pub max_per_run: u32,
 }
 
@@ -11872,15 +12006,19 @@ pub struct TeamsNudgeSendWindowConfig {
     // Weekdays tips are sent on: `mon`, `tue`, `wed`, `thu`, `fri`, `sat`,
     // `sun`. Defaults to Monday to Friday.
     #[serde(default = "default_teams_nudge_weekdays")]
+    #[facet(erato_config::runtime_reloadable(status = "implemented"))]
     pub weekdays: Vec<String>,
     // Hour of the day (0–23) from which tips are sent. Defaults to `8`.
     #[serde(default = "default_teams_nudge_start_hour")]
+    #[facet(erato_config::runtime_reloadable(status = "implemented"))]
     pub start_hour: u8,
     // Hour of the day (1–24) from which no more tips are sent. Defaults to `18`.
     #[serde(default = "default_teams_nudge_end_hour")]
+    #[facet(erato_config::runtime_reloadable(status = "implemented"))]
     pub end_hour: u8,
     // IANA time zone the window is in. Defaults to `Europe/Berlin`.
     #[serde(default = "default_teams_nudge_time_zone")]
+    #[facet(erato_config::runtime_reloadable(status = "implemented"))]
     pub time_zone: String,
 }
 
@@ -12923,7 +13061,8 @@ pub struct MsOfficeAddinCommentRowCaps {
 
 /// Unset keys keep the add-in's defaults: 50 operations per change, 40 slides per inserted file,
 /// slide pictures up to `generation.pictures_per_message`, 8 layouts per detail read, template pictures up to 256 KB each and
-/// 4096 KB together, inserted files up to 5120 KB, 45 s for a template file, 32 template copies
+/// 4096 KB together, inserted files up to 5120 KB, master files up to 30720 KB, 45 s for a
+/// template file, 32 template copies
 /// per pane, a footer decided by more than 50 % of at least 3 slides, and design-tool footers of up
 /// to 200 characters.
 #[derive(Debug, Deserialize, PartialEq, Eq, Clone, Default, Facet, HeapSize)]
@@ -12944,6 +13083,8 @@ pub struct MsOfficeAddinPowerPointLimits {
     pub kb_template_pictures_total: Option<u32>,
     /// KB of the PPTX file of one `insert_slides` or `replace_slide` operation.
     pub kb_per_inserted_file: Option<u32>,
+    /// KB of the PPTX or POTX file of one `apply_master` operation, pictures included.
+    pub kb_per_master_file: Option<u32>,
     /// Milliseconds `powerpoint_template_file` may take to read the deck and upload the file.
     pub template_file_timeout_ms: Option<u32>,
     /// Template copies one pane remembers across chats, to upload an unchanged master once.
@@ -12959,7 +13100,7 @@ pub struct MsOfficeAddinPowerPointLimits {
 
 impl MsOfficeAddinPowerPointLimits {
     /// Each key with its largest allowed value.
-    fn ranges(&self) -> [(&'static str, Option<u32>, u32); 12] {
+    fn ranges(&self) -> [(&'static str, Option<u32>, u32); 13] {
         [
             ("changes_per_call", self.changes_per_call, 200),
             (
@@ -12984,6 +13125,7 @@ impl MsOfficeAddinPowerPointLimits {
                 10240,
             ),
             ("kb_per_inserted_file", self.kb_per_inserted_file, 51200),
+            ("kb_per_master_file", self.kb_per_master_file, 102400),
             (
                 "template_file_timeout_ms",
                 self.template_file_timeout_ms,

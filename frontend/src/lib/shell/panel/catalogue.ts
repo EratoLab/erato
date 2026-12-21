@@ -1,5 +1,6 @@
 /* eslint-disable lingui/no-unlocalized-strings -- document names and sample ids of the catalogue */
 import {
+  documentName,
   eventDocument,
   fixtureDocuments,
   requestDocuments,
@@ -136,6 +137,13 @@ export function buildCatalogue(): ChatListPanelCatalogue {
         CHAT_LIST_PANEL_METHOD.close,
         CHAT_LIST_PANEL_METHOD.hide,
       ),
+      {
+        name: documentName.request(CHAT_LIST_PANEL_METHOD.room),
+        document: {
+          method: CHAT_LIST_PANEL_METHOD.room,
+          params: { width: 317 },
+        },
+      },
       ...appMessages(),
     ],
     index: { fixtures },
