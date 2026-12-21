@@ -6,6 +6,7 @@ import {
   frameName,
   patchChart,
 } from "./powerpointChartPatch";
+import { withoutCustomXmlLinks } from "./powerpointInsertFile";
 import {
   cleanText,
   inventoryLosses,
@@ -273,7 +274,11 @@ export async function patchSlideExport(
   if (edits.tags && edits.tags.length > 0)
     await writeSlideTags(pkg, slidePart, edits.tags);
 
-  const out = await pkg.save();
+  // PowerPoint for Windows refuses to insert a file whose master or layout links custom XML, as
+  // masters from template systems do: the copy goes in without those links, the slide keeps its own.
+  const saved = await pkg.save();
+  const out =
+    (await withoutCustomXmlLinks(saved, { scope: "design" })) ?? saved;
   const check = await EditablePackage.open(out);
   const problems = (await check.structuralProblems()).filter(
     (problem) => !problemsBefore.has(problem),

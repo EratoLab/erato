@@ -33,6 +33,7 @@ import { forgetPowerPointChangesForTests } from "../powerpointAcceptedChanges";
 import { resetPowerPointApplyForTests } from "../powerpointApplyCall";
 import { createPowerPointSubmissionExecutor } from "../powerpointChangeSubmission";
 import { capTextBytes } from "../powerpointFileContent";
+import { bytesToBase64 } from "../powerpointGeneratedFile";
 import { forgetLayoutAnalysesForTests } from "../powerpointLayouts";
 import { readPptxSlide } from "../powerpointPackage";
 import { powerpointReadSupport } from "../powerpointReadSupport";
@@ -618,6 +619,81 @@ describe("hide_slide and unhide_slide", () => {
       ],
     });
     expect((await exportedSlide(deck.slides[2].exported!)).hidden).toBe(false);
+  });
+});
+
+describe("a master that links custom XML", () => {
+  /** Which parts of an inserted package link custom XML. */
+  const linking = (base64File: string) =>
+    [...partsOf(bytesOf(base64File))]
+      .filter(([, xml]) => xml.includes("<p:custData "))
+      .map(([name]) => name)
+      .sort();
+
+  it("copies the slide without its master's and layout's links, keeping its own", async () => {
+    const deck = roundTripDeck();
+    deck.slideExports![S2] = buildSlideExport({
+      sldId: 257,
+      notes: ["Lead with the West."],
+      charts: [PIPELINE],
+      customXml: true,
+    });
+    // As template systems write it: master, layout and slide each link custom XML.
+    expect(linking(bytesToBase64(deck.slideExports![S2]))).toEqual([
+      "ppt/slideLayouts/slideLayout1.xml",
+      "ppt/slideMasters/slideMaster1.xml",
+      "ppt/slides/slide1.xml",
+    ]);
+    const { host, result } = await stageAndApply(deck, [
+      {
+        op: "set_notes",
+        slideId: S2,
+        old: "Lead with the West.",
+        paragraphs: ["Close with the outlook."],
+      },
+    ]);
+    // The fake host refuses an insert whose master or layout links custom XML, as Windows does.
+    expect(result.status).toBe("applied");
+    expect(host.inserts).toHaveLength(1);
+    expect(linking(host.inserts[0].base64)).toEqual(["ppt/slides/slide1.xml"]);
+    const parts = partsOf(bytesOf(host.inserts[0].base64));
+    expect(
+      parts.get("ppt/slideMasters/_rels/slideMaster1.xml.rels"),
+    ).not.toContain("customXml");
+    expect(parts.get("ppt/slides/_rels/slide1.xml.rels")).toContain(
+      "../../customXml/item3.xml",
+    );
+    expect((await exportedSlide(deck.slides[1].exported!)).notes).toBe(
+      "Close with the outlook.",
+    );
+  });
+
+  it("is refused by the fake host, as Windows refuses it, where the links stay", async () => {
+    installFakePowerPoint(roundTripDeck());
+    const kept = buildSlideExport({ sldId: 257, notes: [], customXml: true });
+    await expect(
+      PowerPoint.run(async (context) => {
+        context.presentation.insertSlidesFromBase64(bytesToBase64(kept), {
+          formatting: "UseDestinationTheme",
+          targetSlideId: S2,
+        });
+        await context.sync();
+      }),
+    ).rejects.toThrow(/InvalidArgument/);
+  });
+
+  it("duplicates such a slide too", async () => {
+    const deck = roundTripDeck();
+    deck.slideExports![S2] = buildSlideExport({
+      sldId: 257,
+      notes: [],
+      customXml: true,
+    });
+    const { host, result } = await stageAndApply(deck, [
+      { op: "duplicate_slide", slideId: S2, afterSlideId: null },
+    ]);
+    expect(result.status).toBe("applied");
+    expect(linking(host.inserts[0].base64)).toEqual(["ppt/slides/slide1.xml"]);
   });
 });
 

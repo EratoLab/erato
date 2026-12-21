@@ -5,6 +5,8 @@ import { bytesSource, openOfficeZip } from "../../utils/officeZipReader";
 const CUSTOM_XML = `${OOXML.r}/customXml`;
 const LINKING_PART =
   /^ppt\/(?:presentation|(?:slides|slideLayouts|slideMasters|notesSlides|notesMasters|handoutMasters)\/[^/]+)\.xml$/;
+/** Masters and layouts only: a slide copied in place keeps its own links. */
+const DESIGN_PART = /^ppt\/(?:slideLayouts|slideMasters)\/[^/]+\.xml$/;
 const MAX_LINKING_PART_BYTES = 16 * 1024 * 1024;
 
 const relsOf = (part: string) => {
@@ -20,14 +22,19 @@ const relsOf = (part: string) => {
  * come along anyway: the slides take the deck's design. Tags stay, and so do the custom XML parts
  * themselves, which nothing names any more. Null when no part links one: the file goes in as
  * downloaded.
+ *
+ * `scope: "design"` takes the links of masters and layouts only, for a slide the pane copies in
+ * place of itself or next to itself (a round-trip copy, a duplicate): its own links stay with it.
  */
 export async function withoutCustomXmlLinks(
   bytes: Uint8Array,
+  { scope = "all" }: { scope?: "all" | "design" } = {},
 ): Promise<Uint8Array | null> {
   const zip = await openOfficeZip(bytesSource(bytes));
   const candidates: string[] = [];
+  const linking = scope === "design" ? DESIGN_PART : LINKING_PART;
   for (const { name } of zip.entries()) {
-    if (!LINKING_PART.test(name)) continue;
+    if (!linking.test(name)) continue;
     const text = officeXmlText(await zip.read(name, MAX_LINKING_PART_BYTES));
     if (text.includes("custData")) candidates.push(name);
   }

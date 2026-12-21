@@ -1,4 +1,32 @@
+import * as CFB from "cfb";
+
 import { base64 } from "./pptxFixture";
+
+/**
+ * Whether an inserted file's master or a layout links custom XML (p:custData). PowerPoint for
+ * Windows refuses such an insert with InvalidArgument (16.0.20625, measured 2026-12-18); a file
+ * that does not open as a package is left to the insert as before.
+ */
+function designLinksCustomXml(base64File: string): boolean {
+  let archive: CFB.CFB$Container;
+  try {
+    archive = CFB.read(
+      Uint8Array.from(atob(base64File), (char) => char.charCodeAt(0)),
+      { type: "array" },
+    );
+  } catch {
+    return false;
+  }
+  return archive.FullPaths.some((name, i) => {
+    if (!/ppt\/(slideMasters|slideLayouts)\/[^/]+\.xml$/.test(name))
+      return false;
+    const content = archive.FileIndex[i].content;
+    return (
+      !!content &&
+      new TextDecoder().decode(content as Uint8Array).includes("<p:custData ")
+    );
+  });
+}
 
 /**
  * A PowerPoint host for the reads' tests, strict where Office.js is:
@@ -1500,6 +1528,7 @@ export function installFakePowerPoint(deck: FakeDeck): FakePowerPointHost {
           options?: PowerPoint.InsertSlideOptions,
         ) => {
           host.inserts.push({ base64: base64File, options });
+          if (designLinksCustomXml(base64File)) fail("InvalidArgument");
           const target = options?.targetSlideId;
           if (target && !deck.slides.some((slide) => slide.id === target))
             fail("SlideNotFound");
