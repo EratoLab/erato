@@ -101,6 +101,8 @@ export interface ApplyMasterSlide {
   layout: MasterFileLayout;
   /** The new layout has fewer text placeholders: what the others hold stays where it is. */
   leavesText: boolean;
+  /** Layouts that fit the slide as well; it took the master's first of them. */
+  alternatives: MasterFileLayout[];
 }
 
 /** An accepted apply_master with what its write and its card need. */
@@ -318,8 +320,19 @@ const slideNamed = (deck: DeckState, id: string) =>
   deck.slides.find((slide) => slide.id === id);
 
 /**
+ * Of layouts that fit a slide alike, the master's first: the order its author gave them, which
+ * PowerPoint's Layout gallery shows. Not a guess: the card names each slide's layout before
+ * anything is written, and the receipt names the others that fit.
+ */
+const firstInMaster = (layouts: readonly MasterFileLayout[]) =>
+  layouts.reduce((first, layout) =>
+    layout.index < first.index ? layout : first,
+  );
+
+/**
  * Checks an apply_master against the live deck and its file, and lays out where each slide goes:
- * the layout the call names for it, else the file's one layout of the slide's role. Never a guess.
+ * the layout the call names for it, else the master's first layout of the slide's role. Refused
+ * only where no layout of the master plays it.
  */
 export function planApplyMaster({
   change,
@@ -392,21 +405,21 @@ export function planApplyMaster({
       const byName = file.layouts.filter(
         (layout) => layout.name.toLowerCase() === named.layout.toLowerCase(),
       );
-      const layout = byId ?? (byName.length === 1 ? byName[0] : undefined);
+      const layout =
+        byId ?? (byName.length > 0 ? firstInMaster(byName) : undefined);
       if (layout)
         slides.push({
           slideId: slide.id,
           from,
           layout,
           leavesText: leaves(slide.layoutId, layout),
+          alternatives: byId ? [] : byName.filter((item) => item !== layout),
         });
       else
         issues.push({
           path: `${path}/slides/${listed.indexOf(named)}/layout`,
           code: "layout_unclear",
-          message: `Slide ${position + 1}: the master "${file.masterName}" has ${
-            byName.length > 1 ? "several layouts" : "no layout"
-          } called "${named.layout}". Its layouts: ${file.layouts.slice(0, 20).map(layoutLine).join(", ")}.`,
+          message: `Slide ${position + 1}: the master "${file.masterName}" has no layout called "${named.layout}". Its layouts: ${file.layouts.slice(0, 20).map(layoutLine).join(", ")}.`,
         });
       continue;
     }
@@ -414,7 +427,8 @@ export function planApplyMaster({
     const type = roles.get(slide.layoutId)?.type ?? null;
     // The OOXML type both masters keep ("title", "obj", "secHead", …) decides first; roles,
     // scored from each master's own geometry, only where the type is custom or absent. Ties go to
-    // the layout of the same name; never to an order or a guess.
+    // the layout of the same name, then to the master's first: a master with several covers is
+    // the rule, and the model cannot name one before the pane has read the file.
     const typed =
       type && type !== "cust"
         ? file.layouts.filter((layout) => layout.type === type)
@@ -437,23 +451,21 @@ export function planApplyMaster({
       );
       if (sameName.length === 1) candidates = sameName;
     }
-    if (candidates.length === 1) {
+    if (candidates.length > 0) {
+      const layout = firstInMaster(candidates);
       slides.push({
         slideId: slide.id,
         from,
-        layout: candidates[0],
-        leavesText: leaves(slide.layoutId, candidates[0]),
+        layout,
+        leavesText: leaves(slide.layoutId, layout),
+        alternatives: candidates.filter((item) => item !== layout),
       });
       continue;
     }
     issues.push({
       path,
       code: "layout_unclear",
-      message: `Slide ${position + 1} (id ${slide.id}, layout "${from}"${role ? `, ${role}` : ""}): ${
-        candidates.length > 1
-          ? `the master "${file.masterName}" has several layouts that fit: ${candidates.slice(0, MAX_LISTED).map(layoutLine).join(", ")}`
-          : `no layout of the master "${file.masterName}" plays its part; its layouts: ${file.layouts.slice(0, 20).map(layoutLine).join(", ")}`
-      }. Give slides with this slide's layout (by name or id); the other slides may stay as they are mapped.`,
+      message: `Slide ${position + 1} (id ${slide.id}, layout "${from}"${role ? `, ${role}` : ""}): no layout of the master "${file.masterName}" plays its part; its layouts: ${file.layouts.slice(0, 20).map(layoutLine).join(", ")}. Give slides with this slide's layout (by name or id); the other slides may stay as they are mapped.`,
     });
   }
   if (issues.length > 0) return { ok: false, issues: issues.slice(0, 16) };
@@ -503,6 +515,29 @@ export function applyMasterReceipt(
         )
         .join(", ")}${draft.slides.length > 20 ? ", …" : ""}.`,
     );
+  // Slides that had a choice, grouped by the layouts they had it between.
+  const choices = new Map<string, ApplyMasterSlide[]>();
+  for (const slide of draft.slides) {
+    if (slide.alternatives.length === 0) continue;
+    const key = [slide.layout, ...slide.alternatives]
+      .map((layout) => layout.sldLayoutId)
+      .join(" ");
+    choices.set(key, [...(choices.get(key) ?? []), slide]);
+  }
+  for (const group of [...choices.values()].slice(0, MAX_LISTED)) {
+    const first = group[0];
+    const at = group
+      .slice(0, 20)
+      .map((slide) => positions.get(slide.slideId) ?? 0)
+      .join(", ");
+    const others = first.alternatives
+      .slice(0, MAX_LISTED)
+      .map((layout) => `"${layout.name}"`)
+      .join(", ");
+    lines.push(
+      `${group.length === 1 ? "Slide" : "Slides"} ${at} ${group.length === 1 ? "goes" : "go"} on "${first.layout.name}", the master's first of the layouts that fit; ${others} ${first.alternatives.length === 1 ? "fits" : "fit"} as well. Where the content or the deployment's rules call for one of those, change_layout moves the slide once the master is in.`,
+    );
+  }
   const leaving = draft.slides.filter((slide) => slide.leavesText);
   if (leaving.length > 0)
     lines.push(
@@ -1109,7 +1144,6 @@ export async function writeApplyMaster(
           warnings.push(
             `The master${remaining.length > 1 ? "s" : ""} ${remaining.map((master) => `"${master.name}"`).join(", ")} stayed in the presentation.`,
           );
-        const verified = missed.length === 0 && offMaster.length === 0;
         // The card's items as the deck is now: a slide still off the new master, the size or an
         // old master that stayed is not made. Slides are numbered as they are now.
         const finalIds = finalSlides.items.map((slide) => slide.id);
@@ -1121,11 +1155,15 @@ export async function writeApplyMaster(
           width: finalSize.slideWidth,
           height: finalSize.slideHeight,
         };
-        const oldStayed = op.mastersBefore.some((old) =>
-          finalMasters.items.some(
-            (master) => master.id === old.id || master.name === old.name,
-          ),
+        // An old master stayed where one by its id is still there; the new master is not one.
+        const stayed = op.mastersBefore.filter(
+          (old) =>
+            old.id !== masterId &&
+            old.name !== op.file.masterName &&
+            finalMasters.items.some((master) => master.id === old.id),
         );
+        const oldStayed = stayed.length > 0;
+        const sizeTaken = sameSize(sizeNow, op.sizeAfter);
         const items = draft.items ?? [];
         const notMadeItems = items.flatMap((item, index) => {
           const slideId =
@@ -1134,7 +1172,7 @@ export async function writeApplyMaster(
             (item.kind === "layout" &&
               slideId !== undefined &&
               notOn.has(slideId)) ||
-            (item.kind === "slide_size" && !sameSize(sizeNow, op.sizeAfter)) ||
+            (item.kind === "slide_size" && !sizeTaken) ||
             (item.kind === "remove_masters" && oldStayed);
           return notMade ? [index] : [];
         });
@@ -1157,6 +1195,13 @@ export async function writeApplyMaster(
                   : {}),
               }
             : {};
+        // Applied only where every part the card lists is: a slide still off the new master, the
+        // size not taken or an old master that stayed leaves it partly applied.
+        const verified =
+          missed.length === 0 &&
+          offMaster.length === 0 &&
+          sizeTaken &&
+          !oldStayed;
         return {
           status: verified ? "applied" : "partial",
           ...counts,
@@ -1165,10 +1210,20 @@ export async function writeApplyMaster(
           changed: [
             `master "${masterName}" applied to ${count(reports.length, "slide", "slides")}`,
           ],
-          left_out: offMaster.map(
-            (slide) =>
-              `slide ${finalSlides.items.indexOf(slide) + 1}: still on another master`,
-          ),
+          left_out: [
+            ...offMaster.map(
+              (slide) =>
+                `slide ${finalSlides.items.indexOf(slide) + 1}: still on another master`,
+            ),
+            ...(sizeTaken
+              ? []
+              : [
+                  `slide size: still ${sizeText(sizeNow)}, not ${sizeText(op.sizeAfter)}`,
+                ]),
+            ...stayed.map(
+              (old) => `master "${old.name}": still in the presentation`,
+            ),
+          ],
           warnings,
           undo_steps: committed,
           needs_follow_up: !verified,

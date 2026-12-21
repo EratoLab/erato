@@ -735,6 +735,12 @@ export function cardItemText(
         message: `Replace this slide with “${title}”`,
       });
     }
+    case "leftover_slide":
+      return t({
+        id: "officeAddin.powerpoint.card.leftoverSlide",
+        message:
+          "Delete the empty slide an earlier slide master change left behind",
+      });
     case "master": {
       const name = item.name;
       const file = item.file;

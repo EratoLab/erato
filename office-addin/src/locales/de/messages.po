@@ -1960,6 +1960,11 @@ msgstr "Neues Layout: {layout}"
 
 #. js-lingui-explicit-id
 #: src/powerpoint/utils/powerpointCardText.ts
+msgid "officeAddin.powerpoint.card.leftoverSlide"
+msgstr "Leere Folie löschen, die ein früherer Folienmaster-Wechsel hinterlassen hat"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointCardText.ts
 msgid "officeAddin.powerpoint.card.level"
 msgstr "„{old}“ auf Einzugsebene {level}"
 

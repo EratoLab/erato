@@ -531,14 +531,23 @@ export function createPowerPointSubmissionExecutor({
         deck.slides.map((slide) => slide.id),
         deckReadSlideIds(identity()),
       );
-      if (short.size > 0 && change.slides)
-        change = {
-          ...change,
-          slides: change.slides.map((slide) => ({
-            ...slide,
-            slideId: short.get(slide.slideId) ?? slide.slideId,
-          })),
-        };
+      const renamed = (ids: ReadonlyMap<string, string>) => {
+        if (ids.size > 0 && change.slides)
+          change = {
+            ...change,
+            slides: change.slides.map((slide) => ({
+              ...slide,
+              slideId: ids.get(slide.slideId) ?? slide.slideId,
+            })),
+          };
+      };
+      renamed(short);
+      // An id read before a round trip replaced its slide names the copy now, as for every change.
+      const present = new Set(deck.slides.map((slide) => slide.id));
+      const gone = (change.slides ?? [])
+        .map((slide) => slide.slideId)
+        .filter((id) => !present.has(id));
+      if (gone.length > 0) renamed(await resolveReplacedSlides(gone));
     } catch {
       return terminal(
         "presentation_unreadable",
