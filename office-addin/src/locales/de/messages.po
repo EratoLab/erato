@@ -1970,6 +1970,11 @@ msgstr "„{what}“ verlinken mit {address}"
 
 #. js-lingui-explicit-id
 #: src/powerpoint/utils/powerpointCardText.ts
+msgid "officeAddin.powerpoint.card.master"
+msgstr "Folienmaster „{name}“ aus {file} verwenden"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointCardText.ts
 msgid "officeAddin.powerpoint.card.mergeCells"
 msgstr "Zellen der Zeilen {rows}, Spalten {columns} verbinden"
 
@@ -2060,6 +2065,11 @@ msgstr "Leerzeile entfernen"
 
 #. js-lingui-explicit-id
 #: src/powerpoint/utils/powerpointCardText.ts
+msgid "officeAddin.powerpoint.card.removeMasters"
+msgstr "{count, plural, =1 {Master {names} entfernen, sobald keine Folie ihn nutzt} other {Master {names} entfernen, sobald keine Folie sie nutzt}}"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointCardText.ts
 msgid "officeAddin.powerpoint.card.removeNotes"
 msgstr "Sprechernotizen „{from}“ entfernen"
 
@@ -2120,8 +2130,18 @@ msgstr "Weniger zeigen"
 
 #. js-lingui-explicit-id
 #: src/powerpoint/utils/powerpointCardText.ts
+msgid "officeAddin.powerpoint.card.size"
+msgstr "{width} × {height} pt"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointCardText.ts
 msgid "officeAddin.powerpoint.card.slide"
 msgstr "Folie {slide}"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointCardText.ts
+msgid "officeAddin.powerpoint.card.slideSize"
+msgstr "Foliengröße von {from} auf {to} ändern, der Inhalt der Folien wird mit skaliert"
 
 #. js-lingui-explicit-id
 #: src/powerpoint/utils/powerpointCardText.ts
@@ -2270,6 +2290,11 @@ msgstr "Die gemischte Formatierung der Sprechernotizen wird zu einem Stil."
 
 #. js-lingui-explicit-id
 #: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.card.warning.otherDesign"
+msgstr "Die neuen Folien nach dieser Folie wurden mit dem Design {file} erstellt und übernehmen das Design {deck} dieser Präsentation."
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
 msgid "officeAddin.powerpoint.card.warning.overlap"
 msgstr "{shape}: überlappt dann {other}."
 
@@ -2362,6 +2387,41 @@ msgstr "Kommentare auf den Folien {list} kommen womöglich nicht mit in die Kopi
 #: src/powerpoint/utils/powerpointApprovalPreview.ts
 #~ msgid "officeAddin.powerpoint.changes.altText"
 #~ msgstr "auf Folie {position} den Alternativtext von „{name}“ auf „{text}“ setzen"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApplyMaster.ts
+#~ msgid "officeAddin.powerpoint.changes.applyMaster"
+#~ msgstr "den Folienmaster „{master}“ aus {file} verwenden"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApplyMaster.ts
+#~ msgid "officeAddin.powerpoint.changes.applyMasterLeavesText"
+#~ msgstr "auf Folie {leaving} bleibt Text in Platzhaltern, die das neue Layout nicht hat, an seiner Stelle"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApplyMaster.ts
+#~ msgid "officeAddin.powerpoint.changes.applyMasterMore"
+#~ msgstr "{more, plural, one {, und # weitere Folie} other {, und # weitere Folien}}"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApplyMaster.ts
+#~ msgid "officeAddin.powerpoint.changes.applyMasterOld"
+#~ msgstr "den Master {old} entfernen, sobald keine Folie ihn mehr nutzt"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
+#~ msgid "officeAddin.powerpoint.changes.applyMasterShort"
+#~ msgstr "den Folienmaster „{master}“ verwenden"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApplyMaster.ts
+#~ msgid "officeAddin.powerpoint.changes.applyMasterSize"
+#~ msgstr "die Foliengröße von {from} auf {to} ändern und den Inhalt der Folien mitskalieren"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApplyMaster.ts
+#~ msgid "officeAddin.powerpoint.changes.applyMasterSlide"
+#~ msgstr "Folie {position} auf {layout}"
 
 #. js-lingui-explicit-id
 #: src/powerpoint/utils/powerpointApprovalPreview.ts
@@ -2652,6 +2712,11 @@ msgstr "{layouts} (Folienmaster {master})"
 #: src/powerpoint/utils/powerpointApprovalPreview.ts
 #~ msgid "officeAddin.powerpoint.changes.link"
 #~ msgstr "auf Folie {position} „{what}“ mit {address} verlinken"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApplyMaster.ts
+#~ msgid "officeAddin.powerpoint.changes.masterHead"
+#~ msgstr "Folienmaster ändern:"
 
 #. js-lingui-explicit-id
 #: src/powerpoint/utils/powerpointApprovalPreview.ts
@@ -9429,3 +9494,10 @@ msgstr "Word im Web hat keine Office-Anmeldung für Add-ins, daher melden sich d
 #: src/outlook/components/AddinChatInput.tsx
 #~ msgid "1 message"
 #~ msgstr "1 Nachricht"
+
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
+#~ msgid "officeAddin.powerpoint.changes.altText"
+#~ msgstr "auf Folie {position} den Alternativtext von „{name}“ auf „{text}“ setzen"
+
+#~ msgid "officeAddin.powerpoint.changes.warning.otherDesign"
+#~ msgstr "Nach Folie {position}: Die neuen Folien wurden mit dem Design „{file}“ erstellt und übernehmen das Design „{deck}“ dieser Präsentation."

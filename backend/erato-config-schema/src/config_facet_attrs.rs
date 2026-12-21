@@ -6,6 +6,8 @@ facet::define_attr_grammar! {
 pub enum Attr {
         /// Sets the stability of a field and its descendants.
         Stability(Stability),
+        /// Classifies runtime reload behavior for a field and its descendants.
+        RuntimeReloadable(RuntimeReloadable),
         /// Sets the first release containing a field and its descendants.
         IntroducedIn(IntroducedIn),
         /// Sets the security review priority of a field and its descendants.
@@ -26,6 +28,13 @@ pub enum Attr {
         /// One of stable, alpha, beta, unstable, or deprecated.
         pub level: &'static str,
         /// Restrict this declaration to a public config path (for shared types).
+        pub under: Option<&'static str>,
+    }
+
+    pub struct RuntimeReloadable {
+        pub status: &'static str,
+        /// Required for intentional exclusions. Kept in source only.
+        pub reason: Option<&'static str>,
         pub under: Option<&'static str>,
     }
 

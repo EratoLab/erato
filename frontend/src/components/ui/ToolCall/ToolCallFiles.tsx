@@ -17,8 +17,8 @@ export const ToolCallFilesContext = createContext<ToolCallFilesValue | null>(
 );
 
 /**
- * The files a call returned, in its details. A message offers only the last
- * version of a document, so an earlier one is reached here.
+ * The files a call returned, in its details. A message offers only the files
+ * its answer links, so the others are reached here.
  */
 export const ToolCallFiles = ({
   toolCallId,

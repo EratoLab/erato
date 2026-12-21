@@ -1195,6 +1195,7 @@ fn build_frontend_environment_with(
                     "kb_per_template_picture": powerpoint_limits.kb_per_template_picture,
                     "kb_template_pictures_total": powerpoint_limits.kb_template_pictures_total,
                     "kb_per_inserted_file": powerpoint_limits.kb_per_inserted_file,
+                    "kb_per_master_file": powerpoint_limits.kb_per_master_file,
                     "template_file_timeout_ms": powerpoint_limits.template_file_timeout_ms,
                     "template_copies_per_pane": powerpoint_limits.template_copies_per_pane,
                     "footer_evidence_slides": powerpoint_limits.footer_evidence_slides,
@@ -1698,9 +1699,7 @@ pub mod axum {
     /// Also sets cache validators and cache rules for every other file.
     pub async fn serve_files_with_script(
         Extension(frontend_registry): Extension<Arc<FrontendRegistry>>,
-        Extension(reloadable): Extension<
-            Arc<tokio::sync::RwLock<crate::distribution::runtime::ReloadableAppState>>,
-        >,
+        Extension(reloadable): Extension<Arc<crate::distribution::runtime::Reloadable>>,
         req: Request<Body>,
     ) -> Result<Response<UnsyncBoxBody<Bytes, BoxError>>, Infallible> {
         let request_path = req.uri().path().to_string();
@@ -2360,7 +2359,7 @@ mod tests {
             &distribution,
             &Default::default(),
         ));
-        let reloadable = std::sync::Arc::new(tokio::sync::RwLock::new(
+        let reloadable = std::sync::Arc::new(crate::distribution::runtime::Reloadable::new(
             crate::distribution::runtime::ReloadableAppState::new(
                 &config,
                 &distribution,
@@ -2639,7 +2638,7 @@ mod tests {
             &distribution,
             &Default::default(),
         ));
-        let reloadable = std::sync::Arc::new(tokio::sync::RwLock::new(
+        let reloadable = std::sync::Arc::new(crate::distribution::runtime::Reloadable::new(
             crate::distribution::runtime::ReloadableAppState::new(
                 &config,
                 &distribution,
@@ -2904,6 +2903,7 @@ mod tests {
                     "kb_per_template_picture": null,
                     "kb_template_pictures_total": null,
                     "kb_per_inserted_file": null,
+                    "kb_per_master_file": null,
                     "template_file_timeout_ms": null,
                     "template_copies_per_pane": null,
                     "footer_evidence_slides": null,
@@ -3005,6 +3005,7 @@ mod tests {
                     "kb_per_template_picture": null,
                     "kb_template_pictures_total": null,
                     "kb_per_inserted_file": 8192,
+                    "kb_per_master_file": null,
                     "template_file_timeout_ms": null,
                     "template_copies_per_pane": null,
                     "footer_evidence_slides": 5,
@@ -3652,7 +3653,7 @@ mod tests {
             &distribution,
             &Default::default(),
         ));
-        let reloadable = std::sync::Arc::new(tokio::sync::RwLock::new(
+        let reloadable = std::sync::Arc::new(crate::distribution::runtime::Reloadable::new(
             crate::distribution::runtime::ReloadableAppState::new(
                 &config,
                 &distribution,
@@ -3704,8 +3705,7 @@ mod tests {
         _dir: tempfile::TempDir,
         web: std::path::PathBuf,
         registry: std::sync::Arc<FrontendRegistry>,
-        reloadable:
-            std::sync::Arc<tokio::sync::RwLock<crate::distribution::runtime::ReloadableAppState>>,
+        reloadable: std::sync::Arc<crate::distribution::runtime::Reloadable>,
     }
 
     const FINGERPRINTED_SCRIPT: &str = "public/common/assets/app-Cf4s1aiG.js";
@@ -3804,7 +3804,7 @@ mod tests {
                 &distribution,
                 &Default::default(),
             ));
-            let reloadable = std::sync::Arc::new(tokio::sync::RwLock::new(
+            let reloadable = std::sync::Arc::new(crate::distribution::runtime::Reloadable::new(
                 crate::distribution::runtime::ReloadableAppState::new(
                     &config,
                     &distribution,

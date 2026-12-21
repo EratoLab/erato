@@ -182,10 +182,6 @@ impl<'a> FileResolver for AppStateFileResolver<'a> {
 
         // Process all files in parallel (following the pattern from get_assistant_files_for_generation)
         let futures = files.into_iter().map(|file| {
-            let file_id = file.id;
-            let filename = file.filename.clone();
-            let file_storage_path = file.file_storage_path.clone();
-            let file_storage_provider_id = file.file_storage_provider_id.clone();
             let sharepoint_ctx_ref = sharepoint_ctx.as_ref();
             let app_state = self.app_state;
 
@@ -193,16 +189,13 @@ impl<'a> FileResolver for AppStateFileResolver<'a> {
                 // Get the file storage provider
                 let file_storage = app_state
                     .file_storage_providers
-                    .get(&file_storage_provider_id)
+                    .get(&file.file_storage_provider_id)
                     .ok_or_eyre("File storage provider not found")?;
 
-                // Use unified get_file_cached function
-                file_processing_cached::get_file_cached(
+                file_processing_cached::get_uploaded_file_cached(
                     app_state,
-                    &file_id,
+                    &file,
                     file_storage,
-                    &file_storage_path,
-                    &filename,
                     sharepoint_ctx_ref,
                 )
                 .await

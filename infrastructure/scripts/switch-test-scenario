@@ -22,7 +22,7 @@ from pathlib import Path
 from typing import Optional, List
 
 # Import shared utilities
-from k3d_common import validate_scenario, get_helm_scenario_args, VALID_SCENARIOS
+from k3d_common import validate_scenario, get_helm_scenario_args, scenario_secret_args, VALID_SCENARIOS
 
 
 def run_command(
@@ -58,6 +58,7 @@ def upgrade_chart_with_scenario(
     namespace: str,
     chart_path: Path,
     scenario: str,
+    ci: bool = False,
 ) -> None:
     """Upgrade the Helm chart with new scenario configuration.
     
@@ -78,6 +79,9 @@ def upgrade_chart_with_scenario(
     # Add scenario configuration
     scenario_args = get_helm_scenario_args(scenario)
     cmd.extend(scenario_args)
+    if ci:
+        cmd.extend(scenario_secret_args(scenario))
+        cmd.extend(["--wait", "--timeout", "2m"])
     
     print(f"Running: {' '.join(cmd)}")
     run_command(cmd)
@@ -138,7 +142,10 @@ It preserves existing Helm values like image repository and tag.
     
     parser.add_argument("--instance", type=instance_label, default=os.getenv("E2E_INSTANCE"),
                         help="Reapply the scenario to its named worktree cluster")
+    parser.add_argument("--ci", action="store_true", help="Refresh CI secret mounts and wait for all resources")
     args = parser.parse_args()
+    if args.ci and (args.instance or args.release_name != "erato-local"):
+        parser.error("--ci requires the default E2E release")
     if args.instance:
         instance = Instance(args.scenario, args.instance)
         if not instance.kubeconfig.is_file():
@@ -168,6 +175,7 @@ It preserves existing Helm values like image repository and tag.
         args.namespace,
         chart_path,
         args.scenario,
+        ci=args.ci,
     )
     
     # Wait for rollout

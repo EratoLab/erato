@@ -192,6 +192,16 @@ function numberText(value: number | null | undefined): string {
   }
 }
 
+/** A slide size in points, in the active language's numbers: "960 × 540 pt". */
+function sizeText(size: { width: number; height: number }): string {
+  const width = numberText(Math.round(size.width * 10) / 10);
+  const height = numberText(Math.round(size.height * 10) / 10);
+  return t({
+    id: "officeAddin.powerpoint.card.size",
+    message: `${width} × ${height} pt`,
+  });
+}
+
 const change = (from: string, to: string) =>
   t({
     id: "officeAddin.powerpoint.card.change",
@@ -704,6 +714,33 @@ export function cardItemText(
       return t({
         id: "officeAddin.powerpoint.card.replaceSlide",
         message: `Replace this slide with “${title}”`,
+      });
+    }
+    case "master": {
+      const name = item.name;
+      const file = item.file;
+      return t({
+        id: "officeAddin.powerpoint.card.master",
+        message: `Use the slide master “${name}” from ${file}`,
+      });
+    }
+    case "slide_size": {
+      const from = sizeText(item.from);
+      const to = sizeText(item.to);
+      return t({
+        id: "officeAddin.powerpoint.card.slideSize",
+        message: `Change the slide size from ${from} to ${to}, scaling the slides' content with it`,
+      });
+    }
+    case "remove_masters": {
+      const count = item.names.length;
+      const names = item.names.map((name) => cardQuote(name)).join(", ");
+      return t({
+        id: "officeAddin.powerpoint.card.removeMasters",
+        message: plural(count, {
+          1: `Remove the master ${names} once no slide uses it`,
+          other: `Remove the masters ${names} once no slide uses them`,
+        }),
       });
     }
     case "remove_paragraph": {

@@ -35,7 +35,7 @@ use crate::db::entity::chats;
 use crate::db::entity::prelude::{Chats, ScheduledItems};
 use crate::db::entity::scheduled_deliveries::{self, CreatedBy, DeliveryState};
 use crate::db::entity::scheduled_items::{self, ItemStatus, Model};
-use crate::distribution::runtime::ReloadableAppState;
+use crate::distribution::runtime::Reloadable;
 use crate::models::chat::chat_title;
 use crate::models::user_preference::user_time_zone;
 use crate::query_metrics::named_statement_from_sql_and_values;
@@ -58,7 +58,6 @@ use serde::Serialize;
 use serde_json::{Value, json};
 use std::collections::HashMap;
 use std::sync::Arc;
-use tokio::sync::RwLock;
 use utoipa::ToSchema;
 
 pub const REMINDER: &str = "reminder";
@@ -1028,7 +1027,7 @@ pub struct ReminderProducer {
 
 enum ReminderLanguage {
     Fixed(String),
-    Reloadable(Arc<RwLock<ReloadableAppState>>),
+    Reloadable(Arc<Reloadable>),
 }
 
 impl ReminderProducer {
@@ -1039,10 +1038,7 @@ impl ReminderProducer {
         )
     }
 
-    pub fn reloadable(
-        public_base_url: Option<String>,
-        reloadable: Arc<RwLock<ReloadableAppState>>,
-    ) -> Self {
+    pub fn reloadable(public_base_url: Option<String>, reloadable: Arc<Reloadable>) -> Self {
         Self::with_language(public_base_url, ReminderLanguage::Reloadable(reloadable))
     }
 

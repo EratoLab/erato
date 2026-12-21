@@ -10,6 +10,7 @@ const LIMITS = {
   kb_per_template_picture: { fallback: 256, max: 10240 },
   kb_template_pictures_total: { fallback: 4096, max: 10240 },
   kb_per_inserted_file: { fallback: 5120, max: 51200 },
+  kb_per_master_file: { fallback: 30720, max: 102400 },
   template_file_timeout_ms: { fallback: 45000, max: 600000 },
   template_copies_per_pane: { fallback: 32, max: 200 },
   footer_evidence_slides: { fallback: 3, max: 200 },

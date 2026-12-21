@@ -928,6 +928,34 @@ describe("McpAppView", () => {
     });
   });
 
+  it("hands the view the server's result, not the wrapper that tells the model about its files", async () => {
+    renderView({
+      ...call(true, { start: 41 }),
+      output: {
+        result: { start: 41 },
+        files: [],
+        filesTruncated: false,
+        filesNotice: "These files stay with this tool call.",
+      },
+    } as unknown as ToolUse);
+    const { sent, fromFrame } = await loadedFrame();
+    fromFrame(PROXY_READY);
+    fromFrame(initialize);
+    fromFrame({ jsonrpc: "2.0", method: "ui/notifications/initialized" });
+
+    await waitFor(() => {
+      expect(sent()).toContainEqual(
+        expect.objectContaining({
+          method: "ui/notifications/tool-result",
+          params: {
+            content: [{ type: "text", text: '{"start":41}' }],
+            structuredContent: { start: 41 },
+          },
+        }),
+      );
+    });
+  });
+
   it("hands the view the result's _meta unchanged, as the server returned it", async () => {
     const meta = {
       "io.example/chart": { svg: "<svg/>", kind: "bar" },

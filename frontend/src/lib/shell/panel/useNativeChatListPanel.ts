@@ -33,6 +33,7 @@ import {
   CHAT_LIST_PANEL_ACCOUNT_BUTTON_VERSION,
   CHAT_LIST_PANEL_BESIDE_VERSION,
   CHAT_LIST_PANEL_CAPABILITY,
+  CHAT_LIST_PANEL_DIVIDER_VERSION,
   CHAT_LIST_PANEL_EVENT,
   CHAT_LIST_PANEL_MENU,
   CHAT_LIST_PANEL_METHOD,
@@ -70,6 +71,7 @@ import {
   sectionGroupKey,
 } from "./describeChatListPanel";
 import { setNativeColumn } from "./nativeColumn";
+import { sidebarBackground, sidebarEdge } from "./sidebarSurface";
 
 import type { ChatListSectionsInput } from "./chatListSections";
 import type {
@@ -154,10 +156,17 @@ const panelColors = (): ChatListPanelState["colors"] => {
   }
   return {
     accent: themeColor("--theme-action-primary-bg") ?? "#1f2937",
-    background: themeColor("--theme-shell-sidebar") ?? "#ffffff",
+    background: panelBackground(),
     status,
   };
 };
+
+/** The sidebar's own, where the page shows it; else the theme's variable. */
+const panelBackground = (): string =>
+  sidebarBackground() ?? themeColor("--theme-shell-sidebar") ?? "#ffffff";
+
+/** The line of the sidebar laid out wide, over the background sent with it. */
+const panelDivider = () => sidebarEdge(panelBackground()) ?? null;
 /* eslint-enable lingui/no-unlocalized-strings */
 
 /** A clock for the rows' times, written again as they age. */
@@ -227,6 +236,14 @@ export function useNativeChatListPanel(input: NativeChatListPanelInput): {
       ) !== null,
   );
   const [besideOffered] = useState(offersChatListColumn);
+  // An older app reads a description with a line as one it cannot draw.
+  const [dividerOffered] = useState(
+    () =>
+      hostShellWithCapability(
+        CHAT_LIST_PANEL_CAPABILITY,
+        CHAT_LIST_PANEL_DIVIDER_VERSION,
+      ) !== null,
+  );
   const enabled = wanted && offered && (!beside || besideOffered);
   const [isOpen, setOpen] = useState(false);
   const [columnWidth, setColumnWidth] = useState(0);
@@ -268,6 +285,11 @@ export function useNativeChatListPanel(input: NativeChatListPanelInput): {
   const dateLocale = useDateFnsLocale() ?? enUS;
   const now = useNow(enabled && showTimestamps);
   const themeColors = useThemeColors(enabled, panelColors);
+  // Read once the sidebar is laid out wide: only then has it its line.
+  const divider = useThemeColors(
+    enabled && beside && dividerOffered,
+    panelDivider,
+  );
   // A dialog of the page's over it: the app closes the panel and keeps its
   // edge until it goes.
   const covered = usePageCovered(enabled);
@@ -392,8 +414,10 @@ export function useNativeChatListPanel(input: NativeChatListPanelInput): {
       generation,
       covered,
       beside,
+      ...(divider ? { divider } : {}),
     });
   }, [
+    divider,
     enabled,
     themeColors,
     iconMappings,

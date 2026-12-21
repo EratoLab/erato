@@ -227,13 +227,17 @@ describe("powerpoint_submit_changes", () => {
     });
   });
 
-  it("looks for a newer pane after refusing a field it does not know, and only then", async () => {
+  it("looks for a newer pane after refusing a field or an operation it does not know, and only then", async () => {
     const { submit } = setup();
     checkForNewerBuild.mockClear();
     await submit(
       { ...call([{ op: "delete_slide", slideId: S1 }]), language: "de", x: 1 },
       context(),
     );
+    expect(checkForNewerBuild).toHaveBeenCalledTimes(1);
+    // An operation it does not know, too.
+    checkForNewerBuild.mockClear();
+    await submit(call([{ op: "rotate_deck", slideId: S1 }]), context());
     expect(checkForNewerBuild).toHaveBeenCalledTimes(1);
     checkForNewerBuild.mockClear();
     await submit(call([{ op: "delete_slide", slideId: "nope" }]), context());
@@ -784,11 +788,13 @@ describe("powerpoint change parsing", () => {
       "set_chart_data",
       "hide_slide",
       "unhide_slide",
+      "apply_master",
     ]);
     expect(Object.values(POWERPOINT_CHANGE_ACTIONS)).toEqual([
       "powerpoint.change_slides",
       "powerpoint.delete_slides",
       "powerpoint.replace_slides",
+      "powerpoint.apply_master",
     ]);
   });
 

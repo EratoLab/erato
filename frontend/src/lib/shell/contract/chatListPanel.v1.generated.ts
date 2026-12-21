@@ -17,7 +17,12 @@ export type ChatListPanel1 = Request | AppMessage;
 /**
  * A call the page makes with `request(method, params)`.
  */
-export type Request = SetRequest | OpenRequest | CloseRequest | HideRequest;
+export type Request =
+  | SetRequest
+  | OpenRequest
+  | CloseRequest
+  | HideRequest
+  | RoomRequest;
 /**
  * The lists below the header: still loading, failed, or the sections.
  */
@@ -90,6 +95,7 @@ export interface Panel {
    * The page lays itself out wide (from version 3): the app draws the panel as a column at the window's left, over the page's left edge, instead of a panel the page is pushed aside for. It opens and closes by `open`, `close` and the swipe from the left edge, never by a tap on the page, and stays open after a pick; while open it tells its width with `chatListPanel.column`. With `covered` the column is dimmed and takes no touches instead of closing. Switching between the arrangements closes the panel.
    */
   beside?: true;
+  divider?: Divider;
 }
 /**
  * The theme's colours for the panel.
@@ -270,6 +276,19 @@ export interface Swipe {
   trailing?: SwipeEntries;
 }
 /**
+ * The line the page's own sidebar draws at its right edge when laid out wide, as the theme shows it now (from version 4): the column draws it at its trailing edge, not the panel the page is pushed aside for. Left out where the theme draws none (no border, none wide, or one the sidebar's background hides).
+ */
+export interface Divider {
+  /**
+   * Its colour over the panel's background.
+   */
+  color: Color;
+  /**
+   * In CSS pixels.
+   */
+  width: number;
+}
+/**
  * Slides the panel in, as the page's own button would open its web panel.
  */
 export interface OpenRequest {
@@ -286,6 +305,19 @@ export interface CloseRequest {
  */
 export interface HideRequest {
   method: "chatListPanel.hide";
+}
+/**
+ * How much room the page has made at its left for the column beside it (from version 5): told once it is laid out wide with `beside`, and again every frame while that room changes. The column comes in only as far as the room the page has made, so it never covers the page's content on the way; a page that tells none gets the column at once.
+ */
+export interface RoomRequest {
+  method: "chatListPanel.room";
+  params: Room;
+}
+export interface Room {
+  /**
+   * CSS pixels from the viewport's left edge to where the page's content starts; 0 while the page makes none.
+   */
+  width: number;
 }
 export interface SetResultMessage {
   result: "chatListPanel.set";

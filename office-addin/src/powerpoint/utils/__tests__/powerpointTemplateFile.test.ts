@@ -20,6 +20,8 @@ import {
 } from "../powerpointPackage";
 import { buildTemplateFile } from "../powerpointTemplateFile";
 
+import type { PictureShrinker } from "../../../utils/officePictureShrink";
+
 const LIMITS = {
   maxPictureBytes: 256 * 1024,
   maxPicturesBytes: 4096 * 1024,
@@ -29,11 +31,13 @@ async function build(
   deck: Uint8Array,
   master = String(MASTER_1),
   limits = LIMITS,
+  shrink?: PictureShrinker,
 ) {
   const result = await buildTemplateFile(
     await openOfficeZip(bytesSource(deck)),
     master,
     limits,
+    shrink ? { shrink } : {},
   );
   const zip = await openOfficeZip(bytesSource(result.bytes));
   const xml = async (name: string) =>
@@ -332,6 +336,46 @@ describe("buildTemplateFile", () => {
     expect((await zip.read("ppt/media/image1.png", 1e6)).length).toBe(
       8 * 1024 + 8,
     );
+  });
+
+  it("keeps a picture above the size limit as a smaller copy where it can be redrawn", async () => {
+    const calls: [number, string, number][] = [];
+    const smaller = new Uint8Array(20 * 1024).fill(7);
+    const { result, zip } = await build(
+      await templateDeck(),
+      String(MASTER_1),
+      LIMITS,
+      async (bytes, extension, maxBytes) => {
+        calls.push([bytes.length, extension, maxBytes]);
+        return smaller;
+      },
+    );
+    expect(calls).toEqual([[600 * 1024, "jpeg", LIMITS.maxPictureBytes]]);
+    expect(result.mediaReplaced).toEqual([]);
+    expect([...(await zip.read("ppt/media/image2.jpeg", 1e6))]).toEqual([
+      ...smaller,
+    ]);
+  });
+
+  it("falls back to the plain fill where the smaller copy does not fit the limits", async () => {
+    const tooBig = await build(
+      await templateDeck(),
+      String(MASTER_1),
+      LIMITS,
+      async () => new Uint8Array(LIMITS.maxPictureBytes + 1),
+    );
+    expect(tooBig.result.mediaReplaced.map((item) => item.part)).toEqual([
+      "ppt/media/image2.jpeg",
+    ]);
+    const overTotal = await build(
+      await templateDeck(),
+      String(MASTER_1),
+      { maxPictureBytes: 100 * 1024, maxPicturesBytes: 60 * 1024 },
+      async () => new Uint8Array(90 * 1024),
+    );
+    expect(overTotal.result.mediaReplaced.map((item) => item.part)).toEqual([
+      "ppt/media/image2.jpeg",
+    ]);
   });
 
   it("renames a large picture without a plain-fill constant to PNG and rewrites its relationships", async () => {

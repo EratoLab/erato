@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -218,25 +220,49 @@ describe("FilePreviewModal", () => {
     );
   });
 
-  it("previews XLSX files from the preview URL", async () => {
+  it("keeps the original XLS available when the preview URL is missing", () => {
     renderWithTheme(
       <FilePreviewModal
-        isOpen={true}
+        isOpen
         onClose={vi.fn()}
         file={makeFile({
-          filename: "budget.xlsx",
-          download_url: "https://files.example.com/download/budget.xlsx",
-          preview_url: "https://files.example.com/preview/budget.xlsx",
-          file_capability: FileTypeUtil.createMockFileCapability("budget.xlsx"),
+          filename: "sales.xls",
+          preview_url: null,
+          download_url: "/download/sales.xls",
+          file_capability: FileTypeUtil.createMockFileCapability("sales.xls"),
         })}
       />,
     );
 
-    expect(await screen.findByTestId("mock-react-xlsx-viewer")).toHaveAttribute(
-      "data-src",
-      "https://files.example.com/preview/budget.xlsx",
-    );
+    expect(screen.queryByTestId("mock-react-xlsx-viewer")).toBeNull();
+    expect(screen.getByRole("button", { name: "Download File" })).toBeEnabled();
   });
+
+  it.each(["xls", "xlsx"])(
+    "previews %s files from the preview URL",
+    async (extension) => {
+      const filename = `budget.${extension}`;
+      renderWithTheme(
+        <FilePreviewModal
+          isOpen={true}
+          onClose={vi.fn()}
+          file={makeFile({
+            filename,
+            download_url: `https://files.example.com/download/${filename}`,
+            preview_url: `https://files.example.com/preview/${filename}`,
+            file_capability: FileTypeUtil.createMockFileCapability(filename),
+          })}
+        />,
+      );
+
+      expect(
+        await screen.findByTestId("mock-react-xlsx-viewer"),
+      ).toHaveAttribute(
+        "data-src",
+        `https://files.example.com/preview/${filename}`,
+      );
+    },
+  );
 
   it("previews PPTX files from the preview URL", async () => {
     renderWithTheme(
@@ -325,23 +351,83 @@ describe("FilePreviewModal", () => {
       vi.restoreAllMocks();
     });
 
-    it("opens the download link in a browser", () => {
-      const open = vi.spyOn(window, "open").mockReturnValue(null);
-      renderWithTheme(
-        <FilePreviewModal isOpen onClose={vi.fn()} file={csv()} />,
-      );
+    it.each([
+      ["project", /Files in archive: 6/],
+      ["empty", /This ZIP archive is empty/],
+      ["partial", /Showing 1000 of 1001 files/],
+      ["corrupt", /Unable to read the archive/],
+      ["oversized", /25 MiB/],
+    ] as const)(
+      "keeps the original ZIP downloadable for %s",
+      async (name, notice) => {
+        const file = makeFile({
+          filename: "bundle.zip",
+          preview_url: "/preview",
+          download_url: "/bundle.zip",
+          file_capability: FileTypeUtil.createMockFileCapability("bundle.zip"),
+        });
+        vi.stubGlobal(
+          "fetch",
+          vi.fn(async () =>
+            name === "oversized"
+              ? new Response("", { headers: { "Content-Length": "30000000" } })
+              : new Response(
+                  new Uint8Array(
+                    readFileSync(
+                      `../e2e-tests/test-files/zip-preview/${name}.zip`,
+                    ),
+                  ),
+                ),
+          ),
+        );
+        const open = vi.spyOn(window, "open").mockReturnValue(null);
+        renderWithTheme(
+          <FilePreviewModal isOpen onClose={vi.fn()} file={file} />,
+        );
+        expect(await screen.findByText(notice)).toBeInTheDocument();
+        fireEvent.click(screen.getByRole("button", { name: "Download File" }));
+        expect(open).toHaveBeenCalledExactlyOnceWith("/bundle.zip", "_blank");
+      },
+    );
 
-      fireEvent.click(screen.getByRole("button", { name: "Download File" }));
+    it.each([
+      [500, "", /Unable to preview/],
+      [200, 'a,"unfinished', /Unable to parse CSV/],
+      [200, "a".repeat(262145), /Showing only/],
+    ] as const)(
+      "keeps the full download after preview (HTTP %i)",
+      async (status, body, notice) => {
+        vi.stubGlobal(
+          "fetch",
+          vi.fn(async () => new Response(body, { status })),
+        );
+        const open = vi.spyOn(window, "open").mockReturnValue(null);
+        renderWithTheme(
+          <FilePreviewModal isOpen onClose={vi.fn()} file={csv()} />,
+        );
 
-      expect(open).toHaveBeenCalledExactlyOnceWith(
-        "https://storage.example.com/cities.csv?sig=1",
-        "_blank",
-      );
-    });
+        expect(await screen.findByText(notice)).toBeInTheDocument();
+        expect(fetch).toHaveBeenCalledWith(
+          csv().preview_url,
+          expect.anything(),
+        );
+        const download = screen.getByRole("button", { name: "Download File" });
+        const footer = document.querySelector('[data-ui="modal-footer"]');
+        expect(footer).toContainElement(download);
+        expect(footer).not.toContainElement(screen.getByText(notice));
+        fireEvent.click(download);
+
+        expect(open).toHaveBeenCalledExactlyOnceWith(
+          "https://storage.example.com/cities.csv?sig=1",
+          "_blank",
+        );
+      },
+    );
 
     it("hands the file, read from the server's preview, to a host app", async () => {
       const open = vi.spyOn(window, "open").mockReturnValue(null);
       const fetchSpy = fileFetch("city\nBern\n", "text/csv");
+      fetchSpy.mockResolvedValueOnce(new Response("city\nBern\n"));
       vi.stubGlobal("fetch", fetchSpy);
       const request = installHostShell({ files: 1 });
       renderWithTheme(
@@ -389,6 +475,7 @@ describe("FilePreviewModal", () => {
     expect(
       screen.queryByRole("button", { name: "Download File" }),
     ).not.toBeInTheDocument();
+    expect(document.querySelector('[data-ui="modal-footer"]')).toBeNull();
     expect(screen.queryByTestId("file-preview-pdf")).not.toBeInTheDocument();
   });
 

@@ -70,27 +70,43 @@ const sandboxPageUrl = (origin: string): string | undefined => {
 };
 
 /**
+ * Erato stores a result that returned files inside a wrapper that lists them
+ * for the model; a view gets the server's own result.
+ */
+const serverOutput = (output: unknown): unknown =>
+  isRecord(output) &&
+  "result" in output &&
+  "filesTruncated" in output &&
+  Array.isArray(output.files)
+    ? output.result
+    : output;
+
+/**
  * The call's result as a view receives it: the tool's text, as stored, its
  * `structuredContent`, which views take their data from, and its `_meta` as
  * the server returned it.
  */
 const toolResultOf = (
-  output: unknown,
+  stored: unknown,
   structuredContent: unknown,
   meta: unknown,
-): CallToolResult => ({
-  content:
-    output == null
-      ? []
-      : [
-          {
-            type: "text",
-            text: typeof output === "string" ? output : JSON.stringify(output),
-          },
-        ],
-  ...(isRecord(structuredContent) ? { structuredContent } : {}),
-  ...(isRecord(meta) ? { _meta: meta } : {}),
-});
+): CallToolResult => {
+  const output = serverOutput(stored);
+  return {
+    content:
+      output == null
+        ? []
+        : [
+            {
+              type: "text",
+              text:
+                typeof output === "string" ? output : JSON.stringify(output),
+            },
+          ],
+    ...(isRecord(structuredContent) ? { structuredContent } : {}),
+    ...(isRecord(meta) ? { _meta: meta } : {}),
+  };
+};
 
 /** An element that moves a child without reloading it, as `moveBefore` does. */
 interface MovingParent extends Element {

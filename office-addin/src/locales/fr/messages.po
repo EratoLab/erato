@@ -1970,6 +1970,11 @@ msgstr ""
 
 #. js-lingui-explicit-id
 #: src/powerpoint/utils/powerpointCardText.ts
+msgid "officeAddin.powerpoint.card.master"
+msgstr ""
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointCardText.ts
 msgid "officeAddin.powerpoint.card.mergeCells"
 msgstr ""
 
@@ -2060,6 +2065,11 @@ msgstr ""
 
 #. js-lingui-explicit-id
 #: src/powerpoint/utils/powerpointCardText.ts
+msgid "officeAddin.powerpoint.card.removeMasters"
+msgstr ""
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointCardText.ts
 msgid "officeAddin.powerpoint.card.removeNotes"
 msgstr ""
 
@@ -2120,7 +2130,17 @@ msgstr ""
 
 #. js-lingui-explicit-id
 #: src/powerpoint/utils/powerpointCardText.ts
+msgid "officeAddin.powerpoint.card.size"
+msgstr ""
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointCardText.ts
 msgid "officeAddin.powerpoint.card.slide"
+msgstr ""
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointCardText.ts
+msgid "officeAddin.powerpoint.card.slideSize"
 msgstr ""
 
 #. js-lingui-explicit-id
@@ -2270,6 +2290,11 @@ msgstr ""
 
 #. js-lingui-explicit-id
 #: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.card.warning.otherDesign"
+msgstr ""
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
 msgid "officeAddin.powerpoint.card.warning.overlap"
 msgstr ""
 
@@ -2361,6 +2386,41 @@ msgstr ""
 #. js-lingui-explicit-id
 #: src/powerpoint/utils/powerpointApprovalPreview.ts
 #~ msgid "officeAddin.powerpoint.changes.altText"
+#~ msgstr ""
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApplyMaster.ts
+#~ msgid "officeAddin.powerpoint.changes.applyMaster"
+#~ msgstr ""
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApplyMaster.ts
+#~ msgid "officeAddin.powerpoint.changes.applyMasterLeavesText"
+#~ msgstr ""
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApplyMaster.ts
+#~ msgid "officeAddin.powerpoint.changes.applyMasterMore"
+#~ msgstr ""
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApplyMaster.ts
+#~ msgid "officeAddin.powerpoint.changes.applyMasterOld"
+#~ msgstr ""
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
+#~ msgid "officeAddin.powerpoint.changes.applyMasterShort"
+#~ msgstr ""
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApplyMaster.ts
+#~ msgid "officeAddin.powerpoint.changes.applyMasterSize"
+#~ msgstr ""
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApplyMaster.ts
+#~ msgid "officeAddin.powerpoint.changes.applyMasterSlide"
 #~ msgstr ""
 
 #. js-lingui-explicit-id
@@ -2651,6 +2711,11 @@ msgstr "{layouts} (masque {master})"
 #. js-lingui-explicit-id
 #: src/powerpoint/utils/powerpointApprovalPreview.ts
 #~ msgid "officeAddin.powerpoint.changes.link"
+#~ msgstr ""
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApplyMaster.ts
+#~ msgid "officeAddin.powerpoint.changes.masterHead"
 #~ msgstr ""
 
 #. js-lingui-explicit-id
@@ -9429,3 +9494,6 @@ msgstr ""
 #: src/outlook/components/AddinChatInput.tsx
 #~ msgid "1 message"
 #~ msgstr "1 message"
+
+#~ msgid "officeAddin.powerpoint.changes.warning.otherDesign"
+#~ msgstr ""

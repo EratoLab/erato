@@ -214,7 +214,7 @@ async fn other_replica_retries_ownership_after_unclean_disconnect(pool: Pool<Pos
 
 async fn reconnect_before_owner_leaves(pool: Pool<Postgres>, expire: bool) {
     let setup = setup_reads(pool.clone(), 60_000, true, true, 3).await;
-    let replica = test_app_state(setup.state.config.clone(), pool).await;
+    let replica = test_app_state((*setup.state.config).clone(), pool).await;
     let (base, server) = serve(&setup.state).await;
     let (remote, remote_server) = serve(&replica).await;
     let first = drop_first(&setup, &base).await;

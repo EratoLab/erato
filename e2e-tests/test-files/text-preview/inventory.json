@@ -1,0 +1,10 @@
+{
+  "company": "Acme Inc.",
+  "locations": [
+    { "city": "München", "units": 12 },
+    { "city": "東京", "units": 8 },
+    { "city": "São Paulo", "units": 15 }
+  ],
+  "archived": false,
+  "next_review": null
+}

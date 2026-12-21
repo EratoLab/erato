@@ -1898,7 +1898,11 @@ pub(super) fn completion_text(
         text = format!("{text}\n\n_{}_ {open}", Msg::NeedsApp.fill(lang, &[app]));
     }
     if text.trim().is_empty() {
-        text = if completion.output_ids.is_empty() {
+        text = if completion
+            .output_ids
+            .iter()
+            .all(|id| completion.kept_ids.contains(id))
+        {
             Msg::NoText
         } else {
             Msg::GeneratedFiles
@@ -2173,6 +2177,7 @@ mod tests {
             text: text.to_string(),
             earlier_text: String::new(),
             output_ids: Vec::new(),
+            kept_ids: Vec::new(),
             approvals: None,
             needs_client: false,
             reminders: Default::default(),

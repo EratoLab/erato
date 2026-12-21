@@ -134,6 +134,16 @@ export type CardDeckItem = {
   slide: null;
 } /** Changes past what one receipt can carry; only a change far beyond any card's size has it. */ & (
   | { kind: "more"; count: number }
+  /** apply_master: the slide master the presentation takes, from the file it comes in. */
+  | { kind: "master"; name: string; file: string }
+  /** apply_master: the slide size changes, the slides' content scaled with it (points). */
+  | {
+      kind: "slide_size";
+      from: { width: number; height: number };
+      to: { width: number; height: number };
+    }
+  /** apply_master: the masters no slide uses afterwards go. */
+  | { kind: "remove_masters"; names: string[] }
   | {
       kind: "move";
       /** The first of `count` slides that keep their order, before and after the change. */
@@ -461,6 +471,36 @@ export function powerpointCardItems({
     switch (op.op) {
       case "move_slide":
         break;
+      case "apply_master": {
+        // The master and the size for the deck, then each slide onto its layout, then the old masters.
+        items.push({
+          kind: "master",
+          slide: null,
+          name: capped(cardLine(op.file.masterName || op.file.name), 80),
+          file: capped(cardLine(op.file.name), 80),
+        });
+        const { sizeBefore: from, sizeAfter: to } = op;
+        if (
+          Math.abs(from.width - to.width) > 0.5 ||
+          Math.abs(from.height - to.height) > 0.5
+        )
+          items.push({ kind: "slide_size", slide: null, from, to });
+        for (const slide of op.slides)
+          items.push({
+            kind: "layout",
+            slide: position(slide.slideId),
+            layout: slide.layout.name,
+          });
+        if (op.mastersBefore.length > 0)
+          items.push({
+            kind: "remove_masters",
+            slide: null,
+            names: op.mastersBefore.map((master) =>
+              capped(cardLine(master.name), 60),
+            ),
+          });
+        break;
+      }
       case "add_slide":
         items.push({
           kind: "new_slides",
@@ -719,6 +759,7 @@ export function cardSlideCount(items: readonly CardItem[]): number {
       for (let k = 0; k < item.count; k++) existing.add(item.from + k);
     else if (item.kind === "new_slides") made += item.count;
     else if (item.kind === "more") continue;
+    else if (item.slide === null) continue;
     else if (item.kind === "unknown") {
       if (item.slide !== null) existing.add(item.slide);
     } else if (item.kind === "duplicate") made += 1;

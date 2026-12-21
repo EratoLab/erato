@@ -1,0 +1,6 @@
+<document>
+  <title>All tags should be visible as source</title>
+  <script>console.log("This should remain plain text.")</script>
+  <img src="missing-preview-image.png">
+  <strong>This should not be bold.</strong>
+</document>

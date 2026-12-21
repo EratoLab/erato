@@ -77,7 +77,7 @@ fn as_sandbox_page(mut response: Response) -> Response {
 /// an enabled `mcp_servers.<id>.mcp_apps.sandbox_origin`, and serves it there
 /// with `Origin-Agent-Cluster: ?1`.
 pub async fn on_sandbox_hosts_only(
-    State(app_state): State<AppState>,
+    State(app_state): State<std::sync::Arc<AppState>>,
     request: Request,
     next: Next,
 ) -> Response {

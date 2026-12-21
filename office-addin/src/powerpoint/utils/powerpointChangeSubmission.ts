@@ -6,6 +6,15 @@ import {
 
 import { rememberPowerPointChange } from "./powerpointAcceptedChanges";
 import {
+  applyMasterPreview,
+  applyMasterReceipt,
+  checkMasterFile,
+  deckLayoutRoles,
+  planApplyMaster,
+  predictedApplyMasterUndo,
+  readCarrierSlides,
+} from "./powerpointApplyMaster";
+import {
   cardWarning,
   powerpointApprovalPreview,
   powerpointIsMac,
@@ -29,6 +38,7 @@ import {
   predictedUndoSteps,
 } from "./powerpointChangeWrite";
 import {
+  MAX_POWERPOINT_ISSUES,
   parsePowerPointChanges,
   powerpointChangeActions,
   powerpointRecovery,
@@ -61,7 +71,7 @@ import {
 import { shapeLabelModelText } from "./powerpointShapeLabel";
 import { jsonBytes } from "./powerpointShapeRead";
 import { intendedOrder } from "./powerpointSlideOrder";
-import { templateCopiesOf } from "./powerpointTemplateTool";
+import { appliedMasterOf, templateCopiesOf } from "./powerpointTemplateTool";
 import { flagOut, flagWarning } from "./powerpointWriteGuard";
 
 import type { CardNote } from "./powerpointApprovalPreview";
@@ -76,6 +86,7 @@ import type {
 } from "./powerpointChangeValidation";
 import type { CreatedSlidePlan } from "./powerpointChangeWrite";
 import type {
+  PowerPointChange,
   PowerPointChangeCode,
   PowerPointChangeIssue,
 } from "./powerpointChanges";
@@ -118,6 +129,8 @@ export function powerpointModelWarning(
       return `Slide ${position}: the copy may lack the slide's speaker notes and comments.`;
     case "layout_leaves_text":
       return `Slide ${position}: text in placeholders the new layout lacks stays where it is.`;
+    case "other_design":
+      return `After slide ${position}: the file's slides were made on the master "${warning.file}"; inserted here they take the presentation's master "${warning.deck}". If the user wants "${warning.file}"'s design for the deck, call apply_master with the file that master came from first, alone.`;
     case "mixed_format":
       return `Slide ${position}: the mixed formatting in the changed text of ${shapeLabelModelText(warning.shape)} becomes one style.`;
     case "link_removed":
@@ -192,8 +205,15 @@ function withCurrentIds<T extends object>(
 }
 
 function reject(issues: PowerPointChangeIssue[]): ClientToolExecutionResult {
-  // A field this pane does not know comes from a newer server: a newer pane may be there.
-  if (issues.some((issue) => issue.code === "unknown_field"))
+  // A field or an operation this pane does not know comes from a newer server: a newer pane may
+  // be there.
+  if (
+    issues.some(
+      (issue) =>
+        issue.code === "unknown_field" ||
+        (issue.code === "invalid" && /\/op$/.test(issue.path)),
+    )
+  )
     void checkForNewerBuild();
   return {
     ok: false,
@@ -486,6 +506,132 @@ export function createPowerPointSubmissionExecutor({
     string,
     { input: string; answer: Promise<ClientToolExecutionResult> }
   >();
+  /** apply_master: checked against its file and the live deck, staged on a card of its own. */
+  const submitApplyMaster = async (
+    named: Extract<PowerPointChange, { op: "apply_master" }>,
+    intent: string,
+    context: ClientToolCallContext,
+    chat: { language: string; catalog: Promise<boolean> },
+  ): Promise<ClientToolExecutionResult> => {
+    let change = named;
+    let deck: DeckState;
+    let leftovers: string[] = [];
+    try {
+      deck = await readDeckState(new Set());
+      leftovers = await readCarrierSlides().catch(() => []);
+      // The deck read's short ids ("256") name the slide it showed, as for every change.
+      const short = expandShortSlideIds(
+        (change.slides ?? []).map((slide) => slide.slideId),
+        deck.slides.map((slide) => slide.id),
+        deckReadSlideIds(identity()),
+      );
+      if (short.size > 0 && change.slides)
+        change = {
+          ...change,
+          slides: change.slides.map((slide) => ({
+            ...slide,
+            slideId: short.get(slide.slideId) ?? slide.slideId,
+          })),
+        };
+    } catch {
+      return terminal(
+        "presentation_unreadable",
+        "PowerPoint did not hand over the presentation, so nothing could be checked. Tell the user to try again.",
+      );
+    }
+    const checked = await checkMasterFile(
+      change.fileId,
+      download,
+      context.signal,
+    );
+    if (context.signal?.aborted) return { ok: false, error: "Stopped." };
+    if (!checked.ok)
+      return reject([
+        {
+          path: "/changes/0/fileId",
+          code: checked.code,
+          message: checked.message,
+        },
+      ]);
+    const deadline = Date.now() + POWERPOINT_FILE_LIMITS.fileDeadlineMs;
+    let analyses = new Map<string, LayoutAnalysis>();
+    try {
+      analyses = await layoutAnalyses(
+        support,
+        // Every layout of the masters the slides use, so roles are scored in each master's order.
+        [...deck.layouts.values()]
+          .filter((layout) =>
+            deck.slides.some((slide) => slide.masterId === layout.masterId),
+          )
+          .map((layout) => layout.id),
+        deadline,
+        layoutAnalysesForRequest(context.messageId),
+      );
+    } catch {
+      // Without the deck's layouts read, no slide has a role: the call names each slide's layout.
+    }
+    const planned = planApplyMaster({
+      change,
+      deck,
+      file: checked.file,
+      roles: deckLayoutRoles(analyses),
+      leftovers,
+    });
+    if (!planned.ok) return reject(planned.issues);
+    const { draft } = planned;
+    const before = deck.slides.map((slide) => slide.id);
+    const positions = new Map(before.map((id, i) => [id, i + 1]));
+    const undoSteps = predictedApplyMasterUndo(draft);
+    // The card's items, like any change's: the master, the size, each slide's layout, the old ones.
+    const items = boundedCardItems(
+      powerpointCardItems({
+        ops: [draft],
+        before,
+        after: before,
+        titles: new Map(),
+      }),
+    );
+    const language = (await chat.catalog) ? chat.language : interfaceLanguage();
+    rememberPowerPointChange({
+      callId: context.toolCallId,
+      chatId: context.chatId,
+      messageId: context.messageId,
+      identity: identity(),
+      intent,
+      ops: [draft],
+      before,
+      slideIds: before,
+      analyses: new Map(),
+      editedSlides: new Map(),
+      undoSteps,
+      fileBytes: draft.file.bytes,
+      footers: noDeckFooters(),
+      flags: [],
+      titles: new Map(),
+      items,
+    });
+    return {
+      ok: true,
+      result: {
+        draft_id: context.toolCallId,
+        status: "awaiting_user",
+        changes: 1,
+        undo_steps: undoSteps,
+        warnings: applyMasterReceipt(draft, positions),
+        note: POWERPOINT_NOTHING_CHANGED_YET,
+        approval_preview: applyMasterPreview({
+          intent,
+          items,
+          language,
+          draft,
+          positions,
+          undoSteps,
+          presentationName: presentationName(),
+          mac: mac(),
+        }),
+      },
+    };
+  };
   const submit = async (
     input: unknown,
     context: ClientToolCallContext,
@@ -512,6 +658,11 @@ export function createPowerPointSubmissionExecutor({
       false,
     );
     let { changes, flags: flagInputs } = parsed;
+    if (changes.length === 1 && changes[0].op === "apply_master")
+      return submitApplyMaster(changes[0], intent, context, {
+        language,
+        catalog,
+      });
     // The card names these by title; moved and deleted ones also let the result find agenda lines.
     const titled = new Set(
       changes.flatMap((change) =>
@@ -682,6 +833,7 @@ export function createPowerPointSubmissionExecutor({
         files,
         targets,
         templates: keepsOwnLayouts ? templateCopiesOf(context.chatId) : [],
+        applied: appliedMasterOf(context.chatId),
         deckFile,
         roundTrips,
         roundTrip: {
@@ -691,6 +843,28 @@ export function createPowerPointSubmissionExecutor({
       }),
     );
     if (!validated.ok) return reject(validated.issues);
+    // Once the user gave the deck a master in this chat, new slides go on it, not on another one.
+    const appliedMaster = appliedMasterOf(context.chatId)?.master;
+    const appliedId =
+      appliedMaster &&
+      (deck.masters.has(appliedMaster.id)
+        ? appliedMaster.id
+        : [...deck.masters].find(
+            ([, name]) => name === appliedMaster.name,
+          )?.[0]);
+    if (appliedMaster && appliedId) {
+      const offMaster = validated.ops.filter((op) =>
+        opLayouts(op).some((layout) => layout.masterId !== appliedId),
+      );
+      if (offMaster.length > 0)
+        return reject(
+          offMaster.slice(0, MAX_POWERPOINT_ISSUES).map((op) => ({
+            path: `/changes/${op.index}`,
+            code: "other_master" as const,
+            message: `The user gave this presentation the master "${appliedMaster.name}" in this chat, and this puts slides on another master's layout. Use a layout of "${appliedMaster.name}" (powerpoint_read_layouts lists them), or ask the user before using another master.`,
+          })),
+        );
+    }
     const { ops, warnings, editedSlides, flags } = validated;
     const before = deck.slides.map((slide) => slide.id);
     const positions = new Map(before.map((id, i) => [id, i + 1]));

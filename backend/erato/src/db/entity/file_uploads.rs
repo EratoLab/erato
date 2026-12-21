@@ -25,6 +25,8 @@ pub struct Model {
     pub outlook_provenance: Option<Json>,
     #[sea_orm(column_type = "JsonBinary", nullable)]
     pub audio_synthesis: Option<Json>,
+    #[sea_orm(column_type = "JsonBinary", nullable)]
+    pub extraction_attempts: Option<Json>,
 }
 
 #[derive(Copy, Clone, Debug, EnumIter, DeriveRelation)]

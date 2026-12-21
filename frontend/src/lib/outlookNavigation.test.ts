@@ -67,11 +67,88 @@ describe("Outlook source navigation", () => {
     expect(JSON.parse(json)).toEqual(reference);
   });
   it.each(["macos", "linux", undefined])(
-    "does not advertise native navigation on %s",
+    "does not use the Classic Outlook contract on %s",
     (os) => {
       expect(outlookSidecarUri(reference, snapshot, os)).toBeNull();
     },
   );
+  describe("new Outlook for Mac", () => {
+    const macReference: OutlookMessageReference = {
+      external_ids: [
+        { key: "ews_id", value: "AAkALg/x+y==" },
+        { key: "email_message_id", value: "<mail@example.test>" },
+      ],
+      mailbox: {
+        mailboxId: "0123456789abcdef0123456789abcdef",
+        emailAddress: "owner@example.test",
+      },
+    };
+    const macSnapshot: SidecarSnapshot = {
+      ...snapshot,
+      discoveryExtensions: {
+        "x-erato-outlook-navigation": {
+          ...descriptor,
+          target: "newOutlookMac",
+        },
+      },
+    };
+    const decode = (uri: string) =>
+      JSON.parse(
+        new TextDecoder().decode(
+          Uint8Array.from(
+            globalThis.atob(
+              uri
+                .split("reference=")[1]
+                .replaceAll("-", "+")
+                .replaceAll("_", "/"),
+            ),
+            (c) => c.charCodeAt(0),
+          ),
+        ),
+      ) as unknown;
+
+    it("hands the reference to the sidecar, never an outlook.office.com link", () => {
+      const uri = outlookSidecarUri(macReference, macSnapshot, "macos")!;
+      expect(uri).toMatch(/^erato-launch:\/\/outlook\/open\?reference=/);
+      expect(uri).not.toContain("outlook.office.com");
+      expect(decode(uri)).toEqual(macReference);
+    });
+    it("uses the fixed scheme the macOS bundle registers", () => {
+      window.DESKTOP_SIDECAR_WINDOWS_LAUNCH_SCHEME = "erato-launch-staging";
+      expect(outlookSidecarUri(macReference, macSnapshot, "macos")).toMatch(
+        /^erato-launch:\/\//,
+      );
+    });
+    it("requires the sidecar to advertise the client's own target", () => {
+      expect(outlookSidecarUri(macReference, snapshot, "macos")).toBeNull();
+      expect(
+        outlookSidecarUri(macReference, macSnapshot, "windows"),
+      ).toBeNull();
+      expect(outlookSidecarUri(macReference, macSnapshot, "linux")).toBeNull();
+    });
+    it.each([
+      { ...macReference, external_ids: macReference.external_ids.slice(1) },
+      { external_ids: macReference.external_ids },
+      {
+        ...macReference,
+        external_ids: [
+          ...macReference.external_ids,
+          { key: "ews_id", value: "different" },
+        ],
+      },
+    ])("needs one server ID and its mailbox: %j", (source) => {
+      expect(outlookSidecarUri(source, macSnapshot, "macos")).toBeNull();
+    });
+    it("accepts a mailbox named by its local ID or its address alone", () => {
+      for (const mailbox of [
+        { mailboxId: "0123456789abcdef0123456789abcdef" },
+        { emailAddress: "owner@example.test" },
+      ])
+        expect(
+          outlookSidecarUri({ ...macReference, mailbox }, macSnapshot, "macos"),
+        ).toMatch(/^erato-launch:/);
+    });
+  });
   it.each([
     undefined,
     { ...descriptor, launchUriPrefix: "https://untrusted.test/" },

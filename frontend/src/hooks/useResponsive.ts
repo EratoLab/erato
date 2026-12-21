@@ -2,6 +2,7 @@
 
 import { useCallback, useSyncExternalStore } from "react";
 
+import { useAppLayout } from "@/lib/shell/appLayout";
 import { HOVERING_POINTER, TOUCH_POINTER } from "@/styles/pointerQueries";
 
 // Define breakpoints based on Tailwind's default breakpoints
@@ -124,10 +125,13 @@ function useMediaQuery(query: string): boolean {
  * Lean boolean selector for "is the viewport below this breakpoint". Prefer
  * it over `useResponsive().isBelow` in components that only need the flag: it
  * re-renders only when the boundary is crossed, not on every resize pixel,
- * and (like useResponsive) is first-paint-correct.
+ * and (like useResponsive) is first-paint-correct. In the app's regular
+ * arrangement (the phone's layout, `useAppLayout`) every breakpoint is above,
+ * whatever the width, as the CSS reads it.
  */
 export function useIsBelow(breakpoint: Breakpoint): boolean {
-  return useMediaQuery(belowQuery(breakpoint));
+  const below = useMediaQuery(belowQuery(breakpoint));
+  return useAppLayout() === "regular" || below;
 }
 
 /**
