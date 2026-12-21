@@ -119,10 +119,11 @@ export type CardShapeItem = OnShape &
       }
   );
 
-export type CardSlideItem = {
-  slide: number;
-} /** apply_master: an empty slide an earlier, stopped master change left behind goes first. */ & (
-  | { kind: "leftover_slide" }
+export type CardSlideItem = { slide: number } /**
+ * apply_master: an empty slide an earlier, stopped master change left behind goes first; one
+ * that holds content (`kept`) stays.
+ */ & (
+  | { kind: "leftover_slide"; kept?: true }
   | { kind: "add_table"; rows: number; columns: number; first?: string }
   | { kind: "add_text_box"; new: string }
   | { kind: "notes"; old: string; new: string }
@@ -479,6 +480,12 @@ export function powerpointCardItems({
         // for the deck, each slide onto its layout, and the old masters.
         for (const slideId of op.leftovers)
           items.push({ kind: "leftover_slide", slide: position(slideId) });
+        for (const slideId of op.keptCarriers)
+          items.push({
+            kind: "leftover_slide",
+            slide: position(slideId),
+            kept: true,
+          });
         items.push({
           kind: "master",
           slide: null,
@@ -497,11 +504,8 @@ export function powerpointCardItems({
             slide: position(slide.slideId),
             layout: slide.layout.name,
           });
-        // A master the deck already holds under the file's master's name is the new one (a retry,
-        // or slides inserted from the same file before): it stays.
-        const old = op.mastersBefore.filter(
-          (master) => master.name !== op.file.masterName,
-        );
+        // The masters that go, decided by id: never the one the deck holds as this file's already.
+        const old = op.oldMasters;
         if (old.length > 0)
           items.push({
             kind: "remove_masters",

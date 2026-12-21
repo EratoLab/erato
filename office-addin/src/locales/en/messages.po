@@ -1960,6 +1960,11 @@ msgstr "Delete the empty slide an earlier slide master change left behind"
 
 #. js-lingui-explicit-id
 #: src/powerpoint/utils/powerpointCardText.ts
+msgid "officeAddin.powerpoint.card.leftoverSlideKept"
+msgstr "This slide, which an earlier slide master change left behind, holds content: it stays"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointCardText.ts
 msgid "officeAddin.powerpoint.card.level"
 msgstr "“{old}” to indent level {level}"
 

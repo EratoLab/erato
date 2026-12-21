@@ -198,7 +198,7 @@ const ITEM_FIELDS: Record<
     may: [["title", "string"]],
   },
   more: { slide: "null", needs: [["count", "number"]] },
-  leftover_slide: { slide: "number", needs: [] },
+  leftover_slide: { slide: "number", needs: [], may: [["kept", "boolean"]] },
   master: {
     slide: "null",
     needs: [
