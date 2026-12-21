@@ -8,6 +8,7 @@ import { rememberPowerPointChange } from "./powerpointAcceptedChanges";
 import {
   applyMasterPreview,
   applyMasterReceipt,
+  carriersWithContent,
   checkMasterFile,
   deckLayoutRoles,
   planApplyMaster,
@@ -535,9 +536,15 @@ export function createPowerPointSubmissionExecutor({
     let change = named;
     let deck: DeckState;
     let leftovers: string[] = [];
+    let kept = new Set<string>();
     try {
       deck = await readDeckState(new Set());
       leftovers = await readCarrierSlides().catch(() => []);
+      // A carrier the user filled is a slide now: it stays and is planned as one.
+      kept = await carriersWithContent(leftovers).catch(
+        () => new Set(leftovers),
+      );
+      leftovers = leftovers.filter((id) => !kept.has(id));
       // The deck read's short ids ("256") name the slide it showed, as for every change.
       const short = expandShortSlideIds(
         (change.slides ?? []).map((slide) => slide.slideId),
@@ -598,12 +605,22 @@ export function createPowerPointSubmissionExecutor({
     } catch {
       // Without the deck's layouts read, no slide has a role: the call names each slide's layout.
     }
+    // An earlier apply_master of this file in this chat brought its master in: that one is new.
+    const applied = appliedMasterOf(context.chatId);
     const planned = planApplyMaster({
       change,
       deck,
       file: checked.file,
       roles: deckLayoutRoles(analyses),
       leftovers,
+      keptCarriers: [...kept],
+      heldMasterIds: new Set(
+        applied &&
+        applied.fileId === checked.file.fileId &&
+        deck.masters.has(applied.master.id)
+          ? [applied.master.id]
+          : [],
+      ),
     });
     if (!planned.ok) return reject(planned.issues);
     const { draft } = planned;

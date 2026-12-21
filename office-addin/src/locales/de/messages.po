@@ -1965,6 +1965,11 @@ msgstr "Leere Folie löschen, die ein früherer Folienmaster-Wechsel hinterlasse
 
 #. js-lingui-explicit-id
 #: src/powerpoint/utils/powerpointCardText.ts
+msgid "officeAddin.powerpoint.card.leftoverSlideKept"
+msgstr "Diese Folie, die ein früherer Folienmaster-Wechsel hinterlassen hat, hat Inhalt: sie bleibt"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointCardText.ts
 msgid "officeAddin.powerpoint.card.level"
 msgstr "„{old}“ auf Einzugsebene {level}"
 

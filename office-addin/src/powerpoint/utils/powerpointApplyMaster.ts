@@ -115,8 +115,15 @@ export interface ApplyMasterDraft {
   sizeAfter: Size;
   /** The deck's masters before the change; those no slide uses afterwards go. */
   mastersBefore: { id: string; name: string }[];
+  /**
+   * The masters the card says go, by id: the deck's, but the one the deck already holds as this
+   * file's (an earlier, stopped apply_master in this chat, or its leftover slides' master).
+   */
+  oldMasters: { id: string; name: string }[];
   /** Pane carriers an earlier apply_master left behind, deleted first. */
   leftovers: string[];
+  /** Carriers an earlier apply_master left that hold content now: they stay, as slides. */
+  keptCarriers: string[];
 }
 
 const sameSize = (a: Size, b: Size) =>
@@ -340,12 +347,18 @@ export function planApplyMaster({
   file,
   roles,
   leftovers,
+  keptCarriers = [],
+  heldMasterIds = new Set(),
 }: {
   change: Extract<PowerPointChange, { op: "apply_master" }>;
   deck: DeckState;
   file: MasterFile;
   roles: ReadonlyMap<string, DeckLayoutRole>;
   leftovers: readonly string[];
+  /** Leftover carriers that hold content: planned as slides, and kept. */
+  keptCarriers?: readonly string[];
+  /** Masters known by id to be this file's already: an earlier apply_master's in this chat. */
+  heldMasterIds?: ReadonlySet<string>;
 }):
   | { ok: true; draft: ApplyMasterDraft }
   | { ok: false; issues: PowerPointChangeIssue[] } {
@@ -469,6 +482,17 @@ export function planApplyMaster({
     });
   }
   if (issues.length > 0) return { ok: false, issues: issues.slice(0, 16) };
+  // The new master the deck holds already, by id: the master an earlier apply_master of this file
+  // brought in, which its leftover slides still sit on. Names decide nothing: a blank deck's
+  // "Office Theme" and a template's are two masters.
+  const held = new Set([
+    ...heldMasterIds,
+    ...deck.slides
+      .filter(
+        (slide) => carriers.has(slide.id) || keptCarriers.includes(slide.id),
+      )
+      .map((slide) => slide.masterId),
+  ]);
   return {
     ok: true,
     draft: {
@@ -479,7 +503,11 @@ export function planApplyMaster({
       sizeBefore: size,
       sizeAfter: file.slideSize,
       mastersBefore: [...deck.masters].map(([id, name]) => ({ id, name })),
+      oldMasters: [...deck.masters]
+        .filter(([id]) => !held.has(id))
+        .map(([id, name]) => ({ id, name })),
       leftovers: [...leftovers],
+      keptCarriers: [...keptCarriers],
     },
   };
 }
@@ -895,6 +923,44 @@ export async function readCarrierSlides(): Promise<string[]> {
 }
 
 /**
+ * The carriers that hold content now: a shape that is not a placeholder, or a placeholder with
+ * text or anything else in it. An empty one is the pane's own; one the user filled is a slide.
+ */
+export async function carriersWithContent(
+  ids: readonly string[],
+): Promise<Set<string>> {
+  if (ids.length === 0) return new Set();
+  return runPowerPoint(async (context) => {
+    const lists = ids.map((id) =>
+      context.presentation.slides
+        .getItem(id)
+        .shapes.load("items/id,items/type"),
+    );
+    await context.sync();
+    const checks = lists.map((list) =>
+      list.items.map((shape) => {
+        if (String(shape.type) !== "Placeholder") return null;
+        const format = shape.placeholderFormat.load("containedType");
+        const frame = shape.getTextFrameOrNullObject().load("hasText");
+        return { format, frame };
+      }),
+    );
+    await context.sync();
+    return new Set(
+      ids.filter((_, i) =>
+        checks[i].some(
+          (check) =>
+            check === null ||
+            (!check.frame.isNullObject && check.frame.hasText) ||
+            (check.format.containedType !== null &&
+              String(check.format.containedType) !== "TextBox"),
+        ),
+      ),
+    );
+  });
+}
+
+/**
  * Writes an accepted apply_master in its measured order, one sync per stage: leftovers, size and
  * its compensation, the carrier's insert, the slides onto the new master's layouts, the
  * placeholders that came back, the carrier, the old masters.
@@ -1156,10 +1222,9 @@ export async function writeApplyMaster(
           height: finalSize.slideHeight,
         };
         // An old master stayed where one by its id is still there; the new master is not one.
-        const stayed = op.mastersBefore.filter(
+        const stayed = op.oldMasters.filter(
           (old) =>
             old.id !== masterId &&
-            old.name !== op.file.masterName &&
             finalMasters.items.some((master) => master.id === old.id),
         );
         const oldStayed = stayed.length > 0;

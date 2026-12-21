@@ -736,11 +736,17 @@ export function cardItemText(
       });
     }
     case "leftover_slide":
-      return t({
-        id: "officeAddin.powerpoint.card.leftoverSlide",
-        message:
-          "Delete the empty slide an earlier slide master change left behind",
-      });
+      return item.kept
+        ? t({
+            id: "officeAddin.powerpoint.card.leftoverSlideKept",
+            message:
+              "This slide, which an earlier slide master change left behind, holds content: it stays",
+          })
+        : t({
+            id: "officeAddin.powerpoint.card.leftoverSlide",
+            message:
+              "Delete the empty slide an earlier slide master change left behind",
+          });
     case "master": {
       const name = item.name;
       const file = item.file;
