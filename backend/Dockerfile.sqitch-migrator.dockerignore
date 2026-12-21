@@ -1,0 +1,3 @@
+# Include the complete deployment payload, independently of the Rust build.
+**
+!sqitch

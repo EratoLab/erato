@@ -227,6 +227,14 @@ export function powerpointWarningText(
         id: "officeAddin.powerpoint.changes.warning.layoutLeavesText",
         message: `Slide ${position}: text in placeholders the new layout lacks stays where it is.`,
       });
+    case "other_design": {
+      const file = quote(warning.file);
+      const deck = quote(warning.deck);
+      return t({
+        id: "officeAddin.powerpoint.changes.warning.otherDesign",
+        message: `After slide ${position}: the new slides were made with the design “${file}” and take this presentation's “${deck}”.`,
+      });
+    }
     case "mixed_format": {
       const shape = quote(warning.shape);
       return t({
@@ -803,6 +811,14 @@ function phrase(
         message: `move slide ${position} ${place}`,
       });
     }
+    case "apply_master": {
+      // Its own card says it in full (applyMasterPreview); this names it among others.
+      const master = op.file.masterName || op.file.name;
+      return t({
+        id: "officeAddin.powerpoint.changes.applyMasterShort",
+        message: `use the slide master “${master}”`,
+      });
+    }
     case "change_layout": {
       const position = positions.get(op.slideId) ?? 0;
       const layout = op.layout.name;
@@ -1187,6 +1203,7 @@ const WARNING_RANK: Record<ValidationWarning["kind"], number> = {
   chart_not_written: 1,
   notes_format: 2,
   merge_joins_text: 1,
+  other_design: 0,
 };
 
 export function powerpointFlagsText(count: number): string {

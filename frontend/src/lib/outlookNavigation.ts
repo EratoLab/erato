@@ -51,20 +51,41 @@ export function outlookSourceReferences(
 }
 
 /** Build only the registered, known URI; discovery must never supply a URL to execute. */
+/**
+ * The sidecar's `erato-launch://outlook/open` link for an explicit click, or null
+ * when this device's sidecar cannot show the email. Classic Outlook on Windows
+ * resolves a native entry ID or an Internet Message-ID; on macOS the sidecar
+ * hands new Outlook for Mac its own app link, built from the `ews_id` and the
+ * mailbox, to the Outlook application. The page never opens that app link
+ * itself: a browser would send the mailbox address and the message's server ID
+ * off the device.
+ */
 export function outlookSidecarUri(
   reference: OutlookMessageReference,
   snapshot: SidecarSnapshot,
   clientOs?: string,
 ): string | null {
-  if (clientOs !== "windows" || snapshot.state !== "ready") return null;
-  const launchPrefix = `${windowsDesktopSidecarLaunchScheme()}://outlook/open?reference=`;
+  const target =
+    clientOs === "windows"
+      ? "classicOutlook"
+      : clientOs === "macos"
+        ? "newOutlookMac"
+        : null;
+  if (!target || snapshot.state !== "ready") return null;
+  // The macOS bundle registers the fixed scheme; Windows builds carry their
+  // environment's.
+  const scheme =
+    target === "classicOutlook"
+      ? windowsDesktopSidecarLaunchScheme()
+      : "erato-launch";
+  const launchPrefix = `${scheme}://outlook/open?reference=`;
   const extension =
     snapshot.discoveryExtensions?.["x-erato-outlook-navigation"];
   if (!extension || typeof extension !== "object") return null;
   const descriptor = extension as Record<string, unknown>;
   if (
     descriptor.version !== 1 ||
-    descriptor.target !== "classicOutlook" ||
+    descriptor.target !== target ||
     descriptor.launchUriPrefix !== launchPrefix ||
     typeof descriptor.maxReferenceBytes !== "number" ||
     !Number.isInteger(descriptor.maxReferenceBytes) ||
@@ -90,8 +111,10 @@ export function outlookSidecarUri(
     }
   }
   if (
-    !uniqueOutlookId(reference, "outlook_entry_id") &&
-    !uniqueOutlookId(reference, "email_message_id")
+    target === "newOutlookMac"
+      ? !uniqueOutlookId(reference, "ews_id")
+      : !uniqueOutlookId(reference, "outlook_entry_id") &&
+        !uniqueOutlookId(reference, "email_message_id")
   )
     return null;
   const mailbox = reference.mailbox;
@@ -111,8 +134,10 @@ export function outlookSidecarUri(
   )
     return null;
   if (mailbox && !mailbox.mailboxId && !mailbox.emailAddress) return null;
+  // New Outlook for Mac opens a server ID only in the account that holds it.
   if (
-    !uniqueOutlookId(reference, "outlook_store_id") &&
+    (target === "newOutlookMac" ||
+      !uniqueOutlookId(reference, "outlook_store_id")) &&
     !mailbox?.mailboxId &&
     !mailbox?.emailAddress
   )

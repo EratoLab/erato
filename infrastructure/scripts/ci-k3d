@@ -1,0 +1,131 @@
+#!/usr/bin/env bash
+# Run in infrastructure/ on an ephemeral Blacksmith runner.
+set -euo pipefail
+
+[[ ${GITHUB_ACTIONS:-} == true ]] || { echo "CI runners only" >&2; exit 1; }
+node=k3d-erato-dev-server-0
+namespace=erato-local-ns
+repository="$REGISTRY/$COMBINED_IMAGE_NAME"
+[[ $E2E_APP_DIGEST =~ ^sha256:[a-f0-9]{64}$ ]]
+image="$repository@$E2E_APP_DIGEST"
+
+timing() {
+  echo "CI timing: $* at $(date +%s) (+$(($(date +%s) - E2E_START))s)"
+}
+
+prepare_charts() {
+  # Only packages go on the PR-scoped disk. Never copy generated chart secrets.
+  local key cache
+  key=$(sha256sum {charts/erato,k3d/erato-local}/Chart.{yaml,lock} | sha256sum | cut -d' ' -f1)
+  cache="/tmp/k3d-image-cache/charts/$key"
+  if [[ -f $cache/complete ]]; then
+    mkdir -p charts/erato/charts
+    cp "$cache"/main/*.tgz charts/erato/charts/
+    cp "$cache"/local/*.tgz k3d/erato-local/charts/
+    timing "locked chart cache hit"
+    return
+  fi
+  helm repo add seaweedfs https://seaweedfs.github.io/seaweedfs/helm
+  helm dependency build --skip-refresh charts/erato
+  helm dependency build --skip-refresh k3d/erato-local
+  mkdir -p "$cache"/{main,local}
+  cp charts/erato/charts/*.tgz "$cache/main/"
+  cp k3d/erato-local/charts/*.tgz "$cache/local/"
+  touch "$cache/complete"
+  timing "locked charts built"
+}
+
+pull_private() {
+  # Keep registry credentials off the command line.
+  jq -er --arg host "$REGISTRY" '.auths[$host].auth' "${DOCKER_CONFIG:-$HOME/.docker}/config.json" |
+    timeout 150 docker exec -i "$node" sh -ec '
+      read -r CRICTL_AUTH
+      export CRICTL_AUTH
+      crictl pull "$1"
+    ' _ "$1"
+}
+
+prepare_application() {
+  local disk=/tmp/erato-images
+  if grep -Fqx "$E2E_APP_DIGEST" "$disk/oci" 2>/dev/null; then
+    timing "starting oci for $image"
+    if { cat "$disk/app.tar" && timing "OCI archive sent" >&2; } |
+        timeout 100 docker exec -i "$node" ctr -n k8s.io images import \
+          --local --base-name "$repository" --digests - &&
+        docker exec "$node" crictl inspecti "$image" >/dev/null; then
+      timing "OCI import and unpack complete"
+      return
+    fi
+    echo "::warning::OCI import missed the requested digest, falling back to early pull"
+  else
+    echo "::warning::Missing OCI snapshot for this digest, falling back to early pull"
+  fi
+  timing "starting node pull $image"
+  pull_private "$image"
+  timing "node pull complete"
+}
+
+prefetch() {
+  # Start two streams once the runtime is live, before Kubernetes is Ready.
+  timeout 90 bash -c 'until docker exec "$1" crictl info >/dev/null 2>&1; do sleep 1; done' _ "$node"
+  prepare_application &
+  local app=$!
+  (
+    # Both database images use IfNotPresent. Let the kubelet retry any miss.
+    postgres=$(yq -r '.postgresql.image | .repository + ":" + .tag' k3d/erato-local/values.yaml)
+    timeout 45 docker exec "$node" crictl pull "$postgres"
+    timing "PostgreSQL image ready"
+    pull_private "$REGISTRY/$SQITCH_MIGRATOR_IMAGE_NAME:$SHA_TAG-amd64"
+    timing "migrator image ready"
+  ) &
+  local database=$!
+  if ! wait "$app"; then
+    echo "::warning::Application prefetch failed, relying on the kubelet pull"
+  fi
+  if ! wait "$database"; then
+    echo "::warning::Database image prefetch failed, relying on the kubelet pull"
+  fi
+}
+
+# K3s reads kubelet drop-ins before it starts the kubelet.
+cat > "$RUNNER_TEMP/20-pulls.conf" <<CONFIG
+apiVersion: kubelet.config.k8s.io/v1beta1
+kind: KubeletConfiguration
+serializeImagePulls: false
+maxParallelImagePulls: $E2E_PULL_LIMIT
+CONFIG
+yq -i '
+  del(.registries.create) |
+  .volumes += [{
+    "volume": (strenv(RUNNER_TEMP) + "/20-pulls.conf:/var/lib/rancher/k3s/agent/etc/kubelet.conf.d/20-pulls.conf:ro"),
+    "nodeFilters": ["server:*"]
+  }]
+' k3d/cluster-config.yaml
+
+# CI never pushes to a local registry. Pull K3s while starting the mirrors.
+docker pull "$(yq -r '.image' k3d/cluster-config.yaml)" &
+server=$!
+prepare_charts &
+charts=$!
+./scripts/setup-ci-registry-mirrors
+timing "mirrors ready"
+wait "$server"
+prefetch &
+pull=$!
+wait "$charts"
+./scripts/setup-dev --wait --scenario "$1" --ci-app-digest "$E2E_APP_DIGEST" \
+  --erato-image-repository "$repository" --erato-image-tag "$SHA_TAG-amd64"
+
+curl -kfsS --retry 20 --retry-delay 1 --retry-all-errors --max-time 5 \
+  https://app.erato.internal:8443/health -o /dev/null
+timing "HTTPS ready"
+if ! wait "$pull"; then
+  echo "::warning::Container runtime unavailable for prefetch, relying on the kubelet pull"
+fi
+kubectl get --raw "/api/v1/nodes/$node/proxy/configz" |
+  jq -e --argjson limit "$E2E_PULL_LIMIT" '.kubeletconfig | .serializeImagePulls == false and .maxParallelImagePulls == $limit'
+kubectl -n "$namespace" get deployment erato-local-erato-app \
+  -o jsonpath='{.spec.template.spec.containers[0].image}' | grep -Fx "$image"
+docker exec "$node" crictl inspecti "$image" | jq -e --arg image "$image" '.status.repoDigests | index($image) != null'
+kubectl -n "$namespace" logs deployment/erato-local-erato-app -c run-migrations |
+  grep -E '^(PostgreSQL ready|Migrations complete) at'

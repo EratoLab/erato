@@ -1,4 +1,4 @@
-import { XlsxViewer } from "@extend-ai/react-xlsx";
+import { useXlsxViewerController, XlsxViewer } from "@extend-ai/react-xlsx";
 import { t } from "@lingui/core/macro";
 import { useState } from "react";
 
@@ -14,15 +14,27 @@ type XlsxTheme = "light" | "dark";
 
 interface XlsxPreviewProps {
   filename: string;
+  legacy: boolean;
   url: string;
 }
 
-export const XlsxPreview: React.FC<XlsxPreviewProps> = ({ filename, url }) => {
+export const XlsxPreview: React.FC<XlsxPreviewProps> = ({
+  filename,
+  legacy,
+  url,
+}) => {
   // Opens in whichever mode the app is resolved to; the toggle below then owns
   // it, so a light sheet inside a dark app stays reachable.
   const { effectiveTheme } = useTheme();
   const [xlsxTheme, setXlsxTheme] = useState<XlsxTheme>(effectiveTheme);
   const isDarkXlsxTheme = xlsxTheme === "dark";
+  const controller = useXlsxViewerController({
+    src: url,
+    fileName: filename,
+    readOnly: true,
+    useWorker: false,
+    skipXmlParsing: legacy,
+  });
   const toggleXlsxThemeLabel = isDarkXlsxTheme
     ? t({
         id: "filePreview.xlsxTheme.useLight",
@@ -40,6 +52,23 @@ export const XlsxPreview: React.FC<XlsxPreviewProps> = ({ filename, url }) => {
       data-xlsx-theme={xlsxTheme}
     >
       <div className="flex h-12 shrink-0 items-center justify-end border-b border-[var(--xlsx-preview-control-border)] bg-[var(--xlsx-preview-control-bg)] px-3">
+        {legacy && (
+          <div className="mr-auto flex min-w-0 gap-1 overflow-x-auto">
+            {controller.tabs.map((tab, index) => (
+              <Button
+                key={tab.id}
+                variant={
+                  index === controller.activeTabIndex ? "secondary" : "ghost"
+                }
+                aria-pressed={index === controller.activeTabIndex}
+                className="shrink-0"
+                onClick={() => controller.setActiveTabIndex(index)}
+              >
+                {tab.name}
+              </Button>
+            ))}
+          </div>
+        )}
         <Button
           variant="icon-only"
           size="sm"
@@ -58,15 +87,37 @@ export const XlsxPreview: React.FC<XlsxPreviewProps> = ({ filename, url }) => {
           }
         />
       </div>
-      <div className="min-h-0 flex-1">
+      <div
+        className="min-h-0 flex-1"
+        // Read-only mode still follows links. Keep selection (pointer down)
+        // but block click actions in the legacy grid. Sheet controls live above.
+        onClickCapture={
+          legacy
+            ? (event) => {
+                event.preventDefault();
+                event.stopPropagation();
+              }
+            : undefined
+        }
+      >
         <XlsxViewer
-          src={url}
-          fileName={filename}
+          controller={controller}
+          showImages={!legacy}
+          enableContextMenu={legacy ? false : undefined}
+          experimentalCanvas={!legacy}
           height="100%"
           readOnly
           isDark={isDarkXlsxTheme}
           showDefaultToolbar={false}
-          useWorker={false}
+          fileTooLargeState={
+            <Alert type="warning" className="m-4">
+              {t({
+                id: "filePreview.spreadsheetTooLarge",
+                message:
+                  "This spreadsheet exceeds the 25 MiB preview limit. Download it to view it.",
+              })}
+            </Alert>
+          }
           loadingState={
             <div className="flex h-full min-h-[50vh] items-center justify-center">
               <FilePreviewLoading

@@ -2,6 +2,7 @@ import clsx from "clsx";
 import { useRef } from "react";
 
 import { useIsNarrowScreen } from "@/hooks/ui";
+import { useColumnRoom } from "@/lib/shell/panel/columnRoom";
 import { useNativeColumn } from "@/lib/shell/panel/nativeColumn";
 
 import { ERATO_GEOMETRY_CLASS } from "../styles/geometryClassNames";
@@ -22,7 +23,8 @@ export function useSidebarPushesPage(sidebarCollapsed: boolean): boolean {
  * breakpoint up the page makes room for the sidebar with a margin; below it
  * the open sidebar pushes the page aside, and the page is out of reach for
  * Tab and screen readers until it comes back. Beside the app's column on a
- * wide page (`useNativeColumn`) the margin is the column's width instead.
+ * wide page (`useNativeColumn`) the margin is the column's width instead,
+ * and the app is told the room the page makes for it as it moves.
  */
 export function useSidebarPage(
   sidebarCollapsed: boolean,
@@ -32,6 +34,7 @@ export function useSidebarPage(
   const pushable = useIsNarrowScreen();
   const pushed = pushable && !sidebarCollapsed;
   const column = useNativeColumn().drawn;
+  useColumnRoom(ref, column);
   return {
     ref,
     className: clsx(

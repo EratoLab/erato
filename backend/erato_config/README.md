@@ -2,7 +2,7 @@
 
 `cargo run -p erato_config --bin gen-config-reference` (from `backend/`) generates
 `generated/config_reference.json`. Add `-- --check` to verify the checked-in file.
-CI uses this check to require valid `introduced_in` and `stability` metadata on
+CI uses this check to require valid lifecycle and reload metadata on
 every key (including hidden keys and aliases), as well as byte-for-byte freshness.
 Both generated and checked-in metadata are validated; regenerating the file cannot
 bypass missing metadata.
@@ -16,7 +16,7 @@ It supplies Erato's descriptive map placeholders and the custom serialized promp
 paths to the shared generator. `config_facet_attrs` re-exports the shared
 attributes so existing declarations and release tooling remain compatible.
 
-Every emitted key, including hidden keys, has `stability`, `introduced_in`,
+Every emitted key, including hidden keys, has `stability`, `introduced_in`, `runtime_reloadable`,
 `security_relevance`, and `default_value_security`. Stability is one of
 `unreviewed`, `stable`, `alpha`, `beta`, `unstable`, or `deprecated`.
 Introduction is a semantic Erato release version or `unreleased`.
@@ -30,6 +30,7 @@ config field or parent section:
 ```rust
 #[facet(erato_config::stability(level = "alpha"))]
 #[facet(erato_config::introduced_in(version = "unreleased"))]
+#[facet(erato_config::runtime_reloadable(status = "unreviewed"))]
 pub new_feature: NewFeatureConfig,
 ```
 
@@ -56,7 +57,7 @@ pub facets: FacetsConfig,
 Within a field, the most specific matching `under` wins over an unscoped attribute,
 regardless of attribute order. Scopes match complete public path segments, including
 literal collection placeholders (`[]`, `<provider-id>`, etc.). The same optional
-scope is available for stability and both security attributes. Conflicting
+scope is available for stability, reload behavior, and both security attributes. Conflicting
 declarations of equal specificity are errors. Aliases are traversed independently
 so child attributes resolve using the alias's own path and inherited date.
 
@@ -99,3 +100,22 @@ keys do not get labels; section-only markers do not summarize mixed child values
 - `cd backend && just check_config_reference_docs`
 - `python3 -m unittest discover -s scripts/tests -v`
 - `cd site && pnpm test && pnpm run build`
+
+## Internal runtime reload coverage
+
+Declare `runtime_reloadable` on a field or its enclosing section. Check every
+affected path before changing a section, including map entries, aliases, and
+custom serialized forms. The site omits reload metadata and coverage counts.
+
+- Use `unreviewed` until the running consumer has been checked.
+- Use `implemented` when a test changes the value, reloads, and observes its
+  effect without restarting. For example, `internationalization_hot_reloads_in_the_running_server`
+  checks profile language selection and translation catalog responses.
+- Use `not_implemented_yet` for intended support that is still missing.
+- Use `not_implemented_intentional` for settings that require a restart or
+  should stay outside external control. Include a `reason = "..."` argument.
+
+Run `python3 scripts/config_reload_coverage.py --base HEAD` from the repository
+root after regeneration to compare local changes with the current commit.
+CI compares each key with the base revision. Losing an implemented status
+fails the check. Removed keys are listed separately for rename review.

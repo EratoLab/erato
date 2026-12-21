@@ -79,7 +79,7 @@ function loadMicrosoftAjax(): Promise<void> {
   });
 }
 
-function loadOfficeJs(): Promise<void> {
+export function loadOfficeJs(): Promise<void> {
   if (officeJsPromise) return officeJsPromise;
   if (typeof Office !== "undefined" && typeof Office.onReady === "function") {
     return Promise.resolve();

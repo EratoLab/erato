@@ -510,3 +510,36 @@ export async function templateDeck(
   const parts = templateDeckParts(options);
   return writeOfficeZip([...parts].map(([name, data]) => ({ name, data })));
 }
+
+/** A deck whose master links a custom XML part next to its tags, as template systems write it. */
+export function withMasterCustomXml(parts: Map<string, Uint8Array>) {
+  parts.set(
+    "ppt/slideMasters/slideMaster1.xml",
+    new TextEncoder().encode(
+      new TextDecoder()
+        .decode(parts.get("ppt/slideMasters/slideMaster1.xml"))
+        .replace(
+          '<p:custDataLst><p:tags r:id="rIdTags"/></p:custDataLst>',
+          '<p:custDataLst><p:custData r:id="rIdMasterXml"/><p:tags r:id="rIdTags"/></p:custDataLst>',
+        ),
+    ),
+  );
+  parts.set(
+    "ppt/slideMasters/_rels/slideMaster1.xml.rels",
+    new TextEncoder().encode(
+      new TextDecoder()
+        .decode(parts.get("ppt/slideMasters/_rels/slideMaster1.xml.rels"))
+        .replace(
+          "</Relationships>",
+          '<Relationship Id="rIdMasterXml" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/customXml" Target="../../customXml/item1.xml"/></Relationships>',
+        ),
+    ),
+  );
+  parts.set(
+    "customXml/item1.xml",
+    new TextEncoder().encode(
+      '<?xml version="1.0"?><fictive><label>Nordwind</label></fictive>',
+    ),
+  );
+  return parts;
+}

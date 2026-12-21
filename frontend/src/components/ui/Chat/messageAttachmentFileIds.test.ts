@@ -58,6 +58,7 @@ const toolCall = (
       files: fileIds.map((fileId) => ({
         fileReference: `erato-file://${fileId}`,
       })),
+      filesNotice: "These files stay with this tool call.",
     },
   } as unknown as Part,
   ...fileIds.map(pointer),
@@ -90,59 +91,43 @@ describe("messageAttachmentFileIds", () => {
     expect(messageAttachmentFileIds(message, filesById)).toEqual(["deck-3"]);
   });
 
-  it("offers the last document of each kind when the answer links none", () => {
+  it("offers nothing a tool returned when the answer links none", () => {
     const message = assistant(
       ...call("a", "deck-1", "spec-1"),
-      ...call("b", "deck-2", "spec-2"),
-      ...call("c", "deck-3"),
-      ...call("d", "notes"),
+      ...call("b", "deck-2"),
       text("The deck is ready."),
     );
 
-    expect(messageAttachmentFileIds(message, filesById)).toEqual([
-      "spec-2",
-      "deck-3",
-      "notes",
-    ]);
+    expect(messageAttachmentFileIds(message, filesById)).toEqual([]);
+    expect(toolCallFileIds(message.content).get("b")).toEqual(["deck-2"]);
   });
 
-  it("falls back to the kinds when the answer links only something else", () => {
+  it("offers files in the order the answer links them", () => {
     const message = assistant(
-      ...call("a", "deck-1"),
-      ...call("b", "deck-2"),
-      text(
-        "![preview](erato-file://preview-png) and [your upload](erato-file://upload)",
-      ),
-    );
-
-    expect(messageAttachmentFileIds(message, filesById)).toEqual(["deck-2"]);
-  });
-
-  it("keeps a document whose kind is not known yet", () => {
-    const message = assistant(
-      ...call("a", "deck-1"),
-      ...call("b", "unresolved"),
-      ...call("c", "deck-2"),
+      ...call("a", "north", "south", "east"),
+      text("[East](erato-file://east) and [north](erato-file://north)."),
     );
 
     expect(messageAttachmentFileIds(message, filesById)).toEqual([
-      "unresolved",
-      "deck-2",
+      "east",
+      "north",
     ]);
   });
 
-  it("keeps a document no call names, since it has no other place", () => {
+  it("offers a document no call names, since it has no other place", () => {
     const message = assistant(
       ...call("a", "deck-1"),
-      ...call("b", "deck-2"),
       pointer("spec-1"),
-      text("[Deck](erato-file://deck-2)"),
+      text("The deck is ready."),
     );
 
-    expect(messageAttachmentFileIds(message, filesById)).toEqual([
-      "deck-2",
-      "spec-1",
-    ]);
+    expect(messageAttachmentFileIds(message, filesById)).toEqual(["spec-1"]);
+  });
+
+  it("offers the documents of a call without an id, which has no details", () => {
+    const message = assistant(...call("", "deck-1"), ...call("b", "deck-2"));
+
+    expect(messageAttachmentFileIds(message, filesById)).toEqual(["deck-1"]);
   });
 
   const fetchedMail = (answer: string) =>
@@ -150,19 +135,16 @@ describe("messageAttachmentFileIds", () => {
       {
         content_type: "tool_use",
         tool_call_id: "mail",
-        tool_name: "read_sidecar_conversation",
+        tool_name: "get_sidecar_document",
         status: "success",
         output: {
           result: {},
-          files: [
-            { fileId: "invoice", filename: "invoice.pdf", text: "..." },
-            {
-              fileId: "contract",
-              filename: "contract.pdf",
-              fileReference: "erato-file://contract",
-            },
-            { fileId: "scan", filename: "scan.pdf", text: "..." },
-          ],
+          files: ["invoice", "contract", "scan"].map((fileId) => ({
+            fileId,
+            filename: `${fileId}.pdf`,
+            fileReference: `erato-file://${fileId}`,
+          })),
+          filesNotice: "These files stay with this tool call.",
         },
       } as unknown as Part,
       ...["invoice", "contract", "scan"].map(pointer),
@@ -176,185 +158,152 @@ describe("messageAttachmentFileIds", () => {
       "See [the invoice](erato-file://invoice).",
       ["invoice"],
     ],
-  ])(
-    "offers only the files a client tool fetched that the answer %s",
-    (_label, answer, offered) => {
-      const message = fetchedMail(answer);
+  ])("offers the fetched files the answer %s", (_label, answer, offered) => {
+    const message = fetchedMail(answer);
 
-      expect(messageAttachmentFileIds(message, filesById)).toEqual(offered);
-      expect(toolCallFileIds(message.content).get("mail")).toEqual([
-        "invoice",
-        "contract",
-        "scan",
-      ]);
-    },
-  );
+    expect(messageAttachmentFileIds(message, filesById)).toEqual(offered);
+    expect(toolCallFileIds(message.content).get("mail")).toEqual([
+      "invoice",
+      "contract",
+      "scan",
+    ]);
+  });
 
-  const readDocument = (id: string, fileId: string): Part[] => [
-    {
-      content_type: "tool_use",
-      tool_call_id: id,
-      tool_name: "get_sidecar_document",
-      status: "success",
-      output: { result: {}, files: [{ fileId, filename: "notes.md" }] },
-    } as unknown as Part,
-    pointer(fileId),
-  ];
-
-  it("offers no file when the only one was fetched, and keeps it on its call", () => {
+  it("does not count a link in narration between calls", () => {
     const message = assistant(
-      ...readDocument("read", "minutes"),
-      text("The notes say the meeting moved."),
+      ...call("a", "minutes"),
+      text("Opening [the minutes](erato-file://minutes) first."),
+      ...call("b", "deck-1"),
+      text("The deck is ready."),
     );
 
     expect(messageAttachmentFileIds(message, filesById)).toEqual([]);
-    expect(toolCallFileIds(message.content).get("read")).toEqual(["minutes"]);
   });
 
-  it("offers a fetched file the answer links to", () => {
+  it("offers what a call stored before the rule returned", () => {
     const message = assistant(
-      ...readDocument("read", "minutes"),
-      text("Here are [the notes](erato-file://minutes)."),
+      {
+        content_type: "tool_use",
+        tool_call_id: "old",
+        tool_name: "render",
+        status: "success",
+        output: { files: [{ fileReference: "erato-file://deck-1" }] },
+      } as unknown as Part,
+      pointer("deck-1"),
+      text("The deck is ready."),
+    );
+
+    expect(messageAttachmentFileIds(message, filesById)).toEqual(["deck-1"]);
+  });
+
+  it("does not offer a file the answer only cites as a source", () => {
+    const message = assistant(
+      ...call("a", "minutes", "invoice", "contract"),
+      text(
+        [
+          "The meeting moved[^1]. Here is [the invoice](erato-file://invoice).",
+          "",
+          "[^1]: [Minutes](erato-file://minutes),",
+          "see [the contract](erato-file://contract)",
+        ].join("\n"),
+      ),
+    );
+
+    expect(messageAttachmentFileIds(message, filesById)).toEqual(["invoice"]);
+  });
+
+  it("does not offer an image the answer shows in place", () => {
+    const message = assistant(
+      ...call("a", "scan"),
+      text("![Scan](erato-file://scan)"),
+    );
+
+    expect(messageAttachmentFileIds(message, filesById)).toEqual([]);
+  });
+
+  it("does not offer a file the answer cites at a place inside it", () => {
+    const message = assistant(
+      ...call("a", "minutes"),
+      text(
+        "Max agreed [3](erato-file://minutes#msg=3), see page [2](erato-file://minutes#page=2) and [4](erato-file://minutes?page=4).",
+      ),
+    );
+
+    expect(messageAttachmentFileIds(message, filesById)).toEqual([]);
+  });
+
+  it("does not offer a reference the answer only quotes as code", () => {
+    const message = assistant(
+      ...call("a", "minutes", "invoice", "contract", "scan"),
+      text(
+        [
+          "Use `erato-file://minutes` as the argument:",
+          "```",
+          "[x](erato-file://invoice)",
+          "```js",
+          "```",
+          "",
+          "    [y](erato-file://contract)",
+          "",
+          "Here is [the scan][1].",
+          "",
+          "[1]: erato-file://scan",
+        ].join("\n"),
+      ),
+    );
+
+    expect(messageAttachmentFileIds(message, filesById)).toEqual(["scan"]);
+  });
+
+  it("offers a download link beside an embed of the same file", () => {
+    const message = assistant(
+      ...call("a", "scan"),
+      text("![Scan](erato-file://scan) [Download](erato-file://scan)"),
+    );
+
+    expect(messageAttachmentFileIds(message, filesById)).toEqual(["scan"]);
+  });
+
+  it("never offers an image, which shows in place", () => {
+    const message = assistant(
+      ...call("a", "chart"),
+      text("Here is [the chart](erato-file://chart)."),
+    );
+
+    expect(
+      messageAttachmentFileIds(message, {
+        ...filesById,
+        chart: file("chart", "chart.png"),
+      }),
+    ).toEqual([]);
+  });
+
+  it("offers a bare reference without the punctuation after it", () => {
+    const message = assistant(
+      ...call("a", "minutes"),
+      text("Saved as erato-file://minutes."),
     );
 
     expect(messageAttachmentFileIds(message, filesById)).toEqual(["minutes"]);
   });
 
-  it("keeps offering a file a tool made when a client tool reads it back", () => {
+  it("does not offer an upload or an earlier file, which a link only refers to", () => {
     const message = assistant(
-      ...call("make", "deck-1"),
-      {
-        content_type: "tool_use",
-        tool_call_id: "reread",
-        tool_name: "get_sidecar_document",
-        status: "success",
-        output: { files: [{ fileId: "deck-1" }] },
-      } as unknown as Part,
-      text("The deck is ready."),
+      text("From [your deck](erato-file://deck-2) I took the dates."),
     );
 
-    expect(messageAttachmentFileIds(message, filesById)).toEqual(["deck-1"]);
+    expect(messageAttachmentFileIds(message, filesById)).toEqual([]);
   });
 
-  it("does not keep a fetched file for a link in narration between calls", () => {
-    const message = assistant(
-      ...readDocument("read", "minutes"),
-      text("Reading [the notes](erato-file://minutes) first."),
-      ...readDocument("read-2", "invoice"),
-      ...call("make", "deck-1"),
-      text("The deck is ready."),
-    );
+  it("does not offer a link to a file the chat does not know", () => {
+    const message = assistant(text("[Gone](erato-file://unknown)"));
 
-    expect(messageAttachmentFileIds(message, filesById)).toEqual(["deck-1"]);
-  });
-
-  it("never collapses the files one call returned", () => {
-    const message = assistant(
-      ...call("a", "north", "south", "east"),
-      text("The regional reports are ready."),
-    );
-
-    expect(messageAttachmentFileIds(message, filesById)).toEqual([
-      "north",
-      "south",
-      "east",
-    ]);
-  });
-
-  it("supersedes only across calls of one tool", () => {
-    const message = assistant(
-      ...toolCall("export_report", "a", "north"),
-      ...toolCall("export_summary", "b", "south"),
-      text("Both exports are ready."),
-    );
-
-    expect(messageAttachmentFileIds(message, filesById)).toEqual([
-      "north",
-      "south",
-    ]);
-  });
-
-  it("counts only the answer's links, not those between calls", () => {
-    const message = assistant(
-      ...call("a", "deck-1"),
-      text("A first draft: [deck](erato-file://deck-1). Refining it now."),
-      ...call("b", "deck-2"),
-      text("The deck is ready."),
-    );
-
-    expect(messageAttachmentFileIds(message, filesById)).toEqual(["deck-2"]);
-  });
-
-  it("counts no link in text before an approval stop", () => {
-    const message = assistant(
-      ...call("a", "deck-1"),
-      ...call("b", "deck-2"),
-      text("Shall I send [the deck](erato-file://deck-1)?"),
-      { content_type: "tool_approval_request" } as unknown as Part,
-    );
-
-    expect(messageAttachmentFileIds(message, filesById)).toEqual(["deck-2"]);
-  });
-
-  it("lets a link speak only for the tool that returned the file", () => {
-    const message = assistant(
-      ...call("a", "deck-1"),
-      ...call("b", "deck-2"),
-      ...toolCall("write_minutes", "c", "minutes"),
-      text("Here is [the deck](erato-file://deck-2)."),
-    );
-
-    expect(messageAttachmentFileIds(message, filesById)).toEqual([
-      "deck-2",
-      "minutes",
-    ]);
-  });
-
-  it("offers a linked earlier version and every newer one of its kind", () => {
-    const message = assistant(
-      ...call("a", "deck-1"),
-      ...call("b", "deck-2"),
-      ...call("c", "deck-3"),
-      text("I prefer [this version](erato-file://deck-2)."),
-    );
-
-    expect(messageAttachmentFileIds(message, filesById)).toEqual([
-      "deck-2",
-      "deck-3",
-    ]);
-  });
-
-  it("supersedes a document a later call only echoes", () => {
-    const message = assistant(
-      ...call("a", "deck-1"),
-      {
-        content_type: "tool_use",
-        tool_call_id: "b",
-        tool_name: "render",
-        status: "success",
-        output: {
-          source: "erato-file://deck-1",
-          files: [{ fileReference: "erato-file://deck-2" }],
-        },
-      } as unknown as Part,
-      pointer("deck-2"),
-    );
-
-    expect(messageAttachmentFileIds(message, filesById)).toEqual(["deck-2"]);
-  });
-
-  it("keeps the documents of a call without an id, which has no details", () => {
-    const message = assistant(...call("", "deck-1"), ...call("b", "deck-2"));
-
-    expect(messageAttachmentFileIds(message, filesById)).toEqual([
-      "deck-1",
-      "deck-2",
-    ]);
+    expect(messageAttachmentFileIds(message, filesById)).toEqual([]);
   });
 
   it("keeps every upload of a user message", () => {
     const message: UiChatMessage = {
-      ...assistant(pointer("x")),
+      ...assistant(pointer("x"), text("[x](erato-file://deck-1)")),
       role: "user",
       sender: "user",
       input_files_ids: ["deck-1", "deck-2"],

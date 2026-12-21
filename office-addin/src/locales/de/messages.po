@@ -1755,6 +1755,41 @@ msgid "officeAddin.powerpoint.changes.altText"
 msgstr "auf Folie {position} den Alternativtext von „{name}“ auf „{text}“ setzen"
 
 #. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApplyMaster.ts
+msgid "officeAddin.powerpoint.changes.applyMaster"
+msgstr "den Folienmaster „{master}“ aus {file} verwenden"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApplyMaster.ts
+msgid "officeAddin.powerpoint.changes.applyMasterLeavesText"
+msgstr "auf Folie {leaving} bleibt Text in Platzhaltern, die das neue Layout nicht hat, an seiner Stelle"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApplyMaster.ts
+msgid "officeAddin.powerpoint.changes.applyMasterMore"
+msgstr "{more, plural, one {, und # weitere Folie} other {, und # weitere Folien}}"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApplyMaster.ts
+msgid "officeAddin.powerpoint.changes.applyMasterOld"
+msgstr "den Master {old} entfernen, sobald keine Folie ihn mehr nutzt"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.applyMasterShort"
+msgstr "den Folienmaster „{master}“ verwenden"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApplyMaster.ts
+msgid "officeAddin.powerpoint.changes.applyMasterSize"
+msgstr "die Foliengröße von {from} auf {to} ändern und den Inhalt der Folien mitskalieren"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApplyMaster.ts
+msgid "officeAddin.powerpoint.changes.applyMasterSlide"
+msgstr "Folie {position} auf {layout}"
+
+#. js-lingui-explicit-id
 #: src/powerpoint/utils/powerpointApprovalPreview.ts
 msgid "officeAddin.powerpoint.changes.atEnd"
 msgstr "am Ende"
@@ -2048,6 +2083,11 @@ msgstr "auf Folie {position} „{from}“ auf Gliederungsebene {level} setzen"
 #: src/powerpoint/utils/powerpointApprovalPreview.ts
 msgid "officeAddin.powerpoint.changes.link"
 msgstr "auf Folie {position} „{what}“ mit {address} verlinken"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApplyMaster.ts
+msgid "officeAddin.powerpoint.changes.masterHead"
+msgstr "Folienmaster ändern:"
 
 #. js-lingui-explicit-id
 #: src/powerpoint/utils/powerpointApprovalPreview.ts
@@ -2405,6 +2445,11 @@ msgstr "Folie {position}: Die gemischte Formatierung im geänderten Text von „
 #: src/powerpoint/utils/powerpointApprovalPreview.ts
 msgid "officeAddin.powerpoint.changes.warning.notesFormat"
 msgstr "Folie {position}: Die gemischte Formatierung der Sprechernotizen wird zu einem einheitlichen Format."
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.warning.otherDesign"
+msgstr "Nach Folie {position}: Die neuen Folien wurden mit dem Design „{file}“ erstellt und übernehmen das Design „{deck}“ dieser Präsentation."
 
 #. js-lingui-explicit-id
 #: src/powerpoint/utils/powerpointApprovalPreview.ts

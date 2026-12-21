@@ -16,6 +16,9 @@ export function useThemeColors<Colors>(
   const themed = useOptionalTheme();
   const theme = themed?.theme;
   const effectiveTheme = themed?.effectiveTheme;
+  // A custom theme's stylesheet arrives after its variables; it may still
+  // change what the page shows.
+  const themeReady = themed?.isThemeReady;
   const [colors, setColors] = useState<Colors | null>(null);
   // The theme writes its variables in an effect after the render that
   // changes it, and then sets `theme`: a read keyed on that sees them.
@@ -25,7 +28,7 @@ export function useThemeColors<Colors>(
     setColors((before) =>
       JSON.stringify(before) === JSON.stringify(next) ? before : next,
     );
-  }, [wanted, read, theme, effectiveTheme]);
+  }, [wanted, read, theme, effectiveTheme, themeReady]);
   return wanted ? colors : null;
 }
 

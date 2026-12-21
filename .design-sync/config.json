@@ -1,0 +1,166 @@
+{
+  "shape": "storybook",
+  "storybookConfigDir": "frontend/.storybook",
+  "pkg": "@erato/frontend",
+  "globalName": "EratoUI",
+  "storybookStatic": ".design-sync/sb-reference",
+  "buildCmd": "pnpm --dir desktop-sidecar-protocol install --frozen-lockfile && pnpm --dir frontend install --frozen-lockfile && pnpm --dir frontend run build:lib:prepare && pnpm --dir frontend run i18n:compile && node .design-sync/slim-entry.mjs",
+  "cssEntry": "dist-library/style.css",
+  "libOverrides": {
+    "story-imports.mjs": "runtime stand-in for @lingui/*/macro (esbuild can't run the Babel macro); @tanstack/react-query, react-router(-dom), @lingui/core, @lingui/react resolve to the bundle's single copies",
+    "preview-gen-storybook.mjs": "compose(): story display name as ctx.name, story/meta globals (theme/textSize pushed into ThemeProvider like .storybook ThemeSynchronizer), argTypes action handlers"
+  },
+  "provider": {
+    "component": "AppProviders"
+  },
+  "titleMap": {
+    "Toast": "Toaster",
+    "WindowLayout": "MasterDetailLayout",
+    "DelegatedTaskResult": "MessageList",
+    "MessageTextActions": "MessageList",
+    "AudioModeButton": null,
+    "ClipboardVerification": null,
+    "Theme": null,
+    "Tokens": null,
+    "Waveform": null,
+    "WaveformButton": null,
+    "ArchivedChatNotice": null,
+    "EmptyStateLayout": null,
+    "ChatInputAddMenu": null,
+    "ChatMessagePlayground": null,
+    "ComposerContextHosts": null,
+    "ComposerContextOutlook": null,
+    "ComposerContextParity": null,
+    "ComposerContextTeams": null,
+    "ComposerContextWord": null,
+    "ComposerContextWordComments": null,
+    "ConversationalAudioMode": null,
+    "DelegatedRunHeader": null,
+    "HostApprovalCard": null,
+    "LongThinkingStream": null,
+    "Trace:submissioninparts": null,
+    "AssistantBrowserModal": null,
+    "AssistantForm": null,
+    "CloudDriveList": null,
+    "CloudFilePicker": null,
+    "CloudItemBrowser": null,
+    "CloudNavigationBreadcrumb": null,
+    "CloudSearchResults": null,
+    "DesktopSidecarSetup": null,
+    "ImageSupport": null,
+    "InfoTooltip": null,
+    "LocaleDetectionTest": null,
+    "CodeBlock": null,
+    "PillGeometry": null,
+    "Scheduleditemform": null,
+    "Scheduled": null,
+    "ShareGrantsList": null,
+    "SharingDialog": null,
+    "SubjectSelector": null,
+    "UserPreferencesDialog": null,
+    "VoiceOutputSetting": null,
+    "Wordhistorycards": null,
+    "Wordpartscard": null,
+    "Icons": null,
+    "LabeledFileIcons": null
+  },
+  "storyImports": {
+    "loaders": {
+      ".po": "empty"
+    }
+  },
+  "overrides": {
+    "Chat": {
+      "cardMode": "single"
+    },
+    "ChatHistorySidebar": {
+      "cardMode": "single"
+    },
+    "ChatMessage": {
+      "cardMode": "column"
+    },
+    "ComposerContextLane": {
+      "cardMode": "column"
+    },
+    "MessageList": {
+      "cardMode": "single",
+      "skip": [
+        "chat-delegatedtaskresult--failed-with-retry"
+      ]
+    },
+    "ModelSelector": {
+      "cardMode": "column"
+    },
+    "TabRail": {
+      "cardMode": "column"
+    },
+    "ActionConfirmationCard": {
+      "cardMode": "column"
+    },
+    "ConfirmationDialog": {
+      "cardMode": "single",
+      "primaryStory": "Open"
+    },
+    "ModalBase": {
+      "cardMode": "single",
+      "primaryStory": "AlertDialog"
+    },
+    "McpToolPermissionsRoster": {
+      "cardMode": "column"
+    },
+    "McpToolRow": {
+      "cardMode": "column"
+    },
+    "ToolCallChangeCard": {
+      "cardMode": "column"
+    },
+    "AttachmentTile": {
+      "cardMode": "column"
+    },
+    "ChatWidget": {
+      "cardMode": "column"
+    },
+    "DetailFields": {
+      "cardMode": "column"
+    },
+    "Input": {
+      "cardMode": "column"
+    },
+    "MasterDetailLayout": {
+      "cardMode": "column"
+    },
+    "McpToolsBrowserModal": {
+      "cardMode": "single",
+      "primaryStory": "Connectors"
+    },
+    "SelectableRow": {
+      "cardMode": "column"
+    },
+    "Textarea": {
+      "cardMode": "column"
+    },
+    "Toaster": {
+      "cardMode": "single"
+    },
+    "DropdownMenu": {
+      "cardMode": "single"
+    },
+    "ChatHistoryList": {
+      "skip": [
+        "ui-chat-chathistorylist--all-statuses",
+        "ui-chat-chathistorylist--compact-layout"
+      ]
+    },
+    "DefaultMessageControls": {
+      "skip": [
+        "chat-defaultmessagecontrols--read-aloud-loading",
+        "chat-defaultmessagecontrols--read-aloud-playing",
+        "chat-defaultmessagecontrols--read-aloud-failed"
+      ]
+    }
+  },
+  "dtsPropsFor": {
+    "Button": "/** Visual style. Default \"primary\". */ variant?: \"primary\" | \"secondary\" | \"ghost\" | \"icon-only\" | \"sidebar-icon\" | \"link\" | \"danger\"; /** Default \"md\". */ size?: \"sm\" | \"md\" | \"lg\"; shape?: \"default\" | \"pill\"; geometry?: \"control\" | \"icon\"; /** Leading icon element, e.g. <PlusIcon />. With no children (and an aria-label) it renders an icon-only button. */ icon?: React.ReactNode; iconClassName?: string; children?: React.ReactNode; disabled?: boolean; type?: \"button\" | \"submit\" | \"reset\"; showOnHover?: boolean; loading?: boolean; busy?: boolean; \"aria-label\"?: string; \"aria-pressed\"?: boolean; onClick?: (e: React.MouseEvent<HTMLButtonElement>) => void; role?: string; /** Ask for confirmation (dialog) before onClick fires. */ confirmAction?: boolean; confirmTitle?: string; confirmMessage?: string; className?: string; title?: string; id?: string; style?: React.CSSProperties;"
+  },
+  "readmeHeader": ".design-sync/conventions.md"
+}

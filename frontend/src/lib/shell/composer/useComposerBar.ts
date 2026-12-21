@@ -14,6 +14,7 @@ import {
   COMPOSER_BAR_CAPABILITY,
   COMPOSER_BAR_EVENT,
   COMPOSER_BAR_HIGHLIGHT_VERSION,
+  COMPOSER_BAR_KEYBOARD_VERSION,
   COMPOSER_BAR_MENU,
   COMPOSER_BAR_METHOD,
   COMPOSER_BAR_MUTE_VERSION,
@@ -35,6 +36,7 @@ import { useStableValue } from "@/utils/chat/stableValues";
 
 import { isAudioModeChoice } from "./composerTexts";
 import { COMPOSER_BAR_LIMITS } from "./describeComposerBar";
+import { appKeyboard } from "./keyboardLift";
 
 import type { AudioModeChoice } from "./composerTexts";
 import type {
@@ -131,6 +133,13 @@ export const drawsComposerBarHighlights = (): boolean =>
   hostShellWithCapability(
     COMPOSER_BAR_CAPABILITY,
     COMPOSER_BAR_HIGHLIGHT_VERSION,
+  ) !== null;
+
+/** The app tells the page as its keyboard starts to move (`composerBar.keyboard`). */
+export const tellsComposerBarKeyboard = (): boolean =>
+  hostShellWithCapability(
+    COMPOSER_BAR_CAPABILITY,
+    COMPOSER_BAR_KEYBOARD_VERSION,
   ) !== null;
 
 /**
@@ -290,6 +299,15 @@ export function useComposerBar({
       [COMPOSER_BAR_EVENT.height]: (payload) => {
         const covered = payloadNumber(payload, "height");
         if (covered !== undefined && covered >= 0) setHeight(covered);
+      },
+      [COMPOSER_BAR_EVENT.keyboard]: (payload) => {
+        const overlap = payloadNumber(payload, "overlap");
+        const duration = payloadNumber(payload, "duration");
+        if (overlap === undefined || duration === undefined) return;
+        appKeyboard.set({
+          overlap: Math.max(0, overlap),
+          duration: Math.max(0, duration),
+        });
       },
     },
   });

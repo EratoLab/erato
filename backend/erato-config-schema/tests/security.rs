@@ -20,6 +20,7 @@ struct Child {
 
 #[derive(Facet)]
 #[facet(erato_config_schema::stability(level = "stable"))]
+#[facet(erato_config_schema::runtime_reloadable(status = "unreviewed"))]
 #[facet(erato_config_schema::introduced_in(version = "1.0.0"))]
 #[facet(erato_config_schema::security_relevance(level = "medium"))]
 #[facet(erato_config_schema::default_value_security(level = "more_secure"))]
@@ -77,6 +78,7 @@ fn security_inherits_independently_with_scoped_overrides() {
 
 #[derive(Facet)]
 #[facet(erato_config_schema::stability(level = "stable"))]
+#[facet(erato_config_schema::runtime_reloadable(status = "unreviewed"))]
 #[facet(erato_config_schema::introduced_in(version = "1.0.0"))]
 struct Unevaluated {
     field: bool,
@@ -176,6 +178,7 @@ fn reference_validation_checks_security_values_and_derived_value_consistency() {
             "invalid",
         ] {
             let reference = json!({"field": {
+                "runtime_reloadable": "unreviewed",
                 "stability": "stable",
                 "introduced_in": "1.0.0",
                 "security_relevance": relevance,

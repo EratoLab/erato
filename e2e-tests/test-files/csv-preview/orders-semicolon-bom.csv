@@ -1,0 +1,6 @@
+﻿Order;Product;Price (EUR);Notes
+0012;"Tea ""Earl Grey""";12,50;"Gift wrap; blue
+Deliver Friday"
+0013;Café crème;7,95
+0014;Cocoa;5,40;=SUM(C2:C3)
+0015;Grüner Tee;9,80;Leave at reception

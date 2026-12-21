@@ -77,7 +77,28 @@ export const templateCopiesOf = (chatId: string | null | undefined) =>
 
 export function forgetTemplateCopiesForTests() {
   copies.length = 0;
+  applied.length = 0;
 }
+
+/**
+ * The masters apply_master brought into a chat's deck, the latest last: by the uploaded file's
+ * layout part, id and name, the live layout each became. Inserts of slides built on that file map
+ * through it before the deck's own file, which a Mac hands over only as last saved; and slides on
+ * other masters need the user's word once one was applied.
+ */
+const applied: TemplateCopy[] = [];
+
+export function rememberAppliedMaster(copy: TemplateCopy) {
+  const at = applied.findIndex((item) => item.chatId === copy.chatId);
+  if (at >= 0) applied.splice(at, 1);
+  applied.push(copy);
+  while (applied.length > powerpointLimit("template_copies_per_pane"))
+    applied.shift();
+}
+
+/** The master the user applied in this chat, if any. */
+export const appliedMasterOf = (chatId: string | null | undefined) =>
+  chatId ? applied.find((copy) => copy.chatId === chatId) : undefined;
 
 const quoted = (name: string) => `"${capText(name, MAX_NAME_CHARACTERS)}"`;
 
@@ -167,9 +188,20 @@ function chooseMaster(
   masters: readonly LiveMaster[],
   slideMasters: readonly string[],
   selected: string | null,
+  /** The master apply_master brought in for this chat: the one new slides follow. */
+  preferred?: { id: string; name: string },
 ): LiveMaster | undefined {
   const bySelection = masters.find((master) => master.id === selected);
   if (bySelection) return bySelection;
+  if (preferred) {
+    const chosen = masters.find(
+      (master) =>
+        master.id === preferred.id ||
+        (master.name === preferred.name &&
+          masters.filter((item) => item.name === preferred.name).length === 1),
+    );
+    if (chosen) return chosen;
+  }
   const counts = new Map<string, number>();
   for (const id of slideMasters) counts.set(id, (counts.get(id) ?? 0) + 1);
   return [...masters].sort(
@@ -313,7 +345,12 @@ export function templateFileTool({
     }
     const master =
       masterId === null
-        ? chooseMaster(live.masters, live.slideMasters, live.selected)
+        ? chooseMaster(
+            live.masters,
+            live.slideMasters,
+            live.selected,
+            appliedMasterOf(chatId)?.master,
+          )
         : live.masters.find((item) => item.id === masterId);
     if (!master)
       return masterId === null

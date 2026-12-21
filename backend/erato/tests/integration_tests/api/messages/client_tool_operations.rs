@@ -521,7 +521,7 @@ async fn dropped_stream_parks_fetch_availability_and_a_second_tab_resumes_the_tu
     server.abort();
 
     // A second tab of the same add-in: same device id and mailbox, another replica.
-    let replica = test_app_state(state.config.clone(), pool).await;
+    let replica = test_app_state((*state.config).clone(), pool).await;
     assert!(replica.client_operations.for_operation(QUALIFIED).is_some());
     replica.db.execute_unprepared("TRUNCATE temp_chat_generation_commands, temp_chat_generation_events, temp_chat_generations CASCADE").await.unwrap();
     let inbox = app_server(replica.clone())

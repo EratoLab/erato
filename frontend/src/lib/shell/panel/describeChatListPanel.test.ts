@@ -52,6 +52,17 @@ describe("describeChatListPanel", () => {
     expect(plain).not.toContainEqual({ iconId: "custom-chat" });
   });
 
+  it("sends the sidebar's line beside the page only", () => {
+    const line = { color: "#c5c4c2", width: 1 };
+    expect(
+      describe_(CHAT_LIST_PANEL_FIXTURES.besideWithDivider).divider,
+    ).toEqual(line);
+    expect(describe_(CHAT_LIST_PANEL_FIXTURES.beside).divider).toBeUndefined();
+    expect(
+      describe_({ ...CHAT_LIST_PANEL_FIXTURES.typical, divider: line }).divider,
+    ).toBeUndefined();
+  });
+
   it("keeps the recent assistants while the chats load", () => {
     const panel = describe_(CHAT_LIST_PANEL_FIXTURES.loading);
     expect(panel.chats).toEqual({ loading: true });

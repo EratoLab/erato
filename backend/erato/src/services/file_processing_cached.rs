@@ -240,7 +240,7 @@ pub async fn get_file_contents_cached<'a>(
     file_storage_path: &str,
     filename: &str,
     sharepoint_ctx: Option<&SharepointContext<'a>>,
-) -> Result<String, Report> {
+) -> Result<FileContent, Report> {
     get_file_contents_cached_with_mime_type(
         app_state,
         cache_key,
@@ -261,7 +261,7 @@ async fn get_file_contents_cached_with_mime_type<'a>(
     filename: &str,
     sharepoint_ctx: Option<&SharepointContext<'a>>,
     detected_mime_type: Option<&str>,
-) -> Result<String, Report> {
+) -> Result<FileContent, Report> {
     crate::metrics::components::scope(
         crate::metrics::components::Component::FileText,
         get_file_contents_cached_with_mime_type_memory_inner(
@@ -286,7 +286,7 @@ async fn get_file_contents_cached_with_mime_type_memory_inner<'a>(
     filename: &str,
     sharepoint_ctx: Option<&SharepointContext<'a>>,
     detected_mime_type: Option<&str>,
-) -> Result<String, Report> {
+) -> Result<FileContent, Report> {
     let file_id_str = cache_key.file_id.to_string();
     let span = tracing::Span::current();
     span.record("file_id", &file_id_str);
@@ -327,6 +327,16 @@ async fn get_file_contents_cached_with_mime_type_memory_inner<'a>(
                 .acquire()
                 .await
                 .wrap_err("File processing semaphore closed")?;
+            if !crate::models::file_upload::reserve_extraction_attempt(
+                &app_state.db,
+                cache_key.file_id,
+                &crate::frontend_environment::DeploymentVersion::from_env(),
+            )
+            .await?
+            {
+                // A skipped extraction must never populate the parsed-text cache.
+                return Err(None);
+            }
             let content = parse_text_file_bytes(
                 app_state.file_processor.as_ref(),
                 file_bytes,
@@ -342,17 +352,26 @@ async fn get_file_contents_cached_with_mime_type_memory_inner<'a>(
                 "File parsed and cached"
             );
 
-            Ok::<_, Report>(crate::metrics::owned::Cached::with_key(
+            Ok::<_, Option<Report>>(crate::metrics::owned::Cached::with_key(
                 "app_state.file_contents_cache.values",
                 content,
                 cache_key,
             ))
         })
-        .await
-        .map_err(|arc_err| Arc::try_unwrap(arc_err).unwrap_or_else(|arc| eyre::eyre!("{}", arc)))?;
+        .await;
 
-    span.record("content_length", result.len());
-    Ok((*result).clone())
+    match result {
+        Ok(text) => {
+            span.record("content_length", text.len());
+            Ok(FileContent::Text((*text).clone()))
+        }
+        Err(shared) => match Arc::try_unwrap(shared)
+            .unwrap_or_else(|shared| shared.as_ref().as_ref().map(|error| eyre::eyre!("{error}")))
+        {
+            Some(error) => Err(error),
+            None => Ok(FileContent::ReferenceOnly),
+        },
+    }
 }
 
 /// The content of a file without an extractor of its own: its text under
@@ -382,7 +401,7 @@ async fn extracted_or_reference_only<'a>(
     )
     .await
     {
-        Ok(text) => FileContent::Text(text),
+        Ok(content) => content,
         Err(error) => {
             tracing::debug!(%file_id, filename, %error,
                 "Extraction failed; retaining unsupported filename as a tool reference");
@@ -525,7 +544,7 @@ async fn get_file_cached_naive<'a>(
         "Processing as text file"
     );
 
-    let text = get_file_contents_cached(
+    let content = get_file_contents_cached(
         app_state,
         cache_key,
         file_storage,
@@ -535,19 +554,43 @@ async fn get_file_cached_naive<'a>(
     )
     .await?;
 
-    tracing::debug!(
-        file_id = %file_id,
-        filename = %filename,
-        text_len = text.len(),
-        detection_mode = "naive",
-        "Text file loaded and parsed"
-    );
-
     Ok(FileContentsForGeneration {
         id: *file_id,
         filename: filename.to_string(),
-        content: FileContent::Text(text),
+        content,
     })
+}
+
+/// Use the metadata already loaded with the upload to bypass storage and type
+/// detection once exhausted. The atomic reservation still handles stale snapshots.
+pub(crate) async fn get_uploaded_file_cached<'a>(
+    app_state: &AppState,
+    file: &crate::db::entity::file_uploads::Model,
+    storage: &FileStorage,
+    sharepoint_ctx: Option<&SharepointContext<'a>>,
+) -> Result<FileContentsForGeneration, Report> {
+    if crate::models::file_upload::extraction_attempts_exhausted(file) {
+        let key =
+            get_file_cache_key(storage, &file.id, &file.file_storage_path, sharepoint_ctx).await?;
+        let content = match app_state.file_contents_cache.get(&key).await {
+            Some(text) => FileContent::Text((*text).clone()),
+            None => FileContent::ReferenceOnly,
+        };
+        return Ok(FileContentsForGeneration {
+            id: file.id,
+            filename: file.filename.clone(),
+            content,
+        });
+    }
+    get_file_cached(
+        app_state,
+        &file.id,
+        storage,
+        &file.file_storage_path,
+        &file.filename,
+        sharepoint_ctx,
+    )
+    .await
 }
 
 /// Get file contents (text or image) with configured type detection and unified caching.
@@ -698,7 +741,7 @@ pub fn get_file_cached<'a>(
             })
         } else {
             span.record("file_type", "text");
-            let text = get_file_contents_cached_with_mime_type(
+            let content = get_file_contents_cached_with_mime_type(
                 app_state,
                 &cache_key,
                 file_storage,
@@ -708,8 +751,8 @@ pub fn get_file_cached<'a>(
                 Some(&detected_file_type.mime_type),
             )
             .await;
-            let text = match text {
-                Ok(text) => text,
+            let content = match content {
+                Ok(content) => content,
                 Err(error) => {
                     let capabilities =
                         crate::models::file_capability::get_file_capabilities(true, true);
@@ -734,19 +777,10 @@ pub fn get_file_cached<'a>(
                     return Err(error);
                 }
             };
-            tracing::debug!(
-                file_id = %file_id,
-                filename = %filename,
-                text_len = text.len(),
-                mime_type = %detected_file_type.mime_type,
-                detection_mode = "magika",
-                "Processed Magika-detected extractable file"
-            );
-
             Ok(FileContentsForGeneration {
                 id: *file_id,
                 filename: filename.to_string(),
-                content: FileContent::Text(text),
+                content,
             })
         }
     })
@@ -899,15 +933,7 @@ pub fn process_single_file_cached<'a>(
             ))?;
 
         // Use unified caching function
-        match get_file_cached(
-            app_state,
-            file_id,
-            file_storage,
-            &file_upload.file_storage_path,
-            &file_upload.filename,
-            sharepoint_ctx,
-        )
-        .await
+        match get_uploaded_file_cached(app_state, &file_upload, file_storage, sharepoint_ctx).await
         {
             Ok(file_contents) => {
                 let file_type = match &file_contents.content {
@@ -1038,6 +1064,101 @@ pub fn process_files_parallel_cached<'a>(
 mod tests {
     use super::{effective_detected_mime_type, effective_text_mime_type, parse_text_file_bytes};
     use crate::services::file_processor::XbergProcessor;
+
+    static MIGRATOR: sqlx::migrate::Migrator = sqlx::migrate!("../sqitch/deploy");
+
+    /// # Test Categories
+    /// - `uses-db`
+    #[sqlx::test(migrator = "MIGRATOR")]
+    async fn extraction_budget_skips_failed_files_and_preserves_cached_success(pool: sqlx::PgPool) {
+        use super::*;
+        use crate::config::AppConfig;
+        use crate::frontend_environment::DeploymentVersion;
+        use crate::models::file_upload::reserve_extraction_attempt;
+        use sqlx::ConnectOptions;
+        use std::sync::atomic::{AtomicUsize, Ordering};
+
+        #[derive(Default)]
+        struct Parser(AtomicUsize);
+
+        #[async_trait::async_trait]
+        impl crate::services::file_processor::FileProcessor for Parser {
+            async fn parse_file(&self, _: Vec<u8>, _: Option<&str>) -> Result<String, Report> {
+                if self.0.fetch_add(1, Ordering::SeqCst) < 3 {
+                    eyre::bail!("test parser failure");
+                }
+                Ok("parsed".into())
+            }
+        }
+
+        let config: AppConfig = AppConfig::config_schema_builder(None, false)
+            .unwrap()
+            .set_override(
+                "database_url",
+                pool.connect_options().to_url_lossy().to_string(),
+            )
+            .unwrap()
+            .set_override(
+                "file_storage_providers",
+                std::collections::HashMap::<String, String>::new(),
+            )
+            .unwrap()
+            .build()
+            .unwrap()
+            .try_deserialize()
+            .unwrap();
+        let mut state = AppState::new(config).await.unwrap();
+        let parser = Arc::new(Parser::default());
+        state.file_processor = parser.clone();
+        state.file_type_detector = None;
+        let storage = FileStorage::in_memory_azblob();
+        let path = "budget.pdf";
+        let mut writer = storage
+            .upload_file_writer(path, Some("application/pdf"))
+            .await
+            .unwrap();
+        writer.write("test bytes").await.unwrap();
+        writer.close().await.unwrap();
+
+        let insert = "INSERT INTO file_uploads (filename, file_storage_provider_id, file_storage_path, owner_user_id)
+                      VALUES ('budget.pdf', 'test', 'budget.pdf', 'test') RETURNING id";
+        let id: Uuid = sqlx::query_scalar(insert).fetch_one(&pool).await.unwrap();
+        let load = |id| FileUploads::find_by_id(id).one(&state.db);
+        let file = load(id).await.unwrap().unwrap();
+        for _ in 0..3 {
+            assert!(
+                get_uploaded_file_cached(&state, &file, &storage, None)
+                    .await
+                    .is_err()
+            );
+        }
+        // Both a stale snapshot and a freshly loaded row must skip the parser.
+        let exhausted = load(id).await.unwrap().unwrap();
+        for snapshot in [&file, &exhausted] {
+            let contents = get_uploaded_file_cached(&state, snapshot, &storage, None)
+                .await
+                .unwrap();
+            assert!(matches!(contents.content, FileContent::ReferenceOnly));
+        }
+
+        let id: Uuid = sqlx::query_scalar(insert).fetch_one(&pool).await.unwrap();
+        let version = DeploymentVersion::from_env();
+        for _ in 0..2 {
+            assert!(
+                reserve_extraction_attempt(&state.db, id, &version)
+                    .await
+                    .unwrap()
+            );
+        }
+        for _ in 0..2 {
+            let file = load(id).await.unwrap().unwrap();
+            let contents = get_uploaded_file_cached(&state, &file, &storage, None)
+                .await
+                .unwrap();
+            assert!(matches!(contents.content, FileContent::Text(text) if text == "parsed"));
+        }
+        assert_eq!(parser.0.load(Ordering::SeqCst), 4);
+    }
 
     #[tokio::test]
     async fn extensionless_documents_extract_with_explicit_mime() {
