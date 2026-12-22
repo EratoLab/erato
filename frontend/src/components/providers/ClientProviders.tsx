@@ -15,6 +15,7 @@ import {
 } from "../../providers/DesktopSidecarProvider";
 import { FeatureConfigProvider } from "../../providers/FeatureConfigProvider";
 import { I18nProvider } from "../../providers/I18nProvider";
+import { MapsClientTools } from "../../providers/MapsClientTools";
 import { StartScreen } from "../ui/Feedback/StartScreen";
 import { McpAuthorizationToasts } from "../ui/Settings/mcpAuthorizationToasts";
 import { Toaster } from "../ui/Toast/Toaster";
@@ -44,6 +45,7 @@ export function ClientProviders({ children }: PropsWithChildren) {
         <ThemeProvider>
           <FeatureConfigProvider>
             <DesktopSidecarClientTools />
+            <MapsClientTools />
             <I18nProvider
               fallback={
                 <div className="app-viewport flex">

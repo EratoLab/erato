@@ -5262,6 +5262,131 @@ msgid "library.toast.region"
 msgstr "Notifications"
 
 #. js-lingui-explicit-id
+#: src/lib/shell/maps/mapsTexts.ts
+msgid "maps.card.openPlaces"
+msgstr "Carte de {places}. L’ouvrir en plein écran."
+
+#. js-lingui-explicit-id
+#: src/lib/shell/maps/mapsTexts.ts
+msgid "maps.card.openRoute"
+msgstr "Itinéraire de {from} à {to}. L’ouvrir en plein écran."
+
+#. js-lingui-explicit-id
+#: src/lib/shell/maps/mapsTexts.ts
+msgid "maps.card.openRouteMeasured"
+msgstr "Itinéraire de {from} à {to}, {mode} : {measures}. L’ouvrir en plein écran."
+
+#. js-lingui-explicit-id
+#: src/lib/shell/maps/mapsTexts.ts
+msgid "maps.mode.driving"
+msgstr "En voiture"
+
+#. js-lingui-explicit-id
+#: src/lib/shell/maps/mapsTexts.ts
+msgid "maps.mode.transit"
+msgstr "En transports en commun"
+
+#. js-lingui-explicit-id
+#: src/lib/shell/maps/mapsTexts.ts
+msgid "maps.mode.walking"
+msgstr "À pied"
+
+#. js-lingui-explicit-id
+#: src/lib/shell/maps/mapsTexts.ts
+msgid "maps.rating.label"
+msgstr "Noté {rating} sur 5"
+
+#. js-lingui-explicit-id
+#: src/lib/shell/maps/mapsTexts.ts
+msgid "maps.ratings.sources"
+msgstr "Notes : {list}"
+
+#. js-lingui-explicit-id
+#: src/lib/shell/maps/mapsTexts.ts
+msgid "maps.route.busy"
+msgstr "La carte était occupée. Redemandez dans une minute."
+
+#. js-lingui-explicit-id
+#: src/lib/shell/maps/mapsTexts.ts
+msgid "maps.route.measures"
+msgstr "{duration} · {distance}"
+
+#. js-lingui-explicit-id
+#: src/lib/shell/maps/mapsTexts.ts
+msgid "maps.route.noRoute"
+msgstr "Aucun itinéraire trouvé."
+
+#. js-lingui-explicit-id
+#: src/lib/shell/maps/mapsTexts.ts
+msgid "maps.route.offline"
+msgstr "L’appareil était hors ligne."
+
+#. js-lingui-explicit-id
+#: src/lib/shell/maps/mapsTexts.ts
+msgid "maps.route.timeout"
+msgstr "La recherche de l’itinéraire a pris trop de temps."
+
+#. js-lingui-explicit-id
+#: src/lib/shell/maps/mapsTexts.ts
+msgid "maps.show.ask"
+msgstr "Demander dans le chat"
+
+#. js-lingui-explicit-id
+#: src/lib/shell/maps/mapsTexts.ts
+msgid "maps.show.close"
+msgstr "Fermer"
+
+#. js-lingui-explicit-id
+#: src/lib/shell/maps/mapsTexts.ts
+msgid "maps.show.directions"
+msgstr "Itinéraire"
+
+#. js-lingui-explicit-id
+#: src/lib/shell/maps/mapsTexts.ts
+msgid "maps.show.openInMaps"
+msgstr "Ouvrir dans l’app de cartes"
+
+#. js-lingui-explicit-id
+#: src/lib/shell/maps/mapsTexts.ts
+msgid "maps.status.ambiguous"
+msgstr "Plusieurs lieux correspondent : {ambiguous}"
+
+#. js-lingui-explicit-id
+#: src/lib/shell/maps/mapsTexts.ts
+msgid "maps.status.atAddress"
+msgstr "Affichés à leur adresse : {atAddress}"
+
+#. js-lingui-explicit-id
+#: src/lib/shell/maps/mapsTexts.ts
+msgid "maps.status.busy"
+msgstr "Non recherchés, la carte était occupée : {busy}"
+
+#. js-lingui-explicit-id
+#: src/lib/shell/maps/mapsTexts.ts
+msgid "maps.status.notFound"
+msgstr "Introuvables sur la carte : {notFound}"
+
+#. js-lingui-explicit-id
+#: src/lib/shell/maps/mapsTexts.ts
+msgid "maps.status.offline"
+msgstr "Non recherchés, l’appareil était hors ligne : {offline}"
+
+#. js-lingui-explicit-id
+#: src/lib/shell/maps/mapsTexts.ts
+msgid "maps.status.timeout"
+msgstr "Non recherchés à temps : {timeout}"
+
+#. js-lingui-explicit-id
+#: src/lib/shell/maps/mapsTexts.ts
+msgid "maps.title.places"
+msgstr "Lieux"
+
+#. js-lingui-explicit-id
+#: src/lib/shell/maps/mapsTexts.ts
+msgid "maps.title.route"
+msgstr "{from} à {to}"
+
+#. js-lingui-explicit-id
 #: src/components/ui/Settings/McpAuthorizationNotice.tsx
 #~ msgid "mcp.authorization.check"
 #~ msgstr "Vérifier la connexion"

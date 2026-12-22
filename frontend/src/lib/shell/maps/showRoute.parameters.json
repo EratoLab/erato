@@ -1,0 +1,86 @@
+{
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["from", "to"],
+  "properties": {
+    "from": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name"],
+      "properties": {
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200,
+          "description": "The place's name as people there know it."
+        },
+        "near": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200,
+          "description": "The town, district or area it is in."
+        },
+        "address": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 300,
+          "description": "Its street address, where known."
+        },
+        "latitude": {
+          "type": "number",
+          "minimum": -90,
+          "maximum": 90,
+          "description": "A rough position, with longitude; only a hint for the search."
+        },
+        "longitude": {
+          "type": "number",
+          "minimum": -180,
+          "maximum": 180,
+          "description": "A rough position, with latitude; only a hint for the search."
+        }
+      }
+    },
+    "to": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name"],
+      "properties": {
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200,
+          "description": "The place's name as people there know it."
+        },
+        "near": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200,
+          "description": "The town, district or area it is in."
+        },
+        "address": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 300,
+          "description": "Its street address, where known."
+        },
+        "latitude": {
+          "type": "number",
+          "minimum": -90,
+          "maximum": 90,
+          "description": "A rough position, with longitude; only a hint for the search."
+        },
+        "longitude": {
+          "type": "number",
+          "minimum": -180,
+          "maximum": 180,
+          "description": "A rough position, with latitude; only a hint for the search."
+        }
+      }
+    },
+    "mode": {
+      "type": "string",
+      "enum": ["driving", "walking", "transit"],
+      "description": "How to get there; driving when left out."
+    }
+  }
+}

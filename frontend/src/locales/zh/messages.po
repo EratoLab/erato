@@ -4957,6 +4957,131 @@ msgid "library.toast.region"
 msgstr "通知"
 
 #. js-lingui-explicit-id
+#: src/lib/shell/maps/mapsTexts.ts
+msgid "maps.card.openPlaces"
+msgstr "{places} 的地图。全屏打开。"
+
+#. js-lingui-explicit-id
+#: src/lib/shell/maps/mapsTexts.ts
+msgid "maps.card.openRoute"
+msgstr "从 {from} 到 {to} 的路线。全屏打开。"
+
+#. js-lingui-explicit-id
+#: src/lib/shell/maps/mapsTexts.ts
+msgid "maps.card.openRouteMeasured"
+msgstr "从 {from} 到 {to} 的路线，{mode}：{measures}。全屏打开。"
+
+#. js-lingui-explicit-id
+#: src/lib/shell/maps/mapsTexts.ts
+msgid "maps.mode.driving"
+msgstr "驾车"
+
+#. js-lingui-explicit-id
+#: src/lib/shell/maps/mapsTexts.ts
+msgid "maps.mode.transit"
+msgstr "公共交通"
+
+#. js-lingui-explicit-id
+#: src/lib/shell/maps/mapsTexts.ts
+msgid "maps.mode.walking"
+msgstr "步行"
+
+#. js-lingui-explicit-id
+#: src/lib/shell/maps/mapsTexts.ts
+msgid "maps.rating.label"
+msgstr "评分 {rating}/5"
+
+#. js-lingui-explicit-id
+#: src/lib/shell/maps/mapsTexts.ts
+msgid "maps.ratings.sources"
+msgstr "评分来源：{list}"
+
+#. js-lingui-explicit-id
+#: src/lib/shell/maps/mapsTexts.ts
+msgid "maps.route.busy"
+msgstr "地图繁忙。请一分钟后再问。"
+
+#. js-lingui-explicit-id
+#: src/lib/shell/maps/mapsTexts.ts
+msgid "maps.route.measures"
+msgstr "{duration} · {distance}"
+
+#. js-lingui-explicit-id
+#: src/lib/shell/maps/mapsTexts.ts
+msgid "maps.route.noRoute"
+msgstr "未找到路线。"
+
+#. js-lingui-explicit-id
+#: src/lib/shell/maps/mapsTexts.ts
+msgid "maps.route.offline"
+msgstr "设备处于离线状态。"
+
+#. js-lingui-explicit-id
+#: src/lib/shell/maps/mapsTexts.ts
+msgid "maps.route.timeout"
+msgstr "查找路线耗时过长。"
+
+#. js-lingui-explicit-id
+#: src/lib/shell/maps/mapsTexts.ts
+msgid "maps.show.ask"
+msgstr "在聊天中询问"
+
+#. js-lingui-explicit-id
+#: src/lib/shell/maps/mapsTexts.ts
+msgid "maps.show.close"
+msgstr "关闭"
+
+#. js-lingui-explicit-id
+#: src/lib/shell/maps/mapsTexts.ts
+msgid "maps.show.directions"
+msgstr "路线"
+
+#. js-lingui-explicit-id
+#: src/lib/shell/maps/mapsTexts.ts
+msgid "maps.show.openInMaps"
+msgstr "在地图应用中打开"
+
+#. js-lingui-explicit-id
+#: src/lib/shell/maps/mapsTexts.ts
+msgid "maps.status.ambiguous"
+msgstr "有多个地点匹配：{ambiguous}"
+
+#. js-lingui-explicit-id
+#: src/lib/shell/maps/mapsTexts.ts
+msgid "maps.status.atAddress"
+msgstr "按地址显示：{atAddress}"
+
+#. js-lingui-explicit-id
+#: src/lib/shell/maps/mapsTexts.ts
+msgid "maps.status.busy"
+msgstr "未查找，地图繁忙：{busy}"
+
+#. js-lingui-explicit-id
+#: src/lib/shell/maps/mapsTexts.ts
+msgid "maps.status.notFound"
+msgstr "地图上未找到：{notFound}"
+
+#. js-lingui-explicit-id
+#: src/lib/shell/maps/mapsTexts.ts
+msgid "maps.status.offline"
+msgstr "未查找，设备处于离线状态：{offline}"
+
+#. js-lingui-explicit-id
+#: src/lib/shell/maps/mapsTexts.ts
+msgid "maps.status.timeout"
+msgstr "未能及时查找：{timeout}"
+
+#. js-lingui-explicit-id
+#: src/lib/shell/maps/mapsTexts.ts
+msgid "maps.title.places"
+msgstr "地点"
+
+#. js-lingui-explicit-id
+#: src/lib/shell/maps/mapsTexts.ts
+msgid "maps.title.route"
+msgstr "{from} 到 {to}"
+
+#. js-lingui-explicit-id
 #: src/components/providers/McpOauthCallbackBoundary.tsx
 msgid "mcp.callback.finishing"
 msgstr "正在连接至 {server}…"
