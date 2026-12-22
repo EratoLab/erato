@@ -1,6 +1,10 @@
 import { describe, expect, it } from "vitest";
 
-import { wordDocumentTableStyle, wordPlainTextBlocks } from "../wordPlainText";
+import {
+  wordDocumentListStyle,
+  wordDocumentTableStyle,
+  wordPlainTextBlocks,
+} from "../wordPlainText";
 import { parseWordBlock } from "../wordRichPlan";
 
 import type { WordSourceBlock } from "../wordDocumentPlan";
@@ -409,5 +413,52 @@ describe("the document's table style", () => {
       styleRef: "Gitternetz",
     });
     expect(wordDocumentTableStyle({ blocks: [], styles: [] })).toEqual({});
+  });
+
+  it("is the document's default table style before the one most of its tables use", () => {
+    const withDefault = [
+      ...styles,
+      { id: "Haus", name: "Haus", type: "table", defaultTable: true as const },
+    ];
+    expect(
+      wordDocumentTableStyle({
+        blocks: [table("b1", "Hell"), table("b2", "Hell")],
+        styles: withDefault,
+      }),
+    ).toEqual({ styleRef: "Haus" });
+  });
+});
+
+describe("the document's list styles", () => {
+  const snapshot = {
+    styles: [
+      { id: "ListParagraph", name: "List Paragraph", type: "paragraph" },
+      {
+        id: "Aufzaehlung",
+        name: "List Bullet",
+        type: "paragraph",
+        listRole: { ordered: false, level: 0 },
+      },
+      {
+        id: "Nummer",
+        name: "List Number",
+        type: "paragraph",
+        listRole: { ordered: true, level: 0 },
+      },
+    ],
+  };
+
+  it("go on new list lines of their kind and level, before the replaced item's style", () => {
+    const { blocks, issues } = convert("- Punkt\n  - darunter\n\n1. Eins", {
+      listStyle: wordDocumentListStyle(snapshot),
+      replaced: [source("b3", "list-item", "ListParagraph")],
+    });
+    expect(issues).toEqual([]);
+    expect(blocks.map((b) => [b.level, b.ordered, b.styleRef])).toEqual([
+      [0, false, "Aufzaehlung"],
+      // No List Bullet 2 that numbers at level 1: the replaced item's style, as before.
+      [1, false, "ListParagraph"],
+      [0, true, "Nummer"],
+    ]);
   });
 });

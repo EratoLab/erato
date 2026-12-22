@@ -4877,6 +4877,7 @@ fn preview_content_type(filename: &str) -> &'static str {
             "eml" => "message/rfc822",
             "pdf" => "application/pdf",
             "docx" => "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+            "dotx" => "application/vnd.openxmlformats-officedocument.wordprocessingml.template",
             "jpg" | "jpeg" => "image/jpeg",
             "png" => "image/png",
             "gif" => "image/gif",
@@ -5530,6 +5531,11 @@ mod tests {
             (
                 "draft.docx",
                 "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+                true,
+            ),
+            (
+                "letter.dotx",
+                "application/vnd.openxmlformats-officedocument.wordprocessingml.template",
                 true,
             ),
             ("recording.mp3", "application/octet-stream", true),

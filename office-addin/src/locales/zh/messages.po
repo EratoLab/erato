@@ -6851,3 +6851,73 @@ msgstr "将 XML 上传到 SharePoint 应用目录中的“Office 应用”库。
 #: src/pages/AddinSetupPage.tsx
 msgid "officeAddin.word.setup.webSignInInstruction"
 msgstr "网页版 Word 没有用于加载项的 Office 登录，因此用户通过此部署的 oauth2-proxy 登录弹窗进行登录。该登录使用代理的 Web 重定向 URI，每个部署已为 Erato Web 应用注册了该 URI。代理必须设置 <0>cookie_samesite = \"none\"</0>，以便会话 cookie 到达 Word 内的加载项："
+
+#. js-lingui-explicit-id
+#: src/word/utils/wordApplyTemplate.ts
+msgid "officeAddin.word.template.cardLeftOut"
+msgstr ""
+
+#. js-lingui-explicit-id
+#: src/word/utils/wordApplyTemplate.ts
+msgid "officeAddin.word.template.cardSummary"
+msgstr ""
+
+#. js-lingui-explicit-id
+#: src/word/utils/wordApplyTemplate.ts
+msgid "officeAddin.word.template.headersFooters"
+msgstr ""
+
+#. js-lingui-explicit-id
+#: src/word/components/WordTemplateApprovalCard.tsx
+msgid "officeAddin.word.template.keep"
+msgstr ""
+
+#. js-lingui-explicit-id
+#: src/word/utils/wordApplyTemplate.ts
+msgid "officeAddin.word.template.page"
+msgstr ""
+
+#. js-lingui-explicit-id
+#: src/word/components/WordTemplateApprovalCard.tsx
+msgid "officeAddin.word.template.revert"
+msgstr ""
+
+#. js-lingui-explicit-id
+#: src/word/components/WordTemplateApprovalCard.tsx
+msgid "officeAddin.word.template.revertConfirm"
+msgstr ""
+
+#. js-lingui-explicit-id
+#: src/word/components/WordTemplateApprovalCard.tsx
+msgid "officeAddin.word.template.reverted"
+msgstr ""
+
+#. js-lingui-explicit-id
+#: src/word/components/WordTemplateApprovalCard.tsx
+msgid "officeAddin.word.template.revertFailed"
+msgstr ""
+
+#. js-lingui-explicit-id
+#: src/word/components/WordTemplateApprovalCard.tsx
+msgid "officeAddin.word.template.reverting"
+msgstr ""
+
+#. js-lingui-explicit-id
+#: src/word/components/WordTemplateApprovalCard.tsx
+msgid "officeAddin.word.template.revertStale"
+msgstr ""
+
+#. js-lingui-explicit-id
+#: src/word/components/WordTemplateApprovalCard.tsx
+msgid "officeAddin.word.template.revertWarning"
+msgstr ""
+
+#. js-lingui-explicit-id
+#: src/word/utils/wordApplyTemplate.ts
+msgid "officeAddin.word.template.styles"
+msgstr ""
+
+#. js-lingui-explicit-id
+#: src/word/utils/wordApplyTemplate.ts
+msgid "officeAddin.word.template.theme"
+msgstr ""

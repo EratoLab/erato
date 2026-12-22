@@ -13,6 +13,7 @@ import type {
   WordParagraphFormatting,
   WordRunFormatting,
 } from "./wordBlockFormatting";
+import type { WordListStyleRole } from "./wordBuiltInStyles";
 import type { WordBodyReadHousekeeping } from "./wordHousekeeping";
 import type { WordImageAsset, WordImageAssetIssue } from "./wordImageAssetData";
 import type {
@@ -133,6 +134,14 @@ export interface WordAuthoringSnapshot {
     look?: WordStyleLook;
     /** Host-only: a table style that formats its first row (w:tblStylePr firstRow). */
     firstRowLook?: true;
+    /** Host-only: a role style (the default paragraph style, Title, Heading 1–3, List Bullet,
+     * List Number, the default table style), whose look reads give before the body uses it. */
+    role?: true;
+    /** Host-only: the table style new tables take (w:defaultTableStyle in the settings, else the
+     * table style marked default), never Normal Table. */
+    defaultTable?: true;
+    /** Host-only: new list items of this kind and level take this style (wordListRoleStyle). */
+    listRole?: WordListStyleRole;
   }[];
   /** Blocks every read and plan; "too-large" here means the file itself exceeds the capture limit. */
   issue?:
@@ -436,6 +445,11 @@ export function normalizeWordDocumentPlan(
     return style?.type === "table" ? style.id : undefined;
   };
   const normalized = JSON.parse(JSON.stringify(plan)) as WordDocumentPlan;
+  // A new table that names no style takes the document's default table style, as one inserted in
+  // Word does; without one it stays Word's plain table.
+  const defaultTable = snapshot.styles.find(
+    (s) => s.type === "table" && s.defaultTable,
+  )?.id;
   const visit = (blocks: WordPlanBlock[]) => {
     for (const block of blocks) {
       const tableStyle = misplacedTableStyle(block);
@@ -444,6 +458,14 @@ export function normalizeWordDocumentPlan(
         delete block.styleRef;
         block.format = { ...block.format, styleRef: tableStyle };
       }
+      if (
+        defaultTable &&
+        block.type === "table" &&
+        !block.sourceRef &&
+        !block.styleRef &&
+        !block.format?.styleRef
+      )
+        block.format = { ...block.format, styleRef: defaultTable };
       visit(wordBlockChildEntries(block, "").map((child) => child.block));
     }
   };
@@ -839,7 +861,11 @@ export function validateWordDocumentPlan(
               "list-reference",
               "Continue a captured list using its returned list name, level and ordered value; use a new group name to create a separate list.",
             );
-        } else if (lists.has(levelKey) && lists.get(levelKey) !== block.ordered)
+        } else if (
+          lists.has(levelKey) &&
+          // A missing ordered value is a bulleted item, as the compiler reads it.
+          lists.get(levelKey) !== !!block.ordered
+        )
           return reject(
             `${blockPath}/ordered`,
             "list-consistency",

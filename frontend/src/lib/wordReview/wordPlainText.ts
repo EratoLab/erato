@@ -1,4 +1,8 @@
-import { isDefaultTableStyle, isTableGridStyle } from "./wordBuiltInStyles";
+import {
+  isDefaultTableStyle,
+  isTableGridStyle,
+  wordListRoleStyle,
+} from "./wordBuiltInStyles";
 
 import type {
   WordAuthoringSnapshot,
@@ -28,10 +32,18 @@ export interface WordPlainTextTable {
   headerLook?: boolean;
 }
 
+/** The document's style for new list items of a kind and level, where it has one. */
+export type WordPlainTextListStyle = (
+  ordered: boolean,
+  level: number,
+) => string | undefined;
+
 export interface WordPlainTextOptions {
   /** Block ids and list names start with it; unique per text in a plan. */
   idPrefix: string;
   table?: WordPlainTextTable;
+  /** Before the style of the list item a line replaces. */
+  listStyle?: WordPlainTextListStyle;
   /** The blocks a replacing text takes the place of, in order. */
   replaced?: readonly WordSourceBlock[];
 }
@@ -129,7 +141,7 @@ function nearest(
 
 export function wordPlainTextBlocks(
   text: string,
-  { idPrefix, table, replaced = [] }: WordPlainTextOptions,
+  { idPrefix, table, listStyle, replaced = [] }: WordPlainTextOptions,
 ): WordPlainTextResult {
   const lines = text.replace(/\r\n?/gu, "\n").split("\n");
   const blocks: WordPlanBlock[] = [];
@@ -349,7 +361,9 @@ export function wordPlainTextBlocks(
         group.lazy &&= number === 1;
         group.next++;
       }
-      const style = nearest(replaced, "list-item", blocks.length)?.styleRef;
+      const style =
+        listStyle?.(ordered, level) ??
+        nearest(replaced, "list-item", blocks.length)?.styleRef;
       push(
         {
           id: nextId(),
@@ -380,7 +394,16 @@ export function wordPlainTextBlocks(
   return { blocks, origins, issues };
 }
 
-/** New tables take the style most of the document's tables use, else a defined Table Grid. */
+/** New list lines take the document's List Bullet or List Number style for their kind and level. */
+export function wordDocumentListStyle(
+  snapshot: Pick<WordAuthoringSnapshot, "styles">,
+): WordPlainTextListStyle {
+  return (ordered, level) =>
+    wordListRoleStyle(snapshot.styles, ordered, level)?.id;
+}
+
+/** New tables take the document's default table style, else the style most of its tables use, else
+ * a defined Table Grid. */
 export function wordDocumentTableStyle(
   snapshot: Pick<WordAuthoringSnapshot, "blocks" | "styles">,
 ): WordPlainTextTable {
@@ -394,6 +417,7 @@ export function wordDocumentTableStyle(
       counts.set(style, (counts.get(style) ?? 0) + 1);
   }
   const style =
+    styles.find((s) => s.defaultTable) ??
     [...counts]
       .sort((a, b) => b[1] - a[1])
       .map(([id]) => styles.find((s) => s.id === id))

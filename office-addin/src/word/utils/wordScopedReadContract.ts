@@ -5,7 +5,7 @@ import {
   WORD_SECTION_PROPERTIES,
   wordAuthoringContract,
 } from "./wordAuthoringContract";
-import { wordReadableStyles } from "./wordAuthoringReadData";
+import { wordStyleCatalogue } from "./wordAuthoringReadData";
 import { isWordTrackingMode } from "./wordInPlaceSwitch";
 
 import type {
@@ -114,7 +114,7 @@ export function wordScopedReadContract(
         ? { sectionLayout: WORD_SECTION_PROPERTIES }
         : {}),
     },
-    styles: wordReadableStyles(
+    ...wordStyleCatalogue(
       snapshot.styles.filter(
         (style) =>
           groups.has("formatting") || style.default || styles.has(style.id),

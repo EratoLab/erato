@@ -91,6 +91,13 @@ export interface WordOoxmlHostOptions {
   coalesceInsertions?: boolean;
   /** What Field.updateResult writes as a body field's result, by its code; unchanged when absent. */
   fieldResult?: (code: string) => string | undefined;
+  /** Adversarial (plan "apply template", Phase 0 item 1): a style the open document already
+   * defines keeps its own definition on import, as Microsoft documents for OOXML inserts. */
+  residentStylesWin?: boolean;
+  /** Word for Windows 16.0.20625 (plan "apply template", Phase 0 item 1): the open document's run
+   * defaults (w:rPrDefault) and latent styles stay on import; every style definition is the
+   * imported one. */
+  residentRunDefaults?: boolean;
 }
 
 /** Adversarial insertText "Replace" behaviour, switchable mid-test. */
@@ -942,6 +949,9 @@ function merged(
     )
       importWordCustomProperties(doc, source);
     closeWordTrailingTables(doc);
+    if (settings.residentStylesWin) keepResidentStyles(doc, target);
+    if (settings.residentRunDefaults)
+      keepResidentRunDefaultsOnImport(doc, target);
     if ((settings.profile ?? "word-web") === "word-web") return;
     dropWordTaskPanes(doc);
     renameWordNsids(doc, nsid);
@@ -951,6 +961,39 @@ function merged(
       driftFirstParagraphSpacing(doc);
   });
   return wordDocumentOoxmlToFile(ooxml);
+}
+
+/** The open document's definition replaces the imported one for every style ID both define. */
+function keepResidentStyles(doc: Document, target: Document): void {
+  const imported = partRoot(doc, "/word/styles.xml");
+  const resident = partRoot(target, "/word/styles.xml");
+  if (!imported || !resident) return;
+  const own = new Map(
+    elements(resident, W, "style").map((style) => [
+      style.getAttributeNS(W, "styleId"),
+      style,
+    ]),
+  );
+  for (const style of elements(imported, W, "style")) {
+    const kept = own.get(style.getAttributeNS(W, "styleId"));
+    if (kept) style.replaceWith(doc.importNode(kept, true));
+  }
+}
+
+/** The open document's w:rPrDefault and w:latentStyles replace the imported ones. */
+function keepResidentRunDefaultsOnImport(
+  doc: Document,
+  target: Document,
+): void {
+  const imported = partRoot(doc, "/word/styles.xml");
+  const resident = partRoot(target, "/word/styles.xml");
+  if (!imported || !resident) return;
+  for (const name of ["rPrDefault", "latentStyles"]) {
+    const own = elements(resident, W, name)[0];
+    const theirs = elements(imported, W, name)[0];
+    if (own && theirs) theirs.replaceWith(doc.importNode(own, true));
+    else if (theirs) theirs.remove();
+  }
 }
 
 const decode = (base64: string) =>
@@ -2497,6 +2540,24 @@ export function installWordOoxmlHost(
     },
     load: vi.fn(),
     insertFileFromBase64: insert,
+    /** The package's styles under their English UI names; reading them is recorded. */
+    getStyles: () => {
+      events.push("read-styles");
+      const root = partRoot(live(), "/word/styles.xml");
+      const items = (root ? elements(root, W, "style") : []).map((style) => {
+        const name =
+          elements(style, W, "name")[0]?.getAttributeNS(W, "val") ?? "";
+        return {
+          nameLocal: name.charAt(0).toUpperCase() + name.slice(1),
+          type:
+            style.getAttributeNS(W, "type") === "table" ? "Table" : "Paragraph",
+          builtIn: true,
+          paragraphFormat: {},
+          load: vi.fn(() => events.push(`read-style:${name}`)),
+        };
+      });
+      return { items, load: vi.fn() };
+    },
     getParagraphByUniqueLocalId: (id: string) =>
       paragraphProxy(() => {
         const found = bodyParagraphs(live()).find((p) => idOf(p) === id);

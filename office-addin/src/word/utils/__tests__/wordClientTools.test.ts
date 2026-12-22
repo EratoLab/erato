@@ -79,6 +79,8 @@ describe("Word client tool registration", () => {
       ["read_revisions", false],
       ["submit_revision_changes", false],
       ["apply_revision_changes", false],
+      ["submit_template", false],
+      ["apply_template", false],
       ["apply_comment_changes", false],
       ["replace_selection", false],
       ["insert_at_cursor", false],
@@ -96,6 +98,7 @@ describe("Word client tool registration", () => {
       return tool.isAvailable?.() ?? true;
     };
     expect(offered("apply_document_plan")).toBe(false);
+    expect(offered("apply_template")).toBe(false);
     expect(offered("apply_comment_changes")).toBe(true);
   });
 

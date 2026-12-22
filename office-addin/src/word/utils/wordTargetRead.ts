@@ -12,7 +12,7 @@ import {
 import { cutToUtf8Bytes } from "./buildWordDocumentArgs";
 import {
   wordReadableSourceBlock,
-  wordReadableStyles,
+  wordStyleCatalogue,
 } from "./wordAuthoringReadData";
 import { wordBlockIndex } from "./wordDocumentOutline";
 import { wordReadableObjects } from "./wordFieldTypes";
@@ -494,7 +494,7 @@ export function readWordTargets(
     }),
     ...(readOnly
       ? include?.includes("formatting")
-        ? { styles: wordReadableStyles(snapshot.styles) }
+        ? wordStyleCatalogue(snapshot.styles)
         : {}
       : wordScopedReadContract(snapshot, matches, include)),
     sectionsUsingTargets: (snapshot.sections ?? [])
