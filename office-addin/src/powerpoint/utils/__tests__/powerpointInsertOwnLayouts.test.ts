@@ -178,9 +178,10 @@ async function submit(
   download: FileDownloader,
   chatId = "c1",
   change: Record<string, unknown> = insert,
+  support = MAC,
 ): Promise<ClientToolExecutionResult> {
   return createPowerPointSubmissionExecutor({
-    support: MAC,
+    support,
     readEnabled: () => true,
     download,
     presentationName: () => "Fictive board",
@@ -385,16 +386,32 @@ describe("insert_slides with applyLayoutId null", () => {
     deck.file = { bytes: await templateDeck({ photoBytes: 1000 }) };
     installFakePowerPoint(deck);
     const answer = await submit(download, "another-chat");
+    // A Mac applies no master from the pane until that is measured: the message never names
+    // apply_master there.
     expect(answer).toMatchObject({
       ok: false,
       validationErrors: [
         {
           code: "invalid",
           message:
-            "Slide 4 of the file is on layout \"Finale\", which matches no layout of this master. To keep the presentation's master, build the slides on powerpoint_template_file's file, or give applyLayoutId; if the user wants the file's own master, call apply_master with this fileId first, alone.",
+            "Slide 4 of the file is on layout \"Finale\", which matches no layout of this master. To keep the presentation's master, build the slides on powerpoint_template_file's file, or give applyLayoutId; if the user wants the file's own master, the presentation's master cannot be changed from here: the user can apply that design by hand (Design > Themes > Browse for Themes) or keep these slides in a separate file.",
         },
       ],
     });
+    // Windows applies it.
+    installFakePowerPoint(deck);
+    const windows = await submit(
+      download,
+      "another-chat",
+      insert,
+      powerpointReadSupport(requirementsUpTo("1.10"), {
+        platform: "PC",
+        fileApi: true,
+      }),
+    );
+    expect(JSON.stringify(windows)).toContain(
+      "if the user wants the file's own master, call apply_master with this fileId first, alone.",
+    );
   });
 
   it("refuses slides built on one master's template after a slide on another master, naming both", async () => {

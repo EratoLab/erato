@@ -1715,6 +1715,11 @@ msgstr ""
 
 #. js-lingui-explicit-id
 #: src/powerpoint/utils/powerpointCardText.ts
+msgid "officeAddin.powerpoint.card.addNotesParagraphs"
+msgstr ""
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointCardText.ts
 msgid "officeAddin.powerpoint.card.addRows"
 msgstr ""
 
@@ -2045,6 +2050,11 @@ msgstr ""
 
 #. js-lingui-explicit-id
 #: src/powerpoint/utils/powerpointCardText.ts
+msgid "officeAddin.powerpoint.card.notesParagraphs"
+msgstr ""
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointCardText.ts
 msgid "officeAddin.powerpoint.card.notMadeHeading"
 msgstr ""
 
@@ -2220,6 +2230,16 @@ msgstr ""
 
 #. js-lingui-explicit-id
 #: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.card.warning.chartSheet"
+msgstr ""
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.card.warning.chartTooLarge"
+msgstr ""
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
 msgid "officeAddin.powerpoint.card.warning.chartType"
 msgstr ""
 
@@ -2316,6 +2336,11 @@ msgstr ""
 #. js-lingui-explicit-id
 #: src/powerpoint/utils/powerpointApprovalPreview.ts
 msgid "officeAddin.powerpoint.card.warning.roundTripComments"
+msgstr ""
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.card.warning.roundTripLinksOut"
 msgstr ""
 
 #. js-lingui-explicit-id
@@ -3021,6 +3046,11 @@ msgstr ""
 #. js-lingui-explicit-id
 #: src/powerpoint/utils/powerpointApprovalPreview.ts
 #~ msgid "officeAddin.powerpoint.changes.warning.copyRiskComments"
+#~ msgstr ""
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
+#~ msgid "officeAddin.powerpoint.changes.warning.copyRiskCommentsMany"
 #~ msgstr ""
 
 #. js-lingui-explicit-id

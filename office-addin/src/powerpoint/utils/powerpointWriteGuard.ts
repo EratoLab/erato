@@ -3,8 +3,10 @@ import { shapeLabelModelText } from "./powerpointShapeLabel";
 import type { ShapeLabel } from "./powerpointShapeLabel";
 
 /**
- * What the pane cannot write on any host it writes on: reads list it, and a change to it becomes a
- * flag the user checks by hand instead of an error or a silent drop.
+ * What the pane does not write in place on any host it writes on: reads list it, and a change to it
+ * becomes a flag the user checks by hand instead of an error or a silent drop. Where the slide round
+ * trip writes notes, chart data and the hidden state, powerpointNotWritable (powerpointCapabilities.ts)
+ * takes them off the list.
  */
 export const POWERPOINT_NOT_WRITABLE = [
   "speaker notes",
@@ -20,24 +22,6 @@ export const POWERPOINT_NOT_WRITABLE = [
   "text that comes from the slide's layout or master",
   "inserting or replacing pictures",
 ];
-
-/**
- * Where the slide round trip writes notes, chart data and the hidden state, what is left. The
- * operations reach the model only once the configuration package lists them, so the list says so.
- */
-const NOT_WRITABLE_WITH_ROUND_TRIP = [
-  "speaker notes, chart data and whether a slide is hidden, unless powerpoint_submit_changes offers set_notes, set_chart_data, hide_slide and unhide_slide",
-  "chart formatting, and the data of linked charts, of charts whose values are formulas, and of waterfall, funnel, treemap, sunburst, histogram, box and map charts",
-  ...POWERPOINT_NOT_WRITABLE.filter(
-    (what) =>
-      what !== "speaker notes" &&
-      what !== "chart data, labels and formatting" &&
-      what !== "whether a slide is hidden",
-  ),
-];
-
-export const powerpointNotWritable = (support: { roundTrip: boolean }) =>
-  support.roundTrip ? NOT_WRITABLE_WITH_ROUND_TRIP : POWERPOINT_NOT_WRITABLE;
 
 /** Frozen once released: the configuration package's schema lists the same values. */
 export const POWERPOINT_FLAG_TARGETS = [

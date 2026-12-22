@@ -98,9 +98,38 @@ export interface PptxSlide {
    * one-slide export means that only where exports are known to keep notes (`exportKeepsNotes`).
    */
   hasNotesPage: boolean;
+  /** The slide has comments, which a copy of it made from a one-slide export keeps no thread of. */
+  comments: boolean;
+  /**
+   * The slide leads to other slides (a zoom, an action or link to a given slide or custom show),
+   * which a copy made from a one-slide export cannot keep.
+   */
+  linksOut: boolean;
   /** Shape tree members this reader does not model, so their ids are unknown. */
   unmodeled: number;
   shapes: PptxShape[];
+}
+
+/** Actions that name a slide or a custom show; relative jumps (next, previous, last viewed) survive. */
+const SLIDE_JUMP = /^ppaction:\/\/(hlinksldjump|customshow)/i;
+const ZOOM_URI = /\/powerpoint\/2016\/(slidezoom|sectionzoom|summaryzoom)$/;
+
+/** Whether a slide leads to other slides, as its part and relationships show (see linksOut). */
+export function slideLeadsElsewhere(
+  root: Element,
+  relationshipTypes: Iterable<string>,
+): boolean {
+  if ([...relationshipTypes].some((type) => /\/slide$/.test(type))) return true;
+  const actions = [
+    ...descendants(root, A, "hlinkClick"),
+    ...descendants(root, A, "hlinkHover"),
+  ];
+  return (
+    actions.some((el) => SLIDE_JUMP.test(el.getAttribute("action") ?? "")) ||
+    descendants(root, A, "graphicData").some((el) =>
+      ZOOM_URI.test(el.getAttribute("uri") ?? ""),
+    )
+  );
 }
 
 export interface PptxSlideEntry {
@@ -1791,13 +1820,49 @@ export async function readPptxSlide(
   const context: SlideContext = { zip, rels, unmodeled: 0 };
   const shapes = tree ? await readTree(tree, context, IDENTITY) : [];
   const notesPage = relOfType(rels, "notesSlide");
+  const types = [...rels.values()].map((rel) => rel.type);
   return {
     hidden: isHiddenSlide(root),
     notes: await readNotes(zip, rels),
     hasNotesPage: !!notesPage && zip.has(notesPage.target),
+    comments: types.some((type) => /\/comments$/.test(type)),
+    linksOut: slideLeadsElsewhere(root, types),
     unmodeled: context.unmodeled,
     shapes,
   };
+}
+
+/**
+ * What decides whether the slide round trip copies each slide (slideCopyBlock), by p:sldId: its
+ * notes page and notes, comments and links to other slides. For the overview, which reads no
+ * slide's shapes.
+ */
+export async function readPptxCopyFacts(
+  zip: OfficeZip,
+): Promise<
+  Map<
+    string,
+    { notesPage: boolean; notes: string; comments: boolean; linksOut: boolean }
+  >
+> {
+  const facts = new Map<
+    string,
+    { notesPage: boolean; notes: string; comments: boolean; linksOut: boolean }
+  >();
+  for (const { sldId, part } of await readPptxSlideList(zip)) {
+    if (!zip.has(part)) continue;
+    const rels = await readRelationships(zip, part);
+    const root = (await readXml(zip, part)).documentElement;
+    const notesPage = relOfType(rels, "notesSlide");
+    const types = [...rels.values()].map((rel) => rel.type);
+    facts.set(sldId, {
+      notesPage: !!notesPage && zip.has(notesPage.target),
+      notes: await readNotes(zip, rels),
+      comments: types.some((type) => /\/comments$/.test(type)),
+      linksOut: slideLeadsElsewhere(root, types),
+    });
+  }
+  return facts;
 }
 
 export interface PptxSlidePlaceholder {

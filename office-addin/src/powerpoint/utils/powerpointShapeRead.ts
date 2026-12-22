@@ -624,6 +624,17 @@ function prefixThatFits<T>(items: readonly T[], room: number): T[] {
 const CUT = "cut to keep the result small";
 export const CUT_MARK = /…\[cut: \d+ more characters\]$/;
 
+/** Speaker notes past this many UTF-8 bytes are cut in every read (slide read and deck read). */
+export const MAX_READ_NOTES_BYTES = 4000;
+const notesEncoder = new TextEncoder();
+
+/**
+ * The reads show these notes cut: no read gives their end, so a change that replaces the whole
+ * notes (set_notes) would drop it.
+ */
+export const notesCutInReads = (notes: string): boolean =>
+  notesEncoder.encode(notes).length > MAX_READ_NOTES_BYTES;
+
 /**
  * One shape within `maxBytes` of JSON: group children, table rows, paragraphs, then text and alt
  * text are cut in that order, each cut named in `unread`.

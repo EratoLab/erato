@@ -1,10 +1,12 @@
 import {
   chartConsistency,
   chartSnapshot,
+  chartTitlesOf,
   ChartRefused,
   frameName,
   patchChart,
 } from "./powerpointChartPatch";
+import { withoutCustomXmlLinks } from "./powerpointInsertFile";
 import {
   cleanText,
   inventoryLosses,
@@ -148,6 +150,8 @@ export interface ExportFacts {
     | { ok: true; name: string; snapshot: ChartSnapshot }
     | { ok: false; code: PatchRefusal; message: string }
   >;
+  /** The title of every chart on the slide, by shape id: the card numbers alike charts by place. */
+  chartTitles: Map<string, string | null>;
 }
 
 /** What a change's check needs to know of a slide export. */
@@ -168,7 +172,12 @@ export async function readExportFacts(
       if (!(error instanceof ChartRefused)) throw error;
       charts.set(id, { ok: false, code: error.code, message: error.message });
     }
-  return { sldId, state: await stateOf(pkg, slidePart, []), charts };
+  return {
+    sldId,
+    state: await stateOf(pkg, slidePart, []),
+    charts,
+    chartTitles: await chartTitlesOf(pkg, slidePart),
+  };
 }
 
 /**
@@ -265,7 +274,11 @@ export async function patchSlideExport(
   if (edits.tags && edits.tags.length > 0)
     await writeSlideTags(pkg, slidePart, edits.tags);
 
-  const out = await pkg.save();
+  // PowerPoint for Windows refuses to insert a file whose master or layout links custom XML, as
+  // masters from template systems do: the copy goes in without those links, the slide keeps its own.
+  const saved = await pkg.save();
+  const out =
+    (await withoutCustomXmlLinks(saved, { scope: "design" })) ?? saved;
   const check = await EditablePackage.open(out);
   const problems = (await check.structuralProblems()).filter(
     (problem) => !problemsBefore.has(problem),

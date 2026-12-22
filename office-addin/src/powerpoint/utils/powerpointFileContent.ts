@@ -17,6 +17,7 @@ import { PowerPointTimeoutError } from "./powerpointRun";
 import {
   CHART_UNREAD,
   CUT_MARK,
+  MAX_READ_NOTES_BYTES,
   MAX_GROUP_DEPTH,
   OPAQUE_CONTENT,
   PLACEHOLDER_OTHER_UNREAD,
@@ -40,8 +41,6 @@ export const POWERPOINT_FILE_CONTENT = [
   "SmartArt text",
   "whether a slide is hidden",
 ];
-
-const MAX_NOTES_BYTES = 4000;
 
 export const hasFileRoute = (support: PowerPointReadSupport) =>
   support.slideExport || support.presentationFile;
@@ -455,7 +454,7 @@ export function slideFileFields(outcome: FileSlideOutcome, firstPage: boolean) {
     ...(!firstPage
       ? { notesOnFirstPage: true }
       : notesKnown
-        ? { notes: capTextBytes(slide.notes, MAX_NOTES_BYTES) }
+        ? { notes: capTextBytes(slide.notes, MAX_READ_NOTES_BYTES) }
         : {
             unread: [
               "speaker notes: PowerPoint's slide export holds none; whether the export keeps notes on this platform is not verified yet, so the slide may still have some",

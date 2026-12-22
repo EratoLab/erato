@@ -29,6 +29,7 @@ import {
 import { buildPptx } from "../../../test/mocks/powerpoint/pptxFixture";
 import { bytesSource, openOfficeZip } from "../../../utils/officeZipReader";
 import { forgetPowerPointChangesForTests } from "../powerpointAcceptedChanges";
+import { powerpointCapabilities } from "../powerpointCapabilities";
 import { parsePowerPointChanges } from "../powerpointChanges";
 import {
   DECK_LINE_PREFIXES,
@@ -48,7 +49,10 @@ import { POWERPOINT_FILE_LIMITS } from "../powerpointFile";
 import { forgetLayoutAnalysesForTests } from "../powerpointLayouts";
 import { readPptxSections } from "../powerpointPackage";
 import { powerpointReadSupport } from "../powerpointReadSupport";
-import { readPowerPointSlide } from "../powerpointReads";
+import {
+  readPowerPointPresentation,
+  readPowerPointSlide,
+} from "../powerpointReads";
 import {
   expandShortSlideIds,
   forgetReplacedSlidesForTests,
@@ -422,6 +426,92 @@ describe("powerpoint_read_deck: one anchored read of the whole deck", () => {
     );
     expect(md).not.toContain("as last saved");
     expect(md).toContain('A slide without a "Speaker notes" block has none.');
+  });
+
+  it("words notes, charts and the hidden state by the host's capability matrix", async () => {
+    // Windows and Mac with a package that offers the round trip's operations: notes and embedded
+    // charts take them; the linked chart stays a flag kind; the hidden slide names unhide_slide.
+    for (const support of [PC, MAC]) {
+      install(buildDeck(SLIDES));
+      const md = ok(
+        await readPowerPointDeck(
+          support,
+          {},
+          context(),
+          powerpointCapabilities(support, { roundTripOffered: true }),
+        ),
+      ).markdown;
+      expect(md).toMatch(
+        /Speaker notes(, as last saved)?, writable with set_notes \{258\/notes\}:/,
+      );
+      expect(md).toContain("- chart [chart] {258/7}: column");
+      expect(md).toContain(
+        "hidden slide (the hidden state: unhide_slide shows it; its text is writable)",
+      );
+      expect(md).toContain(
+        "Written by replacing the slide with an updated copy: speaker notes (set_notes)",
+      );
+      expect(md).not.toContain("read-only [speaker_notes] {258/notes}");
+      forgetDeckSnapshotForTests();
+    }
+    // The web writes nothing, whatever the package offers.
+    install(buildDeck(SLIDES));
+    const web = ok(
+      await readPowerPointDeck(
+        WEB,
+        {},
+        context(),
+        powerpointCapabilities(WEB, { roundTripOffered: true }),
+      ),
+    ).markdown;
+    expect(web).not.toContain("writable with");
+    expect(web).toContain(
+      "This PowerPoint cannot change the presentation from the pane.",
+    );
+  });
+
+  it("names in the overview, per slide, where the round trip keeps a Mac slide as it is", async () => {
+    install(buildDeck(SLIDES));
+    const caps = powerpointCapabilities(MAC, { roundTripOffered: true });
+    const overview = (await readPowerPointPresentation(
+      MAC,
+      { startSlide: null },
+      context(),
+      caps,
+    )) as { result: { slides: { id: string; slideCopy?: string }[] } };
+    const rows = new Map(
+      overview.result.slides.map((row) => [row.id.split("#")[0], row]),
+    );
+    // Slide 257 has no notes: this Mac's copy could lose notes it cannot see.
+    expect(rows.get("257")?.slideCopy).toBe(
+      "notes, chart data and the hidden state stay flags: it has no speaker notes, and this PowerPoint's copy of the slide could lose notes it cannot see",
+    );
+    // Slide 258 has notes: copied, no caveat.
+    expect(rows.get("258")).not.toHaveProperty("slideCopy");
+    // Windows: an export without a notes page means none, so no caveat at all.
+    install(buildDeck(SLIDES));
+    const pc = (await readPowerPointPresentation(
+      PC,
+      { startSlide: null },
+      context(),
+      powerpointCapabilities(PC, { roundTripOffered: true }),
+    )) as { result: { slides: Record<string, unknown>[] } };
+    expect(pc.result.slides.some((row) => "slideCopy" in row)).toBe(false);
+  });
+
+  it("does not serve a page built for another capability matrix", async () => {
+    install(buildDeck(SLIDES));
+    const before = ok(await readPowerPointDeck(MAC, {}, context("m1")));
+    const after = ok(
+      await readPowerPointDeck(
+        MAC,
+        {},
+        context("m1"),
+        powerpointCapabilities(MAC, { roundTripOffered: true }),
+      ),
+    );
+    expect(after.snapshot).not.toBe(before.snapshot);
+    expect(after.markdown).toContain("writable with set_notes");
   });
 
   it("leaves file content out on the web and says where to read it", async () => {

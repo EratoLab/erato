@@ -13,6 +13,8 @@ import {
 } from "./powerpointDeckFooters";
 import { findDependents } from "./powerpointDependents";
 import { queueEvenOut, readEvenTargets } from "./powerpointEvenOut";
+import { bytesToBase64 } from "./powerpointGeneratedFile";
+import { withoutCustomXmlLinks } from "./powerpointInsertFile";
 import { FOOTER_KINDS, sameBox, slideChecks } from "./powerpointLayoutFrame";
 import {
   placeholdersOf,
@@ -838,6 +840,15 @@ export async function writePowerPointChange(
               return failed(copy) || !copy ? [] : [[op.index, copy] as const];
             }),
           );
+          // A copy goes in without its master's and layouts' links to custom XML, which PowerPoint
+          // for Windows refuses to insert; the slide's own links stay.
+          for (const [index, copy] of copies) {
+            const bytes = Uint8Array.from(atob(copy), (c) => c.charCodeAt(0));
+            const clean = await withoutCustomXmlLinks(bytes, {
+              scope: "design",
+            }).catch(() => null);
+            if (clean) copies.set(index, bytesToBase64(clean));
+          }
           // Each round trip's copy goes right after its slide, is checked, and takes the slide's
           // place in a sync of its own: no later write leaves both slides standing.
           const copyOf = new Map<string, string>();

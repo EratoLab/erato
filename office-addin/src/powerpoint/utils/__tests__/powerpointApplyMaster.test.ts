@@ -769,6 +769,92 @@ describe("after apply_master in a chat", () => {
     });
   }
 
+  it("tells a Mac's model of the other design in the receipt, a long line cut, the others kept", async () => {
+    const { deck } = await openDeck({
+      slides: [1, 2, 3].map((n) => ({
+        id: `${255 + n}#${n}`,
+        layout: "Title Slide",
+        shapes: [] as FakeShape[],
+      })),
+    });
+    installFakePowerPoint(deck);
+    const parts = templateDeckParts({
+      layouts: DEFAULT_LAYOUTS,
+      photoBytes: 1000,
+      slideLayouts: [DEFAULT_LAYOUTS[0].sldLayoutId],
+    });
+    // A design name as long as a document system writes it.
+    const long = `Nordwind ${"Corporate Design Quarterly Board Edition ".repeat(4).trim()}`;
+    const theme = new TextDecoder().decode(parts.get("ppt/theme/theme1.xml"));
+    parts.set(
+      "ppt/theme/theme1.xml",
+      new TextEncoder().encode(theme.split("Fictive Nordwind").join(long)),
+    );
+    const bytes = await writeOfficeZip(
+      [...parts].map(([name, data]) => ({ name, data })),
+    );
+    // Several warnings: the other design, and each duplicate's copy warning after it.
+    const answer = await createPowerPointSubmissionExecutor({
+      support: MAC,
+      readEnabled: () => true,
+      download: async () => ({ ok: true, file: { name: "deck.pptx", bytes } }),
+      presentationName: () => "Fictive board",
+      identity: () => "https://files.example/fictive.pptx",
+      mac: () => true,
+    })(
+      {
+        intent: "Add the Nordwind slides and copy the first three",
+        changes: [
+          {
+            op: "insert_slides",
+            fileId: "erato-file://same",
+            afterSlideId: "256#1",
+            applyLayoutId: null,
+          },
+          ...["256#1", "257#2", "258#3"].map((slideId) => ({
+            op: "duplicate_slide",
+            slideId,
+            afterSlideId: null,
+          })),
+        ],
+      },
+      { toolCallId: "call-1", messageId: "m1", chatId: "c1" },
+    );
+    expect(answer).toMatchObject({ ok: true });
+    const warnings =
+      (answer as { result: { warnings?: string[] } }).result.warnings ?? [];
+    expect(
+      new TextEncoder().encode(JSON.stringify(warnings)).length,
+    ).toBeLessThanOrEqual(300);
+    // The long line is there, its long name cut where it shows, its action whole; it names no
+    // apply_master on a Mac.
+    const design = warnings.find((line) =>
+      line.includes("these slides take the deck's master"),
+    );
+    expect(design).toContain("…");
+    expect(design).toMatch(
+      /it cannot be changed from here \(Design > Themes, or a separate file\)\.$/,
+    );
+    expect(design).not.toContain("apply_master");
+    // A later warning is kept, and what does not fit is counted.
+    expect(warnings.some((line) => line.includes("the copy may lack"))).toBe(
+      true,
+    );
+    expect(warnings.at(-1)).toMatch(/^\d+ more warnings? left out\.$/);
+  });
+
+  it("is refused on a Mac until apply_master is measured there, and nothing is written", async () => {
+    const { deck, download } = await openDeck({ fileSize: [720, 405] });
+    const host = installFakePowerPoint(deck);
+    const answer = await submit(download, change(), { support: MAC });
+    expect(answer).toMatchObject({ ok: false });
+    expect(JSON.stringify(answer)).toContain("only PowerPoint for Windows can");
+    expect(host.inserts).toEqual([]);
+    // On Windows the same change is staged.
+    forgetPowerPointChangesForTests();
+    expect((await submit(download, change())).ok).toBe(true);
+  });
+
   it("maps slides built on the upload through the applied master, on a Mac whose file is as last saved", async () => {
     const { deck, download } = await openDeck({ fileSize: [720, 405] });
     installFakePowerPoint(deck);
@@ -923,7 +1009,9 @@ describe("after apply_master in a chat", () => {
     expect(
       (receipt as { result: { warnings: string[] } }).result.warnings,
     ).toContainEqual(
-      expect.stringContaining('take the presentation\'s master "Office Theme"'),
+      expect.stringContaining(
+        'these slides take the deck\'s master "Office Theme"',
+      ),
     );
   });
 });

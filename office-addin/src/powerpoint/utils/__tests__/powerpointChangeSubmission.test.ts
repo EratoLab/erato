@@ -33,7 +33,10 @@ import {
   powerpointAcceptedChange,
   forgetPowerPointChangesForTests,
 } from "../powerpointAcceptedChanges";
-import { createPowerPointSubmissionExecutor } from "../powerpointChangeSubmission";
+import {
+  createPowerPointSubmissionExecutor,
+  powerpointModelWarning,
+} from "../powerpointChangeSubmission";
 import {
   POWERPOINT_CHANGE_ACTIONS,
   POWERPOINT_CHANGE_OPS,
@@ -417,6 +420,21 @@ describe("powerpoint_submit_changes", () => {
     ).toBe(2);
   });
 
+  it("names apply_master in the other-design warning only where the host applies a master", () => {
+    const warning = {
+      kind: "other_design" as const,
+      slideId: S1,
+      file: "Nordwind",
+      deck: "Board",
+    };
+    expect(powerpointModelWarning(warning, 1)).toBe(
+      'After slide 1: made on "Nordwind", these slides take the deck\'s master "Board"; it cannot be changed from here (Design > Themes, or a separate file).',
+    );
+    expect(powerpointModelWarning(warning, 1, true)).toBe(
+      'After slide 1: made on "Nordwind", these slides take the deck\'s master "Board"; for "Nordwind", call apply_master with its file first, alone.',
+    );
+  });
+
   it("downloads each inserted file once and refuses files it cannot insert", async () => {
     const big = new Uint8Array(5 * 1024 * 1024 + 1);
     const files = chatFiles({
@@ -488,6 +506,35 @@ describe("powerpoint_submit_changes", () => {
       ["/changes/6/fileId", "file_not_found"],
     ]);
     expect(files.calls).toEqual(["doc", "big", "many", "wide", "ok", "gone"]);
+    // A Mac applies no master from the pane: no message names apply_master there.
+    const said = JSON.stringify(answer);
+    expect(said).not.toContain("apply_master");
+    expect(said).toContain(
+      "the presentation's master cannot be changed from here: the user can apply that design by hand (Design > Themes > Browse for Themes) or keep these slides in a separate file",
+    );
+    const onWindows = setup(boardDeck({}, { plain: true }), {
+      download: files.download,
+      support: powerpointReadSupport(requirementsUpTo("1.10"), {
+        platform: "PC",
+        fileApi: true,
+      }),
+    });
+    const windows = JSON.stringify(
+      await onWindows.submit(
+        call([
+          {
+            op: "insert_slides",
+            fileId: "wide",
+            afterSlideId: S1,
+            applyLayoutId: CONTENT_LAYOUT_ID,
+          },
+        ]),
+        context(),
+      ),
+    );
+    expect(windows).toContain(
+      "if the user wants the file's own master and size, call apply_master with this fileId first, alone",
+    );
 
     const accepted = receipt(
       await submit(

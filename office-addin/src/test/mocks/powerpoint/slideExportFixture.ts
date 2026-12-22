@@ -38,6 +38,8 @@ export interface FixtureChart {
   table?: boolean | "totals";
   /** Text in this cell of the sheet, outside the chart's data. */
   blockedCell?: string;
+  /** Outer category labels where a group starts (null inside it): multi-level categories. */
+  groups?: (string | null)[];
 }
 
 export interface FixtureExport {
@@ -54,6 +56,11 @@ export interface FixtureExport {
   comments?: boolean;
   animations?: boolean;
   transition?: boolean;
+  /**
+   * The master, the layout and the slide each link a custom XML part (p:custData), as masters
+   * from template and document systems do.
+   */
+  customXml?: boolean;
 }
 
 function zip(parts: Record<string, string | Uint8Array>): Uint8Array {
@@ -186,9 +193,15 @@ export function chartWorkbook(chart: FixtureChart): Uint8Array {
 export function chartPartXml(chart: FixtureChart): string {
   const kind = chart.kind ?? "barChart";
   const n = chart.categories.length;
-  const cat = `<c:cat><c:strRef><c:f>Sheet1!$A$2:$A$${n + 1}</c:f><c:strCache><c:ptCount val="${n}"/>${chart.categories
-    .map((c, i) => `<c:pt idx="${i}"><c:v>${escape(c)}</c:v></c:pt>`)
-    .join("")}</c:strCache></c:strRef></c:cat>`;
+  const level = (labels: readonly (string | null)[]) =>
+    labels
+      .map((c, i) =>
+        c === null ? "" : `<c:pt idx="${i}"><c:v>${escape(c)}</c:v></c:pt>`,
+      )
+      .join("");
+  const cat = chart.groups
+    ? `<c:cat><c:multiLvlStrRef><c:f>Sheet1!$A$2:$A$${n + 1}</c:f><c:multiLvlStrCache><c:ptCount val="${n}"/><c:lvl>${level(chart.categories)}</c:lvl><c:lvl>${level(chart.groups)}</c:lvl></c:multiLvlStrCache></c:multiLvlStrRef></c:cat>`
+    : `<c:cat><c:strRef><c:f>Sheet1!$A$2:$A$${n + 1}</c:f><c:strCache><c:ptCount val="${n}"/>${level(chart.categories)}</c:strCache></c:strRef></c:cat>`;
   const series = chart.series
     .map((s, i) => {
       const col = column(i + 1);
@@ -241,6 +254,48 @@ const THEME = themeXml({
   major: "Aptos Display",
   minor: "Aptos",
 });
+
+const CUSTOM_XML_TYPE =
+  "http://schemas.openxmlformats.org/officeDocument/2006/relationships/customXml";
+const CUSTOM_XML_LINK = (id: string) =>
+  `<p:custDataLst><p:custData r:id="${id}"/></p:custDataLst>`;
+
+/** Links the master and the layout to custom XML parts of their own; the slide's is its caller's. */
+function linkCustomXml(
+  parts: Record<string, string | Uint8Array>,
+  slideRels: { id: string; type: string; target: string }[],
+) {
+  const link = (part: string, rels: string, id: string, item: number) => {
+    parts[part] = (parts[part] as string).replace(
+      "</p:spTree></p:cSld>",
+      `</p:spTree>${CUSTOM_XML_LINK(id)}</p:cSld>`,
+    );
+    parts[rels] = (parts[rels] as string).replace(
+      "</Relationships>",
+      `<Relationship Id="${id}" Type="${CUSTOM_XML_TYPE}" Target="../../customXml/item${item}.xml"/></Relationships>`,
+    );
+    parts[`customXml/item${item}.xml`] =
+      `<fictive><label>Nordwind ${item}</label></fictive>`;
+  };
+  link(
+    "ppt/slideMasters/slideMaster1.xml",
+    "ppt/slideMasters/_rels/slideMaster1.xml.rels",
+    "rIdMasterXml",
+    1,
+  );
+  link(
+    "ppt/slideLayouts/slideLayout1.xml",
+    "ppt/slideLayouts/_rels/slideLayout1.xml.rels",
+    "rIdLayoutXml",
+    2,
+  );
+  slideRels.push({
+    id: "rIdSlideXml",
+    type: CUSTOM_XML_TYPE,
+    target: "../../customXml/item3.xml",
+  });
+  parts["customXml/item3.xml"] = `<fictive><label>Nordwind 3</label></fictive>`;
+}
 
 /** A one-slide export as the round-trip tests patch it. */
 export function buildSlideExport(spec: FixtureExport): Uint8Array {
@@ -406,8 +461,9 @@ export function buildSlideExport(spec: FixtureExport): Uint8Array {
   const timing = spec.animations
     ? `<p:timing><p:tnLst><p:par><p:cTn id="1" dur="indefinite" restart="never" nodeType="tmRoot"/></p:par></p:tnLst></p:timing>`
     : "";
+  if (spec.customXml) linkCustomXml(parts, slideRels);
   parts["ppt/slides/slide1.xml"] =
-    `<p:sld ${ROOT}${spec.hidden ? ' show="0"' : ""}><p:cSld><p:spTree><p:nvGrpSpPr><p:cNvPr id="1" name=""/><p:cNvGrpSpPr/><p:nvPr/></p:nvGrpSpPr><p:grpSpPr/>${shapes.join("")}</p:spTree></p:cSld><p:clrMapOvr><a:masterClrMapping/></p:clrMapOvr>${spec.transition ? "<p:transition><p:fade/></p:transition>" : ""}${timing}</p:sld>`;
+    `<p:sld ${ROOT}${spec.hidden ? ' show="0"' : ""}><p:cSld><p:spTree><p:nvGrpSpPr><p:cNvPr id="1" name=""/><p:cNvGrpSpPr/><p:nvPr/></p:nvGrpSpPr><p:grpSpPr/>${shapes.join("")}</p:spTree>${spec.customXml ? CUSTOM_XML_LINK("rIdSlideXml") : ""}</p:cSld><p:clrMapOvr><a:masterClrMapping/></p:clrMapOvr>${spec.transition ? "<p:transition><p:fade/></p:transition>" : ""}${timing}</p:sld>`;
   parts["ppt/slides/_rels/slide1.xml.rels"] = rels(slideRels);
   parts["[Content_Types].xml"] = types(overrides, {
     xlsx: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",

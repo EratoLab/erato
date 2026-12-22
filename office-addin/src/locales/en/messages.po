@@ -1715,6 +1715,11 @@ msgstr "Speaker notes: “{to}”"
 
 #. js-lingui-explicit-id
 #: src/powerpoint/utils/powerpointCardText.ts
+msgid "officeAddin.powerpoint.card.addNotesParagraphs"
+msgstr "{count, plural, one {Speaker notes (# paragraph): “{to}”} other {Speaker notes (# paragraphs): “{to}”}}"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointCardText.ts
 msgid "officeAddin.powerpoint.card.addRows"
 msgstr "{count, plural, =1 {Add # row above row {at}} other {Add # rows above row {at}}}"
 
@@ -2045,6 +2050,11 @@ msgstr "Speaker notes: “{from}” → “{to}”"
 
 #. js-lingui-explicit-id
 #: src/powerpoint/utils/powerpointCardText.ts
+msgid "officeAddin.powerpoint.card.notesParagraphs"
+msgstr "{count, plural, one {Speaker notes (# paragraph): “{from}” → “{to}”} other {Speaker notes (# paragraphs): “{from}” → “{to}”}}"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointCardText.ts
 msgid "officeAddin.powerpoint.card.notMadeHeading"
 msgstr "Not made"
 
@@ -2220,6 +2230,16 @@ msgstr "{shape}: takes its data from a workbook outside the presentation, so its
 
 #. js-lingui-explicit-id
 #: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.card.warning.chartSheet"
+msgstr "{shape}: its data sheet holds other values than the slide shows, so its data is not changed from here."
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.card.warning.chartTooLarge"
+msgstr "{shape}: it has too many points to edit safely, so its data is not changed from here."
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
 msgid "officeAddin.powerpoint.card.warning.chartType"
 msgstr "{shape}: PowerPoint keeps its data out of the pane's reach, so it is not changed from here."
 
@@ -2317,6 +2337,11 @@ msgstr "The old slide's speaker notes, comments, animations, transitions and hid
 #: src/powerpoint/utils/powerpointApprovalPreview.ts
 msgid "officeAddin.powerpoint.card.warning.roundTripComments"
 msgstr "The slide has comments, which a copy of the slide would not keep, so its notes, chart data or hidden state are not changed from here."
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.card.warning.roundTripLinksOut"
+msgstr "The slide leads to other slides through a zoom, action button or link, which a copy of the slide would lose, so its notes, chart data or hidden state are not changed from here."
 
 #. js-lingui-explicit-id
 #: src/powerpoint/utils/powerpointApprovalPreview.ts
@@ -3022,6 +3047,11 @@ msgstr "{steps, plural, =1 {To undo: click on the slide, then press {key} once.}
 #: src/powerpoint/utils/powerpointApprovalPreview.ts
 #~ msgid "officeAddin.powerpoint.changes.warning.copyRiskComments"
 #~ msgstr "Slide {position}: comments on it may not come along to the copy."
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
+#~ msgid "officeAddin.powerpoint.changes.warning.copyRiskCommentsMany"
+#~ msgstr "Slides {slides}: comments on them may not come along to the copies."
 
 #. js-lingui-explicit-id
 #: src/powerpoint/utils/powerpointApprovalPreview.ts

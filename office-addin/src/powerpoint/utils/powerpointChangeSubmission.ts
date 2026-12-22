@@ -39,6 +39,7 @@ import {
   predictedUndoSteps,
 } from "./powerpointChangeWrite";
 import {
+  MAX_CHART_POINTS,
   MAX_POWERPOINT_ISSUES,
   parsePowerPointChanges,
   powerpointChangeActions,
@@ -122,6 +123,8 @@ export function currentPowerPointIdentity(): string | null {
 export function powerpointModelWarning(
   warning: ValidationWarning,
   position: number,
+  /** apply_master works on this host: only then does a warning name it. */
+  applyMaster = false,
 ): string {
   switch (warning.kind) {
     case "replace_losses":
@@ -130,8 +133,14 @@ export function powerpointModelWarning(
       return `Slide ${position}: the copy may lack the slide's speaker notes and comments.`;
     case "layout_leaves_text":
       return `Slide ${position}: text in placeholders the new layout lacks stays where it is.`;
-    case "other_design":
-      return `After slide ${position}: the file's slides were made on the master "${warning.file}"; inserted here they take the presentation's master "${warning.deck}". If the user wants "${warning.file}"'s design for the deck, call apply_master with the file that master came from first, alone.`;
+    case "other_design": {
+      // Within a receipt line, names and all: the action at its end is what the model needs.
+      const file = cutWarning(warning.file, MAX_DESIGN_NAME_BYTES);
+      const deck = cutWarning(warning.deck, MAX_DESIGN_NAME_BYTES);
+      return applyMaster
+        ? `After slide ${position}: made on "${file}", these slides take the deck's master "${deck}"; for "${file}", call apply_master with its file first, alone.`
+        : `After slide ${position}: made on "${file}", these slides take the deck's master "${deck}"; it cannot be changed from here (Design > Themes, or a separate file).`;
+    }
     case "mixed_format":
       return `Slide ${position}: the mixed formatting in the changed text of ${shapeLabelModelText(warning.shape)} becomes one style.`;
     case "link_removed":
@@ -181,6 +190,8 @@ const ROUND_TRIP_UNAVAILABLE: Record<RoundTripUnavailable, string> = {
     "it has comments, and the updated copy that would replace it keeps no comment thread",
   notes_unknown:
     "PowerPoint's export does not show whether it has speaker notes, which the updated copy that would replace it could lose",
+  links_out:
+    "it leads to other slides through a zoom, action button or link that a copy would lose",
 };
 
 const CHART_REASONS: Record<ChartNotWritten, string> = {
@@ -189,6 +200,9 @@ const CHART_REASONS: Record<ChartNotWritten, string> = {
     "PowerPoint keeps it out of reach (waterfall, funnel, treemap, sunburst, histogram, box, map and PivotCharts)",
   formulas: "formulas in the chart's data sheet calculate it",
   layout: "its data sheet is laid out in a way the pane cannot write",
+  sheet:
+    "its chart data sheet differs from what the slide shows, so a write could not keep both",
+  too_large: `it has more than ${MAX_CHART_POINTS} points, too large to edit safely`,
 };
 
 /** Slide ids in `changes` and `flags` that a round trip replaced, swapped for the copies' ids. */
@@ -238,20 +252,60 @@ function receiptWarnings(
   positions: ReadonlyMap<string, number>,
   footerLines: readonly string[],
   patchNotes: readonly string[],
+  applyMaster = false,
 ): string[] {
   const flagged = flagWarning(flags);
-  const lines: string[] = flagged ? [flagged] : [];
-  for (const text of [
+  const whole = [
+    ...(flagged ? [flagged] : []),
     ...warnings.map((warning) =>
-      powerpointModelWarning(warning, positions.get(warning.slideId) ?? 0),
+      powerpointModelWarning(
+        warning,
+        positions.get(warning.slideId) ?? 0,
+        applyMaster,
+      ),
     ),
     ...footerLines,
     ...new Set(patchNotes),
-  ]) {
-    if (jsonBytes([...lines, text]) > MAX_WARNING_BYTES) break;
-    lines.push(text);
-  }
-  return lines;
+  ];
+  if (jsonBytes(whole) <= MAX_WARNING_BYTES) return whole;
+  // Where they do not all fit, a line too long for its share is cut where it shows ("…"), never
+  // dropped with the lines after it; a line that does not fit any more is counted, and the later
+  // ones still get their turn.
+  const texts = whole.map((text) => cutWarning(text, MAX_WARNING_LINE_BYTES));
+  const fill = (budget: number) => {
+    const lines: string[] = [];
+    let left = 0;
+    for (const text of texts)
+      if (jsonBytes([...lines, text]) <= budget) lines.push(text);
+      else left += 1;
+    return { lines, left };
+  };
+  const all = fill(MAX_WARNING_BYTES);
+  if (all.left === 0) return all.lines;
+  const some = fill(
+    MAX_WARNING_BYTES - jsonBytes([moreWarnings(texts.length)]),
+  );
+  return [...some.lines, moreWarnings(some.left)];
+}
+
+/** Each receipt line takes at most this much of MAX_WARNING_BYTES, so one long line leaves room. */
+const MAX_WARNING_LINE_BYTES = 220;
+/** A master's name in a receipt line. */
+const MAX_DESIGN_NAME_BYTES = 34;
+
+const moreWarnings = (count: number) =>
+  `${count} more warning${count === 1 ? "" : "s"} left out.`;
+
+/** `text` within `max` bytes as JSON, cut at a word with "…" where it is longer. */
+export function cutWarning(text: string, max: number): string {
+  if (jsonBytes(text) <= max) return text;
+  let end = text.length;
+  while (end > 0 && jsonBytes(`${text.slice(0, end).trimEnd()}…`) > max)
+    end =
+      text.lastIndexOf(" ", end - 1) > 0
+        ? text.lastIndexOf(" ", end - 1)
+        : end - 1;
+  return `${text.slice(0, end).trimEnd()}…`;
 }
 
 /** Every deck layout as the presentation file has it; empty where the file is not read. */
@@ -489,6 +543,11 @@ export interface PowerPointSubmissionDeps {
   presentationName?: () => string;
   identity?: () => string | null;
   mac?: () => boolean;
+  /**
+   * Whether the pane declared notes_chart_write to the package (powerpointRoundTripOffered): the
+   * one switch for notes, chart data and the hidden state. Without it they stay flags.
+   */
+  roundTripOffered?: () => boolean;
 }
 
 /**
@@ -502,6 +561,7 @@ export function createPowerPointSubmissionExecutor({
   presentationName = currentPowerPointPresentationName,
   identity = currentPowerPointIdentity,
   mac = powerpointIsMac,
+  roundTripOffered = () => true,
 }: PowerPointSubmissionDeps): ClientToolExecutor {
   const answers = new Map<
     string,
@@ -684,6 +744,19 @@ export function createPowerPointSubmissionExecutor({
       false,
     );
     let { changes, flags: flagInputs } = parsed;
+    // apply_master was measured on Windows only: elsewhere the master stays as it is.
+    if (
+      !support.applyMaster &&
+      changes.some((change) => change.op === "apply_master")
+    )
+      return reject([
+        {
+          path: `/changes/${changes.findIndex((change) => change.op === "apply_master")}`,
+          code: "invalid",
+          message:
+            "This PowerPoint cannot apply a master from the pane (only PowerPoint for Windows can): leave apply_master out, and tell the user how to apply the file's master by hand (Design > Themes > Browse for Themes).",
+        },
+      ]);
     if (changes.length === 1 && changes[0].op === "apply_master")
       return submitApplyMaster(changes[0], intent, context, {
         language,
@@ -754,9 +827,17 @@ export function createPowerPointSubmissionExecutor({
       targets = await readEditTargets(
         changes,
         new Set(deck.slides.map((slide) => slide.id)),
-        flagInputs.flatMap(({ slideId, shapeId }) =>
-          slideId && shapeId ? [{ slideId, shapeId }] : [],
-        ),
+        [
+          ...flagInputs.flatMap(({ slideId, shapeId }) =>
+            slideId && shapeId ? [{ slideId, shapeId }] : [],
+          ),
+          // A chart's slide is read too, so the card numbers alike charts by their place.
+          ...changes.flatMap((change) =>
+            change.op === "set_chart_data"
+              ? [{ slideId: change.slideId, shapeId: change.shapeId }]
+              : [],
+          ),
+        ],
       );
     } catch {
       return terminal(
@@ -863,9 +944,11 @@ export function createPowerPointSubmissionExecutor({
         deckFile,
         roundTrips,
         roundTrip: {
-          supported: support.roundTrip,
+          // The same switch as the reads' and the declared token's.
+          supported: support.writes && support.roundTrip && roundTripOffered(),
           exportKeepsNotes: support.exportKeepsNotes,
         },
+        applyMaster: support.writes && support.applyMaster,
       }),
     );
     if (!validated.ok) return reject(validated.issues);
@@ -973,6 +1056,7 @@ export function createPowerPointSubmissionExecutor({
       positions,
       footerLines,
       patchNotes,
+      support.writes && support.applyMaster,
     );
     const titles = new Map(
       deck.slides.flatMap((slide) =>
@@ -991,6 +1075,8 @@ export function createPowerPointSubmissionExecutor({
           const read = targets.slides.get(slideId);
           return read ? [...read.shapes, ...read.children] : null;
         },
+        chartTitleOf: (slideId, shapeId) =>
+          roundTrips.get(slideId)?.facts?.chartTitles.get(shapeId),
       }),
     );
     const preview = powerpointApprovalPreview({
