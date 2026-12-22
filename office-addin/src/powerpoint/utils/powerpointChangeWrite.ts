@@ -37,7 +37,11 @@ import {
   readShapeIdsBefore,
   verifyShapeAdds,
 } from "./powerpointShapeAdds";
-import { isShapeDraftOp, NO_TEXT_TYPES } from "./powerpointShapeChanges";
+import {
+  isShapeDraftOp,
+  NO_TEXT_TYPES,
+  shapeKey,
+} from "./powerpointShapeChanges";
 import {
   failed,
   normalizePowerPointText,
@@ -64,7 +68,7 @@ import { flagOut, flagWarning } from "./powerpointWriteGuard";
 import type { PowerPointAcceptedChange } from "./powerpointAcceptedChanges";
 import type { DraftOp, LayoutRef } from "./powerpointChangeValidation";
 import type { DeckFooters, FooterPlan } from "./powerpointDeckFooters";
-import type { PowerPointDependent } from "./powerpointDependents";
+import type { PowerPointDependent, WrittenText } from "./powerpointDependents";
 import type { EvenGroup, TitleReport } from "./powerpointEvenOut";
 import type { Size } from "./powerpointLayoutFrame";
 import type {
@@ -154,6 +158,8 @@ export interface PowerPointApplyResult {
   newShapes?: PowerPointNewShape[];
   /** Agenda lines and slide references a move, delete or new slide left pointing elsewhere. */
   dependents?: PowerPointDependent[];
+  /** The check for `dependents` failed: the list is missing, not empty. */
+  dependentsUnchecked?: true;
   /** Slides replaced by an updated copy: old id → the copy's id. */
   replacedSlideIds?: Record<string, string>;
   /** apply_master: the master the deck now uses, with its layouts' ids for the next changes. */
@@ -218,6 +224,35 @@ function movers(ops: readonly DraftOp[], id: (key: string) => string) {
       return newSlideKeys(placement).map(id);
     }),
   );
+}
+
+/**
+ * The text as checked of the shapes the change writes, and of the ones it adds (""), by key. The
+ * check goes by what the deck holds: a shape whose text reads as checked is text the change left.
+ */
+function writtenTexts(
+  ops: readonly DraftOp[],
+  added: readonly PowerPointNewShape[],
+  order: readonly string[],
+): ReadonlyMap<string, WrittenText> {
+  const texts = new Map<
+    string,
+    { raw: string; order?: number[]; removed?: number[] }
+  >();
+  for (const op of ops) {
+    if (!isShapeDraftOp(op) || op.shape.raw === null) continue;
+    const key = shapeKey(op.slideId, op.shape.id);
+    const text = texts.get(key) ?? { raw: op.shape.raw };
+    texts.set(key, text);
+    if (op.op === "reorder_paragraphs") text.order = op.order;
+    if (op.op === "set_paragraph" && op.removal)
+      text.removed = [...(text.removed ?? []), op.removal.paragraph];
+  }
+  for (const shape of added) {
+    const slideId = order[shape.slide - 1];
+    if (slideId) texts.set(shapeKey(slideId, shape.id), { raw: "" });
+  }
+  return texts;
 }
 
 /**
@@ -1650,6 +1685,7 @@ async function verify(
   }
 
   let dependents: PowerPointDependent[] = [];
+  let dependentsUnchecked = false;
   try {
     const copies = new Set(Object.values(replacedSlideIds));
     dependents = await findDependents(context, {
@@ -1669,9 +1705,15 @@ async function verify(
             : [];
         }),
       ),
+      written: writtenTexts(ops, added.newShapes, order),
     });
-  } catch {
-    // The change stands without the list of places it may have left out of date.
+  } catch (error) {
+    // The change stands; its result says the list of what it left out of date is missing.
+    console.warn("[PowerPoint] checking agendas and slide references", error);
+    dependentsUnchecked = true;
+    warnings.push(
+      "Agenda lines and slide references were not checked against the new slide order.",
+    );
   }
 
   // A failed write sync that ran some of its commands made an undo step too.
@@ -1725,6 +1767,7 @@ async function verify(
       ? { newShapes: listed(added.newShapes) }
       : {}),
     ...(dependents.length > 0 ? { dependents } : {}),
+    ...(dependentsUnchecked ? { dependentsUnchecked: true as const } : {}),
     ...(Object.keys(replacedSlideIds).length > 0 ? { replacedSlideIds } : {}),
     reason: writeError
       ? `host_error:${writeError.phase}`

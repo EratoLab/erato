@@ -2557,6 +2557,11 @@ msgid "officeAddin.powerpoint.dependents.reference"
 msgstr "This slide number may no longer lead to the right slide."
 
 #. js-lingui-explicit-id
+#: src/powerpoint/components/PowerPointApprovalItemCard.tsx
+msgid "officeAddin.powerpoint.dependents.unchecked"
+msgstr "Agendas and slide references were not checked against the new slide order."
+
+#. js-lingui-explicit-id
 #: src/powerpoint/components/PowerPointChatAddMenuExtraContent.tsx
 msgid "officeAddin.powerpoint.fileSource.heading"
 msgstr "Presentation"
