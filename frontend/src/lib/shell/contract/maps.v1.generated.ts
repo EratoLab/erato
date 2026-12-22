@@ -36,14 +36,13 @@ export type Point = number[];
 export type Path = Point[];
 export type Label = string;
 /**
- * A result the app resolves a request with, or the error it rejects one with.
+ * A result the app resolves a request with.
  */
 export type AppMessage =
   | FindPlacesResultMessage
   | RouteResultMessage
   | RenderResultMessage
-  | ShowResultMessage
-  | RejectionMessage;
+  | ShowResultMessage;
 export type FoundPlace =
   | {
       /**
@@ -59,8 +58,8 @@ export type FoundPlace =
        * The system's, on one line.
        */
       address?: string;
-      latitude?: Latitude;
-      longitude?: Longitude;
+      latitude: Latitude;
+      longitude: Longitude;
       placeId?: PlaceId;
       /**
        * `place`: the place itself. `address`: only its address.
@@ -76,7 +75,7 @@ export type FoundPlace =
       /**
        * `ambiguous`: several equally good matches. `busy`: the provider's rate limit stopped the search. Other failures are `offline` or `timeout`, never `notFound`.
        */
-      reason?: "notFound" | "ambiguous" | "busy" | "offline" | "timeout";
+      reason: "notFound" | "ambiguous" | "busy" | "offline" | "timeout";
     };
 /**
  * The system's own id for the place; the page never reads it.
@@ -97,7 +96,7 @@ export type RouteResult =
       mode: Mode;
       from: FoundPlace;
       to: FoundPlace;
-      reason?: "notFound" | "noRoute" | "busy" | "offline" | "timeout";
+      reason: "notFound" | "noRoute" | "busy" | "offline" | "timeout";
     };
 export type RenderResult =
   | {
@@ -271,21 +270,4 @@ export interface PlacedPin {
 export interface ShowResultMessage {
   result: "maps.show";
   value: ShowResult;
-}
-/**
- * The `{ code, message }` a call rejects with, for the method it answers.
- */
-export interface RejectionMessage {
-  rejected: "maps.findPlaces" | "maps.route" | "maps.render" | "maps.show";
-  error: Rejection;
-}
-export interface Rejection {
-  /**
-   * `invalidParams`: the call is malformed. `unavailable`: the page is not on screen, something else is presented, or an organization's policy keeps data inside the app; `message` says which. `tooLarge`: a render over the app's pixel budget.
-   */
-  code: "invalidParams" | "unavailable" | "tooLarge";
-  /**
-   * For a developer, in English; the page does not show it.
-   */
-  message: string;
 }

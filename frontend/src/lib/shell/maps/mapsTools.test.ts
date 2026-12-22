@@ -125,6 +125,33 @@ describe("show_places", () => {
     expect(!answer.ok && answer.error).toMatch(/not available/);
   });
 
+  it("tolerates answers the contract rules out", async () => {
+    const { shell } = shellWith({
+      "maps.findPlaces": {
+        places: [
+          { id: "p1", found: false },
+          { id: "p2", found: true },
+          { id: "p3", found: true, latitude: 52.5 },
+        ],
+      },
+    });
+    const answer = await showPlaces(shell, input);
+    expect(answer.ok).toBe(true);
+    const result = answer.ok ? answer.result : null;
+    expect(shownPlacesOf({ status: "success", result })?.places).toEqual([
+      { id: "p1", name: "Zum Wildschütz", found: false },
+      {
+        id: "p2",
+        name: "Ahoy",
+        found: true,
+        rating: 4.4,
+        ratingSource: "Google",
+        note: "Brunch",
+      },
+      { id: "p3", name: "Seehaus", found: true },
+    ]);
+  });
+
   it("refuses an answer for other places than it asked", async () => {
     const { shell } = shellWith({
       "maps.findPlaces": {
@@ -205,6 +232,24 @@ describe("show_route", () => {
       to: { name: "Ahoy", precision: "address" },
       meters: 3200,
     });
+  });
+
+  it("tolerates a missing route without a reason", async () => {
+    const answer = {
+      found: false,
+      mode: "driving",
+      from: { id: "from", found: false },
+      to: { id: "to", found: false },
+    };
+    const { shell } = shellWith({ "maps.route": answer });
+    expect(await showRoute(shell, route)).toEqual({ ok: true, result: answer });
+    const read = showRouteInputOf(route);
+    expect(
+      shownRouteOf(
+        { status: "success", result: answer },
+        read.ok ? read.value : null,
+      ),
+    ).toMatchObject({ found: false, from: { found: false } });
   });
 
   it("passes on a route the app could not find", async () => {

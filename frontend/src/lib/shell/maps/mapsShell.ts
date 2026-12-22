@@ -35,6 +35,31 @@ const call = requestShell<MapsRequest>();
 export const mapsShell = (): HostShell | null =>
   hostShellWithCapability(MAPS_CAPABILITY, MAPS_VERSION);
 
+type Found = Extract<MapsFoundPlace, { found: true }>;
+type NotFound = Extract<MapsFoundPlace, { found: false }>;
+type FoundRoute = Extract<MapsRouteResult, { found: true }>;
+type MissedRoute = Extract<MapsRouteResult, { found: false }>;
+
+/**
+ * A found place as the page reads it: an app's answer the contract rules
+ * out (no position, no reason) is still read, and simply draws no pin.
+ */
+export type FoundPlaceRead =
+  | (Omit<Found, "latitude" | "longitude"> &
+      Partial<Pick<Found, "latitude" | "longitude">>)
+  | (Omit<NotFound, "reason"> & Partial<Pick<NotFound, "reason">>);
+
+export type RouteRead =
+  | (Omit<FoundRoute, "from" | "to"> & {
+      from: FoundPlaceRead;
+      to: FoundPlaceRead;
+    })
+  | (Omit<MissedRoute, "from" | "to" | "reason"> &
+      Partial<Pick<MissedRoute, "reason">> & {
+        from: FoundPlaceRead;
+        to: FoundPlaceRead;
+      });
+
 /** The app answered something this page cannot read. */
 export class MapsAnswerError extends Error {
   constructor(method: string) {
@@ -86,7 +111,7 @@ export const positionOf = (value: unknown) => {
 };
 
 /** A found place as the app described it, or null when it has no id or flag. */
-export function foundPlaceOf(value: unknown): MapsFoundPlace | null {
+export function foundPlaceOf(value: unknown): FoundPlaceRead | null {
   const id = payloadText(value, "id");
   const found = payloadFlag(value, "found");
   if (!id || found === undefined) return null;
@@ -145,7 +170,7 @@ const nonNegative = (value: unknown, key: string) => {
 export async function findPlaces(
   shell: HostShell,
   places: MapsPlaceQuery[],
-): Promise<MapsFoundPlace[]> {
+): Promise<FoundPlaceRead[]> {
   const answer = await call(shell, MAPS_METHOD.findPlaces, { places });
   const list = payloadField(answer, "places");
   if (!Array.isArray(list) || list.length > MAPS_MAX_PLACES)
@@ -155,13 +180,13 @@ export async function findPlaces(
     found.length === places.length &&
     found.every((place, index) => place?.id === places[index].id);
   if (!sameOrder) throw new MapsAnswerError(MAPS_METHOD.findPlaces);
-  return found as MapsFoundPlace[];
+  return found as FoundPlaceRead[];
 }
 
 export async function findRoute(
   shell: HostShell,
   params: MapsRouteParams,
-): Promise<MapsRouteResult> {
+): Promise<RouteRead> {
   const answer = await call(shell, MAPS_METHOD.route, params);
   const found = payloadFlag(answer, "found");
   const mode = oneOf(MODES, payloadField(answer, "mode")) ?? params.mode;

@@ -9,6 +9,7 @@ import {
 import { pathOf } from "./mapsShell";
 import { NOTE_MAX, RATING_SOURCE_MAX } from "./toolInput";
 
+import type { FoundPlaceRead } from "./mapsShell";
 import type { PlaceAsked, ShowPlacesInput, ShowRouteInput } from "./toolInput";
 import type {
   MapsFoundPlace,
@@ -72,7 +73,7 @@ const rounded = (degrees: number) => Math.round(degrees * 1e5) / 1e5;
 
 type Json = Record<string, unknown>;
 
-const placeJson = (asked: PlaceAsked, found: MapsFoundPlace): Json => {
+const placeJson = (asked: PlaceAsked, found: FoundPlaceRead): Json => {
   const json: Json = { id: found.id, name: asked.name, found: found.found };
   if (!found.found) {
     if (found.reason) json.reason = found.reason;
@@ -124,7 +125,7 @@ export function placesSummary(places: readonly Json[]): string {
 
 export function placesOutput(
   input: ShowPlacesInput,
-  found: readonly MapsFoundPlace[],
+  found: readonly FoundPlaceRead[],
 ): Json {
   const places = input.places.map((asked, index) => {
     const json = placeJson(asked, found[index]);

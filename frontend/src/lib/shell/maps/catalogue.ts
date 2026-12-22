@@ -16,7 +16,6 @@ import type { CapabilityCatalogue } from "@/lib/shell/catalogue/capabilityCatalo
 import type {
   MapsAppMessage,
   MapsFoundPlace,
-  MapsRejection,
   MapsRequest,
   MapsRouteResult,
 } from "@/lib/shell/contract/maps";
@@ -131,19 +130,6 @@ const FOUND: MapsFoundPlace[] = [
   { id: "p5", found: false, reason: "busy" },
   { id: "p6", found: false, reason: "offline" },
   { id: "p7", found: false, reason: "timeout" },
-  { id: "p8", found: false },
-  { id: "p9", found: true },
-];
-
-const REJECTIONS: [string, MapsRejection["code"], string][] = [
-  [
-    findPlaces,
-    "unavailable",
-    "An organization's policy keeps data in the app.",
-  ],
-  [route, "invalidParams", "mode must be driving, walking or transit."],
-  [render, "tooLarge", "The map is over the pixel budget."],
-  [show, "unavailable", "Something else is presented."],
 ];
 
 /**
@@ -286,18 +272,6 @@ export function buildCatalogue(): MapsCatalogue {
         }),
       ),
       {
-        name: documentName.result(route, "unexplained"),
-        document: {
-          result: route,
-          value: {
-            found: false,
-            mode: "driving",
-            from: { id: "from", found: false },
-            to: { id: "to", found: false },
-          },
-        },
-      },
-      {
         name: documentName.result(render, "drawn"),
         document: {
           result: render,
@@ -329,13 +303,6 @@ export function buildCatalogue(): MapsCatalogue {
           value: { unsupported: ["labels.openInMaps"] },
         },
       },
-      ...REJECTIONS.map(([method, code, message]) => ({
-        name: documentName.result(method, code),
-        document: {
-          rejected: method as MapsRequest["method"],
-          error: { code, message },
-        },
-      })),
     ],
     index: {},
   };

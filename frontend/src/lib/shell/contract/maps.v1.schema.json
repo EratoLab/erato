@@ -30,7 +30,7 @@
       ]
     },
     "AppMessage": {
-      "description": "A result the app resolves a request with, or the error it rejects one with.",
+      "description": "A result the app resolves a request with.",
       "oneOf": [
         {
           "$ref": "#/$defs/FindPlacesResultMessage"
@@ -43,9 +43,6 @@
         },
         {
           "$ref": "#/$defs/ShowResultMessage"
-        },
-        {
-          "$ref": "#/$defs/RejectionMessage"
         }
       ]
     },
@@ -157,35 +154,6 @@
         }
       }
     },
-    "RejectionMessage": {
-      "description": "The `{ code, message }` a call rejects with, for the method it answers.",
-      "type": "object",
-      "required": ["rejected", "error"],
-      "additionalProperties": false,
-      "properties": {
-        "rejected": {
-          "enum": ["maps.findPlaces", "maps.route", "maps.render", "maps.show"]
-        },
-        "error": {
-          "$ref": "#/$defs/Rejection"
-        }
-      }
-    },
-    "Rejection": {
-      "type": "object",
-      "required": ["code", "message"],
-      "additionalProperties": false,
-      "properties": {
-        "code": {
-          "description": "`invalidParams`: the call is malformed. `unavailable`: the page is not on screen, something else is presented, or an organization's policy keeps data inside the app; `message` says which. `tooLarge`: a render over the app's pixel budget.",
-          "enum": ["invalidParams", "unavailable", "tooLarge"]
-        },
-        "message": {
-          "description": "For a developer, in English; the page does not show it.",
-          "type": "string"
-        }
-      }
-    },
     "FindPlacesParams": {
       "type": "object",
       "required": ["places"],
@@ -270,7 +238,7 @@
         {
           "description": "No way was found; `from` and `to` say which end was not.",
           "type": "object",
-          "required": ["found", "mode", "from", "to"],
+          "required": ["found", "mode", "from", "to", "reason"],
           "additionalProperties": false,
           "properties": {
             "found": {
@@ -489,12 +457,8 @@
         {
           "description": "The place, or only its address, was found.",
           "type": "object",
-          "required": ["id", "found"],
+          "required": ["id", "found", "latitude", "longitude"],
           "additionalProperties": false,
-          "dependentRequired": {
-            "latitude": ["longitude"],
-            "longitude": ["latitude"]
-          },
           "properties": {
             "id": {
               "description": "The asked place's.",
@@ -533,7 +497,7 @@
         {
           "description": "The place was not found.",
           "type": "object",
-          "required": ["id", "found"],
+          "required": ["id", "found", "reason"],
           "additionalProperties": false,
           "properties": {
             "id": {

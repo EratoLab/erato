@@ -1,5 +1,5 @@
 /* eslint-disable lingui/no-unlocalized-strings -- the contract's capability, method and error names */
-import type { Request, Rejection } from "./maps.v1.generated";
+import type { Request } from "./maps.v1.generated";
 
 /**
  * `maps: 1`: its names here, its shapes typed from `maps.v1.schema.json`
@@ -16,11 +16,12 @@ export const MAPS_METHOD = {
   show: "maps.show",
 } as const satisfies Record<string, Request["method"]>;
 
+/** The codes a call rejects with, besides the shell's own. */
 export const MAPS_ERROR = {
   invalidParams: "invalidParams",
   unavailable: "unavailable",
   tooLarge: "tooLarge",
-} as const satisfies Record<string, Rejection["code"]>;
+} as const;
 
 /** How many places one call finds, and one map pins. */
 export const MAPS_MAX_PLACES = 10;
@@ -51,7 +52,6 @@ export type {
   ShowLabels as MapsShowLabels,
   ShowParams as MapsShowParams,
   ShowResult as MapsShowResult,
-  Rejection as MapsRejection,
   Request as MapsRequest,
   AppMessage as MapsAppMessage,
 } from "./maps.v1.generated";
