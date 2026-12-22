@@ -8,10 +8,56 @@ import typescriptParser from "@typescript-eslint/parser";
 import importPlugin from "eslint-plugin-import";
 import linguiPlugin from "eslint-plugin-lingui";
 
+import { unlocalizedStringsOptions } from "../frontend/eslint/lingui-unlocalized-strings.mjs";
 import { themableGeometryConfig } from "../frontend/eslint/themable-geometry.mjs";
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = dirname(__filename);
+
+/**
+ * The frontend's options, plus what the add-in's host code names that is never shown: Office.js
+ * event names and requirement sets, Microsoft Graph scopes, facet and reason ids, routes and
+ * manifest files, and the messages of errors it throws for its own logs.
+ */
+const addinUnlocalizedStringsOptions = {
+  ...unlocalizedStringsOptions,
+  ignoreNames: [...unlocalizedStringsOptions.ignoreNames, "bodyClassName"],
+  ignoreFunctions: [
+    ...unlocalizedStringsOptions.ignoreFunctions,
+    "[A-Za-z]*Error",
+    "fail",
+    "lazy",
+    "warnListenerThrew",
+    "Office\\.context\\.requirements\\.isSetSupported",
+    "window\\.open",
+    "RegExp",
+  ],
+  ignore: [
+    ...unlocalizedStringsOptions.ignore,
+    // snake_case and camelCase ids: facets, reasons, statuses, tabs, tokens
+    "^[a-z][a-z0-9]*(?:_[a-z0-9]+)+:?$",
+    "^[a-z]+_$",
+    "^[a-z]+(?:[A-Z][a-z0-9]*)+$",
+    // PascalCase identifiers: Office.js events, requirement sets, error names
+    "^[A-Z][a-z0-9]+(?:[A-Z][a-z0-9]*)+$",
+    // Microsoft Graph scopes
+    "^[A-Z][A-Za-z]+(?:\\.[A-Z][A-Za-z]+)+$",
+    // routes, API paths and module paths
+    "^\\.?/",
+    // manifest and package files, and MIME types
+    "^[\\w./-]+\\.(?:xml|json|zip|docx|html)$",
+    "^[a-z]+/[a-z0-9.+-]+(?:;.*)?$",
+    // what the add-in tells the server it is
+    "^Microsoft (?:Excel|Office|PowerPoint|Word) add-in$",
+    "^Microsoft Teams tab$",
+    // developer messages of timeouts the add-in logs
+    "timed out after",
+    // suffixes of element and toast ids, digests and auth headers
+    "^-[a-z-]+$",
+    "^SHA-256$",
+    "^Bearer $",
+  ],
+};
 
 const compat = new FlatCompat({
   baseDirectory: __dirname,
@@ -121,7 +167,6 @@ const eslintConfig = [
           alphabetize: { order: "asc" },
         },
       ],
-      "lingui/no-unlocalized-strings": "off",
       "no-unused-vars": "off",
       "no-control-regex": "off",
       "react/jsx-no-target-blank": "error",
@@ -129,6 +174,44 @@ const eslintConfig = [
       "react/prop-types": "off",
     },
   },
+  // Lingui i18n rules - user-facing files only, with the frontend's options. Model-facing text
+  // (tool results, receipts, prompts) and file formats live under utils/ and stay English on
+  // purpose; the card's own words, which do live there, are listed after this block.
+  {
+    files: ["src/**/*.ts", "src/**/*.tsx"],
+    ignores: [
+      "src/**/*.test.*",
+      "src/**/*.spec.*",
+      "src/**/__tests__/**/*",
+      "src/**/__mocks__/**/*",
+      "src/test/**/*",
+      "src/**/*.stories.*",
+      "src/**/utils/**/*",
+      "src/providers/**/*",
+      "src/config/**/*",
+      "src/**/types/**/*",
+      "src/**/*.d.ts",
+      "src/locales/**/*",
+    ],
+    plugins: { lingui: linguiPlugin },
+    rules: {
+      "lingui/no-unlocalized-strings": ["warn", addinUnlocalizedStringsOptions],
+    },
+  },
+  // What the PowerPoint card says about a change, which a user reads.
+  {
+    files: [
+      "src/powerpoint/utils/powerpointApprovalPreview.ts",
+      "src/powerpoint/utils/powerpointCardText.ts",
+      "src/powerpoint/utils/powerpointCardView.ts",
+      "src/powerpoint/utils/powerpointShapeLabel.ts",
+    ],
+    plugins: { lingui: linguiPlugin },
+    rules: {
+      "lingui/no-unlocalized-strings": ["warn", addinUnlocalizedStringsOptions],
+    },
+  },
+
   // Themable corner geometry - shared with the frontend so the two cannot drift
   themableGeometryConfig({
     files: ["src/**/*.ts", "src/**/*.tsx", "vite.config.ts"],

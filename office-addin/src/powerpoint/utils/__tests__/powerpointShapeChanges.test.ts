@@ -9,6 +9,7 @@ import {
   vi,
 } from "vitest";
 
+import { cardText } from "../../../test/helpers/powerpointCard";
 import { BOARD, editDeck } from "../../../test/mocks/powerpoint/boardDeck";
 import {
   installFakePowerPoint,
@@ -153,8 +154,24 @@ describe("powerpoint_submit_changes: text and shape operations", () => {
     expect(result.approval_preview.actions).toEqual([
       POWERPOINT_CHANGE_ACTIONS.change,
     ]);
-    expect(result.approval_preview.summary).toBe(
-      "Fix the revenue slide. Change 1 slide: on slide 2 change “Revnue” to “Revenue”; on slide 2 rewrite “Asia flat” as “Asia up 2 %”; fill “Subline 2” on slide 2; move “Callout” on slide 2; on slide 2 set a table cell to “13 %”. To undo: click on the slide, then press Ctrl+Z once.",
+    expect(cardText(result)).toBe(
+      [
+        "Fix the revenue slide.",
+        "5 changes on 1 slide.",
+        "Slide 2",
+        "Title",
+        "  “Revnue” → “Revenue”",
+        "Text “Growth in all regions / Europe up…”",
+        "  “Asia flat” → “Asia up 2 %”",
+        // The slide's other empty placeholder looks alike: numbered by their place on the slide.
+        "Empty placeholder (1 of 2)",
+        "  Fill in “In euros / unaudited”",
+        "Text “Margins stable”",
+        "  Move",
+        "Table “Region | Q3”",
+        "  Europe · Q3: “12 %” → “13 %”",
+        "To undo: click on the slide, then press Ctrl+Z once.",
+      ].join("\n"),
     );
     const draft = powerpointAcceptedChange(`call-${calls}`)!;
     expect(draft.ops.map((op) => op.op)).toEqual([
@@ -235,11 +252,11 @@ describe("powerpoint_submit_changes: text and shape operations", () => {
       ]),
     );
     expect(result.warnings).toEqual([
-      "Slide 2: the mixed formatting in the changed text of “Content Placeholder 3” becomes one style.",
-      "Slide 2: the link on the changed text of “Content Placeholder 3” is removed.",
+      "Slide 2: the mixed formatting in the changed text of the text “Growth in all regions / Europe up…” becomes one style.",
+      "Slide 2: the link on the changed text of the text “Growth in all regions / Europe up…” is removed.",
     ]);
-    expect(result.approval_preview.summary).toContain(
-      "Slide 2: the mixed formatting in the changed text of “Content Placeholder 3” becomes one style.",
+    expect(cardText(result)).toContain(
+      "Text “Growth in all regions / Europe up…”: the mixed formatting in the changed text becomes one style.",
     );
   });
 
@@ -255,8 +272,8 @@ describe("powerpoint_submit_changes: text and shape operations", () => {
       ]),
     );
     expect(accepted.warnings).toEqual([
-      "Slide 2: the line break in the rewritten paragraph of “Content Placeholder 3” goes.",
-      "Slide 2: the link on the changed text of “Content Placeholder 3” is removed.",
+      "Slide 2: the line break in the rewritten paragraph of the text “Growth in all regions / Europe up…” goes.",
+      "Slide 2: the link on the changed text of the text “Growth in all regions / Europe up…” is removed.",
     ]);
 
     const deck = editDeck();
@@ -326,7 +343,7 @@ describe("powerpoint_submit_changes: text and shape operations", () => {
     expect(outOfRange).not.toContain("It is paragraph");
   });
 
-  it("keeps a deleted slide and the first warning on the card when other phrases are cut", async () => {
+  it("shows every change, the deleted slide and every warning, with no “and N more”", async () => {
     const long = "a much longer wording that runs on and on";
     const result = receipt(
       await submit(
@@ -342,12 +359,14 @@ describe("powerpoint_submit_changes: text and shape operations", () => {
         "Tighten the wording on the revenue slide, move the picture next to the table and drop the outlook slide, which the board no longer needs at all",
       ),
     );
-    const { summary } = result.approval_preview;
-    expect(summary.length).toBeLessThanOrEqual(500);
-    expect(summary).toContain("delete slide 4 (“Outlook”)");
-    expect(summary).toMatch(/and \d more\./);
-    expect(summary).toContain(
-      "Slide 2: “Picture Placeholder 4” will overlap “Region table”.",
+    const card = cardText(result);
+    expect(card).toContain("Slide 4\nDelete this slide (“Outlook”)");
+    expect(card).not.toMatch(/and \d+ more/);
+    expect(
+      card.match(/→ “a much longer wording that runs on and on”/g),
+    ).toHaveLength(4);
+    expect(card).toContain(
+      "Empty placeholder: will overlap Table “Region table”.",
     );
   });
 
@@ -383,9 +402,15 @@ describe("powerpoint_submit_changes: text and shape operations", () => {
       write: { left: 60, top: 82 },
     });
     expect(result.warnings).toEqual([
-      "Slide 2: “Callout” will reach into the layout's picture area.",
-      "Slide 2: “Picture Placeholder 4” will overlap “Region table”.",
+      "Slide 2: the text “Margins stable” will reach into the layout's picture area.",
+      "Slide 2: an empty placeholder will overlap the table “Region table”.",
     ]);
+    expect(cardText(result)).toContain(
+      [
+        "Text “Margins stable”: will reach into an area the layout keeps clear.",
+        "Empty placeholder: will overlap Table “Region table”.",
+      ].join("\n"),
+    );
   });
 
   it("refuses boxes off the slide, resized lines and mixed placement", async () => {
@@ -413,10 +438,14 @@ describe("powerpoint_submit_changes: text and shape operations", () => {
       box: { height: 20 },
     });
     expect(result.warnings).toEqual([
-      "Slide 2: PowerPoint sets the height of “Source note” from its text, so the height is not written.",
+      "Slide 2: PowerPoint sets the height of the text “Source: internal figures” from its text, so the height is not written.",
     ]);
-    expect(result.approval_preview.summary).toContain(
-      "resize “Source note” on slide 2",
+    expect(cardText(result)).toContain(
+      [
+        "Text “Source: internal figures”",
+        "  Resize",
+        "Text “Source: internal figures”: PowerPoint sets its height from its text.",
+      ].join("\n"),
     );
   });
 
@@ -449,8 +478,8 @@ describe("powerpoint_submit_changes: text and shape operations", () => {
           editDeck({ nestedLookup }),
         ),
       );
-      expect(accepted.approval_preview.summary).toContain(
-        "on slide 2 change “Legend” to “Key”",
+      expect(cardText(accepted)).toContain(
+        "Slide 2\nText “Legend”\n  “Legend” → “Key”",
       );
     },
   );
@@ -479,14 +508,14 @@ describe("powerpoint_submit_changes: text and shape operations", () => {
         cells("12", [{ row: 0, column: 1, old: "Actual", text: "Forecast" }]),
       ]),
     );
-    expect(accepted.approval_preview.summary).toContain(
-      "on slide 2 set a table cell to “Forecast”",
+    expect(cardText(accepted)).toContain(
+      "Table “Plan | Actual”\n  row 1 · column 2: “Actual” → “Forecast”",
     );
   });
 
-  it("names the new text of a table edit, shortened, on the card", async () => {
+  it("shows a table edit cell by cell, old → new, in full", async () => {
     const summary = async (list: Parameters<typeof cells>[1]) =>
-      receipt(await submit([cells("12", list)])).approval_preview.summary;
+      cardText(receipt(await submit([cells("12", list)])));
     expect(
       await summary([
         {
@@ -497,7 +526,7 @@ describe("powerpoint_submit_changes: text and shape operations", () => {
         },
       ]),
     ).toContain(
-      "on slide 2 set a table cell to “Budget agreed for the second half”",
+      "row 1 · column 2: “Actual” → “Budget agreed for the second half”",
     );
     expect(
       await summary([
@@ -509,20 +538,25 @@ describe("powerpoint_submit_changes: text and shape operations", () => {
         },
       ]),
     ).toContain(
-      "on slide 2 set a table cell to “Budget agreed for the second half, pend…”",
+      "row 1 · column 2: “Actual” → “Budget agreed for the second half, pending review”",
     );
     expect(
       await summary([{ row: 0, column: 1, old: "Actual", text: "" }]),
-    ).toContain("on slide 2 empty the table cell “Actual”");
+    ).toContain("row 1 · column 2: empty “Actual”");
     expect(
       await summary([{ row: 0, column: 1, old: "Actual", text: "  " }]),
-    ).toContain("on slide 2 empty the table cell “Actual”");
+    ).toContain("row 1 · column 2: empty “Actual”");
     expect(
       await summary([
         { row: 0, column: 0, old: "Plan", text: "" },
         { row: 0, column: 1, old: "Actual", text: "Budget" },
       ]),
-    ).toContain("on slide 2 set 2 table cells (“Budget”, …)");
+    ).toContain(
+      [
+        "  row 1 · column 1: empty “Plan”",
+        "  row 1 · column 2: “Actual” → “Budget”",
+      ].join("\n"),
+    );
   });
 
   it("refuses two operations on one text range, a shape placed twice and edits on a deleted slide", async () => {

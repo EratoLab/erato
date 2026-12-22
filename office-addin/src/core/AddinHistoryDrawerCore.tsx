@@ -34,6 +34,7 @@ import { useAddinHistoryFilterStore } from "./addinChatHistoryFilterStore";
 import type { KeyboardEvent, MouseEvent, ReactNode } from "react";
 
 const FOCUSABLE_SELECTOR =
+  // eslint-disable-next-line lingui/no-unlocalized-strings -- a CSS selector
   'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
 
 /** Unmount backstop for the exit slide: a backgrounded webview can swallow

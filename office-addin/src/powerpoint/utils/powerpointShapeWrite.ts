@@ -19,6 +19,7 @@ import {
   spanAfter,
   zonesOf,
 } from "./powerpointShapeChanges";
+import { shapeLabel } from "./powerpointShapeLabel";
 import {
   failed,
   normalizePowerPointText,
@@ -649,6 +650,8 @@ export interface ShapeVerification {
   missed: number[];
   /** Operations, by their index, written but not confirmed: the checks could not read them back. */
   unconfirmed: number[];
+  /** Cells not as intended, as "<operation index>:<row>:<column>". */
+  missedCells: string[];
 }
 
 const paragraphsOf = (text: string) =>
@@ -725,6 +728,7 @@ export async function verifyShapes(
     flags: [],
     missed: [],
     unconfirmed: [],
+    missedCells: [],
   };
   if (ops.length === 0) return out;
   const slideIds = [...new Set(ops.map((op) => op.slideId))];
@@ -873,18 +877,22 @@ export async function verifyShapes(
       near(shape.box, op.box, op.shape.autoSize !== GROW_TO_FIT)
     )
       out.changed.push(`${where(op.slideId)}: “${op.shape.name}” placed`);
-    else
+    else {
       out.leftOut.push(
         `${where(op.slideId)}: “${op.shape.name}” not where intended`,
       );
+      out.missed.push(op.index);
+    }
   }
   for (const op of ops)
     if (op.op === "delete_shape")
-      if (after.has(opKey(op)))
+      if (after.has(opKey(op))) {
         out.leftOut.push(
           `${where(op.slideId)}: “${op.shape.name}” not deleted`,
         );
-      else out.changed.push(`${where(op.slideId)}: “${op.shape.name}” deleted`);
+        out.missed.push(op.index);
+      } else
+        out.changed.push(`${where(op.slideId)}: “${op.shape.name}” deleted`);
   await verifyZOrder(context, ops, where, out);
 
   const cells = ops.flatMap((op) =>
@@ -914,10 +922,12 @@ export async function verifyShapes(
       }),
     );
     const wrong = op.cells.filter((cell) => !right.has(cell));
-    for (const cell of wrong)
+    for (const cell of wrong) {
       out.leftOut.push(
         `${where(op.slideId)}: cell (${cell.row}, ${cell.column}) of “${op.shape.name}” not as intended`,
       );
+      out.missedCells.push(`${op.index}:${cell.row}:${cell.column}`);
+    }
     if (wrong.length < op.cells.length)
       out.changed.push(
         `${where(op.slideId)}: ${plural(op.cells.length - wrong.length, "cell")} of “${op.shape.name}”`,
@@ -1057,7 +1067,7 @@ async function verifyKept(
       slideId: op.slideId,
       position: draft.before.indexOf(op.slideId) + 1,
       shapeId: op.shape.id,
-      shape: op.shape.name,
+      shape: shapeLabel(op.shape),
       target: "other",
       old: null,
       proposed: "",
@@ -1103,7 +1113,10 @@ async function verifyZOrder(
             : below(z, "now") < below(op.shape.z ?? 0, "before"));
     const what = `${where(op.slideId)}: “${op.shape.name}” moved ${op.position === "front" || op.position === "back" ? "to the " : ""}${op.position}`;
     if (right) out.changed.push(what);
-    else out.leftOut.push(`${what} not as intended`);
+    else {
+      out.leftOut.push(`${what} not as intended`);
+      out.missed.push(op.index);
+    }
   }
 }
 
@@ -1147,8 +1160,10 @@ async function verifyTables(
   const missing = ops.filter(
     (op) => op.op === "edit_table_structure" && !after.has(opKey(op)),
   );
-  for (const op of missing)
+  for (const op of missing) {
     out.leftOut.push(`${where(op.slideId)}: “${op.shape.name}” is gone`);
+    out.missed.push(op.index);
+  }
   tables.forEach((op, i) => {
     const read = reads[i];
     let right = false;
@@ -1198,7 +1213,10 @@ async function verifyTables(
     }
     const what = `${where(op.slideId)}: ${op.action.replace("_", " ")} in “${op.shape.name}”`;
     if (right) out.changed.push(what);
-    else out.leftOut.push(`${what} not as intended`);
+    else {
+      out.leftOut.push(`${what} not as intended`);
+      out.missed.push(op.index);
+    }
   });
 }
 
@@ -1335,7 +1353,10 @@ async function verifyInPlace(
               ? `link ${op.address === null ? "removed from" : "on"} “${op.range?.old ?? op.shape.name}”`
               : `format of “${op.shape.name}”`;
     if (reads[i] === true) out.changed.push(`${where(op.slideId)}: ${what}`);
-    else out.leftOut.push(`${where(op.slideId)}: ${what} not as intended`);
+    else {
+      out.leftOut.push(`${where(op.slideId)}: ${what} not as intended`);
+      out.missed.push(op.index);
+    }
   });
 }
 

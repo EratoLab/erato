@@ -1,3 +1,7 @@
+import { shapeLabelModelText } from "./powerpointShapeLabel";
+
+import type { ShapeLabel } from "./powerpointShapeLabel";
+
 /**
  * What the pane cannot write on any host it writes on: reads list it, and a change to it becomes a
  * flag the user checks by hand instead of an error or a silent drop.
@@ -70,8 +74,8 @@ export interface PowerPointFlag {
   /** The slide's position before the change; null for the whole deck. */
   position: number | null;
   shapeId: string | null;
-  /** The shape's name, where the flag names one the pane found. */
-  shape: string | null;
+  /** The shape as the card names it, where the flag names one the pane found. */
+  shape: ShapeLabel | null;
   target: PowerPointFlagTarget;
   /** The text an operation would have replaced, where it names one. */
   old: string | null;
@@ -150,19 +154,24 @@ export function guardedTarget(
 }
 
 /**
- * A flag as results carry it: slide positions, no ids the user would not know. `kind`, `excerpt`
- * and `proposed` are named as in Word's flags.
+ * A flag as results carry it: slide positions, no ids or PowerPoint names the user would not know.
+ * `kind`, `excerpt` and `proposed` are named as in Word's flags; `shape` says in English what the
+ * shape is for the model, `label` is the same as data, which the card shows in the conversation's
+ * language.
  */
 export function flagOut(flag: PowerPointFlag) {
   return {
     from: flag.path,
     ...(flag.position !== null ? { slide: flag.position } : {}),
     kind: flag.target,
-    ...(flag.shape ? { shape: flag.shape } : {}),
+    ...(flag.shape
+      ? { shape: shapeLabelModelText(flag.shape), label: flag.shape }
+      : {}),
     ...(flag.old !== null ? { excerpt: flag.old } : {}),
     proposed: flag.proposed,
     ...(flag.reason ? { reason: flag.reason } : {}),
     ...(flag.check ? { check: flag.check } : {}),
+    ...(flag.shapeId ? { shapeId: flag.shapeId } : {}),
   };
 }
 

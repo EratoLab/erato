@@ -10,6 +10,7 @@ import {
   vi,
 } from "vitest";
 
+import { cardText } from "../../../test/helpers/powerpointCard";
 import {
   installFakePowerPoint,
   removeFakePowerPoint,
@@ -307,8 +308,7 @@ const apply = async () => {
 
 const summary = (answer: ClientToolExecutionResult) => {
   expect(answer).toMatchObject({ ok: true });
-  return (answer as { result: { approval_preview: { summary: string } } })
-    .result.approval_preview.summary;
+  return cardText((answer as { result: unknown }).result);
 };
 
 const addTitleSlide = (fill: { key: string; paragraphs: string[] }[]) => ({

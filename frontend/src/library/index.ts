@@ -380,7 +380,11 @@ export {
 } from "@/components/ui/Input";
 export { ChatErrorBoundary } from "@/components/ui/Feedback/ChatErrorBoundary";
 export { AppErrorBoundary } from "@/components/ui/Feedback/AppErrorBoundary";
-export { installChunkLoadRecovery } from "@/lib/chunkLoadRecovery";
+export {
+  checkForNewerBuild,
+  installChunkLoadRecovery,
+  installUpdateCheck,
+} from "@/lib/chunkLoadRecovery";
 export { showUpdateAvailableNotice } from "@/components/ui/Feedback/updateAvailableNotice";
 export {
   installComposeDraftReloadKeeper,
@@ -488,11 +492,14 @@ export {
   useStableValue,
 } from "@/utils/chat/stableValues";
 export {
+  catalogLoaded,
   defaultLocale,
   dynamicActivate,
   getSupportedLocale,
   getValidLocale,
   i18n,
+  inLocale,
+  loadCatalog,
 } from "@/lib/i18n";
 export {
   VoiceRuntimeProvider,

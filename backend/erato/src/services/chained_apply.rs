@@ -125,6 +125,9 @@ pub const USER_PICKS: &str = "user_picks";
 /// Largest `client_confirmation` a decision may carry, as JSON.
 pub const MAX_CLIENT_CONFIRMATION_BYTES: usize = 4096;
 const MAX_REASON_CHARS: usize = 64;
+/// The short summary over a card: the model's sentence about the change. The card counts and
+/// lists the items itself, from the receipt the message stores, so this bound never cuts a change
+/// off the card.
 const MAX_SUMMARY_CHARS: usize = 500;
 const MAX_DRAFT_ID_CHARS: usize = 128;
 
@@ -1021,6 +1024,36 @@ mod tests {
             read_preview(&json!({}), &apply_tool()),
             ApplyPreview::default()
         );
+    }
+
+    #[test]
+    fn the_preview_keeps_no_copy_of_the_cards_items() {
+        // The card reads its items and their language from the receipt the message stores;
+        // nothing reads a copy here, so none is kept, and none could be cut short unseen.
+        let preview = read_preview(
+            &json!({"approval_preview": {
+                "title": "Change “Board review”",
+                "summary": "Fix the table. 2 changes on 1 slide.",
+                "language": "de",
+                "items": [{"kind": "cell", "slide": 3, "old": "1", "new": "2"}],
+            }}),
+            &apply_tool(),
+        );
+        assert_eq!(
+            preview,
+            ApplyPreview {
+                title: Some("Change “Board review”".into()),
+                summary: Some("Fix the table. 2 changes on 1 slide.".into()),
+                actions: vec![],
+                decide_on_screen: false,
+            }
+        );
+        let state = serde_json::to_value(ChainedApplyState {
+            summary: preview.summary,
+            ..Default::default()
+        })
+        .unwrap();
+        assert!(state.get("items").is_none() && state.get("language").is_none());
     }
 
     #[test]

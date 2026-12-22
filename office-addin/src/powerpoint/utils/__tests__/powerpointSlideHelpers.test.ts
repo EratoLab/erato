@@ -9,6 +9,7 @@ import {
   vi,
 } from "vitest";
 
+import { cardText } from "../../../test/helpers/powerpointCard";
 import {
   BOARD,
   boardDeck,
@@ -93,8 +94,15 @@ describe("duplicate_slide", () => {
       { op: "duplicate_slide", slideId: S2, afterSlideId: S4 },
       { op: "duplicate_slide", slideId: S3, afterSlideId: null },
     ]);
-    expect(receipt.approval_preview.summary).toContain(
-      "Change 2 slides: copy slide 2 (“Revenue”) after slide 4; copy slide 3 (“Order intake”) right after it.",
+    expect(cardText(receipt)).toContain(
+      [
+        "Slide 2",
+        "Copy this slide (“Revenue”) after slide 4",
+        "Slide 3",
+        "Copy this slide (“Order intake”) right after it",
+        // Both copies share the warning: said once, for both.
+        "The copies of slides 2, 3 may lack their speaker notes and comments.",
+      ].join("\n"),
     );
     expect(receipt.undo_steps).toBe(2);
     expect(receipt.warnings).toEqual([
@@ -130,7 +138,8 @@ describe("duplicate_slide", () => {
     expect(result.dependents).toEqual([
       {
         slide: 2,
-        shape: "Note",
+        shape: "the text “Details: see slide 4”",
+        label: { kind: "text", text: "Details: see slide 4" },
         shapeId: "21",
         kind: "reference",
         text: "slide 4",
@@ -178,8 +187,11 @@ describe("reorder_paragraphs", () => {
         order: [2, 0, 1],
       },
     ]);
-    expect(receipt.approval_preview.summary).toContain(
-      "on slide 1 reorder the paragraphs of “Agenda”: “Outlook”, “1. Revenue”, …",
+    expect(cardText(receipt)).toContain(
+      [
+        "Text “1. Revenue / Order intake / Outlook”",
+        "  Paragraphs in a new order: “Outlook”, “1. Revenue”, “Order intake”",
+      ].join("\n"),
     );
     expect(host.writeSyncs).toEqual([
       ["paragraph", "paragraph", "text", "text", "text"],
@@ -214,7 +226,7 @@ describe("reorder_paragraphs", () => {
       },
     ]);
     expect(receiptOf(answer).warnings).toEqual([
-      "Slide 1: the moved paragraphs of “Agenda” take the formatting of the places they move to.",
+      "Slide 1: the moved paragraphs of the text “1. Revenue / Order intake / Outlook” take the formatting of the places they move to.",
     ]);
   });
 
@@ -233,7 +245,7 @@ describe("reorder_paragraphs", () => {
       },
     ]);
     expect(receiptOf(answer).warnings).toEqual([
-      "Slide 1: the moved paragraphs of “Agenda” take the formatting of the places they move to.",
+      "Slide 1: the moved paragraphs of the text “1. Revenue / Order intake / Outlook” take the formatting of the places they move to.",
     ]);
   });
 
@@ -289,7 +301,8 @@ describe("dependents after a move or delete", () => {
     expect(result.dependents).toEqual([
       {
         slide: 1,
-        shape: "Agenda",
+        shape: "the text “1. Revenue / Order intake / Outlook”",
+        label: { kind: "text", text: "1. Revenue / Order intake / Outlook" },
         shapeId: "20",
         kind: "agenda",
         text: "1. Revenue | Order intake | Outlook",
@@ -298,7 +311,8 @@ describe("dependents after a move or delete", () => {
       },
       {
         slide: 3,
-        shape: "Note",
+        shape: "the text “Details: see slide 4”",
+        label: { kind: "text", text: "Details: see slide 4" },
         shapeId: "21",
         kind: "reference",
         text: "slide 4",
@@ -384,7 +398,8 @@ describe("dependents after a move or delete", () => {
     ).toEqual([
       {
         slide: 4,
-        shape: "Note",
+        shape: "the text “Details: see slide 4”",
+        label: { kind: "text", text: "Details: see slide 4" },
         shapeId: "21",
         kind: "reference",
         text: "slide 4",
@@ -420,7 +435,8 @@ describe("dependents after a move or delete", () => {
     expect(result.dependents).toEqual([
       {
         slide: 1,
-        shape: "Agenda",
+        shape: "the text “1. Revenue / Order intake / Outlook”",
+        label: { kind: "text", text: "1. Revenue / Order intake / Outlook" },
         shapeId: "20",
         kind: "agenda",
         text: "Order intake",
@@ -428,7 +444,8 @@ describe("dependents after a move or delete", () => {
       },
       {
         slide: 2,
-        shape: "Note",
+        shape: "the text “Details: see slide 4”",
+        label: { kind: "text", text: "Details: see slide 4" },
         shapeId: "21",
         kind: "reference",
         text: "slide 4",

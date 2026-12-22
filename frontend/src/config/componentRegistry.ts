@@ -122,9 +122,10 @@ export interface ApprovalItemCardProps {
    * The generic card, for tools the host does not draw. A host whose own
    * review of the item is gone (its pane reloaded) can show it with a line of
    * its own as `note`; for a chained item it shows the server's title and
-   * summary with the same decisions.
+   * summary with the same decisions. `busy` keeps the decisions disabled, as
+   * while the host's own account of the item (`note`) is not drawn yet.
    */
-  renderDefault: (options?: { note?: ReactNode }) => ReactNode;
+  renderDefault: (options?: { note?: ReactNode; busy?: boolean }) => ReactNode;
 }
 
 /**

@@ -2,6 +2,7 @@ import { FOOTER_KINDS } from "./powerpointLayoutFrame";
 import { placeholdersOf, readShapes } from "./powerpointLayouts";
 import { TITLE_PLACEHOLDER_TYPES } from "./powerpointPackage";
 import { shapeKey } from "./powerpointShapeChanges";
+import { shapeLabel, shapeLabelModelText } from "./powerpointShapeLabel";
 import {
   capText,
   failed,
@@ -11,13 +12,18 @@ import {
   TEXT_TYPES,
 } from "./powerpointShapeRead";
 
+import type { ShapeLabel } from "./powerpointShapeLabel";
+
 /**
  * A place in the deck that a slide move or delete may have left wrong: an agenda line, or a
  * "see slide N" reference that no longer names the slide it named before the change.
  */
 export interface PowerPointDependent {
   slide: number;
+  /** What the shape is, in English for the model: "the text “Agenda …”". */
   shape: string;
+  /** The same as data, which the card shows in the conversation's language. */
+  label: ShapeLabel;
   shapeId: string;
   kind: "agenda" | "reference";
   text: string;
@@ -400,9 +406,16 @@ export async function findDependents(
       (TITLE_PLACEHOLDER_TYPES.has(shape.type) || FOOTER_KINDS[shape.type])
     )
       return;
+    const label = shapeLabel({
+      name: shape.name,
+      type: shape.shapeType,
+      placeholderType: shape.type,
+      raw,
+    });
     const base = {
       slide: order.indexOf(slideId) + 1,
-      shape: shape.name,
+      shape: shapeLabelModelText(label),
+      label,
       shapeId: shape.id,
     };
     const lines = paragraphsOf(raw);

@@ -9,6 +9,7 @@ import {
   vi,
 } from "vitest";
 
+import { cardText } from "../../../test/helpers/powerpointCard";
 import { BOARD, editDeck } from "../../../test/mocks/powerpoint/boardDeck";
 import {
   installFakePowerPoint,
@@ -176,7 +177,9 @@ describe("PowerPoint write guard", () => {
         from: "/changes/1",
         slide: 2,
         kind: "chart",
-        shape: "Revenue chart",
+        shape: "the chart “Revenue chart”",
+        shapeId: "40",
+        label: { kind: "chart", text: "Revenue chart" },
         excerpt: "236.1",
         proposed: "238.6",
       },
@@ -184,7 +187,9 @@ describe("PowerPoint write guard", () => {
         from: "/changes/2",
         slide: 2,
         kind: "field",
-        shape: "Slide Number 6",
+        shape: "the slide number",
+        shapeId: "41",
+        label: { kind: "slide_number" },
         excerpt: "2",
         proposed: "3",
       },
@@ -192,7 +197,9 @@ describe("PowerPoint write guard", () => {
         from: "/changes/3",
         slide: 2,
         kind: "layout_text",
-        shape: "Bleed frame",
+        shape: "the shape “Bleed frame”",
+        shapeId: "20",
+        label: { kind: "shape", text: "Bleed frame" },
         excerpt: "Draft",
         proposed: "Final",
       },
@@ -200,8 +207,16 @@ describe("PowerPoint write guard", () => {
     expect(result.warnings[0]).toBe(
       "3 changes are not written but listed for the user to check by hand: chart on slide 2, field on slide 2, layout text on slide 2.",
     );
-    expect(result.approval_preview.summary).toBe(
-      "Update the Q3 figures. Change 1 slide: on slide 2 change “Revnue” to “Revenue”. PowerPoint cannot make 3 changes from here: check them by hand. To undo: click on the slide, then press Ctrl+Z once.",
+    expect(cardText(result)).toBe(
+      [
+        "Update the Q3 figures.",
+        "1 change on 1 slide.",
+        "Slide 2",
+        "Title",
+        "  “Revnue” → “Revenue”",
+        "PowerPoint cannot make 3 changes from here: check them by hand.",
+        "To undo: click on the slide, then press Ctrl+Z once.",
+      ].join("\n"),
     );
 
     const applied = await apply();
@@ -247,7 +262,9 @@ describe("PowerPoint write guard", () => {
             from: "/changes/0",
             slide: 2,
             kind: "chart",
-            shape: "Revenue chart",
+            shape: "the chart “Revenue chart”",
+            shapeId: "40",
+            label: { kind: "chart", text: "Revenue chart" },
             excerpt: "236.1",
             proposed: "238.6",
           },
@@ -269,6 +286,7 @@ describe("PowerPoint write guard", () => {
           "3 changes are not written but listed for the user to check by hand: chart on slide 2, speaker notes on slide 2, header footer.",
         ],
         note: POWERPOINT_NOTHING_TO_APPLY_NOTE,
+        language: "en",
       },
     });
     expect(host.writeSyncs).toEqual([]);

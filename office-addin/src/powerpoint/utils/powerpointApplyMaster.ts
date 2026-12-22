@@ -1,10 +1,5 @@
-import { plural, t } from "@lingui/core/macro";
-
-import {
-  cap,
-  powerpointChangeTitle,
-  powerpointUndoText,
-} from "./powerpointApprovalPreview";
+import { powerpointApprovalPreview } from "./powerpointApprovalPreview";
+import { cardChangeCount } from "./powerpointCardItems";
 import { POWERPOINT_CHANGE_ACTIONS } from "./powerpointChanges";
 import { bytesToBase64, plainFileId } from "./powerpointGeneratedFile";
 import { layoutRoles } from "./powerpointLayoutRoles";
@@ -26,6 +21,7 @@ import { rememberAppliedMaster } from "./powerpointTemplateTool";
 import { bytesSource, openOfficeZip } from "../../utils/officeZipReader";
 
 import type { PowerPointApprovalPreview } from "./powerpointApprovalPreview";
+import type { CardItem } from "./powerpointCardItems";
 import type { DeckState } from "./powerpointChangeValidation";
 import type {
   PowerPointApplyResult,
@@ -120,8 +116,15 @@ export interface ApplyMasterDraft {
   sizeAfter: Size;
   /** The deck's masters before the change; those no slide uses afterwards go. */
   mastersBefore: { id: string; name: string }[];
+  /**
+   * The masters the card says go, by id: the deck's, but the one the deck already holds as this
+   * file's (an earlier, stopped apply_master in this chat, or its leftover slides' master).
+   */
+  oldMasters: { id: string; name: string }[];
   /** Pane carriers an earlier apply_master left behind, deleted first. */
   leftovers: string[];
+  /** Carriers an earlier apply_master left that hold content now: they stay, as slides. */
+  keptCarriers: string[];
 }
 
 const sameSize = (a: Size, b: Size) =>
@@ -320,9 +323,9 @@ const NEAR_ROLES: Partial<Record<LayoutRole, LayoutRole[]>> = {
 const layoutLine = (layout: MasterFileLayout) =>
   `"${layout.name}" (id ${layout.sldLayoutId}${layout.role ? `, ${layout.role}` : ""})`;
 
-/** The deck slide a listed id names: the full id, or the deck read's short one ("256"). */
+/** The deck slide a listed id names; short ids ("256") are expanded before, as for every change. */
 const slideNamed = (deck: DeckState, id: string) =>
-  deck.slides.find((slide) => slide.id === id || slide.id.startsWith(`${id}#`));
+  deck.slides.find((slide) => slide.id === id);
 
 /**
  * Of layouts that fit a slide alike, the master's first: the order its author gave them, which
@@ -345,12 +348,18 @@ export function planApplyMaster({
   file,
   roles,
   leftovers,
+  keptCarriers = [],
+  heldMasterIds = new Set(),
 }: {
   change: Extract<PowerPointChange, { op: "apply_master" }>;
   deck: DeckState;
   file: MasterFile;
   roles: ReadonlyMap<string, DeckLayoutRole>;
   leftovers: readonly string[];
+  /** Leftover carriers that hold content: planned as slides, and kept. */
+  keptCarriers?: readonly string[];
+  /** Masters known by id to be this file's already: an earlier apply_master's in this chat. */
+  heldMasterIds?: ReadonlySet<string>;
 }):
   | { ok: true; draft: ApplyMasterDraft }
   | { ok: false; issues: PowerPointChangeIssue[] } {
@@ -474,6 +483,17 @@ export function planApplyMaster({
     });
   }
   if (issues.length > 0) return { ok: false, issues: issues.slice(0, 16) };
+  // The new master the deck holds already, by id: the master an earlier apply_master of this file
+  // brought in, which its leftover slides still sit on. Names decide nothing: a blank deck's
+  // "Office Theme" and a template's are two masters.
+  const held = new Set([
+    ...heldMasterIds,
+    ...deck.slides
+      .filter(
+        (slide) => carriers.has(slide.id) || keptCarriers.includes(slide.id),
+      )
+      .map((slide) => slide.masterId),
+  ]);
   return {
     ok: true,
     draft: {
@@ -484,7 +504,11 @@ export function planApplyMaster({
       sizeBefore: size,
       sizeAfter: file.slideSize,
       mastersBefore: [...deck.masters].map(([id, name]) => ({ id, name })),
+      oldMasters: [...deck.masters]
+        .filter(([id]) => !held.has(id))
+        .map(([id, name]) => ({ id, name })),
       leftovers: [...leftovers],
+      keptCarriers: [...keptCarriers],
     },
   };
 }
@@ -498,75 +522,6 @@ export function predictedApplyMasterUndo(draft: ApplyMasterDraft): number {
   const keep = draft.slides.length === 0 ? 1 : 0;
   const oldMasters = draft.mastersBefore.length > 0 ? 2 : 0;
   return leftovers + resize + 1 + layout + keep + 1 + oldMasters;
-}
-
-/** The card's sentence for the change, its layout lines capped. */
-export function applyMasterSummary(
-  draft: ApplyMasterDraft,
-  positions: ReadonlyMap<string, number>,
-): string {
-  const master = draft.file.masterName || draft.file.name;
-  const file = draft.file.name;
-  const parts = [
-    t({
-      id: "officeAddin.powerpoint.changes.applyMaster",
-      message: `use the slide master “${master}” from ${file}`,
-    }),
-  ];
-  if (!sameSize(draft.sizeBefore, draft.sizeAfter)) {
-    const from = sizeText(draft.sizeBefore);
-    const to = sizeText(draft.sizeAfter);
-    parts.push(
-      t({
-        id: "officeAddin.powerpoint.changes.applyMasterSize",
-        message: `change the slide size from ${from} to ${to}, scaling the slides' content with it`,
-      }),
-    );
-  }
-  const moves = draft.slides.slice(0, MAX_LISTED).map((slide) => {
-    const position = positions.get(slide.slideId) ?? 0;
-    const layout = slide.layout.name;
-    return t({
-      id: "officeAddin.powerpoint.changes.applyMasterSlide",
-      message: `slide ${position} to ${layout}`,
-    });
-  });
-  const more = draft.slides.length - moves.length;
-  if (moves.length > 0)
-    parts.push(
-      `${moves.join(", ")}${
-        more > 0
-          ? t({
-              id: "officeAddin.powerpoint.changes.applyMasterMore",
-              message: plural(more, {
-                one: ", and # more slide",
-                other: ", and # more slides",
-              }),
-            })
-          : ""
-      }`,
-    );
-  const leaving = draft.slides
-    .filter((slide) => slide.leavesText)
-    .map((slide) => positions.get(slide.slideId) ?? 0)
-    .slice(0, MAX_LISTED)
-    .join(", ");
-  if (leaving)
-    parts.push(
-      t({
-        id: "officeAddin.powerpoint.changes.applyMasterLeavesText",
-        message: `on slide ${leaving} text in placeholders the new layout lacks stays where it is`,
-      }),
-    );
-  const old = draft.mastersBefore.map((item) => `“${item.name}”`).join(", ");
-  if (old)
-    parts.push(
-      t({
-        id: "officeAddin.powerpoint.changes.applyMasterOld",
-        message: `remove the master ${old} once no slide uses it`,
-      }),
-    );
-  return parts.join("; ");
 }
 
 /** The receipt's lines for the model: the size, and where each slide goes. */
@@ -629,38 +584,49 @@ export function applyMasterReceipt(
   return lines;
 }
 
-/** The card: the intent, the master, the size, where the slides go, the old masters, the undo. */
+/**
+ * The card, as for any change: the intent alone as its summary, and as items the master, the size,
+ * each slide onto its layout and the old masters, with a warning where a layout leaves text. The
+ * items are shown in the conversation's language when the card is drawn.
+ */
 export function applyMasterPreview({
   intent,
+  items,
   draft,
   positions,
   undoSteps,
   presentationName,
   mac,
+  language,
 }: {
   intent: string;
+  items: CardItem[];
   draft: ApplyMasterDraft;
   positions: ReadonlyMap<string, number>;
   undoSteps: number;
   presentationName: string;
   mac: boolean;
+  language: string;
 }): PowerPointApprovalPreview {
-  const trimmed = cap(intent.replace(/\s+/g, " ").trim(), 150);
-  const intentText = /[.!?…]$/.test(trimmed) ? trimmed : `${trimmed}.`;
-  const head = t({
-    id: "officeAddin.powerpoint.changes.masterHead",
-    message: "Change the slide master:",
-  });
-  const undo = undoSteps > 0 ? powerpointUndoText(undoSteps, mac) : "";
-  return {
-    title: powerpointChangeTitle(presentationName),
-    summary: cap(
-      `${intentText} ${head} ${applyMasterSummary(draft, positions)}. ${undo}`.trim(),
-      500,
+  return powerpointApprovalPreview({
+    intent,
+    items,
+    warnings: draft.slides.flatMap((slide) =>
+      slide.leavesText
+        ? [
+            {
+              kind: "layout_leaves_text" as const,
+              slide: positions.get(slide.slideId) ?? 0,
+            },
+          ]
+        : [],
     ),
+    undoSteps,
     actions: [POWERPOINT_CHANGE_ACTIONS.master],
-    decide_on_screen: false,
-  };
+    presentationName,
+    mac,
+    language,
+  });
 }
 
 class StageFailed extends Error {
@@ -958,12 +924,50 @@ export async function readCarrierSlides(): Promise<string[]> {
 }
 
 /**
+ * The carriers that hold content now: a shape that is not a placeholder, or a placeholder with
+ * text or anything else in it. An empty one is the pane's own; one the user filled is a slide.
+ */
+export async function carriersWithContent(
+  ids: readonly string[],
+): Promise<Set<string>> {
+  if (ids.length === 0) return new Set();
+  return runPowerPoint(async (context) => {
+    const lists = ids.map((id) =>
+      context.presentation.slides
+        .getItem(id)
+        .shapes.load("items/id,items/type"),
+    );
+    await context.sync();
+    const checks = lists.map((list) =>
+      list.items.map((shape) => {
+        if (String(shape.type) !== "Placeholder") return null;
+        const format = shape.placeholderFormat.load("containedType");
+        const frame = shape.getTextFrameOrNullObject().load("hasText");
+        return { format, frame };
+      }),
+    );
+    await context.sync();
+    return new Set(
+      ids.filter((_, i) =>
+        checks[i].some(
+          (check) =>
+            check === null ||
+            (!check.frame.isNullObject && check.frame.hasText) ||
+            (check.format.containedType !== null &&
+              String(check.format.containedType) !== "TextBox"),
+        ),
+      ),
+    );
+  });
+}
+
+/**
  * Writes an accepted apply_master in its measured order, one sync per stage: leftovers, size and
  * its compensation, the carrier's insert, the slides onto the new master's layouts, the
  * placeholders that came back, the carrier, the old masters.
  */
 export async function writeApplyMaster(
-  draft: { before: string[]; chatId: string | null },
+  draft: { before: string[]; chatId: string | null; items?: CardItem[] },
   op: ApplyMasterDraft,
   { signal, beforeWrite }: { signal?: AbortSignal; beforeWrite: () => void },
 ): Promise<PowerPointApplyResult> {
@@ -1220,17 +1224,85 @@ export async function writeApplyMaster(
           warnings.push(
             `The master${remaining.length > 1 ? "s" : ""} ${remaining.map((master) => `"${master.name}"`).join(", ")} stayed in the presentation.`,
           );
-        const verified = missed.length === 0 && offMaster.length === 0;
+        // The card's items as the deck is now: a slide still off the new master, the size or an
+        // old master that stayed is not made. Slides are numbered as they are now.
+        const finalIds = finalSlides.items.map((slide) => slide.id);
+        const notOn = new Set([
+          ...missed,
+          ...offMaster.map((slide) => slide.id),
+        ]);
+        const sizeNow = {
+          width: finalSize.slideWidth,
+          height: finalSize.slideHeight,
+        };
+        // An old master stayed where one by its id is still there; the new master is not one.
+        const stayed = op.oldMasters.filter(
+          (old) =>
+            old.id !== masterId &&
+            finalMasters.items.some((master) => master.id === old.id),
+        );
+        const oldStayed = stayed.length > 0;
+        const sizeTaken = sameSize(sizeNow, op.sizeAfter);
+        const items = draft.items ?? [];
+        const notMadeItems = items.flatMap((item, index) => {
+          const slideId =
+            item.slide === null ? undefined : draft.before[item.slide - 1];
+          const notMade =
+            (item.kind === "layout" &&
+              slideId !== undefined &&
+              notOn.has(slideId)) ||
+            (item.kind === "slide_size" && !sizeTaken) ||
+            (item.kind === "remove_masters" && oldStayed);
+          return notMade ? [index] : [];
+        });
+        const positions: Record<string, number | null> = {};
+        draft.before.forEach((id, i) => {
+          const at = finalIds.indexOf(id) + 1;
+          if (at !== i + 1) positions[String(i + 1)] = at > 0 ? at : null;
+        });
+        const counts =
+          items.length > 0
+            ? {
+                changes_made: cardChangeCount(
+                  items.filter((_, index) => !notMadeItems.includes(index)),
+                ),
+                changes_left_out: cardChangeCount(
+                  items.filter((_, index) => notMadeItems.includes(index)),
+                ),
+                ...(notMadeItems.length > 0
+                  ? { not_made_items: notMadeItems }
+                  : {}),
+              }
+            : {};
+        // Applied only where every part the card lists is: a slide still off the new master, the
+        // size not taken or an old master that stayed leaves it partly applied.
+        const verified =
+          missed.length === 0 &&
+          offMaster.length === 0 &&
+          sizeTaken &&
+          !oldStayed;
         return {
           status: verified ? "applied" : "partial",
+          ...counts,
+          positions,
           verified,
           changed: [
             `master "${masterName}" applied to ${count(reports.length, "slide", "slides")}`,
           ],
-          left_out: offMaster.map(
-            (slide) =>
-              `slide ${finalSlides.items.indexOf(slide) + 1}: still on another master`,
-          ),
+          left_out: [
+            ...offMaster.map(
+              (slide) =>
+                `slide ${finalSlides.items.indexOf(slide) + 1}: still on another master`,
+            ),
+            ...(sizeTaken
+              ? []
+              : [
+                  `slide size: still ${sizeText(sizeNow)}, not ${sizeText(op.sizeAfter)}`,
+                ]),
+            ...stayed.map(
+              (old) => `master "${old.name}": still in the presentation`,
+            ),
+          ],
           warnings,
           undo_steps: committed,
           needs_follow_up: !verified,
@@ -1265,14 +1337,27 @@ export async function writeApplyMaster(
     );
   } catch (error) {
     const at = error instanceof StageFailed ? error.stage : stage;
+    // A stage that failed after others wrote leaves the deck unknown: not a partial apply with a
+    // firm count of undo steps, but one that is not confirmed.
+    if (committed === 0)
+      return {
+        status: "failed",
+        verified: false,
+        undo_steps: 0,
+        needs_follow_up: true,
+        reason: `host_error:${at}`,
+        left_out: [
+          `apply_master stopped at ${at}: read the presentation before anything else`,
+        ],
+        warnings,
+      };
     return {
-      status: committed === 0 ? "failed" : "partial",
+      status: "unconfirmed",
       verified: false,
-      undo_steps: committed,
       needs_follow_up: true,
       reason: `host_error:${at}`,
       left_out: [
-        `apply_master stopped at ${at}: read the presentation before anything else`,
+        `apply_master stopped at ${at} after ${count(committed, "write", "writes")} went through; how many Undo steps take it back is not certain: read the presentation before anything else`,
       ],
       warnings,
     };

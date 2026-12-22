@@ -1,7 +1,14 @@
+import {
+  checkForNewerBuild,
+  inLocale,
+  loadCatalog,
+} from "@erato/frontend/library";
+
 import { rememberPowerPointChange } from "./powerpointAcceptedChanges";
 import {
   applyMasterPreview,
   applyMasterReceipt,
+  carriersWithContent,
   checkMasterFile,
   deckLayoutRoles,
   planApplyMaster,
@@ -9,12 +16,20 @@ import {
   readCarrierSlides,
 } from "./powerpointApplyMaster";
 import {
+  cardWarning,
   powerpointApprovalPreview,
   powerpointIsMac,
 } from "./powerpointApprovalPreview";
+import { boundedCardItems, powerpointCardItems } from "./powerpointCardItems";
+import {
+  chatLanguage,
+  interfaceLanguage,
+  withinTime,
+} from "./powerpointCardLanguage";
 import {
   checkGeneratedFile,
   opLayouts,
+  placementsOf,
   readDeckState,
   validatePowerPointChanges,
 } from "./powerpointChangeValidation";
@@ -54,7 +69,9 @@ import {
   isShapeChange,
   readEditTargets,
 } from "./powerpointShapeChanges";
+import { shapeLabelModelText } from "./powerpointShapeLabel";
 import { jsonBytes } from "./powerpointShapeRead";
+import { intendedOrder } from "./powerpointSlideOrder";
 import { appliedMasterOf, templateCopiesOf } from "./powerpointTemplateTool";
 import { flagOut, flagWarning } from "./powerpointWriteGuard";
 
@@ -116,21 +133,21 @@ export function powerpointModelWarning(
     case "other_design":
       return `After slide ${position}: the file's slides were made on the master "${warning.file}"; inserted here they take the presentation's master "${warning.deck}". If the user wants "${warning.file}"'s design for the deck, call apply_master with the file that master came from first, alone.`;
     case "mixed_format":
-      return `Slide ${position}: the mixed formatting in the changed text of “${warning.shape}” becomes one style.`;
+      return `Slide ${position}: the mixed formatting in the changed text of ${shapeLabelModelText(warning.shape)} becomes one style.`;
     case "link_removed":
-      return `Slide ${position}: the link on the changed text of “${warning.shape}” is removed.`;
+      return `Slide ${position}: the link on the changed text of ${shapeLabelModelText(warning.shape)} is removed.`;
     case "line_break_goes":
-      return `Slide ${position}: the line break in the rewritten paragraph of “${warning.shape}” goes.`;
+      return `Slide ${position}: the line break in the rewritten paragraph of ${shapeLabelModelText(warning.shape)} goes.`;
     case "height_from_text":
-      return `Slide ${position}: PowerPoint sets the height of “${warning.shape}” from its text, so the height is not written.`;
+      return `Slide ${position}: PowerPoint sets the height of ${shapeLabelModelText(warning.shape)} from its text, so the height is not written.`;
     case "format_stays":
-      return `Slide ${position}: the moved paragraphs of “${warning.shape}” take the formatting of the places they move to.`;
+      return `Slide ${position}: the moved paragraphs of ${shapeLabelModelText(warning.shape)} take the formatting of the places they move to.`;
     case "merge_joins_text":
-      return `Slide ${position}: several of the cells merged in “${warning.shape}” hold text, which PowerPoint may not all keep.`;
+      return `Slide ${position}: several of the cells merged in ${shapeLabelModelText(warning.shape)} hold text, which PowerPoint may not all keep.`;
     case "overlap":
-      return `Slide ${position}: “${warning.shape}” will overlap “${warning.other}”.`;
+      return `Slide ${position}: ${shapeLabelModelText(warning.shape)} will overlap ${shapeLabelModelText(warning.other)}.`;
     case "keep_out":
-      return `Slide ${position}: “${warning.shape}” will reach into the layout's ${warning.zone} area.`;
+      return `Slide ${position}: ${shapeLabelModelText(warning.shape)} will reach into the layout's ${warning.zone} area.`;
     case "copy_risk":
       return `Slide ${position}: comments on it may not come along to the updated copy; the export does not show them and the current file was not read.`;
     case "copy_links": {
@@ -154,7 +171,7 @@ export function powerpointModelWarning(
     case "round_trip_unavailable":
       return `Slide ${position}: ${ROUND_TRIP_UNAVAILABLE[warning.reason]}, so its notes, chart data or hidden state are flagged, not written.`;
     case "chart_not_written":
-      return `Slide ${position}: the data of “${warning.shape}” is flagged, not written: ${CHART_REASONS[warning.reason]}.`;
+      return `Slide ${position}: the data of ${shapeLabelModelText(warning.shape)} is flagged, not written: ${CHART_REASONS[warning.reason]}.`;
   }
 }
 
@@ -188,15 +205,25 @@ function withCurrentIds<T extends object>(
   });
 }
 
-const reject = (
-  issues: PowerPointChangeIssue[],
-): ClientToolExecutionResult => ({
-  ok: false,
-  error:
-    "The change was rejected and nothing was changed: fix what the errors name and send the whole call again.",
-  validationErrors: issues,
-  submissionFeedback: powerpointRecovery(issues),
-});
+function reject(issues: PowerPointChangeIssue[]): ClientToolExecutionResult {
+  // A field or an operation this pane does not know comes from a newer server: a newer pane may
+  // be there.
+  if (
+    issues.some(
+      (issue) =>
+        issue.code === "unknown_field" ||
+        (issue.code === "invalid" && /\/op$/.test(issue.path)),
+    )
+  )
+    void checkForNewerBuild();
+  return {
+    ok: false,
+    error:
+      "The change was rejected and nothing was changed: fix what the errors name and send the whole call again.",
+    validationErrors: issues,
+    submissionFeedback: powerpointRecovery(issues),
+  };
+}
 
 const terminal = (code: PowerPointChangeCode, message: string) =>
   reject([{ path: "", code, message }]);
@@ -453,6 +480,8 @@ async function readCreatedFooters(
   return footers;
 }
 
+export { chatLanguage } from "./powerpointCardLanguage";
+
 export interface PowerPointSubmissionDeps {
   support: PowerPointReadSupport;
   readEnabled: () => boolean;
@@ -480,15 +509,46 @@ export function createPowerPointSubmissionExecutor({
   >();
   /** apply_master: checked against its file and the live deck, staged on a card of its own. */
   const submitApplyMaster = async (
-    change: Extract<PowerPointChange, { op: "apply_master" }>,
+    named: Extract<PowerPointChange, { op: "apply_master" }>,
     intent: string,
     context: ClientToolCallContext,
+    chat: { language: string; catalog: Promise<boolean> },
   ): Promise<ClientToolExecutionResult> => {
+    let change = named;
     let deck: DeckState;
     let leftovers: string[] = [];
+    let kept = new Set<string>();
     try {
       deck = await readDeckState(new Set());
       leftovers = await readCarrierSlides().catch(() => []);
+      // A carrier the user filled is a slide now: it stays and is planned as one.
+      kept = await carriersWithContent(leftovers).catch(
+        () => new Set(leftovers),
+      );
+      leftovers = leftovers.filter((id) => !kept.has(id));
+      // The deck read's short ids ("256") name the slide it showed, as for every change.
+      const short = expandShortSlideIds(
+        (change.slides ?? []).map((slide) => slide.slideId),
+        deck.slides.map((slide) => slide.id),
+        deckReadSlideIds(identity()),
+      );
+      const renamed = (ids: ReadonlyMap<string, string>) => {
+        if (ids.size > 0 && change.slides)
+          change = {
+            ...change,
+            slides: change.slides.map((slide) => ({
+              ...slide,
+              slideId: ids.get(slide.slideId) ?? slide.slideId,
+            })),
+          };
+      };
+      renamed(short);
+      // An id read before a round trip replaced its slide names the copy now, as for every change.
+      const present = new Set(deck.slides.map((slide) => slide.id));
+      const gone = (change.slides ?? [])
+        .map((slide) => slide.slideId)
+        .filter((id) => !present.has(id));
+      if (gone.length > 0) renamed(await resolveReplacedSlides(gone));
     } catch {
       return terminal(
         "presentation_unreadable",
@@ -526,18 +586,38 @@ export function createPowerPointSubmissionExecutor({
     } catch {
       // Without the deck's layouts read, no slide has a role: the call names each slide's layout.
     }
+    // An earlier apply_master of this file in this chat brought its master in: that one is new.
+    const applied = appliedMasterOf(context.chatId);
     const planned = planApplyMaster({
       change,
       deck,
       file: checked.file,
       roles: deckLayoutRoles(analyses),
       leftovers,
+      keptCarriers: [...kept],
+      heldMasterIds: new Set(
+        applied &&
+        applied.fileId === checked.file.fileId &&
+        deck.masters.has(applied.master.id)
+          ? [applied.master.id]
+          : [],
+      ),
     });
     if (!planned.ok) return reject(planned.issues);
     const { draft } = planned;
     const before = deck.slides.map((slide) => slide.id);
     const positions = new Map(before.map((id, i) => [id, i + 1]));
     const undoSteps = predictedApplyMasterUndo(draft);
+    // The card's items, like any change's: the master, the size, each slide's layout, the old ones.
+    const items = boundedCardItems(
+      powerpointCardItems({
+        ops: [draft],
+        before,
+        after: before,
+        titles: new Map(),
+      }),
+    );
+    const language = (await chat.catalog) ? chat.language : interfaceLanguage();
     rememberPowerPointChange({
       callId: context.toolCallId,
       chatId: context.chatId,
@@ -554,6 +634,7 @@ export function createPowerPointSubmissionExecutor({
       footers: noDeckFooters(),
       flags: [],
       titles: new Map(),
+      items,
     });
     return {
       ok: true,
@@ -566,6 +647,8 @@ export function createPowerPointSubmissionExecutor({
         note: POWERPOINT_NOTHING_CHANGED_YET,
         approval_preview: applyMasterPreview({
           intent,
+          items,
+          language,
           draft,
           positions,
           undoSteps,
@@ -592,9 +675,20 @@ export function createPowerPointSubmissionExecutor({
     const parsed = parsePowerPointChanges(input);
     if (!parsed.ok) return reject(parsed.issues);
     const { intent } = parsed;
+    // The change's own text on the card follows the conversation; buttons and headings stay in
+    // the interface's language. Its catalog loads while the deck is read.
+    let language = chatLanguage(parsed.language);
+    // At most CATALOG_TIMEOUT_MS from here: past it, the change's text is in the interface's.
+    const catalog = withinTime(
+      loadCatalog(language).catch(() => false),
+      false,
+    );
     let { changes, flags: flagInputs } = parsed;
     if (changes.length === 1 && changes[0].op === "apply_master")
-      return submitApplyMaster(changes[0], intent, context);
+      return submitApplyMaster(changes[0], intent, context, {
+        language,
+        catalog,
+      });
     // The card names these by title; moved and deleted ones also let the result find agenda lines.
     const titled = new Set(
       changes.flatMap((change) =>
@@ -751,24 +845,29 @@ export function createPowerPointSubmissionExecutor({
       (change) =>
         change.op === "insert_slides" && change.applyLayoutId === null,
     );
-    const validated = validatePowerPointChanges({
-      changes,
-      flags: flagInputs,
-      deck,
-      analyses,
-      files,
-      targets,
-      templates: keepsOwnLayouts ? templateCopiesOf(context.chatId) : [],
-      applied: appliedMasterOf(context.chatId),
-      deckFile: keepsOwnLayouts
-        ? await readDeckFileLayouts(support, deck, deadline)
-        : new Map(),
-      roundTrips,
-      roundTrip: {
-        supported: support.roundTrip,
-        exportKeepsNotes: support.exportKeepsNotes,
-      },
-    });
+    const deckFile = keepsOwnLayouts
+      ? await readDeckFileLayouts(support, deck, deadline)
+      : new Map<string, DeckFileLayout>();
+    if (!(await catalog)) language = interfaceLanguage();
+    // Flags made of operations quote what they would have written in the conversation's language.
+    const validated = inLocale(language, () =>
+      validatePowerPointChanges({
+        changes,
+        flags: flagInputs,
+        deck,
+        analyses,
+        files,
+        targets,
+        templates: keepsOwnLayouts ? templateCopiesOf(context.chatId) : [],
+        applied: appliedMasterOf(context.chatId),
+        deckFile,
+        roundTrips,
+        roundTrip: {
+          supported: support.roundTrip,
+          exportKeepsNotes: support.exportKeepsNotes,
+        },
+      }),
+    );
     if (!validated.ok) return reject(validated.issues);
     // Once the user gave the deck a master in this chat, new slides go on it, not on another one.
     const appliedMaster = appliedMasterOf(context.chatId)?.master;
@@ -806,6 +905,8 @@ export function createPowerPointSubmissionExecutor({
           flags: flags.map(flagOut),
           warnings: receiptWarnings(flags, warnings, positions, [], []),
           note: POWERPOINT_NOTHING_TO_APPLY_NOTE,
+          // The flags under the answer are shown in the conversation's language.
+          language,
         },
       };
     if (!support.exportKeepsNotes)
@@ -873,13 +974,32 @@ export function createPowerPointSubmissionExecutor({
       footerLines,
       patchNotes,
     );
-    const { preview, shown } = powerpointApprovalPreview({
+    const titles = new Map(
+      deck.slides.flatMap((slide) =>
+        titled.has(slide.id) ? [[slide.id, slide.title] as const] : [],
+      ),
+    );
+    const after = intendedOrder(before, placementsOf(ops));
+    const items = boundedCardItems(
+      powerpointCardItems({
+        ops,
+        before,
+        after,
+        titles,
+        masters: deck.masters,
+        shapesOn: (slideId) => {
+          const read = targets.slides.get(slideId);
+          return read ? [...read.shapes, ...read.children] : null;
+        },
+      }),
+    );
+    const preview = powerpointApprovalPreview({
       intent,
-      ops,
-      deck,
-      warnings,
+      items,
+      warnings: warnings.map((warning) =>
+        cardWarning(warning, positions.get(warning.slideId) ?? 0),
+      ),
       undoSteps,
-      flags: flags.length,
       actions: powerpointChangeActions(changes),
       presentationName: presentationName(),
       mac: mac(),
@@ -888,11 +1008,12 @@ export function createPowerPointSubmissionExecutor({
         ...cardNotes(createdSlidePlans(ops, before, analyses, footers)),
         ...fitNotes(ops, evenOut, positions),
       ],
+      language,
     });
-    // Only an overlap the card named counts as approved knowingly.
+    // The card names every warning, so each overlap it names counts as approved knowingly.
     for (const op of ops)
       if (op.op === "place_shape")
-        op.announced = shown.flatMap((warning) =>
+        op.announced = warnings.flatMap((warning) =>
           "key" in warning &&
           warning.slideId === op.slideId &&
           warning.key.startsWith(`${op.shape.id}|`)
@@ -937,11 +1058,8 @@ export function createPowerPointSubmissionExecutor({
       footers,
       evenOut,
       flags,
-      titles: new Map(
-        deck.slides.flatMap((slide) =>
-          titled.has(slide.id) ? [[slide.id, slide.title] as const] : [],
-        ),
-      ),
+      titles,
+      items,
     });
     return {
       ok: true,

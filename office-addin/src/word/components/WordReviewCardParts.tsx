@@ -94,6 +94,7 @@ export function WordDiagnosticDetails({
         {": "}
         <code>{text}</code>
       </p>
+      {/* eslint-disable-next-line lingui/no-unlocalized-strings -- a report copied for support */}
       <CopyErrorButton report={`Word diagnostic: ${text}`} />
     </WordDisclosure>
   );

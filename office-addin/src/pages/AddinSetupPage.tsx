@@ -51,6 +51,7 @@ type ExchangeSetupOption = {
   manifestPath: string;
 };
 
+/* eslint-disable lingui/no-unlocalized-strings -- product names */
 const PRODUCT_OPTIONS: ProductOption[] = [
   { id: "outlook", label: "Outlook", selectable: true },
   { id: "teams", label: "Teams", selectable: true },
@@ -58,6 +59,7 @@ const PRODUCT_OPTIONS: ProductOption[] = [
   { id: "excel", label: "Excel", selectable: false },
   { id: "powerpoint", label: "PowerPoint", selectable: true },
 ];
+/* eslint-enable lingui/no-unlocalized-strings */
 
 const DOCUMENT_MANIFEST_PATH = "manifest-document.xml";
 const PRESENTATION_MANIFEST_PATH = "manifest-presentation.xml";
@@ -66,6 +68,7 @@ function isDocumentProduct(product: OfficeProduct): product is DocumentProduct {
   return product === "word" || product === "powerpoint";
 }
 
+/* eslint-disable lingui/no-unlocalized-strings -- product names */
 const EXCHANGE_SETUP_OPTIONS: ExchangeSetupOption[] = [
   {
     id: "exchange-online",
@@ -78,6 +81,7 @@ const EXCHANGE_SETUP_OPTIONS: ExchangeSetupOption[] = [
     manifestPath: "manifest-exchange-server.xml",
   },
 ];
+/* eslint-enable lingui/no-unlocalized-strings */
 
 export function AddinSetupRoute() {
   return (
@@ -138,6 +142,7 @@ function getManifestUrl(
 }
 
 function getSpaRedirectUri(): string {
+  // eslint-disable-next-line lingui/no-unlocalized-strings -- a redirect URI
   return `brk-multihub://${window.location.host}`;
 }
 
@@ -923,9 +928,13 @@ function TeamsBotInstructions({ bot }: { bot: TeamsBotSetup }) {
     ssoOff ||
     info.connectionName !== ssoConnection ||
     (info.ssoResource !== null && info.ssoResource !== ssoResource);
+  // eslint-disable-next-line lingui/no-unlocalized-strings -- Erato configuration the admin pastes
   const config = `# Merge into [integrations.ms_office.teams.bot]${ssoOff ? "\nsso_enabled = true" : ""}
 oauth_connection_name = ${JSON.stringify(ssoConnection)}
-sso_app_id = ${JSON.stringify(bot.authAppId ?? "<authentication app ID>")}
+sso_app_id = ${JSON.stringify(
+    // eslint-disable-next-line lingui/no-unlocalized-strings -- a placeholder in pasted configuration
+    bot.authAppId ?? "<authentication app ID>",
+  )}
 sso_resource = ${JSON.stringify(ssoResource)}`;
   const command = (mode: "check" | "preview" | "apply") =>
     ready && (mode === "check" || separateConnection)
@@ -1258,6 +1267,7 @@ sso_resource = ${JSON.stringify(ssoResource)}`;
           </div>
           {showScript && (
             <div id="teams-helper-source">
+              {/* eslint-disable-next-line lingui/no-unlocalized-strings -- a digest's name */}
               <p>
                 SHA-256:{" "}
                 <code className="office-setup-checksum">

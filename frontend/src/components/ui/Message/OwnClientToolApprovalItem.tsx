@@ -86,7 +86,7 @@ export const OwnClientToolApprovalItem = memo(
     );
     const runsHere = useClientToolRegistry(() => approvableHere(item));
     const renderDefault = useCallback(
-      (options?: { note?: ReactNode }): ReactNode =>
+      (options?: { note?: ReactNode; busy?: boolean }): ReactNode =>
         item.follows ? (
           <ChainedApprovalItem
             item={item}
@@ -95,7 +95,7 @@ export const OwnClientToolApprovalItem = memo(
             note={options?.note}
             status={status}
             resolvedLabel={resolvedLabel}
-            isBusy={isBusy}
+            isBusy={isBusy || options?.busy === true}
             scrollIntoViewOnMount={scrollIntoViewOnMount}
             onDecide={decide}
           />
@@ -116,7 +116,7 @@ export const OwnClientToolApprovalItem = memo(
               allowAlways={allowAlways}
               status={status}
               resolvedLabel={resolvedLabel}
-              isBusy={isBusy}
+              isBusy={isBusy || options?.busy === true}
               scrollIntoViewOnMount={scrollIntoViewOnMount}
               onDecide={decide}
             />
