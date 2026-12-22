@@ -2221,8 +2221,18 @@ msgstr "{placed}, gedreht auf {degrees}°"
 
 #. js-lingui-explicit-id
 #: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.removeBlankLine"
+msgstr "auf Folie {position} eine Leerzeile in „{name}“ entfernen"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
 msgid "officeAddin.powerpoint.changes.removeNotes"
 msgstr "die Sprechernotizen von Folie {position} entfernen"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/utils/powerpointApprovalPreview.ts
+msgid "officeAddin.powerpoint.changes.removeParagraph"
+msgstr "auf Folie {position} den Absatz „{removed}“ entfernen"
 
 #. js-lingui-explicit-id
 #: src/powerpoint/utils/powerpointApprovalPreview.ts
@@ -2560,6 +2570,11 @@ msgstr "Bild der ausgewählten Folie"
 #: src/powerpoint/components/PowerPointChatAddMenuExtraContent.tsx
 msgid "officeAddin.powerpoint.fileSource.slidePictureHint"
 msgstr "Damit Erato Layout, Diagramme und Bilder sieht"
+
+#. js-lingui-explicit-id
+#: src/powerpoint/components/PowerPointApprovalItemCard.tsx
+msgid "officeAddin.powerpoint.flags.bulletChanged"
+msgstr "das Entfernen eines Absatzes hat das Aufzählungszeichen der Zeile daneben geändert. Bitte von Hand zurücksetzen (Start > Aufzählungszeichen)."
 
 #. js-lingui-explicit-id
 #: src/powerpoint/components/PowerPointApprovalItemCard.tsx

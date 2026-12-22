@@ -30,6 +30,7 @@ import { chartEditOf, isRoundTripDraft } from "./powerpointRoundTrip";
 import { runPowerPoint } from "./powerpointRun";
 import {
   isShapeChange,
+  joinRemovals,
   NO_TEXT_TYPES,
   pastEdge,
   shapeConflicts,
@@ -1571,10 +1572,9 @@ export function validatePowerPointChanges({
     }
   });
 
-  shapeConflicts(
-    ops.flatMap((op) => ("shape" in op ? [op] : [])),
-    add,
-  );
+  const shapeOps = ops.flatMap((op) => ("shape" in op ? [op] : []));
+  joinRemovals(shapeOps);
+  shapeConflicts(shapeOps, add);
 
   const tripSlides = [
     ...new Set(ops.flatMap((op) => (isRoundTripDraft(op) ? [op.slideId] : []))),
