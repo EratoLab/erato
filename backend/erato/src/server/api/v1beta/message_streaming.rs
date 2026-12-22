@@ -4731,6 +4731,9 @@ pub(crate) struct DelegationDispatchContext<'a> {
     /// This turn's persisted action-facet arguments; a grant's context
     /// version is read from them.
     pub action_facet_args: Option<HashMap<String, String>>,
+    /// The conditional-section keys true for this turn's request; a grant
+    /// keeps them, so a task sees the granted tools as this turn did.
+    pub section_keys: erato_config::template_sections::SectionKeys,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -4858,6 +4861,23 @@ pub(crate) fn warn_unknown_platform(config: &crate::config::AppConfig, platform:
     }
 }
 
+/// The conditional-section keys that are true for a request under the action
+/// facet `action_facet_id` sent `args`: decided by the arguments the facet
+/// allows now, none without a facet.
+pub(crate) fn request_section_keys(
+    config: &crate::config::AppConfig,
+    action_facet_id: Option<&str>,
+    args: Option<&HashMap<String, String>>,
+) -> erato_config::template_sections::SectionKeys {
+    action_facet_id
+        .and_then(|id| config.action_facets.facets.get(id))
+        .zip(args)
+        .map(|(facet, args)| {
+            erato_config::template_sections::SectionKeys::from_facet_args(&facet.allowed_args, args)
+        })
+        .unwrap_or_default()
+}
+
 /// Maximum allowed size in bytes for a single action facet argument value.
 ///
 /// Sized to fit a typical Outlook compose-mode reply over a multi-message
@@ -4869,13 +4889,25 @@ pub(crate) fn warn_unknown_platform(config: &crate::config::AppConfig, platform:
 /// shouldn't see a 413.
 const ACTION_FACET_ARG_MAX_SIZE: usize = 64 * 1024; // 64 KB
 
-/// Validates an action facet request against the application configuration.
+/// Ignored action facet argument names logged per request; the rest are counted.
+const MAX_LOGGED_IGNORED_ARGS: usize = 16;
+
+/// Characters of an ignored action facet argument name that are logged.
+const MAX_LOGGED_ARG_NAME_CHARS: usize = 64;
+
+/// Validates an action facet request against the application configuration
+/// and drops the arguments the facet does not allow.
 ///
 /// Returns `Ok(())` if no action facet is present or if the action facet is valid.
 /// Returns `Err((StatusCode::BAD_REQUEST, message))` if validation fails.
+///
+/// An argument missing from `allowed_args` is logged and ignored, not
+/// refused: a pane that cached `allowed_args` from a configuration rolled back
+/// since keeps working. Dropped here, before anything stores or renders the
+/// request, it reaches no template, no conditional section and no tool.
 pub(crate) fn validate_action_facet(
     config: &crate::config::AppConfig,
-    action_facet: Option<&ActionFacetRequest>,
+    action_facet: Option<&mut ActionFacetRequest>,
     platform: &str,
 ) -> Result<(), (axum::http::StatusCode, String)> {
     let Some(af) = action_facet else {
@@ -4902,17 +4934,46 @@ pub(crate) fn validate_action_facet(
         ));
     }
 
-    // Validate arg keys against allowed_args
-    for key in af.args.keys() {
-        if !af_config.allowed_args.contains(key) {
-            return Err((
-                axum::http::StatusCode::BAD_REQUEST,
-                format!(
-                    "Unexpected argument '{}' for action facet '{}'. Allowed: {:?}",
-                    key, af.id, af_config.allowed_args
-                ),
-            ));
-        }
+    // Ignore arg keys outside allowed_args. Names only: values may hold
+    // document content.
+    let mut ignored: Vec<&String> = af
+        .args
+        .keys()
+        .filter(|key| !af_config.allowed_args.contains(key))
+        .collect();
+    if !ignored.is_empty() {
+        ignored.sort();
+        // Names come from the client: bounded in count and length.
+        let shown: Vec<String> = ignored
+            .iter()
+            .take(MAX_LOGGED_IGNORED_ARGS)
+            .map(|name| {
+                let mut chars = name.chars();
+                let head: String = chars.by_ref().take(MAX_LOGGED_ARG_NAME_CHARS).collect();
+                if chars.next().is_some() {
+                    format!("{head}…")
+                } else {
+                    head
+                }
+            })
+            .collect();
+        let more = ignored.len() - shown.len();
+        tracing::warn!(
+            action_facet = %af.id,
+            ignored = ignored.len(),
+            "Ignoring {} argument(s) of action facet '{}' that it does not allow: {:?}{}. Allowed: {:?}",
+            ignored.len(),
+            af.id,
+            shown,
+            if more > 0 {
+                format!(" and {more} more")
+            } else {
+                String::new()
+            },
+            af_config.allowed_args
+        );
+        af.args
+            .retain(|key, _| af_config.allowed_args.contains(key));
     }
 
     // Validate arg value sizes
@@ -5722,38 +5783,48 @@ async fn prepare_chat_request_with_adapters_memory_inner(
             &app_state.config.client_tools.tools,
             me_profile_input.client_tool_decisions,
         );
-        let allowlist_matched: Vec<&crate::config::ClientToolConfig> = app_state
-            .config
-            .client_tools
-            .tools
-            .values()
-            .filter(|client_tool| {
-                client_tool.called_by == crate::config::ClientToolCalledBy::Model
-                    && !turned_off.contains(&client_tool.qualified_name())
-            })
-            .filter(|client_tool| {
-                crate::services::client_tools::client_tool_is_available(
-                    client_tool,
-                    &generation_request_context.registered_client_tools,
-                )
-            })
-            .filter(|client_tool| {
-                is_qualified_tool_allowed(
-                    client_tool.namespace_or_default(),
-                    &client_tool.name,
-                    &client_tool_allowlist,
-                )
-            })
-            // A tool the user never allows is not offered, so the model cannot plan around it.
-            .filter(|client_tool| {
-                me_profile_input
-                    .client_tool_decisions
-                    .get(&client_tool.qualified_name())
-                    != Some(&crate::models::user_preference::ClientToolDecision::NeverAllow)
-            })
-            .collect();
+        // The tools as this request sees them: conditional sections of their
+        // description and parameters rendered for the active action facet's
+        // arguments. A tool without sections is borrowed as configured.
+        let section_keys = request_section_keys(
+            &app_state.config,
+            user_input.action_facet.as_ref().map(|af| af.id.as_str()),
+            user_input.action_facet.as_ref().map(|af| &af.args),
+        );
+        let allowlist_matched: Vec<std::borrow::Cow<'_, crate::config::ClientToolConfig>> =
+            app_state
+                .config
+                .client_tools
+                .tools
+                .values()
+                .filter(|client_tool| {
+                    client_tool.called_by == crate::config::ClientToolCalledBy::Model
+                        && !turned_off.contains(&client_tool.qualified_name())
+                })
+                .filter(|client_tool| {
+                    crate::services::client_tools::client_tool_is_available(
+                        client_tool,
+                        &generation_request_context.registered_client_tools,
+                    )
+                })
+                .filter(|client_tool| {
+                    is_qualified_tool_allowed(
+                        client_tool.namespace_or_default(),
+                        &client_tool.name,
+                        &client_tool_allowlist,
+                    )
+                })
+                // A tool the user never allows is not offered, so the model cannot plan around it.
+                .filter(|client_tool| {
+                    me_profile_input
+                        .client_tool_decisions
+                        .get(&client_tool.qualified_name())
+                        != Some(&crate::models::user_preference::ClientToolDecision::NeverAllow)
+                })
+                .map(|client_tool| client_tool.with_sections(&section_keys))
+                .collect();
         let selection = crate::services::client_tools::select_client_tools(
-            allowlist_matched,
+            allowlist_matched.iter().map(AsRef::as_ref).collect(),
             &client_tool_allowlist,
             |name| mcp_claimed_names.contains(name),
         );
@@ -18186,11 +18257,11 @@ mod tests {
         #[test]
         fn unknown_id_is_rejected() {
             let config = AppConfig::default();
-            let af = ActionFacetRequest {
+            let mut af = ActionFacetRequest {
                 id: "nonexistent".to_string(),
                 args: HashMap::new(),
             };
-            let err = validate_action_facet(&config, Some(&af), "web").unwrap_err();
+            let err = validate_action_facet(&config, Some(&mut af), "web").unwrap_err();
             assert_eq!(err.0, axum::http::StatusCode::BAD_REQUEST);
             assert!(err.1.contains("Unknown action facet"));
         }
@@ -18213,12 +18284,12 @@ mod tests {
                     delegation: None,
                 },
             );
-            let af = ActionFacetRequest {
+            let mut af = ActionFacetRequest {
                 id: "summarize".to_string(),
                 args: HashMap::new(),
             };
-            assert!(validate_action_facet(&config, Some(&af), "web").is_ok());
-            assert!(validate_action_facet(&config, Some(&af), "teams").is_ok());
+            assert!(validate_action_facet(&config, Some(&mut af), "web").is_ok());
+            assert!(validate_action_facet(&config, Some(&mut af), "teams").is_ok());
         }
 
         #[test]
@@ -18239,11 +18310,11 @@ mod tests {
                     delegation: None,
                 },
             );
-            let af = ActionFacetRequest {
+            let mut af = ActionFacetRequest {
                 id: "teams_reply".to_string(),
                 args: HashMap::new(),
             };
-            let err = validate_action_facet(&config, Some(&af), "web").unwrap_err();
+            let err = validate_action_facet(&config, Some(&mut af), "web").unwrap_err();
             assert_eq!(err.0, axum::http::StatusCode::BAD_REQUEST);
             assert!(err.1.contains("requires platform 'teams'"));
         }
@@ -18266,22 +18337,46 @@ mod tests {
                     delegation: None,
                 },
             );
-            let af = ActionFacetRequest {
+            let mut af = ActionFacetRequest {
                 id: "teams_reply".to_string(),
                 args: HashMap::new(),
             };
-            assert!(validate_action_facet(&config, Some(&af), "teams").is_ok());
+            assert!(validate_action_facet(&config, Some(&mut af), "teams").is_ok());
         }
 
-        #[test]
-        fn unexpected_arg_key_is_rejected() {
-            let config = config_with_facet(
+        /// What `run` logged.
+        fn logged<T>(run: impl FnOnce() -> T) -> (T, String) {
+            #[derive(Clone, Default)]
+            struct Capture(std::sync::Arc<std::sync::Mutex<Vec<u8>>>);
+            impl std::io::Write for Capture {
+                fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+                    self.0.lock().unwrap().extend_from_slice(bytes);
+                    Ok(bytes.len())
+                }
+                fn flush(&mut self) -> std::io::Result<()> {
+                    Ok(())
+                }
+            }
+            let capture = Capture::default();
+            let writer = capture.clone();
+            let subscriber = tracing_subscriber::fmt()
+                .with_ansi(false)
+                .with_writer(move || writer.clone())
+                .finish();
+            let result = tracing::subscriber::with_default(subscriber, run);
+            let log = String::from_utf8(capture.0.lock().unwrap().clone()).unwrap();
+            (result, log)
+        }
+
+        fn compose_facet() -> AppConfig {
+            config_with_facet(
                 "compose",
                 ActionFacetConfig {
                     display_name: "Compose".to_string(),
                     platform: None,
-                    template: "Write about {{topic}}".to_string(),
-                    allowed_args: vec!["topic".to_string()],
+                    template: "Write about {{topic}}{{#language}} in {{language}}{{/language}}"
+                        .to_string(),
+                    allowed_args: vec!["topic".to_string(), "language".to_string()],
                     client_actions: vec![],
                     presentation: None,
                     client_actions_always_ask: vec![],
@@ -18290,14 +18385,100 @@ mod tests {
                     tool_call_allowlist: vec![],
                     delegation: None,
                 },
-            );
-            let af = ActionFacetRequest {
+            )
+        }
+
+        #[test]
+        fn unexpected_arg_key_is_logged_and_dropped() {
+            let config = compose_facet();
+            let mut af = ActionFacetRequest {
                 id: "compose".to_string(),
-                args: HashMap::from([("rogue_key".to_string(), "value".to_string())]),
+                args: HashMap::from([
+                    ("topic".to_string(), "rust".to_string()),
+                    ("rogue_key".to_string(), "secret value".to_string()),
+                    ("pane_features".to_string(), "language".to_string()),
+                ]),
             };
-            let err = validate_action_facet(&config, Some(&af), "web").unwrap_err();
-            assert_eq!(err.0, axum::http::StatusCode::BAD_REQUEST);
-            assert!(err.1.contains("Unexpected argument 'rogue_key'"));
+            let (result, log) = logged(|| validate_action_facet(&config, Some(&mut af), "web"));
+            assert!(result.is_ok(), "{result:?}");
+            assert_eq!(
+                af.args,
+                HashMap::from([("topic".to_string(), "rust".to_string())]),
+                "only allowed arguments reach storage and rendering"
+            );
+            assert!(log.contains("WARN"), "{log}");
+            assert!(
+                log.contains(
+                    r#"Ignoring 2 argument(s) of action facet 'compose' that it does not allow: ["pane_features", "rogue_key"]. Allowed"#
+                ),
+                "{log}"
+            );
+            assert!(
+                !log.contains("secret value"),
+                "values stay out of the log: {log}"
+            );
+            // Dropped, the undeclared `pane_features` decides no section.
+            let keys = super::super::request_section_keys(&config, Some("compose"), Some(&af.args));
+            assert!(!keys.contains("language"), "{keys:?}");
+        }
+
+        #[test]
+        fn ignored_arg_names_are_logged_bounded_in_count_and_length() {
+            let config = compose_facet();
+            let long = "ä".repeat(10_000);
+            let mut args: HashMap<String, String> = (0..40)
+                .map(|index| (format!("{index:02}{long}"), "v".to_string()))
+                .collect();
+            args.insert("topic".to_string(), "rust".to_string());
+            let mut af = ActionFacetRequest {
+                id: "compose".to_string(),
+                args,
+            };
+            let (result, log) = logged(|| validate_action_facet(&config, Some(&mut af), "web"));
+            assert!(result.is_ok());
+            assert_eq!(af.args.len(), 1, "only `topic` is kept");
+            assert!(
+                log.contains("Ignoring 40 argument(s) of action facet 'compose'"),
+                "{log}"
+            );
+            assert!(log.contains(" and 24 more. Allowed"), "{log}");
+            let shown_name = format!("00{}…", "ä".repeat(62));
+            assert!(log.contains(&shown_name), "{log}");
+            assert!(
+                !log.contains(&"ä".repeat(63)),
+                "names are cut at 64 characters"
+            );
+            assert!(log.contains("\"15"), "the 16th name is shown: {log}");
+            assert!(!log.contains("\"16"), "the 17th name is not shown: {log}");
+            assert!(log.len() < 4_000, "{} bytes", log.len());
+        }
+
+        #[test]
+        fn allowed_args_are_kept_silently() {
+            let config = compose_facet();
+            let mut af = ActionFacetRequest {
+                id: "compose".to_string(),
+                args: HashMap::from([("topic".to_string(), "rust".to_string())]),
+            };
+            let before = af.args.clone();
+            let (result, log) = logged(|| validate_action_facet(&config, Some(&mut af), "web"));
+            assert!(result.is_ok());
+            assert_eq!(af.args, before);
+            assert!(!log.contains("Ignoring"), "{log}");
+        }
+
+        #[test]
+        fn an_oversized_unknown_arg_is_dropped_not_refused() {
+            let config = compose_facet();
+            let mut af = ActionFacetRequest {
+                id: "compose".to_string(),
+                args: HashMap::from([(
+                    "rogue_key".to_string(),
+                    "x".repeat(ACTION_FACET_ARG_MAX_SIZE + 1),
+                )]),
+            };
+            assert!(validate_action_facet(&config, Some(&mut af), "web").is_ok());
+            assert!(af.args.is_empty());
         }
 
         #[test]
@@ -18318,11 +18499,11 @@ mod tests {
                     delegation: None,
                 },
             );
-            let af = ActionFacetRequest {
+            let mut af = ActionFacetRequest {
                 id: "compose".to_string(),
                 args: HashMap::from([("topic".to_string(), "rust".to_string())]),
             };
-            assert!(validate_action_facet(&config, Some(&af), "web").is_ok());
+            assert!(validate_action_facet(&config, Some(&mut af), "web").is_ok());
         }
 
         #[test]
@@ -18344,11 +18525,11 @@ mod tests {
                 },
             );
             let oversized = "x".repeat(ACTION_FACET_ARG_MAX_SIZE + 1);
-            let af = ActionFacetRequest {
+            let mut af = ActionFacetRequest {
                 id: "paste".to_string(),
                 args: HashMap::from([("content".to_string(), oversized)]),
             };
-            let err = validate_action_facet(&config, Some(&af), "web").unwrap_err();
+            let err = validate_action_facet(&config, Some(&mut af), "web").unwrap_err();
             assert_eq!(err.0, axum::http::StatusCode::BAD_REQUEST);
             assert!(err.1.contains("exceeds maximum size"));
         }
@@ -18372,11 +18553,11 @@ mod tests {
                 },
             );
             let at_limit = "x".repeat(ACTION_FACET_ARG_MAX_SIZE);
-            let af = ActionFacetRequest {
+            let mut af = ActionFacetRequest {
                 id: "paste".to_string(),
                 args: HashMap::from([("content".to_string(), at_limit)]),
             };
-            assert!(validate_action_facet(&config, Some(&af), "web").is_ok());
+            assert!(validate_action_facet(&config, Some(&mut af), "web").is_ok());
         }
     }
 
@@ -19429,7 +19610,9 @@ async fn start_answer_to_repeat(
         .platform
         .as_deref()
         .unwrap_or(DEFAULT_ERATO_PLATFORM);
-    validate_action_facet(&app_state.config, request.action_facet.as_ref(), platform)?;
+    let mut request = request.clone();
+    validate_action_facet(&app_state.config, request.action_facet.as_mut(), platform)?;
+    let request = &request;
     admit_generation(app_state, &me_user.id).await?;
 
     let chat = chats::Entity::find_by_id(repeat.message.chat_id)
@@ -19548,7 +19731,7 @@ pub(crate) async fn start_or_repeat_message_submit(
     policy: &PolicyEngine,
     me_user: &MeProfile,
     generation_request_context: GenerationRequestContext,
-    request: MessageSubmitRequest,
+    mut request: MessageSubmitRequest,
 ) -> Result<SubmitStart, StreamRouteError> {
     // A repeat is answered before anything else: it asks for nothing new, so
     // no check that guards a new turn (budget, lease, validation) applies.
@@ -19593,7 +19776,7 @@ pub(crate) async fn start_or_repeat_message_submit(
         .as_deref()
         .unwrap_or(DEFAULT_ERATO_PLATFORM);
     warn_unknown_platform(&app_state.config, platform);
-    validate_action_facet(&app_state.config, request.action_facet.as_ref(), platform)?;
+    validate_action_facet(&app_state.config, request.action_facet.as_mut(), platform)?;
 
     admit_generation(app_state, &me_user.id).await?;
 
@@ -21490,6 +21673,11 @@ async fn run_generation_after_user_message_memory_inner(
     let parent_client_tools =
         crate::services::delegated_client_tools::grant_candidates(offered_client_tools.values());
     let action_facet_args = generation_parameters.action_facet_args.clone();
+    let section_keys = request_section_keys(
+        &app_state.config,
+        generation_parameters.action_facet_id.as_deref(),
+        action_facet_args.as_ref(),
+    );
 
     // Save initial empty assistant message
     let empty_assistant_message_json = json!({
@@ -21592,6 +21780,7 @@ async fn run_generation_after_user_message_memory_inner(
             tasks_this_turn: std::sync::atomic::AtomicUsize::new(0),
             parent_client_tools,
             action_facet_args,
+            section_keys,
         }),
         task_tool_budgets_for_chat(chat),
         None,
@@ -21979,7 +22168,7 @@ pub(crate) async fn start_regeneration(
     policy: &PolicyEngine,
     me_user: &MeProfile,
     generation_request_context: GenerationRequestContext,
-    request: RegenerateMessageRequest,
+    mut request: RegenerateMessageRequest,
     tx: Option<Sender<Result<Event, Report>>>,
     expected_tip: Option<Uuid>,
 ) -> Result<StartedGeneration, StreamRouteError> {
@@ -21997,7 +22186,7 @@ pub(crate) async fn start_regeneration(
         .as_deref()
         .unwrap_or(DEFAULT_ERATO_PLATFORM);
     warn_unknown_platform(&app_state.config, platform);
-    validate_action_facet(&app_state.config, request.action_facet.as_ref(), platform)?;
+    validate_action_facet(&app_state.config, request.action_facet.as_mut(), platform)?;
 
     let chat = get_chat_by_message_id(
         &app_state.db,
@@ -22136,21 +22325,21 @@ pub(crate) async fn start_regeneration(
                         None
                     }
                 }
-                .map(|(id, args)| ActionFacetRequest { id, args })
-                .filter(|af| {
+                .and_then(|(id, args)| {
+                    let mut af = ActionFacetRequest { id, args };
                     let platform = generation_request_context
                         .platform
                         .as_deref()
                         .unwrap_or(DEFAULT_ERATO_PLATFORM);
-                    match validate_action_facet(&app_state.config, Some(af), platform) {
-                        Ok(()) => true,
+                    match validate_action_facet(&app_state.config, Some(&mut af), platform) {
+                        Ok(()) => Some(af),
                         Err((_, reason)) => {
                             tracing::warn!(
                                 "Dropping stored action facet '{}' on regenerate: {}",
                                 af.id,
                                 reason
                             );
-                            false
+                            None
                         }
                     }
                 })
@@ -22269,6 +22458,11 @@ pub(crate) async fn start_regeneration(
                 offered_client_tools.values(),
             );
             let action_facet_args = generation_parameters.action_facet_args.clone();
+            let section_keys = request_section_keys(
+                &app_state.config,
+                generation_parameters.action_facet_id.as_deref(),
+                action_facet_args.as_ref(),
+            );
             let initial_assistant_message = submit_message(
                 &app_state.db,
                 &policy,
@@ -22381,6 +22575,7 @@ pub(crate) async fn start_regeneration(
                     tasks_this_turn: std::sync::atomic::AtomicUsize::new(0),
                     parent_client_tools,
                     action_facet_args,
+                    section_keys,
                 }),
                 task_tool_budgets_for_chat(&chat),
                 None,
@@ -22535,7 +22730,7 @@ pub(crate) async fn start_edit(
     policy: &PolicyEngine,
     me_user: &MeProfile,
     generation_request_context: GenerationRequestContext,
-    request: EditMessageRequest,
+    mut request: EditMessageRequest,
     tx: Option<Sender<Result<Event, Report>>>,
     expected_tip: Option<Uuid>,
 ) -> Result<StartedGeneration, StreamRouteError> {
@@ -22559,7 +22754,7 @@ pub(crate) async fn start_edit(
         .as_deref()
         .unwrap_or(DEFAULT_ERATO_PLATFORM);
     warn_unknown_platform(&app_state.config, platform);
-    validate_action_facet(&app_state.config, request.action_facet.as_ref(), platform)?;
+    validate_action_facet(&app_state.config, request.action_facet.as_mut(), platform)?;
 
     let chat = get_chat_by_message_id(
         &app_state.db,
@@ -22673,20 +22868,20 @@ pub(crate) async fn start_edit(
                 None
             }
         }
-        .map(|(id, args)| ActionFacetRequest { id, args })
-        .filter(
-            |af| match validate_action_facet(&app_state.config, Some(af), platform) {
-                Ok(()) => true,
+        .and_then(|(id, args)| {
+            let mut af = ActionFacetRequest { id, args };
+            match validate_action_facet(&app_state.config, Some(&mut af), platform) {
+                Ok(()) => Some(af),
                 Err((_, reason)) => {
                     tracing::warn!(
                         "Dropping stored action facet '{}' on edit: {}",
                         af.id,
                         reason
                     );
-                    false
+                    None
                 }
-            },
-        ),
+            }
+        }),
     };
     // The run mode follows the same edit contract as the mentions: an explicit
     // request value wins (including an explicit `wait`, which clears an
@@ -22929,6 +23124,11 @@ pub(crate) async fn start_edit(
                 offered_client_tools.values(),
             );
             let action_facet_args = generation_parameters.action_facet_args.clone();
+            let section_keys = request_section_keys(
+                &app_state.config,
+                generation_parameters.action_facet_id.as_deref(),
+                action_facet_args.as_ref(),
+            );
             let initial_assistant_message = submit_message(
                 &app_state.db,
                 &policy,
@@ -23041,6 +23241,7 @@ pub(crate) async fn start_edit(
                     tasks_this_turn: std::sync::atomic::AtomicUsize::new(0),
                     parent_client_tools,
                     action_facet_args,
+                    section_keys,
                 }),
                 task_tool_budgets_for_chat(&chat),
                 None,
@@ -28200,6 +28401,12 @@ async fn resume_parked_generation(
             &app_state.config.client_tools.tools,
             me_profile_input.client_tool_decisions,
         );
+        // The turn's tools keep the sections its request's arguments decided.
+        let section_keys = request_section_keys(
+            &app_state.config,
+            generation_parameters.action_facet_id.as_deref(),
+            generation_parameters.action_facet_args.as_ref(),
+        );
         for (name, saved) in &generation_parameters.client_tools {
             let Some(current) = app_state
                 .config
@@ -28218,6 +28425,7 @@ async fn resume_parked_generation(
             };
             let current =
                 crate::services::client_tools::OfferedClientTool::restore_config(saved, current);
+            let current = current.into_sections(&section_keys);
             if !crate::services::client_tools::client_tool_is_available(
                 &current,
                 &generation_parameters
@@ -28661,6 +28869,11 @@ async fn resume_parked_generation(
                 offered_client_tools.values(),
             ),
             action_facet_args: generation_parameters.action_facet_args.clone(),
+            section_keys: request_section_keys(
+                &app_state.config,
+                generation_parameters.action_facet_id.as_deref(),
+                generation_parameters.action_facet_args.as_ref(),
+            ),
         });
     // Boxed: inline, the generation state is copied into every continuation
     // wrapper's debug frame, about 1.6 MiB more stack for a resumed turn.

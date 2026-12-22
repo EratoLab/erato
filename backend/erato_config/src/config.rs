@@ -2446,6 +2446,15 @@ impl AppConfig {
                     id
                 );
             }
+            refuse_bad_template_sections(
+                &format!("Action facet '{id}'"),
+                &[("template", &action_facet.template)],
+                &action_facet
+                    .allowed_args
+                    .iter()
+                    .map(String::as_str)
+                    .collect(),
+            );
             if action_facet
                 .client_actions
                 .iter()
@@ -2572,6 +2581,14 @@ impl AppConfig {
             .filter_map(|tool| tool.submission.as_ref())
             .flat_map(|submission| submission.part_tools.iter().cloned())
             .collect();
+        // A tool's sections are decided by the arguments of whichever action
+        // facet is active.
+        let any_facet_args: std::collections::HashSet<&str> = config
+            .action_facets
+            .facets
+            .values()
+            .flat_map(|facet| facet.allowed_args.iter().map(String::as_str))
+            .collect();
         for tool in config.client_tools.tools.values() {
             let name = tool.name.trim();
             if name.is_empty() {
@@ -2693,56 +2710,94 @@ impl AppConfig {
                     qualified
                 );
             }
-            match serde_json::from_str::<serde_json::Value>(&tool.parameters) {
-                Ok(value) if value.is_object() => {
-                    if let Some(submission) = &tool.submission {
-                        if !(1..=10).contains(&submission.max_attempts) {
-                            panic!(
-                                "Client tool '{}' submission.max_attempts must be 1–10.",
-                                qualified
-                            );
-                        }
-                        if submission.max_recovery_reads > 128 {
-                            panic!(
-                                "Client tool '{}' submission.max_recovery_reads must be 0–128.",
-                                qualified
-                            );
-                        }
-                        for name in &submission.recovery_read_tools {
-                            if configured_non_submission_tool(&config.client_tools.tools, name)
-                                .is_none()
-                            {
-                                panic!(
-                                    "Client tool '{}' recovery read '{}' must name a configured non-submission client tool.",
-                                    qualified, name
+            // Every rendering of the tool's conditional sections must hold; a
+            // tool without sections has one, the text as configured.
+            let section_keys = refuse_bad_template_sections(
+                &format!("Client tool '{qualified}'"),
+                &[
+                    ("description", &tool.description),
+                    ("parameters", &tool.parameters),
+                ],
+                &any_facet_args,
+            );
+            for (index, keys) in crate::template_sections::check_combinations(&section_keys)
+                .iter()
+                .enumerate()
+            {
+                let rendered = tool.with_sections(keys);
+                let variant = if section_keys.is_empty() {
+                    String::new()
+                } else {
+                    format!(
+                        " ({})",
+                        crate::template_sections::describe_combination(&section_keys, keys)
+                    )
+                };
+                match serde_json::from_str::<serde_json::Value>(&rendered.parameters) {
+                    Ok(value) if value.is_object() => {
+                        if let Some(submission) = &tool.submission {
+                            // Settings outside the schema: once.
+                            if index == 0 {
+                                if !(1..=10).contains(&submission.max_attempts) {
+                                    panic!(
+                                        "Client tool '{}' submission.max_attempts must be 1–10.",
+                                        qualified
+                                    );
+                                }
+                                if submission.max_recovery_reads > 128 {
+                                    panic!(
+                                        "Client tool '{}' submission.max_recovery_reads must be 0–128.",
+                                        qualified
+                                    );
+                                }
+                                for name in &submission.recovery_read_tools {
+                                    if configured_non_submission_tool(
+                                        &config.client_tools.tools,
+                                        name,
+                                    )
+                                    .is_none()
+                                    {
+                                        panic!(
+                                            "Client tool '{}' recovery read '{}' must name a configured non-submission client tool.",
+                                            qualified, name
+                                        );
+                                    }
+                                }
+                                validate_submission_parts(
+                                    &qualified,
+                                    submission,
+                                    &config.client_tools.tools,
+                                    &any_facet_args,
                                 );
                             }
-                        }
-                        validate_submission_parts(
-                            &qualified,
-                            submission,
-                            &config.client_tools.tools,
-                        );
-                        if let Err(error) = crate::client_tool_schema::compile(&value) {
+                            if let Err(error) = crate::client_tool_schema::compile(&value) {
+                                panic!(
+                                    "Client tool '{}' has an invalid submission schema{}: {}",
+                                    qualified, variant, error
+                                );
+                            }
+                            refuse_doubled_recursion(
+                                &format!("Client tool '{qualified}' submission schema{variant}"),
+                                &value,
+                            );
+                        } else if !section_keys.is_empty()
+                            && let Err(error) = crate::client_tool_schema::compile(&value)
+                        {
                             panic!(
-                                "Client tool '{}' has an invalid submission schema: {}",
-                                qualified, error
+                                "Client tool '{}' parameters{} are not a valid JSON Schema: {}",
+                                qualified, variant, error
                             );
                         }
-                        refuse_doubled_recursion(
-                            &format!("Client tool '{qualified}' submission schema"),
-                            &value,
-                        );
                     }
+                    Ok(_) => panic!(
+                        "Client tool '{}' parameters{} must be a JSON object (a JSON Schema).",
+                        qualified, variant
+                    ),
+                    Err(e) => panic!(
+                        "Client tool '{}' has unparseable JSON parameters{}: {}",
+                        qualified, variant, e
+                    ),
                 }
-                Ok(_) => panic!(
-                    "Client tool '{}' parameters must be a JSON object (a JSON Schema).",
-                    qualified
-                ),
-                Err(e) => panic!(
-                    "Client tool '{}' has unparseable JSON parameters: {}",
-                    qualified, e
-                ),
             }
             if let Some(durable) = &tool.durable {
                 if tool.submission.is_some() {
@@ -9502,6 +9557,183 @@ fn configured_non_submission_tool<'a>(
         .find(|tool| tool.qualified_name() == name && tool.submission.is_none())
 }
 
+/// Panics unless the conditional sections of `texts` (see
+/// [`crate::template_sections`]) are well formed, name only keys a request can
+/// make true, and leave no section tag behind under any key combination
+/// checked at load. A key can be true when it is one of `allowed_args`, or,
+/// when those hold `pane_features`, as one of its tokens. Returns the keys.
+fn refuse_bad_template_sections(
+    subject: &str,
+    texts: &[(&str, &str)],
+    allowed_args: &std::collections::HashSet<&str>,
+) -> std::collections::BTreeSet<String> {
+    use crate::template_sections::{
+        PANE_FEATURES_ARG, check_combinations, describe_combination, has_sections, render_sections,
+        section_keys,
+    };
+    let mut keys = std::collections::BTreeSet::new();
+    for (field, text) in texts {
+        match section_keys(text) {
+            Ok(found) => keys.extend(found),
+            Err(error) => panic!("{subject} {field} has malformed conditional sections: {error}."),
+        }
+    }
+    if !allowed_args.contains(PANE_FEATURES_ARG)
+        && let Some(key) = keys.iter().find(|key| !allowed_args.contains(key.as_str()))
+    {
+        panic!(
+            "{subject} has a conditional section on '{key}', which no request can make true: it is not in allowed_args, and allowed_args has no '{PANE_FEATURES_ARG}' to declare it with."
+        );
+    }
+    for combination in check_combinations(&keys) {
+        for (field, text) in texts {
+            let rendered = match render_sections(text, &combination) {
+                Ok(rendered) => rendered,
+                Err(error) => {
+                    panic!("{subject} {field} has malformed conditional sections: {error}.")
+                }
+            };
+            if has_sections(&rendered) {
+                panic!(
+                    "{subject} {field} still holds a conditional section tag when rendered {}: text around a section forms a new tag.",
+                    describe_combination(&keys, &combination)
+                );
+            }
+        }
+    }
+    keys
+}
+
+#[cfg(test)]
+mod template_section_validation_tests {
+    use super::{ClientToolConfig, refuse_bad_template_sections};
+    use crate::template_sections::SectionKeys;
+    use std::borrow::Cow;
+    use std::collections::{BTreeSet, HashMap, HashSet};
+
+    const PARAMETERS: &str = r#"{"type":"object","properties":{{{#language}}"language":{"type":"string"},{{/language}}"text":{"type":"string"}},"required":[{{#language}}"language",{{/language}}"text"]}"#;
+
+    fn args(names: &[&'static str]) -> HashSet<&'static str> {
+        names.iter().copied().collect()
+    }
+
+    fn tool(parameters: &str) -> ClientToolConfig {
+        ClientToolConfig {
+            name: "edit".into(),
+            description: "Edit.{{#language}} Name the language.{{/language}}".into(),
+            parameters: parameters.into(),
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn well_formed_sections_on_allowed_keys_load() {
+        let keys = refuse_bad_template_sections(
+            "Client tool 'deck/edit'",
+            &[
+                ("description", "a{{#language}}b{{/language}}"),
+                ("parameters", PARAMETERS),
+            ],
+            &args(&["language"]),
+        );
+        assert_eq!(keys, BTreeSet::from(["language".to_string()]));
+        assert!(
+            refuse_bad_template_sections("Action facet 'x'", &[("template", "{{a}}")], &args(&[]))
+                .is_empty()
+        );
+    }
+
+    #[test]
+    fn a_key_any_pane_may_declare_loads_when_pane_features_is_allowed() {
+        let keys = refuse_bad_template_sections(
+            "Action facet 'deck'",
+            &[("template", "{{#chart_old}}Send old.{{/chart_old}}")],
+            &args(&["selection", "pane_features"]),
+        );
+        assert_eq!(keys, BTreeSet::from(["chart_old".to_string()]));
+    }
+
+    #[test]
+    #[should_panic(
+        expected = "Action facet 'deck' template has malformed conditional sections: the section of 'chart_old' opened on line 1 is never closed"
+    )]
+    fn an_unclosed_section_refuses_to_load() {
+        refuse_bad_template_sections(
+            "Action facet 'deck'",
+            &[("template", "{{#chart_old}}Send old.")],
+            &args(&["pane_features"]),
+        );
+    }
+
+    #[test]
+    #[should_panic(
+        expected = "Client tool 'deck/edit' has a conditional section on 'langauge', which no request can make true"
+    )]
+    fn a_key_no_request_can_make_true_refuses_to_load() {
+        refuse_bad_template_sections(
+            "Client tool 'deck/edit'",
+            &[("description", "{{#langauge}}x{{/langauge}}")],
+            &args(&["language"]),
+        );
+    }
+
+    #[test]
+    #[should_panic(expected = "still holds a conditional section tag when rendered with a false")]
+    fn text_that_forms_a_new_tag_refuses_to_load() {
+        refuse_bad_template_sections(
+            "Action facet 'deck'",
+            &[("template", "{{{{#a}}{{/a}}#b}}x")],
+            &args(&["a"]),
+        );
+    }
+
+    #[test]
+    fn a_tool_without_sections_is_borrowed_as_configured() {
+        let plain = tool(r#"{"type":"object"}"#);
+        let plain = ClientToolConfig {
+            description: "Edit {{language}}.".into(),
+            ..plain
+        };
+        let keys = SectionKeys::from_facet_args(
+            &["language".to_string()],
+            &HashMap::from([("language".to_string(), "de".to_string())]),
+        );
+        assert!(matches!(plain.with_sections(&keys), Cow::Borrowed(_)));
+        assert_eq!(plain.clone().into_sections(&keys), plain);
+    }
+
+    #[test]
+    fn a_tool_is_rendered_for_the_keys_of_its_request_and_never_gets_values() {
+        let configured = tool(PARAMETERS);
+        let allowed = ["language".to_string()];
+        let new_pane = SectionKeys::from_facet_args(
+            &allowed,
+            &HashMap::from([("language".to_string(), "{{#x}}\"}".to_string())]),
+        );
+        let rendered = configured.with_sections(&new_pane);
+        assert_eq!(rendered.description, "Edit. Name the language.");
+        let schema: serde_json::Value = serde_json::from_str(&rendered.parameters).unwrap();
+        assert_eq!(schema["required"], serde_json::json!(["language", "text"]));
+        assert!(!rendered.parameters.contains("{{#x}}"));
+        let old_pane = configured.with_sections(&SectionKeys::default());
+        assert_eq!(old_pane.description, "Edit.");
+        assert_eq!(
+            old_pane.parameters,
+            r#"{"type":"object","properties":{"text":{"type":"string"}},"required":["text"]}"#
+        );
+        assert_eq!(
+            configured.clone().into_sections(&new_pane),
+            rendered.into_owned()
+        );
+        // A placeholder in parameters stays text: values are never put in.
+        let placeholder = tool(r#"{"type":"object","description":"{{language}}"}"#);
+        assert_eq!(
+            placeholder.with_sections(&new_pane).parameters,
+            r#"{"type":"object","description":"{{language}}"}"#
+        );
+    }
+}
+
 /// Panics when a failed check of a schema checked before dispatch would
 /// reach one subschema more than once for the same value at every nesting
 /// level.
@@ -9521,6 +9753,7 @@ fn validate_submission_parts(
     qualified: &str,
     submission: &ClientToolSubmissionConfig,
     tools: &HashMap<String, ClientToolConfig>,
+    any_facet_args: &std::collections::HashSet<&str>,
 ) {
     if submission.part_tools.is_empty() {
         return;
@@ -9562,17 +9795,34 @@ fn validate_submission_parts(
                 "Client tool '{qualified}' part tool '{name}' cannot set child_access = \"read\"."
             );
         }
-        let compiled = serde_json::from_str::<serde_json::Value>(&part.parameters)
-            .map_err(|error| error.to_string())
-            .and_then(|schema| crate::client_tool_schema::compile(&schema).map(|_| schema));
-        match compiled {
-            Ok(schema) => refuse_doubled_recursion(
-                &format!("Client tool '{qualified}' part tool '{name}' schema"),
-                &schema,
-            ),
-            Err(error) => panic!(
-                "Client tool '{qualified}' part tool '{name}' has an invalid schema: {error}"
-            ),
+        let section_keys = refuse_bad_template_sections(
+            &format!("Client tool '{qualified}' part tool '{name}'"),
+            &[("parameters", &part.parameters)],
+            any_facet_args,
+        );
+        for keys in crate::template_sections::check_combinations(&section_keys) {
+            let variant = if section_keys.is_empty() {
+                String::new()
+            } else {
+                format!(
+                    " ({})",
+                    crate::template_sections::describe_combination(&section_keys, &keys)
+                )
+            };
+            let parameters =
+                crate::template_sections::render_sections_or_raw(&part.parameters, &keys);
+            let compiled = serde_json::from_str::<serde_json::Value>(&parameters)
+                .map_err(|error| error.to_string())
+                .and_then(|schema| crate::client_tool_schema::compile(&schema).map(|_| schema));
+            match compiled {
+                Ok(schema) => refuse_doubled_recursion(
+                    &format!("Client tool '{qualified}' part tool '{name}' schema{variant}"),
+                    &schema,
+                ),
+                Err(error) => panic!(
+                    "Client tool '{qualified}' part tool '{name}' has an invalid schema{variant}: {error}"
+                ),
+            }
         }
         if let Some(other) = tools.values().find(|other| {
             other.qualified_name() != qualified
@@ -9738,6 +9988,45 @@ impl ClientToolConfig {
     /// `tool_call_allowlist` patterns).
     pub fn qualified_name(&self) -> String {
         format!("{}/{}", self.namespace_or_default(), self.name)
+    }
+
+    /// This tool as a request whose true section keys are `keys` sees it:
+    /// the conditional sections of `description` and `parameters` rendered.
+    /// Borrows the tool when neither has sections.
+    pub fn with_sections(
+        &self,
+        keys: &crate::template_sections::SectionKeys,
+    ) -> std::borrow::Cow<'_, Self> {
+        use crate::template_sections::render_sections_or_raw;
+        use std::borrow::Cow;
+        let description = render_sections_or_raw(&self.description, keys);
+        let parameters = render_sections_or_raw(&self.parameters, keys);
+        if matches!(
+            (&description, &parameters),
+            (Cow::Borrowed(_), Cow::Borrowed(_))
+        ) {
+            return Cow::Borrowed(self);
+        }
+        let mut rendered = self.clone();
+        rendered.description = description.into_owned();
+        rendered.parameters = parameters.into_owned();
+        Cow::Owned(rendered)
+    }
+
+    /// [`ClientToolConfig::with_sections`] for a tool already owned.
+    pub fn into_sections(mut self, keys: &crate::template_sections::SectionKeys) -> Self {
+        use crate::template_sections::render_sections_or_raw;
+        let owned = |rendered: std::borrow::Cow<'_, str>| match rendered {
+            std::borrow::Cow::Owned(text) => Some(text),
+            std::borrow::Cow::Borrowed(_) => None,
+        };
+        if let Some(description) = owned(render_sections_or_raw(&self.description, keys)) {
+            self.description = description;
+        }
+        if let Some(parameters) = owned(render_sections_or_raw(&self.parameters, keys)) {
+            self.parameters = parameters;
+        }
+        self
     }
 }
 

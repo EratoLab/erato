@@ -24,6 +24,12 @@ Typical "Notable changes" categories to copy & paste:
 
 ## [Unreleased]
 
+### Notable changes
+
+#### Features and enhancements
+
+**Conditional sections for what an Office pane declares.** An action facet's `template` and the `description` and `parameters` of client tools can hold `{{#key}}…{{/key}}` (kept when `key` is true) and `{{^key}}…{{/key}}` (kept when it is false). A key is true when the facet allows an argument of that name and the request sends it non-empty, or when the facet allows `pane_features` and its comma- or space-separated tokens name the key. A pane that declares nothing gets exactly the text it got before, so a configuration package can add tool fields without waiting for open panes to reload. Startup refuses malformed sections, keys no request can make true, and `parameters` that are not a JSON Schema object in any key combination. Action-facet arguments the facet does not allow are now logged and ignored instead of answered with 400, so a rollback cannot break panes that cached `allowed_args`. Deploy the backend before a package that uses sections.
+
 ## [0.11.0] - 2026-12-16
 
 ### Notable changes

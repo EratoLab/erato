@@ -30,6 +30,7 @@ fn config() -> AppConfig {
         ActionFacetConfig {
             display_name: "Action".into(),
             template: "Current action {{value}}".into(),
+            allowed_args: vec!["value".into()],
             ..Default::default()
         },
     );
@@ -847,6 +848,7 @@ fn outlook_draft_scheduling_guidance_reaches_custom_review_templates_only_when_s
         "outlook_review_draft".into(),
         ActionFacetConfig {
             template: review.into(),
+            allowed_args: vec!["full_body".into()],
             ..Default::default()
         },
     );

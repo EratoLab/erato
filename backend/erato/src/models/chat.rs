@@ -203,6 +203,11 @@ pub struct ClientToolGrant {
     /// binding as a whole. Absent on grants written before ERMAIN-1155.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub strict_mode: bool,
+    /// The conditional-section keys true for the owner turn's request: the
+    /// task is offered the granted tools as that turn's pane saw them.
+    /// Absent when none were true and on grants written before sections.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub section_keys: Vec<String>,
 }
 
 /// What a client task's result reports about its client side.

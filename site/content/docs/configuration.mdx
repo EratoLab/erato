@@ -8627,7 +8627,7 @@ default_selected_facets = ["web_search"]
 
 Configuration for action facets. Action facets are non-user-visible, parameterized extensions of the facets system that inject context-aware additional system prompts based on client-supplied action ID and arguments. Unlike regular facets, action facets are not selectable by the user — they are resolved from client context at request time.
 
-Clients send an `action_facet` object (containing `id` and `args`) alongside the user's message on `submit`, `edit`, and `regenerate` requests. The backend resolves the configured prompt template, validates the arguments against the allowed list, and injects the rendered prompt as an additional system prompt before generation.
+Clients send an `action_facet` object (containing `id` and `args`) alongside the user's message on `submit`, `edit`, and `regenerate` requests. The backend resolves the configured prompt template, keeps only the arguments in the facet's `allowed_args`, and injects the rendered prompt as an additional system prompt before generation. An argument the facet does not allow is logged (by name, never by value; at most 16 names per request, each cut to 64 characters) and ignored rather than refused, so a client that cached `allowed_args` from a configuration rolled back since keeps working; ignored arguments reach no template, no conditional section and no tool.
 
 **Note:** Action facet prompts are per-request and ephemeral. They do not replace or suppress any other prompt in the composition pipeline — the base system prompt is always preserved regardless of whether an action facet is active.
 
@@ -8678,8 +8678,69 @@ Each action facet supports these fields:
 
 - `display_name` - Human-readable name for the action facet
 - `platform` - Optional platform identifier (e.g. `"excel"`, `"outlook"`)
-- `template` - Prompt template with `{{variable}}` placeholders
+- `template` - Prompt template with `{{variable}}` placeholders and [conditional sections](#action-facet-conditional-sections)
 - `allowed_args` - List of allowed argument names for the template
+
+#### Action facet conditional sections
+
+A facet's `template`, and the `description` and `parameters` of the client tools offered while the
+facet is active, can hold sections that only some requests get. They let a configuration add what
+newer clients support while clients that declare nothing get exactly the text they got before, so
+the configuration can be deployed without waiting for every open add-in pane to reload.
+
+- `{{#key}}…{{/key}}` keeps its content when `key` is true.
+- `{{^key}}…{{/key}}` keeps its content when `key` is false.
+
+A key is **true** when the request's action facet lists the argument `key` in `allowed_args` and the
+request sends it with a value that is not empty or only whitespace, or when the facet lists
+`pane_features` in `allowed_args` and the request's `pane_features` argument names `key` as one of
+its tokens (separated by commas or whitespace, e.g. `"pane_features": "language, notes_chart_write"`).
+Every other key is false, including every key of a request without an action facet. Only the
+presence of an argument and the `pane_features` tokens decide a section, never what an argument
+says.
+
+```toml
+[action_facets.facets.deck_edit]
+display_name = "Edit deck"
+template = """
+Edit the selected slides: {{selection}}
+{{#notes_chart_write}}You can set speaker notes and change charts; send the current values as `old` with every chart change.{{/notes_chart_write}}
+"""
+allowed_args = ["selection", "pane_features"]
+tool_call_allowlist = ["deck/*"]
+
+[client_tools.tools.deck_edit_text]
+name = "edit_text"
+namespace = "deck"
+description = "Edit a text.{{#language}} Pass the text's language.{{/language}}"
+parameters = '''{"type":"object","properties":{{{#language}}"language":{"type":"string"},{{/language}}"text":{"type":"string"}},"required":[{{#language}}"language",{{/language}}"text"]}'''
+```
+
+Here a pane that sends `"pane_features": "language, notes_chart_write"` gets both additions; a
+pane that sends no `pane_features` gets the template without the notes and chart sentence and a
+tool without `language`.
+
+Rules and limits:
+
+- A key is 1 to 64 ASCII letters, digits, `_`, `-` or `.`. Anything else that looks like a tag,
+  and every `{{variable}}` placeholder, is left as it is. A text without section tags renders byte
+  for byte as before.
+- Sections nest; a `{{/key}}` closes the innermost open section, which must have the same key.
+- Sections are rendered first, from the configured text; argument values are put into the
+  template afterwards, in one pass, so a value such as `{{#key}}` can neither open, close nor
+  decide a section. Argument values are never put into a tool's `description` or `parameters`.
+- In `parameters`, sections are rendered before the text is read as JSON. Keep commas inside the
+  section, as in the example.
+- Regular facets' prompts (`additional_system_prompt`, `facet_prompt_template`) have no sections.
+- A task the model delegates sees its granted client tools as the turn that launched it did.
+
+At startup, the configuration is refused with an error naming the facet or tool and the failing
+combination when a section is malformed, when a key could never be true (it is not in the facet's
+`allowed_args` and the facet does not allow `pane_features`; for a tool, no action facet allows it
+and none allows `pane_features`), when text around a section forms a new tag, or when any
+rendering of a tool's `parameters` is not a JSON object that compiles as a JSON Schema. Every
+combination of keys is checked for up to 6 keys; with more, all keys true, all false, and each key
+alone true or alone false.
 
 #### Action facet grant scope
 
