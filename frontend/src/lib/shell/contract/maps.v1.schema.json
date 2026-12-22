@@ -1,0 +1,683 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/EratoLab/erato/blob/main/frontend/src/lib/shell/contract/maps.v1.schema.json",
+  "title": "maps 1",
+  "description": "What the page sends to a host app that offers `maps: 1`, and what the app sends back. The page hands over places the model named and asks the app to find them on the system's map, find a route between two of them, draw a still map with pins, or open the map full screen. The app sends the place texts and route ends to its map provider; it never uses the phone's location. While an organization's policy keeps its data inside the app, every call rejects with `unavailable` and an open map closes. A call the app cannot read rejects with `invalidParams`, and `maps.render` over the app's pixel budget with `tooLarge`. A document is either a request from the page or a message from the app.",
+  "oneOf": [
+    {
+      "$ref": "#/$defs/Request"
+    },
+    {
+      "$ref": "#/$defs/AppMessage"
+    }
+  ],
+  "$defs": {
+    "Request": {
+      "description": "A call the page makes with `request(method, params)`.",
+      "oneOf": [
+        {
+          "$ref": "#/$defs/FindPlacesRequest"
+        },
+        {
+          "$ref": "#/$defs/RouteRequest"
+        },
+        {
+          "$ref": "#/$defs/RenderRequest"
+        },
+        {
+          "$ref": "#/$defs/ShowRequest"
+        }
+      ]
+    },
+    "AppMessage": {
+      "description": "A result the app resolves a request with, or the error it rejects one with.",
+      "oneOf": [
+        {
+          "$ref": "#/$defs/FindPlacesResultMessage"
+        },
+        {
+          "$ref": "#/$defs/RouteResultMessage"
+        },
+        {
+          "$ref": "#/$defs/RenderResultMessage"
+        },
+        {
+          "$ref": "#/$defs/ShowResultMessage"
+        },
+        {
+          "$ref": "#/$defs/RejectionMessage"
+        }
+      ]
+    },
+    "FindPlacesRequest": {
+      "description": "Finds each place on the system's map. The app answers within 20 seconds: a place it could not finish by then comes back `timeout`, one its provider's rate limit stopped `busy`.",
+      "type": "object",
+      "required": ["method", "params"],
+      "additionalProperties": false,
+      "properties": {
+        "method": {
+          "const": "maps.findPlaces"
+        },
+        "params": {
+          "$ref": "#/$defs/FindPlacesParams"
+        }
+      }
+    },
+    "RouteRequest": {
+      "description": "Finds both ends and the way between them.",
+      "type": "object",
+      "required": ["method", "params"],
+      "additionalProperties": false,
+      "properties": {
+        "method": {
+          "const": "maps.route"
+        },
+        "params": {
+          "$ref": "#/$defs/RouteParams"
+        }
+      }
+    },
+    "RenderRequest": {
+      "description": "Draws a still map of the pins, and the route line when there is one, for the page to show in a message.",
+      "type": "object",
+      "required": ["method", "params"],
+      "additionalProperties": false,
+      "properties": {
+        "method": {
+          "const": "maps.render"
+        },
+        "params": {
+          "$ref": "#/$defs/RenderParams"
+        }
+      }
+    },
+    "ShowRequest": {
+      "description": "Opens the map full screen over the page; resolves once the person closes it.",
+      "type": "object",
+      "required": ["method", "params"],
+      "additionalProperties": false,
+      "properties": {
+        "method": {
+          "const": "maps.show"
+        },
+        "params": {
+          "$ref": "#/$defs/ShowParams"
+        }
+      }
+    },
+    "FindPlacesResultMessage": {
+      "type": "object",
+      "required": ["result", "value"],
+      "additionalProperties": false,
+      "properties": {
+        "result": {
+          "const": "maps.findPlaces"
+        },
+        "value": {
+          "$ref": "#/$defs/FindPlacesResult"
+        }
+      }
+    },
+    "RouteResultMessage": {
+      "type": "object",
+      "required": ["result", "value"],
+      "additionalProperties": false,
+      "properties": {
+        "result": {
+          "const": "maps.route"
+        },
+        "value": {
+          "$ref": "#/$defs/RouteResult"
+        }
+      }
+    },
+    "RenderResultMessage": {
+      "type": "object",
+      "required": ["result", "value"],
+      "additionalProperties": false,
+      "properties": {
+        "result": {
+          "const": "maps.render"
+        },
+        "value": {
+          "$ref": "#/$defs/RenderResult"
+        }
+      }
+    },
+    "ShowResultMessage": {
+      "type": "object",
+      "required": ["result", "value"],
+      "additionalProperties": false,
+      "properties": {
+        "result": {
+          "const": "maps.show"
+        },
+        "value": {
+          "$ref": "#/$defs/ShowResult"
+        }
+      }
+    },
+    "RejectionMessage": {
+      "description": "The `{ code, message }` a call rejects with, for the method it answers.",
+      "type": "object",
+      "required": ["rejected", "error"],
+      "additionalProperties": false,
+      "properties": {
+        "rejected": {
+          "enum": ["maps.findPlaces", "maps.route", "maps.render", "maps.show"]
+        },
+        "error": {
+          "$ref": "#/$defs/Rejection"
+        }
+      }
+    },
+    "Rejection": {
+      "type": "object",
+      "required": ["code", "message"],
+      "additionalProperties": false,
+      "properties": {
+        "code": {
+          "description": "`invalidParams`: the call is malformed. `unavailable`: the page is not on screen, something else is presented, or an organization's policy keeps data inside the app; `message` says which. `tooLarge`: a render over the app's pixel budget.",
+          "enum": ["invalidParams", "unavailable", "tooLarge"]
+        },
+        "message": {
+          "description": "For a developer, in English; the page does not show it.",
+          "type": "string"
+        }
+      }
+    },
+    "FindPlacesParams": {
+      "type": "object",
+      "required": ["places"],
+      "additionalProperties": false,
+      "properties": {
+        "places": {
+          "description": "Ids unique.",
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 10,
+          "items": {
+            "$ref": "#/$defs/PlaceQuery"
+          }
+        }
+      }
+    },
+    "FindPlacesResult": {
+      "type": "object",
+      "required": ["places"],
+      "additionalProperties": false,
+      "properties": {
+        "places": {
+          "description": "One for each place asked, in the same order, with the same ids.",
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 10,
+          "items": {
+            "$ref": "#/$defs/FoundPlace"
+          }
+        }
+      }
+    },
+    "RouteParams": {
+      "type": "object",
+      "required": ["from", "to", "mode"],
+      "additionalProperties": false,
+      "properties": {
+        "from": {
+          "$ref": "#/$defs/PlaceQuery"
+        },
+        "to": {
+          "$ref": "#/$defs/PlaceQuery"
+        },
+        "mode": {
+          "$ref": "#/$defs/Mode"
+        }
+      }
+    },
+    "RouteResult": {
+      "oneOf": [
+        {
+          "description": "A way was found; `path` is absent for `transit`. No turn-by-turn text: it would be in the phone's language, not the page's.",
+          "type": "object",
+          "required": ["found", "mode", "from", "to"],
+          "additionalProperties": false,
+          "properties": {
+            "found": {
+              "const": true
+            },
+            "mode": {
+              "$ref": "#/$defs/Mode"
+            },
+            "from": {
+              "$ref": "#/$defs/FoundPlace"
+            },
+            "to": {
+              "$ref": "#/$defs/FoundPlace"
+            },
+            "meters": {
+              "type": "number",
+              "minimum": 0
+            },
+            "seconds": {
+              "type": "number",
+              "minimum": 0
+            },
+            "path": {
+              "$ref": "#/$defs/Path"
+            }
+          }
+        },
+        {
+          "description": "No way was found; `from` and `to` say which end was not.",
+          "type": "object",
+          "required": ["found", "mode", "from", "to"],
+          "additionalProperties": false,
+          "properties": {
+            "found": {
+              "const": false
+            },
+            "mode": {
+              "$ref": "#/$defs/Mode"
+            },
+            "from": {
+              "$ref": "#/$defs/FoundPlace"
+            },
+            "to": {
+              "$ref": "#/$defs/FoundPlace"
+            },
+            "reason": {
+              "enum": ["notFound", "noRoute", "busy", "offline", "timeout"]
+            }
+          }
+        }
+      ]
+    },
+    "RenderParams": {
+      "type": "object",
+      "required": ["pins", "width", "height", "appearance"],
+      "additionalProperties": false,
+      "properties": {
+        "pins": {
+          "$ref": "#/$defs/Pins"
+        },
+        "path": {
+          "$ref": "#/$defs/Path"
+        },
+        "width": {
+          "description": "In CSS pixels.",
+          "type": "integer",
+          "minimum": 40,
+          "maximum": 1000
+        },
+        "height": {
+          "description": "In CSS pixels.",
+          "type": "integer",
+          "minimum": 40,
+          "maximum": 600
+        },
+        "appearance": {
+          "enum": ["light", "dark"]
+        },
+        "reserved": {
+          "description": "Where the page draws its own things over the map (buttons, a badge): the app keeps the pins clear of them where it can.",
+          "type": "array",
+          "maxItems": 4,
+          "items": {
+            "$ref": "#/$defs/Area"
+          }
+        }
+      }
+    },
+    "RenderResult": {
+      "oneOf": [
+        {
+          "type": "object",
+          "required": ["image", "pins"],
+          "additionalProperties": false,
+          "properties": {
+            "image": {
+              "description": "A JPEG at most twice the CSS size.",
+              "type": "string",
+              "pattern": "^data:image/jpeg;base64,[A-Za-z0-9+/]+={0,2}$"
+            },
+            "pins": {
+              "description": "Where each pin is on the image, in CSS pixels; pins the image leaves out are not listed.",
+              "type": "array",
+              "maxItems": 10,
+              "items": {
+                "$ref": "#/$defs/PlacedPin"
+              }
+            }
+          }
+        },
+        {
+          "description": "The app does not read something in the call; the page shows its own list instead.",
+          "type": "object",
+          "required": ["unsupported"],
+          "additionalProperties": false,
+          "properties": {
+            "unsupported": {
+              "$ref": "systemMenus.v1.schema.json#/$defs/UnsupportedPaths"
+            }
+          }
+        }
+      ]
+    },
+    "ShowParams": {
+      "type": "object",
+      "required": ["pins", "title", "labels"],
+      "additionalProperties": false,
+      "properties": {
+        "pins": {
+          "$ref": "#/$defs/Pins"
+        },
+        "path": {
+          "$ref": "#/$defs/Path"
+        },
+        "mode": {
+          "$ref": "#/$defs/Mode"
+        },
+        "selected": {
+          "description": "The pin the map opens on.",
+          "$ref": "shapes.v1.schema.json#/$defs/Id"
+        },
+        "title": {
+          "description": "In the person's language.",
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "labels": {
+          "$ref": "#/$defs/ShowLabels"
+        }
+      },
+      "description": "With `path`, a route from the first pin to the last: the map then offers directions between them, opening with `mode`."
+    },
+    "ShowLabels": {
+      "description": "The map's own texts, in the page's language.",
+      "type": "object",
+      "required": ["close", "ask", "directions", "openInMaps"],
+      "additionalProperties": false,
+      "properties": {
+        "close": {
+          "$ref": "#/$defs/Label"
+        },
+        "ask": {
+          "description": "Ask about the selected place in the chat.",
+          "$ref": "#/$defs/Label"
+        },
+        "directions": {
+          "$ref": "#/$defs/Label"
+        },
+        "openInMaps": {
+          "description": "Open the selected place in the system's maps app.",
+          "$ref": "#/$defs/Label"
+        }
+      }
+    },
+    "ShowResult": {
+      "oneOf": [
+        {
+          "description": "The person closed the map.",
+          "type": "object",
+          "required": ["ask"],
+          "additionalProperties": false,
+          "properties": {
+            "ask": {
+              "description": "The pin the person chose to ask about in the chat, or null.",
+              "oneOf": [
+                {
+                  "$ref": "shapes.v1.schema.json#/$defs/Id"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "description": "The app does not read something in the call and opened nothing.",
+          "type": "object",
+          "required": ["unsupported"],
+          "additionalProperties": false,
+          "properties": {
+            "unsupported": {
+              "$ref": "systemMenus.v1.schema.json#/$defs/UnsupportedPaths"
+            }
+          }
+        }
+      ]
+    },
+    "PlaceQuery": {
+      "description": "A place as the model named it. Its position is a rough hint, never trusted as exact.",
+      "type": "object",
+      "required": ["id", "name"],
+      "additionalProperties": false,
+      "dependentRequired": {
+        "latitude": ["longitude"],
+        "longitude": ["latitude"]
+      },
+      "properties": {
+        "id": {
+          "$ref": "shapes.v1.schema.json#/$defs/Id"
+        },
+        "name": {
+          "$ref": "#/$defs/PlaceName"
+        },
+        "near": {
+          "description": "A town, district or area.",
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "address": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 300
+        },
+        "latitude": {
+          "$ref": "#/$defs/Latitude"
+        },
+        "longitude": {
+          "$ref": "#/$defs/Longitude"
+        }
+      }
+    },
+    "FoundPlace": {
+      "oneOf": [
+        {
+          "description": "The place, or only its address, was found.",
+          "type": "object",
+          "required": ["id", "found"],
+          "additionalProperties": false,
+          "dependentRequired": {
+            "latitude": ["longitude"],
+            "longitude": ["latitude"]
+          },
+          "properties": {
+            "id": {
+              "description": "The asked place's.",
+              "$ref": "shapes.v1.schema.json#/$defs/Id"
+            },
+            "found": {
+              "const": true
+            },
+            "name": {
+              "description": "The system's name for the place, for the record; the page shows the model's.",
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 300
+            },
+            "address": {
+              "description": "The system's, on one line.",
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 300
+            },
+            "latitude": {
+              "$ref": "#/$defs/Latitude"
+            },
+            "longitude": {
+              "$ref": "#/$defs/Longitude"
+            },
+            "placeId": {
+              "$ref": "#/$defs/PlaceId"
+            },
+            "precision": {
+              "description": "`place`: the place itself. `address`: only its address.",
+              "enum": ["place", "address"]
+            }
+          }
+        },
+        {
+          "description": "The place was not found.",
+          "type": "object",
+          "required": ["id", "found"],
+          "additionalProperties": false,
+          "properties": {
+            "id": {
+              "description": "The asked place's.",
+              "$ref": "shapes.v1.schema.json#/$defs/Id"
+            },
+            "found": {
+              "const": false
+            },
+            "reason": {
+              "description": "`ambiguous`: several equally good matches. `busy`: the provider's rate limit stopped the search. Other failures are `offline` or `timeout`, never `notFound`.",
+              "enum": ["notFound", "ambiguous", "busy", "offline", "timeout"]
+            }
+          }
+        }
+      ]
+    },
+    "Pins": {
+      "description": "Ids unique.",
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 10,
+      "items": {
+        "$ref": "#/$defs/Pin"
+      }
+    },
+    "Pin": {
+      "type": "object",
+      "required": ["id", "name", "latitude", "longitude"],
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "$ref": "shapes.v1.schema.json#/$defs/Id"
+        },
+        "name": {
+          "$ref": "#/$defs/PlaceName"
+        },
+        "latitude": {
+          "$ref": "#/$defs/Latitude"
+        },
+        "longitude": {
+          "$ref": "#/$defs/Longitude"
+        },
+        "placeId": {
+          "description": "Lets the map open the system's card for the place.",
+          "$ref": "#/$defs/PlaceId"
+        }
+      }
+    },
+    "PlacedPin": {
+      "type": "object",
+      "required": ["id", "x", "y"],
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "$ref": "shapes.v1.schema.json#/$defs/Id"
+        },
+        "x": {
+          "type": "number"
+        },
+        "y": {
+          "type": "number"
+        }
+      }
+    },
+    "Area": {
+      "description": "A box on the map, in CSS pixels from its top left.",
+      "type": "object",
+      "required": ["x", "y", "width", "height"],
+      "additionalProperties": false,
+      "properties": {
+        "x": {
+          "type": "number",
+          "minimum": 0
+        },
+        "y": {
+          "type": "number",
+          "minimum": 0
+        },
+        "width": {
+          "type": "number",
+          "minimum": 0
+        },
+        "height": {
+          "type": "number",
+          "minimum": 0
+        }
+      }
+    },
+    "Path": {
+      "description": "A route line, simplified to at most 200 points.",
+      "type": "array",
+      "minItems": 2,
+      "maxItems": 200,
+      "items": {
+        "$ref": "#/$defs/Point"
+      }
+    },
+    "Point": {
+      "description": "`[latitude, longitude]`.",
+      "type": "array",
+      "minItems": 2,
+      "maxItems": 2,
+      "prefixItems": [
+        {
+          "$ref": "#/$defs/Latitude"
+        },
+        {
+          "$ref": "#/$defs/Longitude"
+        }
+      ],
+      "items": {
+        "type": "number"
+      }
+    },
+    "Mode": {
+      "description": "`transit` finds a time and distance only, no line.",
+      "enum": ["driving", "walking", "transit"]
+    },
+    "PlaceName": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 200
+    },
+    "PlaceId": {
+      "description": "The system's own id for the place; the page never reads it.",
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 500
+    },
+    "Label": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 40
+    },
+    "Latitude": {
+      "type": "number",
+      "minimum": -90,
+      "maximum": 90
+    },
+    "Longitude": {
+      "type": "number",
+      "minimum": -180,
+      "maximum": 180
+    }
+  }
+}
