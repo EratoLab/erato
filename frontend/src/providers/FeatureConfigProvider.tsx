@@ -284,6 +284,12 @@ export interface TraceFeatureConfig {
   maskReasoningText: boolean;
 }
 
+/** What the server offers the model to run on this device. */
+export interface ClientToolsFeatureConfig {
+  /** The namespaces of the client tools the server has configured. */
+  namespaces: string[];
+}
+
 /** The Scheduled page: its sidebar entry and its route. */
 export interface ScheduledFeatureConfig {
   enabled: boolean;
@@ -336,6 +342,7 @@ export interface FeatureConfig {
   trace: TraceFeatureConfig;
   /** Scheduled page feature flags */
   scheduled: ScheduledFeatureConfig;
+  clientTools: ClientToolsFeatureConfig;
 }
 
 type FeatureConfigOverrides = {
@@ -450,6 +457,9 @@ export const defaultStaticFeatureConfig: FeatureConfig = {
   scheduled: {
     enabled: false,
     teamsAppName: null,
+  },
+  clientTools: {
+    namespaces: [],
   },
 };
 
@@ -633,6 +643,9 @@ function createFeatureConfig(
       enabled: environment.scheduledEnabled,
       teamsAppName: environment.teamsAppName,
     },
+    clientTools: {
+      namespaces: environment.clientToolNamespaces ?? [],
+    },
   };
 }
 
@@ -709,6 +722,10 @@ function mergeFeatureConfig(
     scheduled: {
       ...baseConfig.scheduled,
       ...overrides.scheduled,
+    },
+    clientTools: {
+      ...baseConfig.clientTools,
+      ...overrides.clientTools,
     },
   };
 }
@@ -1018,4 +1035,12 @@ export function useMessageTextActionsFeature(): MessageTextActionsFeatureConfig 
 export function useScheduledFeature(): ScheduledFeatureConfig {
   const config = useFeatureConfig();
   return config.scheduled;
+}
+
+/** Whether the server has configured client tools in `namespace`. */
+export function useClientToolNamespace(namespace: string): boolean {
+  return (
+    useOptionalFeatureConfig()?.clientTools.namespaces.includes(namespace) ??
+    false
+  );
 }

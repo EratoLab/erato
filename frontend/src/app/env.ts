@@ -170,6 +170,8 @@ export type Env = {
   pinnedChatsLimit?: number;
   /** `created_via` values chats can have in this deployment. */
   chatCreatedViaSources?: string[];
+  /** The namespaces of the client tools the server has configured. */
+  clientToolNamespaces?: string[];
   msalClientId: string | null;
   msalAuthority: string | null;
   maskReasoningTraceText: boolean;
@@ -297,6 +299,7 @@ declare global {
     PINNED_CHATS_ENABLED?: boolean;
     PINNED_CHATS_LIMIT?: number;
     CHAT_CREATED_VIA_SOURCES?: string[];
+    CLIENT_TOOL_NAMESPACES?: string[];
     MSAL_CLIENT_ID?: string;
     MSAL_AUTHORITY?: string;
     MASK_REASONING_TRACE_TEXT?: boolean;
@@ -726,6 +729,13 @@ export const env = (): Env => {
           (value): value is string => typeof value === "string",
         )
       : undefined;
+  const clientToolNamespaces = import.meta.env.VITE_CLIENT_TOOL_NAMESPACES
+    ? String(import.meta.env.VITE_CLIENT_TOOL_NAMESPACES).split(",")
+    : Array.isArray(window.CLIENT_TOOL_NAMESPACES)
+      ? window.CLIENT_TOOL_NAMESPACES.filter(
+          (value): value is string => typeof value === "string",
+        )
+      : undefined;
   const msalClientId =
     import.meta.env.VITE_MSAL_CLIENT_ID ?? window.MSAL_CLIENT_ID ?? null;
   const msalAuthority =
@@ -881,6 +891,7 @@ export const env = (): Env => {
     pinnedChatsEnabled,
     pinnedChatsLimit,
     chatCreatedViaSources,
+    clientToolNamespaces,
     msalClientId,
     msalAuthority,
     maskReasoningTraceText,

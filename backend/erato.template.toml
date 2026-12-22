@@ -1181,6 +1181,38 @@ chat_provider_ids = ["test-token-limit"]
 # description = "<which files go with the reply, before proposing it>"
 # parameters = '''<outlookReplyAttachments.schema.json>'''
 # timeout_ms = 120000
+#
+# Places and routes on the phone's map, in the mobile app (its `maps`
+# capability). Nothing reaches the map provider unless these tools are
+# configured: the place texts and route ends the model names, and the map
+# tiles for the area. The web page draws maps of earlier calls only while the
+# `maps` namespace is configured. The parameter schemas are the web app's
+# showPlaces.parameters.json / showRoute.parameters.json, unchanged; the
+# descriptions and the model's instructions come from a configuration package.
+#
+# [client_tools.tools.maps_show_places]
+# name = "show_places"
+# namespace = "maps"
+# requires_client_registration = true
+# read_only = true
+# approval = "none"
+# timeout_ms = 40000
+# description = "<when to show places on a map>"
+# parameters = '''<showPlaces.parameters.json>'''
+#
+# [client_tools.tools.maps_show_places.replay]
+# mode = "receipt"
+# keep_output_fields = ["$.result.title", "$.result.summary"]
+#
+# [client_tools.tools.maps_show_route]
+# name = "show_route"
+# namespace = "maps"
+# requires_client_registration = true
+# read_only = true
+# approval = "none"
+# timeout_ms = 40000
+# description = "<when to show a route>"
+# parameters = '''<showRoute.parameters.json>'''
 
 # Facets feature configuration
 # [facets]
