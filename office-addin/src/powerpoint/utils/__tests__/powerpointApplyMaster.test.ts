@@ -1660,6 +1660,7 @@ describe("the master keeps every layout when slides go", () => {
       left_out: [],
       warnings: [
         "The write stopped before it deleted slide 1; it was deleted in one more write, with an Undo step of its own.",
+        "Slide 1 went without first moving off its layout, after PowerPoint refused such a move.",
         'PowerPoint removed the layout "NW Titel" from the master "Fictive Nordwind" with the last slide on it; new slides cannot use it any more. Tell the user.',
       ],
     });
@@ -1743,6 +1744,37 @@ describe("the master keeps every layout when slides go", () => {
     expect(result.left_out).toContain("slide 1: not deleted");
     expect(result.warnings).toEqual([
       'Slide 1 was not deleted, but it went from the layout "NW Titel" onto "NW Inhalt" first, so that PowerPoint would keep "NW Titel"; undo_steps counts that move. Tell the user.',
+    ]);
+  });
+
+  it("counts each later write, and names a slide that went without its move", async () => {
+    const deck = await onNordwind([
+      ["256#1", "NW Inhalt"],
+      ["257#2", "NW Inhalt"],
+      ["258#3", "NW Abschluss"],
+    ]);
+    deck.failWrite = ["text", "applyLayout"];
+    const host = installFakePowerPoint(deck);
+    const result = await stageAndApply([
+      {
+        op: "replace_text",
+        slideId: "257#2",
+        shapeId: "2",
+        find: "Slide",
+        replace: "Page",
+        occurrence: null,
+      },
+      { op: "delete_slide", slideId: "256#1" },
+      { op: "delete_slide", slideId: "258#3" },
+    ]);
+    // The second try deleted slide 1 and stopped at slide 3's move; a third deleted slide 3.
+    expect(host.writeSyncs).toEqual([["delete"], ["delete"]]);
+    expect(deck.slides.map((slide) => slide.id)).toEqual(["257#2"]);
+    expect(result).toMatchObject({ status: "partial", undo_steps: 2 });
+    expect(result.warnings).toEqual([
+      "The write stopped before it deleted slides 1, 3; they were deleted in two more writes, each with an Undo step of its own.",
+      "Slide 3 went without first moving off its layout, after PowerPoint refused such a move.",
+      'PowerPoint removed the layout "NW Abschluss" from the master "Fictive Nordwind" with the last slide on it; new slides cannot use it any more. Tell the user.',
     ]);
   });
 

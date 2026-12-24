@@ -816,7 +816,11 @@ export async function writePowerPointChange(
         /** The layouts deleted slides leave, and where those that are the last on one go first. */
         let keep: KeepPlan = { keepers: new Map(), from: new Map() };
         /** The deletes a failed final batch did not reach, run again after it. */
-        let late: LateDeletes = { tried: new Set(), steps: 0 };
+        let late: LateDeletes = {
+          tried: new Set(),
+          steps: 0,
+          plain: new Set(),
+        };
         let current = live;
         /** The slides not in `current`, which it brings up to date. */
         const freshSlides = async () => {
@@ -1257,6 +1261,8 @@ interface LateDeletes {
   tried: Set<string>;
   /** The syncs that tried them and changed the deck: Undo steps of their own. */
   steps: number;
+  /** Those that went without the move they needed, after PowerPoint refused one. */
+  plain: Set<string>;
 }
 
 /**
@@ -1265,14 +1271,15 @@ interface LateDeletes {
  * worked out again from the deck as it is now. Where PowerPoint refuses a move there, the slides
  * left go plainly in one more sync, so a refused move never keeps a slide from going; PowerPoint
  * may then take a layout along, which the receipt names. A slide that moved and stayed was refused
- * its delete, and is left. The batch may also have stopped earlier for another reason: the deletes
- * still run, with their moves.
+ * its delete, and is left. After one refused move the rest go plainly too, so there are at most two
+ * more syncs. The batch may also have stopped earlier for another reason: the deletes still run,
+ * with their moves.
  */
 async function deleteUnreached(
   context: PowerPoint.RequestContext,
   { keepers, from }: KeepPlan,
 ): Promise<LateDeletes> {
-  const late: LateDeletes = { tried: new Set(), steps: 0 };
+  const late: LateDeletes = { tried: new Set(), steps: 0, plain: new Set() };
   const { slides } = context.presentation;
   const read = async () => {
     const items = slides.load("items/id,items/layout/id,items/slideMaster/id");
@@ -1294,7 +1301,7 @@ async function deleteUnreached(
       now.get(slideId)?.layoutId === from.get(slideId);
     if (![...keepers.keys()].some((slideId) => onOwn(deck, slideId)))
       return late;
-    // In the order the final batch queued them.
+    // In deck order, which the retry queues them in and reads the refused command by.
     for (const slideId of from.keys())
       if (onOwn(deck, slideId)) late.tried.add(slideId);
     const again = layoutKeepers([...deck.values()], late.tried);
@@ -1325,13 +1332,15 @@ async function deleteUnreached(
     if (!stuck || !again.has(stuck) || !onOwn(after, stuck)) return late;
     const left = [...late.tried].filter((slideId) => onOwn(after, slideId));
     for (const slideId of left) slides.getItem(slideId).delete();
+    let last: typeof deck | null = null;
     try {
       await context.sync();
-      late.steps += 1;
     } catch {
-      const last = await read();
-      if (left.some((slideId) => !last.has(slideId))) late.steps += 1;
+      last = await read();
     }
+    const went = left.filter((slideId) => !last?.has(slideId));
+    if (went.length > 0) late.steps += 1;
+    for (const slideId of went) if (again.has(slideId)) late.plain.add(slideId);
     return late;
   } catch {
     // A read that failed: the receipt counts what it can see.
@@ -1952,7 +1961,12 @@ async function verify(
   );
   if (deletedLate.length > 0)
     warnings.push(
-      `The write stopped before it deleted ${deletedLate.length === 1 ? "slide" : "slides"} ${deletedLate.map(oldPosition).join(", ")}; ${deletedLate.length === 1 ? "it was" : "they were"} deleted in one more write, with an Undo step of its own.`,
+      `The write stopped before it deleted ${deletedLate.length === 1 ? "slide" : "slides"} ${deletedLate.map(oldPosition).join(", ")}; ${deletedLate.length === 1 ? "it was" : "they were"} deleted in ${late.steps > 1 ? "two more writes, each with an Undo step of its own" : "one more write, with an Undo step of its own"}.`,
+    );
+  const plain = draft.before.filter((slideId) => late.plain.has(slideId));
+  if (plain.length > 0)
+    warnings.push(
+      `${plain.length === 1 ? "Slide" : "Slides"} ${plain.map(oldPosition).join(", ")} went without first moving off ${plain.length === 1 ? "its layout" : "their layouts"}, after PowerPoint refused such a move.`,
     );
 
   warnings.push(
