@@ -1687,9 +1687,92 @@ describe("the master keeps every layout when slides go", () => {
       undo_steps: 1,
       left_out: ["slide 1: not deleted"],
       warnings: [
-        'Slide 1 was not deleted, but it moved onto the layout "NW Inhalt" first, so that PowerPoint would keep its own layout; undo_steps counts that move. Tell the user.',
+        'Slide 1 was not deleted, but it went from the layout "NW Titel" onto "NW Inhalt" first, so that PowerPoint would keep "NW Titel"; undo_steps counts that move. Tell the user.',
       ],
     });
+  });
+
+  it("tries no delete again where every move landed: PowerPoint refused a delete itself", async () => {
+    const deck = await onNordwind([
+      ["256#1", "NW Titel"],
+      ["257#2", "NW Inhalt"],
+      ["258#3", "NW Inhalt"],
+    ]);
+    deck.failWrite = "delete";
+    const host = installFakePowerPoint(deck);
+    const result = await stageAndApply([
+      { op: "delete_slide", slideId: "256#1" },
+      { op: "delete_slide", slideId: "257#2" },
+    ]);
+    expect(host.failedSyncs).toBe(1);
+    expect(deck.slides.map((slide) => slide.id)).toEqual([
+      "256#1",
+      "257#2",
+      "258#3",
+    ]);
+    expect(result).toMatchObject({
+      status: "partial",
+      undo_steps: 1,
+      left_out: ["slide 1: not deleted", "slide 2: not deleted"],
+    });
+  });
+
+  it("names a slide whose delete PowerPoint refused when it was tried again after its move", async () => {
+    const deck = await onNordwind([
+      ["256#1", "NW Titel"],
+      ["257#2", "NW Inhalt"],
+    ]);
+    deck.failWrite = ["text", "delete"];
+    const host = installFakePowerPoint(deck);
+    const result = await stageAndApply([
+      {
+        op: "replace_text",
+        slideId: "257#2",
+        shapeId: "2",
+        find: "Slide",
+        replace: "Page",
+        occurrence: null,
+      },
+      { op: "delete_slide", slideId: "256#1" },
+    ]);
+    // The second try moved the slide and stopped at its delete: no plain delete after it.
+    expect(host.writeSyncs).toEqual([["applyLayout"]]);
+    expect(host.failedSyncs).toBe(2);
+    expect(layoutNames(deck)).toEqual(NORDWIND.map((layout) => layout.name));
+    expect(result).toMatchObject({ status: "partial", undo_steps: 1 });
+    expect(result.left_out).toContain("slide 1: not deleted");
+    expect(result.warnings).toEqual([
+      'Slide 1 was not deleted, but it went from the layout "NW Titel" onto "NW Inhalt" first, so that PowerPoint would keep "NW Titel"; undo_steps counts that move. Tell the user.',
+    ]);
+  });
+
+  it("deletes the slides a batch stopped short of with their moves, so the layout stays", async () => {
+    const deck = await onNordwind([
+      ["256#1", "NW Titel"],
+      ["257#2", "NW Inhalt"],
+    ]);
+    // A text write PowerPoint refuses stops the final batch before the move and the delete.
+    deck.failWrite = "text";
+    const host = installFakePowerPoint(deck);
+    const result = await stageAndApply([
+      {
+        op: "replace_text",
+        slideId: "257#2",
+        shapeId: "2",
+        find: "Slide",
+        replace: "Page",
+        occurrence: null,
+      },
+      { op: "delete_slide", slideId: "256#1" },
+    ]);
+    expect(host.writeSyncs).toEqual([["applyLayout", "delete"]]);
+    expect(deck.slides.map((slide) => slide.id)).toEqual(["257#2"]);
+    expect(layoutNames(deck)).toEqual(NORDWIND.map((layout) => layout.name));
+    expect(result).toMatchObject({ status: "partial", undo_steps: 1 });
+    expect(result.changed).toContain("slide 1: deleted");
+    expect(result.warnings).toEqual([
+      "The write stopped before it deleted slide 1; it was deleted in one more write, with an Undo step of its own.",
+    ]);
   });
 
   it("moves an empty slide a stopped change left off the master's first layout before it goes", async () => {

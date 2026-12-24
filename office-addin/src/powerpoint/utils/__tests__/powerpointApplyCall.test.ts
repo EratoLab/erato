@@ -371,6 +371,51 @@ describe("powerpoint_apply_changes", () => {
     });
   });
 
+  it("counts the late delete of a replaced slide as its own Undo step, with its move", async () => {
+    const files = chatFiles({ chart: { titles: ["Margins by quarter"] } });
+    const deck = boardDeck({ insertedSlides: files.insertedSlides });
+    for (const layout of deck.masters![0].layouts) layout.preserve = false;
+    Object.assign(deck.slides[2], {
+      layout: LAYOUT_NAMES[WIDE_LAYOUT_ID],
+      layoutId: WIDE_LAYOUT_ID,
+    });
+    // The final batch stops at its first command, the tidy-up of the new slide.
+    deck.failWrite = "shapeDelete";
+    const { host, apply } = setup(deck);
+    const receipt = await stage(
+      deck,
+      [
+        {
+          op: "replace_slide",
+          slideId: S3,
+          fileId: "chart",
+          applyLayoutId: CONTENT_LAYOUT_ID,
+        },
+      ],
+      { download: files.download },
+    );
+    const done = result(await apply(applyInput(), applyContext()));
+    expect(host.writeSyncs).toEqual([
+      ["insert"],
+      ["applyLayout"],
+      ["applyLayout", "delete"],
+    ]);
+    expect(titles(deck)).toEqual([
+      "Board review",
+      "Revenue",
+      "Margins by quarter",
+      "Outlook",
+    ]);
+    expect(deck.masters![0].layouts.map((layout) => layout.id)).toContain(
+      WIDE_LAYOUT_ID,
+    );
+    expect(done).toMatchObject({
+      status: "partial",
+      undo_steps: receipt.undo_steps,
+    });
+    expect(done.undo_steps).toBe(3);
+  });
+
   const twinFiles = (titles: string[]) =>
     chatFiles({
       f: {

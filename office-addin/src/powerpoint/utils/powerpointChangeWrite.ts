@@ -815,8 +815,8 @@ export async function writePowerPointChange(
         let evenedOut: ReturnType<typeof queueEvenOut> | null = null;
         /** The layouts deleted slides leave, and where those that are the last on one go first. */
         let keep: KeepPlan = { keepers: new Map(), from: new Map() };
-        /** Deleted slides a failed final batch did not reach, deleted in one more sync. */
-        let unreached: ReadonlySet<string> = new Set();
+        /** The deletes a failed final batch did not reach, run again after it. */
+        let late: LateDeletes = { tried: new Set(), steps: 0 };
         let current = live;
         /** The slides not in `current`, which it brings up to date. */
         const freshSlides = async () => {
@@ -1134,7 +1134,7 @@ export async function writePowerPointChange(
             } catch (error) {
               // A refused move must not keep a slide from going (deleteUnreached).
               if (keep.keepers.size > 0)
-                unreached = await deleteUnreached(context, keep);
+                late = await deleteUnreached(context, keep);
               throw error;
             }
           for (const op of ops) if (!isNew(op)) ran.add(op.index);
@@ -1169,8 +1169,8 @@ export async function writePowerPointChange(
           addBefore,
           fitFlags,
           evened: evenedOut,
-          keepers: keep.keepers,
-          unreached,
+          from: keep.from,
+          late,
         });
       },
     );
@@ -1252,39 +1252,90 @@ async function readKeepers(
   }
 }
 
+interface LateDeletes {
+  /** The deleted slides the failed final batch did not reach, tried again. */
+  tried: Set<string>;
+  /** The syncs that tried them and changed the deck: Undo steps of their own. */
+  steps: number;
+}
+
 /**
- * After a final batch that failed with moves queued: where a move did not land, the deleted slides
- * the batch did not reach (still on the layout they had) go in one more sync, plainly, so a refused
- * move never keeps a slide from going; PowerPoint may take its layout along, which the receipt
- * names. A slide that moved and stayed was refused its delete, and is left. Returns the slides it
- * tried, for the receipt to count that sync's Undo step.
+ * After a final batch that failed with moves queued, where a move did not land: the deletes the
+ * batch did not reach (slides still on the layout they had) run once more, each with its move,
+ * worked out again from the deck as it is now. Where PowerPoint refuses a move there, the slides
+ * left go plainly in one more sync, so a refused move never keeps a slide from going; PowerPoint
+ * may then take a layout along, which the receipt names. A slide that moved and stayed was refused
+ * its delete, and is left. The batch may also have stopped earlier for another reason: the deletes
+ * still run, with their moves.
  */
 async function deleteUnreached(
   context: PowerPoint.RequestContext,
   { keepers, from }: KeepPlan,
-): Promise<Set<string>> {
-  try {
-    const slides = context.presentation.slides.load("items/id,items/layout/id");
+): Promise<LateDeletes> {
+  const late: LateDeletes = { tried: new Set(), steps: 0 };
+  const { slides } = context.presentation;
+  const read = async () => {
+    const items = slides.load("items/id,items/layout/id,items/slideMaster/id");
     await context.sync();
-    const now = new Map(
-      slides.items.map((slide) => [slide.id, slide.layout.id] as const),
+    return new Map(
+      items.items.map((slide) => [
+        slide.id,
+        {
+          id: slide.id,
+          layoutId: slide.layout.id,
+          masterId: slide.slideMaster.id,
+        },
+      ]),
     );
-    if (
-      ![...keepers.keys()].some(
-        (slideId) => now.get(slideId) === from.get(slideId),
-      )
-    )
-      return new Set();
-    const unreached = [...from].flatMap(([slideId, layoutId]) =>
-      now.get(slideId) === layoutId ? [slideId] : [],
-    );
-    for (const slideId of unreached)
-      context.presentation.slides.getItem(slideId).delete();
-    // What went is read back by the checks.
-    await context.sync().catch(() => undefined);
-    return new Set(unreached);
+  };
+  try {
+    const deck = await read();
+    const onOwn = (now: typeof deck, slideId: string) =>
+      now.get(slideId)?.layoutId === from.get(slideId);
+    if (![...keepers.keys()].some((slideId) => onOwn(deck, slideId)))
+      return late;
+    // In the order the final batch queued them.
+    for (const slideId of from.keys())
+      if (onOwn(deck, slideId)) late.tried.add(slideId);
+    const again = layoutKeepers([...deck.values()], late.tried);
+    for (const slideId of late.tried) {
+      const keeper = again.get(slideId);
+      const slide = slides.getItem(slideId);
+      if (keeper)
+        slide.applyLayout(
+          context.presentation.slideMasters
+            .getItem(keeper.masterId)
+            .layouts.getItem(keeper.layoutId),
+        );
+      slide.delete();
+    }
+    try {
+      await context.sync();
+      late.steps = 1;
+      return late;
+    } catch {
+      // What landed is read below.
+    }
+    const after = await read();
+    if ([...late.tried].some((slideId) => !onOwn(after, slideId)))
+      late.steps = 1;
+    // The first slide still there shows which command PowerPoint refused: its move, where it has
+    // one and is still on its own layout.
+    const stuck = [...late.tried].find((slideId) => after.has(slideId));
+    if (!stuck || !again.has(stuck) || !onOwn(after, stuck)) return late;
+    const left = [...late.tried].filter((slideId) => onOwn(after, slideId));
+    for (const slideId of left) slides.getItem(slideId).delete();
+    try {
+      await context.sync();
+      late.steps += 1;
+    } catch {
+      const last = await read();
+      if (left.some((slideId) => !last.has(slideId))) late.steps += 1;
+    }
+    return late;
   } catch {
-    return new Set();
+    // A read that failed: the receipt counts what it can see.
+    return late;
   }
 }
 
@@ -1316,8 +1367,8 @@ async function verify(
     addBefore,
     fitFlags,
     evened,
-    keepers,
-    unreached,
+    from,
+    late,
   }: {
     live: string[];
     ids: Map<string, string>;
@@ -1344,10 +1395,10 @@ async function verify(
     addBefore: ReadonlyMap<string, ReadonlySet<string>>;
     fitFlags: ReadonlyMap<string, string[]>;
     evened: ReturnType<typeof queueEvenOut> | null;
-    /** Where deleted slides went first, to name one that moved but stayed. */
-    keepers: ReadonlyMap<string, { layoutId: string; masterId: string }>;
-    /** Deleted slides a failed final batch did not reach, which one more sync deleted. */
-    unreached: ReadonlySet<string>;
+    /** The layout each deleted slide had, to name one that moved but stayed. */
+    from: ReadonlyMap<string, string>;
+    /** The deletes a failed final batch did not reach, run again after it. */
+    late: LateDeletes;
   },
 ): Promise<PowerPointApplyResult> {
   const { ops } = draft;
@@ -1444,7 +1495,7 @@ async function verify(
             op.op === "replace_slide" &&
             done &&
             !byId.has(op.slideId) &&
-            !unreached.has(op.slideId)
+            !late.tried.has(op.slideId)
           )
             finalLanded = true;
           if (
@@ -1516,7 +1567,7 @@ async function verify(
             leftOut.push(`slide ${oldPosition(op.slideId)}: not deleted`);
           else {
             changed.push(`slide ${oldPosition(op.slideId)}: deleted`);
-            if (!unreached.has(op.slideId)) finalLanded = true;
+            if (!late.tried.has(op.slideId)) finalLanded = true;
           }
           break;
         case "move_slide":
@@ -1884,16 +1935,20 @@ async function verify(
   }
 
   // A slide that went onto another layout to be deleted, and stayed: that move is a change of its
-  // own, in the final batch's Undo step.
-  for (const [slideId, keeper] of keepers)
-    if (byId.get(slideId)?.layout.id === keeper.layoutId) {
-      finalLanded = true;
-      warnings.push(
-        `Slide ${position(slideId)} was not deleted, but it moved onto the layout "${layoutName(slideId)}" first, so that PowerPoint would keep its own layout; undo_steps counts that move. Tell the user.`,
-      );
-    }
+  // own, in the Undo step of the write that made it.
+  for (const [slideId, layoutId] of from) {
+    const now = byId.get(slideId);
+    if (!now || now.layout.id === layoutId) continue;
+    if (!late.tried.has(slideId)) finalLanded = true;
+    const own =
+      layoutsBefore.find((entry) => entry.layoutId === layoutId)?.layout ?? "";
+    const at = oldPosition(slideId);
+    warnings.push(
+      `Slide ${at}${position(slideId) !== at ? ` (now slide ${position(slideId)})` : ""} was not deleted, but it went from the layout "${own}" onto "${now.layout.name}" first, so that PowerPoint would keep "${own}"; undo_steps counts that move. Tell the user.`,
+    );
+  }
   const deletedLate = draft.before.filter(
-    (slideId) => unreached.has(slideId) && !byId.has(slideId),
+    (slideId) => late.tried.has(slideId) && !byId.has(slideId),
   );
   if (deletedLate.length > 0)
     warnings.push(
@@ -1959,10 +2014,13 @@ async function verify(
                 (tripInFlight.copyLayoutId !== tripInFlight.layoutId &&
                   byId.get(tripInFlight.copyId)?.layout.id ===
                     tripInFlight.layoutId)
-              : !byId.has(tripInFlight.copyId)
+              : // The unused copy went, or moved onto the slide's layout before its delete.
+                !byId.has(tripInFlight.copyId) ||
+                (tripInFlight.copyLayoutId !== tripInFlight.layoutId &&
+                  byId.get(tripInFlight.copyId)?.layout.id ===
+                    tripInFlight.layoutId)
             : false;
-  const undoSteps =
-    committed + (landed ? 1 : 0) + (deletedLate.length > 0 ? 1 : 0);
+  const undoSteps = committed + (landed ? 1 : 0) + late.steps;
   const verified = leftOut.length === 0 && !writeError;
   // The card named the slides as they were; the result names them where they are now.
   const flags = [...(draft.flags ?? []), ...edited.flags].map((flag) =>

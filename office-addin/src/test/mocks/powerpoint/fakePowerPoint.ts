@@ -204,7 +204,7 @@ export interface FakeDeck {
    * A sync that carries a write of this kind fails there: as in Office.js, which does not roll a
    * batch back, the writes queued before it stay applied.
    */
-  failWrite?: FakeWriteKind;
+  failWrite?: FakeWriteKind | FakeWriteKind[];
   /** A slide's shapes.getItemOrNullObject also finds shapes inside groups (unmeasured either way). */
   nestedLookup?: boolean;
   /** Cells and new text boxes take a \n as a line break (\v), not as a new paragraph. */
@@ -1496,12 +1496,13 @@ export function installFakePowerPoint(deck: FakeDeck): FakePowerPointHost {
         });
       }
       const writes = state.writes;
-      const refused = writes.findIndex(({ kind }) => kind === deck.failWrite);
+      const failing = [deck.failWrite ?? []].flat();
+      const refused = writes.findIndex(({ kind }) => failing.includes(kind));
       const [poison, stop] =
         state.poison && (refused < 0 || state.poisonAt <= refused)
           ? [state.poison, state.poisonAt]
           : refused >= 0
-            ? [hostError(`${deck.failWrite} refused`), refused]
+            ? [hostError(`${writes[refused].kind} refused`), refused]
             : [null, writes.length];
       const pending = state.pending;
       state.poison = null;

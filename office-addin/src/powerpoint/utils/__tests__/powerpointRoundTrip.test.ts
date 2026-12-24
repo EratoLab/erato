@@ -378,6 +378,34 @@ describe("set_notes through the slide round trip", () => {
     expect(result).toMatchObject({ status: "partial", undo_steps: 2 });
   });
 
+  it("counts the move of an unused copy whose delete PowerPoint refused", async () => {
+    const deck = roundTripDeck((_, original) => original);
+    const insert = deck.insertedSlides as (
+      base64: string,
+      options?: PowerPoint.InsertSlideOptions,
+    ) => FakeSlide[];
+    deck.insertedSlides = (base64, options) =>
+      insert(base64, options).map((slide) => ({
+        ...slide,
+        layout: LAYOUT_NAMES[WIDE_LAYOUT_ID],
+        layoutId: WIDE_LAYOUT_ID,
+      }));
+    for (const layout of deck.masters![0].layouts) layout.preserve = false;
+    deck.failWrite = "delete";
+    const { host, result } = await stageAndApply(deck, [
+      {
+        op: "set_notes",
+        slideId: S2,
+        old: "Lead with the West.",
+        paragraphs: ["Close with the outlook."],
+      },
+    ]);
+    // The copy went onto the slide's layout; its delete did not land: two Undo steps all the same.
+    expect(host.writeSyncs).toEqual([["insert"], ["applyLayout"]]);
+    expect(deck.slides).toHaveLength(BOARD.length + 1);
+    expect(result).toMatchObject({ undo_steps: 2 });
+  });
+
   it("keeps the original where PowerPoint's copy of a hidden slide came back shown", async () => {
     const deck = roundTripDeck((inserted) =>
       withPart(inserted, "ppt/slides/slide1.xml", (xml) =>
