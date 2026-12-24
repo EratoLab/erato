@@ -514,12 +514,14 @@ export function planApplyMaster({
 }
 
 /**
- * Writing syncs the change takes when nothing goes wrong; each is one PowerPoint undo step. A sync
- * with nothing queued leaves none (measured on Windows 2026-12-24), so the write counts the
- * compensation only where it put something back: the card can't know that ahead and counts it
- * for any slide kept. A deck of slides with only placeholders that follow their layout, and no
- * font size of their own, leaves nothing to put back: its card counts one step more than the
- * receipt.
+ * Writing syncs the change takes when nothing goes wrong; each is one PowerPoint undo step. The
+ * card counts them before the write, the result as they go through; where the two differ, the
+ * result is the count. A sync with nothing queued leaves no step (measured on Windows 2026-12-24),
+ * so the write counts the compensation only where it puts something back. The card, which has not
+ * read the shapes, counts it for any slide kept: on slides with nothing PowerPoint shrank (only
+ * placeholders that follow their layout, no font size of their own) it counts one step more. It
+ * also counts the old masters' two steps where the write finds none unused (the file's master
+ * reused as the deck's only one).
  */
 export function predictedApplyMasterUndo(draft: ApplyMasterDraft): number {
   const resize = sameSize(draft.sizeBefore, draft.sizeAfter)
@@ -1043,6 +1045,8 @@ export async function writeApplyMaster(
           setup.slideHeight = op.sizeAfter.height;
           await sync("size");
           const s = op.sizeAfter.width / op.sizeBefore.width;
+          // A read that fails here stops the change in the scale, after the size went through.
+          stage = "scale";
           if (before.size > 0) {
             const done = await queueCompensation(context, before, s);
             charts = done.charts;

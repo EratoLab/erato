@@ -796,6 +796,80 @@ describe("apply_master with another slide size", () => {
     expect(receipt.result.undo_steps).toBe(writing.length);
   });
 
+  it("puts back a picture's box in a step of its own, between the size and the import", async () => {
+    const picture: FakeShape = {
+      id: "4",
+      type: "Image",
+      left: 60,
+      top: 120,
+      width: 400,
+      height: 231,
+    };
+    const { deck, download } = await openDeck({
+      slides: [{ id: "258#3", layout: "Title Slide", shapes: [picture] }],
+      fileSize: [720, 405],
+    });
+    deck.slideExports = { "258#3": await titleExport() };
+    const host = installFakePowerPoint(deck);
+    const receipt = (await submit(download, change())) as {
+      ok: true;
+      result: { undo_steps: number };
+    };
+    const result = await apply();
+    expect(result.status).toBe("applied");
+    expect(Math.round(picture.width! * 10) / 10).toBe(300);
+    const writing = writingSyncs(host);
+    expect(writing.slice(0, 3)).toEqual([
+      ["pageSetup", "pageSetup"],
+      ["box", "box", "box", "box"],
+      ["insert"],
+    ]);
+    expect(result.undo_steps).toBe(writing.length);
+    expect(receipt.result.undo_steps).toBe(writing.length);
+  });
+
+  it("counts the leftover's delete and the size, not an empty scale, where a stopped change left a carrier", async () => {
+    // As measured on Windows 2026-12-24 (L1): a stopped change's carrier, a blank slide, another
+    // size; the deck was back after 7 presses where the receipt said 8.
+    const { deck, download } = await openDeck({
+      slides: [
+        {
+          id: "256#1",
+          layout: "Title Slide",
+          shapes: [titleShape("Fictive Logistik")],
+        },
+      ],
+      fileSize: [720, 405],
+    });
+    deck.masters!.push(deck.insertAddsMaster!);
+    deck.slides.push({
+      id: "300#9",
+      layout: NORDWIND[0].name,
+      layoutId: live(NORDWIND[0].sldLayoutId),
+      masterId: NW_ID,
+      shapes: [],
+      tags: { [CARRIER_TAG]: "1" },
+    });
+    deck.slideExports = { "256#1": await titleExport() };
+    const host = installFakePowerPoint(deck);
+    const receipt = (await submit(download, change())) as {
+      ok: true;
+      result: { undo_steps: number };
+    };
+    expect(receipt.ok).toBe(true);
+    const result = await apply();
+    expect(result.status).toBe("applied");
+    expect(deck.slides.map((slide) => slide.id)).toEqual(["256#1"]);
+    const writing = writingSyncs(host);
+    expect(writing[0]).toEqual(["delete"]);
+    expect(writing.flat()).not.toContain("box");
+    expect(writing.flat()).not.toContain("font");
+    // Leftovers, size, import, layout, carrier, the old master's added and deleted slide.
+    expect(writing).toHaveLength(7);
+    expect(result.undo_steps).toBe(writing.length);
+    expect(receipt.result.undo_steps).toBe(writing.length + 1);
+  });
+
   it("counts the size alone on the card and in the result where the deck has no slide", async () => {
     const { deck, download } = await openDeck({
       slides: [],
