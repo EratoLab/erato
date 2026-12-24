@@ -11,7 +11,15 @@ import {
 } from "vitest";
 
 import { cardText } from "../../../test/helpers/powerpointCard";
-import { BOARD, boardDeck } from "../../../test/mocks/powerpoint/boardDeck";
+import {
+  CONTENT_LAYOUT_ID,
+  WIDE_LAYOUT_ID,
+} from "../../../test/mocks/powerpoint/aurelisMaster";
+import {
+  BOARD,
+  boardDeck,
+  LAYOUT_NAMES,
+} from "../../../test/mocks/powerpoint/boardDeck";
 import {
   CHANGE_SUPPORT,
   applyChange,
@@ -335,6 +343,39 @@ describe("set_notes through the slide round trip", () => {
       ],
     });
     expect(result.replacedSlideIds).toBeUndefined();
+  });
+
+  it("puts a copy that came in on a layout of its own back on the slide's layout before it goes", async () => {
+    const deck = roundTripDeck((_, original) => original);
+    const insert = deck.insertedSlides as (
+      base64: string,
+      options?: PowerPoint.InsertSlideOptions,
+    ) => FakeSlide[];
+    deck.insertedSlides = (base64, options) =>
+      insert(base64, options).map((slide) => ({
+        ...slide,
+        layout: LAYOUT_NAMES[WIDE_LAYOUT_ID],
+        layoutId: WIDE_LAYOUT_ID,
+      }));
+    // PowerPoint takes a layout along with the last slide deleted from it, as on an applied master.
+    deck.dropsUnpreservedLayouts = true;
+    const { host, result } = await stageAndApply(deck, [
+      {
+        op: "set_notes",
+        slideId: S2,
+        old: "Lead with the West.",
+        paragraphs: ["Close with the outlook."],
+      },
+    ]);
+    expect(deck.slides.map((slide) => slide.id)).toEqual(BOARD);
+    expect(host.layoutApplies).toContainEqual({
+      slideId: host.deletes[0],
+      layoutId: CONTENT_LAYOUT_ID,
+    });
+    expect(deck.masters![0].layouts.map((layout) => layout.id)).toContain(
+      WIDE_LAYOUT_ID,
+    );
+    expect(result).toMatchObject({ status: "partial", undo_steps: 2 });
   });
 
   it("keeps the original where PowerPoint's copy of a hidden slide came back shown", async () => {

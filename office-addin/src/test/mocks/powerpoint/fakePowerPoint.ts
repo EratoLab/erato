@@ -107,6 +107,8 @@ export interface FakeLayout {
   id: string;
   name: string;
   shapes: FakeShape[];
+  /** Kept once no slide is on it, as `preserve="1"` keeps a layout; see `dropsUnpreservedLayouts`. */
+  preserve?: boolean;
   /** Loading the layout's shapes fails its batch. */
   shapesRefused?: boolean;
 }
@@ -180,6 +182,11 @@ export interface FakeDeck {
   insertAddsMaster?: FakeMaster;
   /** A master no slide sits on goes with the last slide deleted from it (measured 2026-12-18). */
   dropsUnusedMasters?: boolean;
+  /**
+   * A layout not `preserve`d goes with the last slide deleted from it; a slide moving off it, by
+   * applyLayout, leaves it (measured on Windows 2026-12-24).
+   */
+  dropsUnpreservedLayouts?: boolean;
   /** An insert also adds this layout to the master of the slide it follows, as a file's own layout. */
   insertAddsLayout?: FakeLayout;
   /** applyLayout moves the title but adds none of the layout's placeholders. */
@@ -1027,9 +1034,20 @@ export function installFakePowerPoint(deck: FakeDeck): FakePowerPointHost {
   const removeSlide = (slideId: string) => {
     const at = deck.slides.findIndex((slide) => slide.id === slideId);
     if (at < 0) return;
+    const on = layoutOfSlide(deck.slides[at]);
     const [removed] = deck.slides.splice(at, 1);
     slides.splice(at, 1);
-    const masterId = removed.masterId ?? layoutOfSlide(removed)?.master.id;
+    const masterId = removed.masterId ?? on?.master.id;
+    if (
+      deck.dropsUnpreservedLayouts &&
+      on &&
+      !on.layout.preserve &&
+      !deck.slides.some((slide) => layoutOfSlide(slide)?.layout === on.layout)
+    ) {
+      const index = on.master.layouts.indexOf(on.layout);
+      on.master.layouts.splice(index, 1);
+      layoutProxies.get(on.master)?.splice(index, 1);
+    }
     if (
       deck.dropsUnusedMasters &&
       masterId &&

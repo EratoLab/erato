@@ -1487,3 +1487,154 @@ describe("which masters go, by id", () => {
     expect(deck.slides.map((slide) => slide.id)).toContain("300#9");
   });
 });
+
+describe("the master keeps every layout when slides go", () => {
+  /** A deck already on the Nordwind master, as an apply_master leaves it: no layout preserved. */
+  async function onNordwind(slides: [string, string][]) {
+    const deck: FakeDeck = {
+      masters: [
+        {
+          id: NW_ID,
+          name: "Fictive Nordwind",
+          layouts: liveLayouts(NORDWIND),
+        },
+      ],
+      slides: slides.map(
+        ([id, layout]): FakeSlide => ({
+          id,
+          layout,
+          layoutId: live(
+            NORDWIND.find((item) => item.name === layout)!.sldLayoutId,
+          ),
+          masterId: NW_ID,
+          shapes: [titleShape(`Slide ${id}`)],
+        }),
+      ),
+      file: { bytes: await masterFile(NORDWIND) },
+      dropsUnusedMasters: true,
+      dropsUnpreservedLayouts: true,
+    };
+    return deck;
+  }
+  const layoutNames = (deck: FakeDeck, masterId = NW_ID) =>
+    deck
+      .masters!.find((master) => master.id === masterId)!
+      .layouts.map((layout) => layout.name);
+  async function stageAndApply(changes: Record<string, unknown>[]) {
+    const receipt = await createPowerPointSubmissionExecutor({
+      support: PC,
+      readEnabled: () => true,
+      download: async () => ({ ok: false, notFound: true, reason: "none" }),
+      presentationName: () => "Fictive board",
+      identity: () => "https://files.example/fictive.pptx",
+      mac: () => false,
+    })(
+      { intent: "Tidy the deck", changes },
+      { toolCallId: "call-2", messageId: "m2", chatId: "c1" },
+    );
+    expect(receipt).toMatchObject({ ok: true });
+    const answer = await createPowerPointApplyExecutor({
+      readEnabled: () => true,
+      identity: () => "https://files.example/fictive.pptx",
+    })(
+      { proposal_call_id: "call-2", draft_id: "call-2", confirmation: null },
+      { toolCallId: "call-2.apply", messageId: "m2", chatId: "c1" },
+    );
+    expect(answer).toMatchObject({ ok: true });
+    return (answer as { result: PowerPointApplyResult }).result;
+  }
+
+  it("keeps the master's first layout where no slide goes on it: the carrier moves off it first", async () => {
+    const { deck, download } = await openDeck({
+      slides: [{ id: "256#1", layout: "Title and Content", shapes: [] }],
+    });
+    deck.dropsUnpreservedLayouts = true;
+    const host = installFakePowerPoint(deck);
+    const receipt = (await submit(download, change())) as {
+      ok: true;
+      result: { undo_steps: number };
+    };
+    expect(receipt.ok).toBe(true);
+    const result = await apply();
+    expect(result).toMatchObject({ status: "applied", changes_left_out: 0 });
+    expect(layoutNames(deck)).toEqual(NORDWIND.map((layout) => layout.name));
+    expect(deck.slides.map((slide) => slide.layout)).toEqual(["NW Inhalt"]);
+    // The carrier went onto the slide's layout in the sync that deleted it: no Undo step more.
+    const carrier = host.deletes.find((id) => id !== "256#1");
+    expect(host.layoutApplies).toContainEqual({
+      slideId: carrier,
+      layoutId: live(NORDWIND[1].sldLayoutId),
+    });
+    expect(result.undo_steps).toBe(receipt.result.undo_steps);
+  });
+
+  it("deletes the last slide on a layout without PowerPoint taking the layout along, in one Undo step", async () => {
+    const deck = await onNordwind([
+      ["256#1", "NW Titel"],
+      ["257#2", "NW Inhalt"],
+      ["258#3", "NW Abschluss"],
+    ]);
+    const host = installFakePowerPoint(deck);
+    const result = await stageAndApply([
+      { op: "delete_slide", slideId: "256#1" },
+      { op: "delete_slide", slideId: "258#3" },
+    ]);
+    expect(result).toMatchObject({ status: "applied", undo_steps: 1 });
+    expect(result.warnings ?? []).toEqual([]);
+    expect(deck.slides.map((slide) => slide.id)).toEqual(["257#2"]);
+    expect(layoutNames(deck)).toEqual(NORDWIND.map((layout) => layout.name));
+    expect(host.layoutApplies).toEqual([
+      { slideId: "256#1", layoutId: live(NORDWIND[1].sldLayoutId) },
+      { slideId: "258#3", layoutId: live(NORDWIND[1].sldLayoutId) },
+    ]);
+  });
+
+  it("moves a deleted slide onto the layout a slide takes in the same call", async () => {
+    const deck = await onNordwind([
+      ["256#1", "NW Titel"],
+      ["257#2", "NW Inhalt"],
+    ]);
+    const host = installFakePowerPoint(deck);
+    const result = await stageAndApply([
+      {
+        op: "change_layout",
+        slideId: "257#2",
+        layoutId: live(NORDWIND[2].sldLayoutId),
+      },
+      { op: "delete_slide", slideId: "256#1" },
+    ]);
+    expect(result).toMatchObject({ status: "applied", undo_steps: 1 });
+    // Onto "NW Inhalt", which slide 2 leaves in the same sync, it would take that layout along.
+    expect(host.layoutApplies).toContainEqual({
+      slideId: "256#1",
+      layoutId: live(NORDWIND[2].sldLayoutId),
+    });
+    expect(layoutNames(deck)).toEqual(NORDWIND.map((layout) => layout.name));
+    expect(deck.slides.map((slide) => slide.layout)).toEqual(["NW Kapitel"]);
+  });
+
+  it("names the master PowerPoint removes with its last slide, which no move keeps", async () => {
+    const deck = await onNordwind([["300#9", "NW Titel"]]);
+    deck.masters!.unshift({
+      id: OFFICE_ID,
+      name: "Office Theme",
+      layouts: liveLayouts(DEFAULT_LAYOUTS),
+    });
+    deck.slides.unshift({
+      id: "256#1",
+      layout: "Title Slide",
+      layoutId: live(DEFAULT_LAYOUTS[0].sldLayoutId),
+      masterId: OFFICE_ID,
+      shapes: [titleShape("Fictive board")],
+    });
+    deck.file = { bytes: await masterFile(DEFAULT_LAYOUTS) };
+    installFakePowerPoint(deck);
+    const result = await stageAndApply([
+      { op: "delete_slide", slideId: "300#9" },
+    ]);
+    expect(deck.masters!.map((master) => master.id)).toEqual([OFFICE_ID]);
+    expect(result.warnings).toContain(
+      'PowerPoint removed the master "Fictive Nordwind" with its last slide; new slides cannot use its layouts any more. Tell the user.',
+    );
+  });
+});
