@@ -513,9 +513,18 @@ export function planApplyMaster({
   };
 }
 
-/** Writing syncs the change takes when nothing goes wrong; each is one PowerPoint undo step. */
+/**
+ * Writing syncs the change takes when nothing goes wrong; each is one PowerPoint undo step. A sync
+ * with nothing queued leaves none (measured on Windows 2026-12-24), so the write counts the
+ * compensation only where it put something back: the card can't know that ahead and counts it
+ * for any slide kept. A deck of slides with only placeholders that follow their layout, and no
+ * font size of their own, leaves nothing to put back: its card counts one step more than the
+ * receipt.
+ */
 export function predictedApplyMasterUndo(draft: ApplyMasterDraft): number {
-  const resize = sameSize(draft.sizeBefore, draft.sizeAfter) ? 0 : 2;
+  const resize = sameSize(draft.sizeBefore, draft.sizeAfter)
+    ? 0
+    : 1 + (draft.slides.length > 0 ? 1 : 0);
   const leftovers = draft.leftovers.length > 0 ? 1 : 0;
   const layout = draft.slides.length > 0 ? 1 : 0;
   // An empty deck keeps a slide on the master: one added before the carrier goes.
@@ -823,13 +832,14 @@ const near = (a: number, b: number) => Math.abs(a - b) <= BOX_PT;
  * After the resize: shapes PowerPoint shrank to s² (their own box) go to s of the box they had;
  * tables, group children and explicit runs to s of their sizes. Everything is read first and only
  * then written, so the caller's one sync is the change's one undo step: a sync in between would
- * commit the writes queued before it as a step of its own.
+ * commit the writes queued before it as a step of its own. `writes` counts what is queued: with
+ * none, the caller's sync would leave no undo step, so it is not made.
  */
 async function queueCompensation(
   context: PowerPoint.RequestContext,
   before: ReadonlyMap<string, ShapeBefore[]>,
   s: number,
-): Promise<{ charts: number; restored: number }> {
+): Promise<{ charts: number; restored: number; writes: number }> {
   const p = context.presentation;
   const ids = [...before.keys()];
   const live = ids.map((id) =>
@@ -862,6 +872,7 @@ async function queueCompensation(
   // Writes, all queued for the caller's sync.
   let charts = 0;
   let restored = 0;
+  let writes = 0;
   for (const { rec, shape } of found) {
     const [left, top, width, height] = rec.box;
     const along =
@@ -876,34 +887,44 @@ async function queueCompensation(
       shape.width = width * s;
       shape.height = height * s;
       restored += 1;
+      writes += 1;
       if (rec.type === "Chart") charts += 1;
     }
-    for (const run of rec.runs ?? [])
+    for (const run of rec.runs ?? []) {
       shape.textFrame.textRange.getSubstring(run.start, run.length).font.size =
         run.size * s;
+      writes += 1;
+    }
   }
   for (const { rec, table } of tables) {
     table.columns.items.forEach((column, k) => {
       const width = rec.columns?.[k];
-      if (width) column.width = width * s;
+      if (!width) return;
+      column.width = width * s;
+      writes += 1;
     });
     table.rows.items.forEach((row, k) => {
       const height = rec.rows?.[k];
-      if (height) row.height = height * s;
+      if (!height) return;
+      row.height = height * s;
+      writes += 1;
     });
     for (const cell of rec.cells ?? [])
-      if (cell.size)
+      if (cell.size) {
         table.getCellOrNullObject(cell.row, cell.column).font.size =
           cell.size * s;
+        writes += 1;
+      }
   }
   for (const { rec, kids } of groups)
     for (const kid of rec.kids ?? []) {
       if (!kid.size) continue;
       const shape = kids.items.find((item) => item.id === kid.id);
-      if (shape)
-        shape.getTextFrameOrNullObject().textRange.font.size = kid.size * s;
+      if (!shape) continue;
+      shape.getTextFrameOrNullObject().textRange.font.size = kid.size * s;
+      writes += 1;
     }
-  return { charts, restored };
+  return { charts, restored, writes };
 }
 
 /** The slides that carry the pane's carrier tag: leftovers of an apply_master that stopped. */
@@ -1025,7 +1046,9 @@ export async function writeApplyMaster(
           if (before.size > 0) {
             const done = await queueCompensation(context, before, s);
             charts = done.charts;
-            await sync("scale");
+            // Nothing to put back (placeholders that follow their layout, no font size of their
+            // own): no sync, as one with nothing queued leaves no undo step to count.
+            if (done.writes > 0) await sync("scale");
           }
         }
 

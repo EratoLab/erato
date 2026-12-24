@@ -728,6 +728,94 @@ describe("apply_master with another slide size", () => {
       after: { width: 720, height: 405 },
     });
   });
+
+  /** A slide's export with one title placeholder, its run at `size` hundredths of a point if given. */
+  const titleExport = async (size?: number) =>
+    writeOfficeZip([
+      {
+        name: "ppt/slides/slide1.xml",
+        data: new TextEncoder().encode(
+          `<p:sld xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main"><p:cSld><p:spTree><p:sp><p:nvSpPr><p:cNvPr id="2" name="Title 1"/><p:cNvSpPr/><p:nvPr><p:ph type="ctrTitle"/></p:nvPr></p:nvSpPr><p:spPr/><p:txBody><a:bodyPr/><a:p><a:r><a:rPr lang="de-DE"${size ? ` sz="${size}"` : ""}/><a:t>Fictive Logistik</a:t></a:r></a:p></p:txBody></p:sp></p:spTree></p:cSld></p:sld>`,
+        ),
+      },
+    ]);
+  const writingSyncs = (host: { writeSyncs: string[][] }) =>
+    host.writeSyncs.filter((kinds) => kinds.length > 0);
+
+  it("counts the size alone where the slides hold nothing to put back, as PowerPoint records it", async () => {
+    // Measured on Windows 2026-12-24: on a slide whose placeholders follow their layout and have no
+    // font size of their own, the resize leaves nothing to put back and the deck is restored after
+    // the resize's one undo step; the sync for the scale, with nothing in it, recorded none.
+    const title = titleShape("Fictive Logistik");
+    const box = [title.left, title.top, title.width, title.height];
+    const { deck, download } = await openDeck({
+      slides: [{ id: "258#3", layout: "Title Slide", shapes: [title] }],
+      fileSize: [720, 405],
+    });
+    deck.slideExports = { "258#3": await titleExport() };
+    const host = installFakePowerPoint(deck);
+    const receipt = (await submit(download, change())) as {
+      ok: true;
+      result: { undo_steps: number };
+    };
+    expect(receipt.ok).toBe(true);
+    const result = await apply();
+    expect(result.status).toBe("applied");
+    expect([deck.slideWidth, deck.slideHeight]).toEqual([720, 405]);
+    expect([title.left, title.top, title.width, title.height]).toEqual(box);
+    const writing = writingSyncs(host);
+    expect(writing.flat()).not.toContain("box");
+    expect(writing.flat()).not.toContain("font");
+    // Size, import, layout, carrier, the old master's added and deleted slide.
+    expect(writing).toHaveLength(6);
+    expect(result.undo_steps).toBe(writing.length);
+    // The card can't tell ahead whether anything will be put back, and counts the step.
+    expect(receipt.result.undo_steps).toBe(writing.length + 1);
+  });
+
+  it("counts the scale where only a placeholder's own font size is put back", async () => {
+    const title = titleShape("Fictive Logistik");
+    const { deck, download } = await openDeck({
+      slides: [{ id: "258#3", layout: "Title Slide", shapes: [title] }],
+      fileSize: [720, 405],
+    });
+    deck.slideExports = { "258#3": await titleExport(4000) };
+    const host = installFakePowerPoint(deck);
+    const receipt = (await submit(download, change())) as {
+      ok: true;
+      result: { undo_steps: number };
+    };
+    expect(receipt.ok).toBe(true);
+    const result = await apply();
+    expect(result.status).toBe("applied");
+    expect(host.fontSizeWrites).toEqual([{ shapeId: "2", size: 30 }]);
+    const writing = writingSyncs(host);
+    expect(writing).toContainEqual(["font"]);
+    expect(writing).toHaveLength(7);
+    expect(result.undo_steps).toBe(writing.length);
+    expect(receipt.result.undo_steps).toBe(writing.length);
+  });
+
+  it("counts the size alone on the card and in the result where the deck has no slide", async () => {
+    const { deck, download } = await openDeck({
+      slides: [],
+      fileSize: [720, 405],
+    });
+    const host = installFakePowerPoint(deck);
+    const receipt = (await submit(download, change())) as {
+      ok: true;
+      result: { undo_steps: number };
+    };
+    expect(receipt.ok).toBe(true);
+    const result = await apply();
+    expect(result.status).toBe("applied");
+    expect([deck.slideWidth, deck.slideHeight]).toEqual([720, 405]);
+    const writing = writingSyncs(host);
+    // Size, import, the slide the deck keeps, carrier, the old master's added and deleted slide.
+    expect(writing).toHaveLength(6);
+    expect(result.undo_steps).toBe(writing.length);
+    expect(receipt.result.undo_steps).toBe(writing.length);
+  });
 });
 
 describe("explicit run sizes from a slide's export", () => {
