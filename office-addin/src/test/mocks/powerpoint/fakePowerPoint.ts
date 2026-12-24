@@ -107,7 +107,12 @@ export interface FakeLayout {
   id: string;
   name: string;
   shapes: FakeShape[];
-  /** Kept once no slide is on it, as `preserve="1"` keeps a layout; see `dropsUnpreservedLayouts`. */
+  /**
+   * `false`: goes with the last slide deleted from it, as a layout without `preserve="1"` does; a
+   * slide moving off it (applyLayout) leaves it (measured on Windows 2026-12-24). Absent: kept, as
+   * the layouts of a deck's own masters are. An insert with source formatting brings its master's
+   * layouts in with `false`.
+   */
   preserve?: boolean;
   /** Loading the layout's shapes fails its batch. */
   shapesRefused?: boolean;
@@ -176,17 +181,14 @@ export interface FakeDeck {
         options?: PowerPoint.InsertSlideOptions,
       ) => FakeSlide[]);
   /**
-   * An insert that keeps source formatting also brings this master in, unless the deck has one
-   * of its id, as PowerPoint reuses a master it already holds (measured 2026-12-18).
+   * An insert that keeps source formatting also brings a copy of this master in, with no layout
+   * `preserve`d, unless the deck has one of its id: PowerPoint then reuses that master and puts a
+   * layout it lost back at its place (measured 2026-12-18 and 2026-12-24; the id it gets back is
+   * not measured).
    */
   insertAddsMaster?: FakeMaster;
   /** A master no slide sits on goes with the last slide deleted from it (measured 2026-12-18). */
   dropsUnusedMasters?: boolean;
-  /**
-   * A layout not `preserve`d goes with the last slide deleted from it; a slide moving off it, by
-   * applyLayout, leaves it (measured on Windows 2026-12-24).
-   */
-  dropsUnpreservedLayouts?: boolean;
   /** An insert also adds this layout to the master of the slide it follows, as a file's own layout. */
   insertAddsLayout?: FakeLayout;
   /** applyLayout moves the title but adds none of the layout's placeholders. */
@@ -1039,9 +1041,8 @@ export function installFakePowerPoint(deck: FakeDeck): FakePowerPointHost {
     slides.splice(at, 1);
     const masterId = removed.masterId ?? on?.master.id;
     if (
-      deck.dropsUnpreservedLayouts &&
       on &&
-      !on.layout.preserve &&
+      on.layout.preserve === false &&
       !deck.slides.some((slide) => layoutOfSlide(slide)?.layout === on.layout)
     ) {
       const index = on.master.layouts.indexOf(on.layout);
@@ -1571,13 +1572,32 @@ export function installFakePowerPoint(deck: FakeDeck): FakePowerPointHost {
               }),
             );
             const brought = deck.insertAddsMaster;
-            if (
-              brought &&
-              options?.formatting === "KeepSourceFormatting" &&
-              !(deck.masters ?? []).some((master) => master.id === brought.id)
-            ) {
-              (deck.masters ??= []).push(brought);
-              masters.push(masterProxy(brought));
+            const held = (deck.masters ?? []).find(
+              (master) => master.id === brought?.id,
+            );
+            if (brought && options?.formatting === "KeepSourceFormatting") {
+              const unpreserved = (layout: FakeLayout): FakeLayout => ({
+                ...layout,
+                preserve: false,
+              });
+              if (!held) {
+                const copy = {
+                  ...brought,
+                  layouts: brought.layouts.map(unpreserved),
+                };
+                (deck.masters ??= []).push(copy);
+                masters.push(masterProxy(copy));
+              } else
+                brought.layouts.forEach((layout, i) => {
+                  if (held.layouts.some((item) => item.id === layout.id))
+                    return;
+                  const back = unpreserved(layout);
+                  const at = Math.min(i, held.layouts.length);
+                  held.layouts.splice(at, 0, back);
+                  layoutProxies
+                    .get(held)
+                    ?.splice(at, 0, layoutProxy(back, held));
+                });
             }
             added.forEach((slide, i) => placeSlide(at + i, slide));
             const extra = deck.insertAddsLayout;

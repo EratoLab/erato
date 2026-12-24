@@ -2,7 +2,7 @@ import { powerpointApprovalPreview } from "./powerpointApprovalPreview";
 import { cardChangeCount } from "./powerpointCardItems";
 import { POWERPOINT_CHANGE_ACTIONS } from "./powerpointChanges";
 import { bytesToBase64, plainFileId } from "./powerpointGeneratedFile";
-import { layoutKeepers } from "./powerpointKeepLayouts";
+import { layoutKeepers, missingLayoutWarning } from "./powerpointKeepLayouts";
 import { layoutRoles } from "./powerpointLayoutRoles";
 import { fillKeys, placeholdersOf, readShapes } from "./powerpointLayouts";
 import { powerpointLimit } from "./powerpointLimits";
@@ -1011,8 +1011,34 @@ export async function writeApplyMaster(
         if (signal?.aborted) return { status: "failed", reason: "stopped" };
         beforeWrite();
 
-        for (const id of op.leftovers) p.slides.getItem(id).delete();
-        if (op.leftovers.length > 0) await sync("leftovers");
+        // A leftover that is the last on its layout goes onto a kept slide's layout first, as every
+        // slide the pane deletes does (powerpointKeepLayouts).
+        if (op.leftovers.length > 0) {
+          const onLayouts = p.slides.load(
+            "items/id,items/layout/id,items/slideMaster/id",
+          );
+          await context.sync();
+          const keepers = layoutKeepers(
+            onLayouts.items.map((slide) => ({
+              id: slide.id,
+              layoutId: slide.layout.id,
+              masterId: slide.slideMaster.id,
+            })),
+            new Set(op.leftovers),
+          );
+          for (const id of op.leftovers) {
+            const slide = p.slides.getItem(id);
+            const keeper = keepers.get(id);
+            if (keeper)
+              slide.applyLayout(
+                p.slideMasters
+                  .getItem(keeper.masterId)
+                  .layouts.getItem(keeper.layoutId),
+              );
+            slide.delete();
+          }
+          await sync("leftovers");
+        }
         const kept = live.filter((id) => !op.leftovers.includes(id));
 
         // Size, then everything PowerPoint shrank twice back to one scale.
@@ -1240,6 +1266,14 @@ export async function writeApplyMaster(
           warnings.push(
             `${count(removed, "empty placeholder", "empty placeholders")} the new layouts brought back ${removed === 1 ? "was" : "were"} removed.`,
           );
+        // The master as the file has it, every layout included: one a write lost cannot be used.
+        warnings.push(
+          ...missingLayoutWarning(
+            masterName,
+            op.file.layouts.map((layout) => layout.name),
+            finalLayouts.items.map((layout) => layout.name),
+          ),
+        );
         const remaining = finalMasters.items.filter(
           (master) => master.id !== masterId,
         );

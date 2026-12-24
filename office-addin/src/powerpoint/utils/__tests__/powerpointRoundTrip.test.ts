@@ -357,8 +357,8 @@ describe("set_notes through the slide round trip", () => {
         layout: LAYOUT_NAMES[WIDE_LAYOUT_ID],
         layoutId: WIDE_LAYOUT_ID,
       }));
-    // PowerPoint takes a layout along with the last slide deleted from it, as on an applied master.
-    deck.dropsUnpreservedLayouts = true;
+    // An applied master's layouts are not preserved: PowerPoint takes one along with its last slide.
+    for (const layout of deck.masters![0].layouts) layout.preserve = false;
     const { host, result } = await stageAndApply(deck, [
       {
         op: "set_notes",

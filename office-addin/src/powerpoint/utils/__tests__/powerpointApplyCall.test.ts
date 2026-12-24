@@ -333,6 +333,44 @@ describe("powerpoint_apply_changes", () => {
     });
   });
 
+  it("keeps the layout of a replaced slide that was the last on it: the old slide moves off it first", async () => {
+    const files = chatFiles({ chart: { titles: ["Margins by quarter"] } });
+    const deck = boardDeck({ insertedSlides: files.insertedSlides });
+    // An applied master's layouts are not preserved: PowerPoint takes one along with its last slide.
+    for (const layout of deck.masters![0].layouts) layout.preserve = false;
+    Object.assign(deck.slides[2], {
+      layout: LAYOUT_NAMES[WIDE_LAYOUT_ID],
+      layoutId: WIDE_LAYOUT_ID,
+    });
+    const { host, apply } = setup(deck);
+    const receipt = await stage(
+      deck,
+      [
+        {
+          op: "replace_slide",
+          slideId: S3,
+          fileId: "chart",
+          applyLayoutId: CONTENT_LAYOUT_ID,
+        },
+      ],
+      { download: files.download },
+    );
+    const done = result(await apply(applyInput(), applyContext()));
+    expect(deck.slides[2].layoutId).toBe(CONTENT_LAYOUT_ID);
+    expect(host.layoutApplies).toContainEqual({
+      slideId: S3,
+      layoutId: CONTENT_LAYOUT_ID,
+    });
+    expect(deck.masters![0].layouts.map((layout) => layout.id)).toContain(
+      WIDE_LAYOUT_ID,
+    );
+    expect(done).toMatchObject({
+      status: "applied",
+      undo_steps: receipt.undo_steps,
+      warnings: [],
+    });
+  });
+
   const twinFiles = (titles: string[]) =>
     chatFiles({
       f: {
