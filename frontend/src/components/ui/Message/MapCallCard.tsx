@@ -17,16 +17,18 @@ import { pinAt, placeLabels } from "@/lib/shell/maps/labelPlacement";
 import {
   askDraftOf,
   directionsLink,
-  pinsOfPlaces,
-  pinsOfRoute,
+  pinsOfCall,
   placeLink,
   renderParamsOf,
   showParamsOf,
 } from "@/lib/shell/maps/mapCalls";
 import { mapsShell, renderMap, showMap } from "@/lib/shell/maps/mapsShell";
 import {
+  entryText,
+  entryTime,
   openPlacesLabel,
   openRouteLabel,
+  openTripLabel,
   placeStatusLines,
   ratedLabel,
   ratingSourcesLine,
@@ -34,6 +36,8 @@ import {
   routeMeasures,
   routeReasonText,
   routeTitle,
+  timetableLabel,
+  tripMeasures,
 } from "@/lib/shell/maps/mapsTexts";
 
 import type { HostShell } from "@/lib/hostShell";
@@ -41,7 +45,7 @@ import type { MapsArea, MapsMode, MapsPin } from "@/lib/shell/contract/maps";
 import type { LabelSize, LabelSpot } from "@/lib/shell/maps/labelPlacement";
 import type { MapCall } from "@/lib/shell/maps/mapCalls";
 import type { RenderedMap } from "@/lib/shell/maps/mapsShell";
-import type { ShownPlace } from "@/lib/shell/maps/storedOutput";
+import type { ShownPlace, ShownTrip } from "@/lib/shell/maps/storedOutput";
 
 const MAP_HEIGHT = 220;
 const LABEL_MAX_WIDTH = 180;
@@ -89,13 +93,7 @@ export const MapCallCard = memo(function MapCallCard({
   const locale = i18n.locale;
   const shell = configured ? mapsShell() : null;
   const [failed, setFailed] = useState(false);
-  const pins = useMemo(
-    () =>
-      call.kind === "places"
-        ? pinsOfPlaces(call.shown)
-        : pinsOfRoute(call.shown),
-    [call],
-  );
+  const pins = useMemo(() => pinsOfCall(call), [call]);
   const fail = useCallback(() => {
     setFailed(true);
   }, []);
@@ -103,10 +101,7 @@ export const MapCallCard = memo(function MapCallCard({
     onDrawn?.(toolCallId);
   }, [onDrawn, toolCallId]);
 
-  const places =
-    call.kind === "places"
-      ? call.shown.places
-      : [call.shown.from, call.shown.to];
+  const places = placesOfCall(call);
   const notes = [
     ...(call.kind === "route" ? [routeReasonText(call.shown)] : []),
     ...placeStatusLines(locale, places),
@@ -127,6 +122,7 @@ export const MapCallCard = memo(function MapCallCard({
       ) : (
         <MapLinks call={call} />
       )}
+      {call.kind === "trip" && <TripTimetable trip={call.shown} />}
       {notes.map((note) => (
         <p key={note} className="mt-1 text-sm text-theme-fg-muted">
           {note}
@@ -135,6 +131,48 @@ export const MapCallCard = memo(function MapCallCard({
     </div>
   );
 });
+
+/** The places a call names, in its order; a trip's from its pins. */
+function placesOfCall(call: MapCall): ShownPlace[] {
+  if (call.kind === "places") return call.shown.places;
+  if (call.kind === "route")
+    return [call.shown.from, ...call.shown.via, call.shown.to];
+  return call.shown.pins.map((pin) => ({ ...pin, found: true }));
+}
+
+/** The best tour's timetable under its map, and its totals. */
+function TripTimetable({ trip }: { trip: ShownTrip }) {
+  const { i18n } = useLingui();
+  const locale = i18n.locale;
+  return (
+    <div className="mt-2" data-testid="trip-timetable">
+      <p className="text-sm font-medium text-theme-fg-primary">
+        {tripMeasures(locale, trip)}
+      </p>
+      <ol
+        aria-label={timetableLabel()}
+        className="mt-1 space-y-0.5 text-sm text-theme-fg-secondary"
+      >
+        {trip.timetable.map((entry, index) => (
+          <li
+            key={`${entry.event}-${entry.at}-${index}`}
+            className={clsx(
+              "flex gap-3",
+              entry.event === "break" && "text-theme-fg-muted",
+            )}
+          >
+            <span className="shrink-0 tabular-nums">
+              {entryTime(locale, entry)}
+            </span>
+            <span className="min-w-0 break-words">
+              {entryText(locale, entry)}
+            </span>
+          </li>
+        ))}
+      </ol>
+    </div>
+  );
+}
 
 function RatingBadge({ rating }: { rating: number }) {
   const { i18n } = useLingui();
@@ -167,9 +205,10 @@ function MapLinks({ call }: { call: MapCall }) {
       </p>
     );
   }
+  const places = placesOfCall(call);
   return (
     <ul className="space-y-1" data-testid="map-call-links">
-      {call.shown.places.map((place) => (
+      {places.map((place) => (
         <li key={place.id} className="flex flex-wrap items-baseline gap-x-2">
           {place.found && place.latitude !== undefined ? (
             <a
@@ -233,15 +272,16 @@ function MapSnapshot({
     useState<Record<string, (LabelSpot & LabelSize) | null>>();
 
   const measures =
-    call.kind === "route" ? routeMeasures(locale, call.shown) : undefined;
-  const ModeIcon = call.kind === "route" ? MODE_ICON[call.shown.mode] : null;
+    call.kind === "route"
+      ? routeMeasures(locale, call.shown)
+      : call.kind === "trip"
+        ? tripMeasures(locale, call.shown)
+        : undefined;
+  const ModeIcon = call.kind === "places" ? null : MODE_ICON[call.shown.mode];
   const shownPlaces = useMemo(
     () =>
       new Map<string, ShownPlace>(
-        (call.kind === "places"
-          ? call.shown.places
-          : [call.shown.from, call.shown.to]
-        ).map((place) => [place.id, place]),
+        placesOfCall(call).map((place) => [place.id, place]),
       ),
     [call],
   );
@@ -251,7 +291,9 @@ function MapSnapshot({
           locale,
           pins.map(({ name }) => name),
         )
-      : openRouteLabel(call.shown, measures);
+      : call.kind === "route"
+        ? openRouteLabel(call.shown, measures)
+        : openTripLabel(locale, call.shown, measures ?? "");
 
   useLayoutEffect(() => {
     const box = boxRef.current;

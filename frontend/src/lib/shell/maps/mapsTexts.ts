@@ -2,7 +2,12 @@ import { t } from "@lingui/core/macro";
 
 import { MAPS_LABEL_MAX, MAPS_TITLE_MAX } from "@/lib/shell/contract/maps";
 
-import type { ShownPlace, ShownRoute } from "./storedOutput";
+import type {
+  ShownPlace,
+  ShownRoute,
+  ShownTrip,
+  TripEntry,
+} from "./storedOutput";
 import type { MapsMode, MapsShowLabels } from "@/lib/shell/contract/maps";
 
 const clip = (text: string, max: number) => {
@@ -229,4 +234,84 @@ export const openRouteLabel = (route: ShownRoute, measures?: string) => {
         id: "maps.card.openRoute",
         message: `Route from ${from} to ${to}. Open it full screen.`,
       });
+};
+
+export const tripTitle = (trip: ShownTrip) => {
+  const origin = trip.origin;
+  return t({ id: "maps.title.trip", message: `Day trip from ${origin}` });
+};
+
+/** "16:20" or "4:20 PM", as the locale writes a time of day. */
+export function clockText(locale: string, clock: string): string {
+  const [hours, minutes] = clock.split(":").map(Number);
+  return new Intl.DateTimeFormat(locale, {
+    hour: "numeric",
+    // eslint-disable-next-line lingui/no-unlocalized-strings -- an Intl option
+    minute: "2-digit",
+    timeZone: "UTC",
+  }).format(Date.UTC(2000, 0, 1, hours, minutes));
+}
+
+/** The best tour's driving (or travel) time and distance. */
+export function tripMeasures(locale: string, trip: ShownTrip): string {
+  const duration = durationText(locale, trip.drivingMinutes * 60);
+  const distance = distanceText(locale, trip.km * 1000);
+  return trip.mode === "transit"
+    ? t({
+        id: "maps.trip.measuresTransit",
+        message: `${duration} travelling · ${distance}`,
+      })
+    : t({
+        id: "maps.trip.measures",
+        message: `${duration} driving · ${distance}`,
+      });
+}
+
+export const timetableLabel = () =>
+  t({ id: "maps.trip.timetable", message: "Timetable" });
+
+/** A timetable row's time: one time, or from–until. */
+export function entryTime(locale: string, entry: TripEntry): string {
+  const at = clockText(locale, entry.at);
+  if (entry.event !== "stop" && entry.event !== "break") return at;
+  const until = clockText(locale, entry.until);
+  return t({ id: "maps.trip.timeRange", message: `${at}–${until}` });
+}
+
+/** A timetable row's words. */
+export function entryText(locale: string, entry: TripEntry): string {
+  switch (entry.event) {
+    case "leave": {
+      const place = entry.place;
+      return t({ id: "maps.trip.leave", message: `Leave ${place}` });
+    }
+    case "back": {
+      const place = entry.place;
+      return t({ id: "maps.trip.back", message: `Back in ${place}` });
+    }
+    case "stop":
+      return entry.place;
+    case "break": {
+      const [fromHours, fromMinutes] = entry.at.split(":").map(Number);
+      const [toHours, toMinutes] = entry.until.split(":").map(Number);
+      const length = durationText(
+        locale,
+        (toHours * 60 + toMinutes - fromHours * 60 - fromMinutes) * 60,
+      );
+      return t({ id: "maps.trip.break", message: `Break, ${length}` });
+    }
+  }
+}
+
+export const openTripLabel = (
+  locale: string,
+  trip: ShownTrip,
+  measures: string,
+) => {
+  const origin = trip.origin;
+  const stops = nameList(locale, trip.stops);
+  return t({
+    id: "maps.card.openTrip",
+    message: `Day trip from ${origin} to ${stops}: ${measures}. Open it full screen.`,
+  });
 };

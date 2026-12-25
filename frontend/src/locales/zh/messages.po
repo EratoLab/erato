@@ -4973,6 +4973,11 @@ msgstr "从 {from} 到 {to} 的路线，{mode}：{measures}。全屏打开。"
 
 #. js-lingui-explicit-id
 #: src/lib/shell/maps/mapsTexts.ts
+msgid "maps.card.openTrip"
+msgstr "从 {origin} 出发的一日游，途经 {stops}：{measures}。全屏打开。"
+
+#. js-lingui-explicit-id
+#: src/lib/shell/maps/mapsTexts.ts
 msgid "maps.mode.driving"
 msgstr "驾车"
 
@@ -5080,6 +5085,46 @@ msgstr "地点"
 #: src/lib/shell/maps/mapsTexts.ts
 msgid "maps.title.route"
 msgstr "{from} 到 {to}"
+
+#. js-lingui-explicit-id
+#: src/lib/shell/maps/mapsTexts.ts
+msgid "maps.title.trip"
+msgstr "从 {origin} 出发的一日游"
+
+#. js-lingui-explicit-id
+#: src/lib/shell/maps/mapsTexts.ts
+msgid "maps.trip.back"
+msgstr "返回 {place}"
+
+#. js-lingui-explicit-id
+#: src/lib/shell/maps/mapsTexts.ts
+msgid "maps.trip.break"
+msgstr "休息，{length}"
+
+#. js-lingui-explicit-id
+#: src/lib/shell/maps/mapsTexts.ts
+msgid "maps.trip.leave"
+msgstr "从 {place} 出发"
+
+#. js-lingui-explicit-id
+#: src/lib/shell/maps/mapsTexts.ts
+msgid "maps.trip.measures"
+msgstr "驾车 {duration} · {distance}"
+
+#. js-lingui-explicit-id
+#: src/lib/shell/maps/mapsTexts.ts
+msgid "maps.trip.measuresTransit"
+msgstr "行程 {duration} · {distance}"
+
+#. js-lingui-explicit-id
+#: src/lib/shell/maps/mapsTexts.ts
+msgid "maps.trip.timeRange"
+msgstr "{at}–{until}"
+
+#. js-lingui-explicit-id
+#: src/lib/shell/maps/mapsTexts.ts
+msgid "maps.trip.timetable"
+msgstr "时间表"
 
 #. js-lingui-explicit-id
 #: src/components/providers/McpOauthCallbackBoundary.tsx

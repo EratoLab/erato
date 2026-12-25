@@ -6,11 +6,16 @@ import {
   MAPS_TITLE_MAX,
 } from "@/lib/shell/contract/maps";
 
-import { placesTitle, routeTitle, showLabels } from "./mapsTexts";
-import { shownPlacesOf, shownRouteOf } from "./storedOutput";
+import { placesTitle, routeTitle, showLabels, tripTitle } from "./mapsTexts";
+import { shownPlacesOf, shownRouteOf, shownTripOf } from "./storedOutput";
 import { showRouteInputOf } from "./toolInput";
 
-import type { ShownPlace, ShownPlaces, ShownRoute } from "./storedOutput";
+import type {
+  ShownPlace,
+  ShownPlaces,
+  ShownRoute,
+  ShownTrip,
+} from "./storedOutput";
 import type { ContentPart } from "@/lib/generated/v1betaApi/v1betaApiSchemas";
 import type {
   MapsArea,
@@ -24,10 +29,13 @@ import type {
 export const MAPS_NAMESPACE = "maps";
 export const SHOW_PLACES_TOOL_NAME = "show_places";
 export const SHOW_ROUTE_TOOL_NAME = "show_route";
+export const TRAVEL_TIMES_TOOL_NAME = "travel_times";
+export const PLAN_TRIP_TOOL_NAME = "plan_trip";
 
 export type MapCall =
   | { kind: "places"; shown: ShownPlaces }
-  | { kind: "route"; shown: ShownRoute };
+  | { kind: "route"; shown: ShownRoute }
+  | { kind: "trip"; shown: ShownTrip };
 
 type ToolUsePart = Extract<ContentPart, { content_type: "tool_use" }>;
 
@@ -38,19 +46,26 @@ type ToolUsePart = Extract<ContentPart, { content_type: "tool_use" }>;
 export function mapCallOf(part: ContentPart): MapCall | null {
   if (part.content_type !== "tool_use") return null;
   if (!isMapsToolPart(part) || part.status !== "success") return null;
+  const view = part.result_details?.view_output;
   if (part.tool_name === SHOW_PLACES_TOOL_NAME) {
     const shown = shownPlacesOf(part.output);
     return shown ? { kind: "places", shown } : null;
   }
+  if (part.tool_name === PLAN_TRIP_TOOL_NAME) {
+    const shown = shownTripOf(part.output, view);
+    return shown ? { kind: "trip", shown } : null;
+  }
   const input = showRouteInputOf(part.input);
-  const shown = shownRouteOf(part.output, input.ok ? input.value : null);
+  const shown = shownRouteOf(part.output, input.ok ? input.value : null, view);
   return shown ? { kind: "route", shown } : null;
 }
 
+/** A maps call with a card; `travel_times` has none and stays in the trace. */
 export const isMapsToolPart = (part: ToolUsePart) =>
   part.display?.client_namespace === MAPS_NAMESPACE &&
   (part.tool_name === SHOW_PLACES_TOOL_NAME ||
-    part.tool_name === SHOW_ROUTE_TOOL_NAME);
+    part.tool_name === SHOW_ROUTE_TOOL_NAME ||
+    part.tool_name === PLAN_TRIP_TOOL_NAME);
 
 /**
  * Whether a trace stretch says nothing its map cards do not: every part is a
@@ -97,11 +112,23 @@ const pinOf = (place: ShownPlace): MapsPin[] =>
 export const pinsOfPlaces = (shown: ShownPlaces): MapsPin[] =>
   shown.places.flatMap(pinOf);
 
-/** Both ends, from first, or none unless both have a position. */
+/** The ends and stops in order, from first, or none unless all have a position. */
 export const pinsOfRoute = (shown: ShownRoute): MapsPin[] => {
-  const pins = [...pinOf(shown.from), ...pinOf(shown.to)];
-  return pins.length === 2 ? pins : [];
+  const places = [shown.from, ...shown.via, shown.to];
+  const pins = places.flatMap(pinOf);
+  return pins.length === places.length ? pins : [];
 };
+
+/** The pins a call's map draws. */
+export const pinsOfCall = (call: MapCall): MapsPin[] =>
+  call.kind === "places"
+    ? pinsOfPlaces(call.shown)
+    : call.kind === "route"
+      ? pinsOfRoute(call.shown)
+      : call.shown.pins;
+
+const pathOfCall = (call: MapCall) =>
+  call.kind === "places" ? undefined : call.shown.path;
 
 export const placesWithoutPin = (shown: ShownPlaces) =>
   shown.places.filter((place) => !hasPosition(place));
@@ -155,10 +182,9 @@ export function renderParamsOf(
   appearance: "light" | "dark",
   reserved: readonly MapsArea[],
 ): MapsRenderParams | null {
-  const pins =
-    call.kind === "places" ? pinsOfPlaces(call.shown) : pinsOfRoute(call.shown);
+  const pins = pinsOfCall(call);
   if (pins.length === 0) return null;
-  const path = call.kind === "route" ? call.shown.path : undefined;
+  const path = pathOfCall(call);
   return {
     pins,
     ...(path ? { path } : {}),
@@ -186,18 +212,20 @@ export function showParamsOf(
   call: MapCall,
   selected?: string,
 ): MapsShowParams | null {
-  const pins =
-    call.kind === "places" ? pinsOfPlaces(call.shown) : pinsOfRoute(call.shown);
+  const pins = pinsOfCall(call);
   if (pins.length === 0) return null;
-  const route = call.kind === "route" ? call.shown : undefined;
+  const path = pathOfCall(call);
+  const title =
+    call.kind === "places"
+      ? placesTitle(call.shown.title)
+      : call.kind === "route"
+        ? routeTitle(call.shown)
+        : tripTitle(call.shown);
   return {
     pins,
-    ...(route?.path ? { path: route.path, mode: route.mode } : {}),
+    ...(path && call.kind !== "places" ? { path, mode: call.shown.mode } : {}),
     ...(selected && pins.some(({ id }) => id === selected) ? { selected } : {}),
-    title:
-      call.kind === "places"
-        ? placesTitle(call.shown.title)
-        : Array.from(routeTitle(call.shown)).slice(0, MAPS_TITLE_MAX).join(""),
+    title: Array.from(title).slice(0, MAPS_TITLE_MAX).join(""),
     labels: showLabels(),
   };
 }

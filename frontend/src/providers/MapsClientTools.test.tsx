@@ -19,7 +19,9 @@ const mount = (namespaces: string[]) =>
   );
 
 const registered = () =>
-  ["show_places", "show_route"].filter((name) => getClientToolExecutor(name));
+  ["show_places", "show_route", "travel_times", "plan_trip"].filter((name) =>
+    getClientToolExecutor(name),
+  );
 
 afterEach(() => {
   removeHostShell();
@@ -32,6 +34,32 @@ describe("MapsClientTools", () => {
     expect(registered()).toEqual(["show_places", "show_route"]);
     unmount();
     expect(registered()).toEqual([]);
+  });
+
+  it("adds travel_times and plan_trip where the app offers maps 2", () => {
+    installHostShell({ maps: 2 });
+    const { unmount } = mount(["maps"]);
+    expect(registered()).toEqual([
+      "show_places",
+      "show_route",
+      "travel_times",
+      "plan_trip",
+    ]);
+    unmount();
+    expect(registered()).toEqual([]);
+  });
+
+  it("refuses stops on show_route where the app offers maps 1 only", async () => {
+    const request = installHostShell({ maps: 1 });
+    mount(["maps"]);
+    const answer = await getClientToolExecutor("show_route")?.({
+      from: { name: "Starnberg" },
+      to: { name: "Eibsee" },
+      via: [{ name: "Murnau" }],
+    });
+    expect(answer).toMatchObject({ ok: false });
+    expect(answer && !answer.ok && answer.error).toContain("no stops");
+    expect(request).not.toHaveBeenCalled();
   });
 
   it("registers nothing in a browser", () => {

@@ -406,3 +406,115 @@ describe("a route in its message", () => {
     ).toHaveAttribute("href", expect.stringContaining("dirflg=w"));
   });
 });
+
+const tripPins = [
+  { id: "o", name: "Starnberg", latitude: 47.9988, longitude: 11.3399 },
+  { id: "c1", name: "Eibsee", latitude: 47.4567, longitude: 10.9732 },
+  { id: "c2", name: "Partnachklamm", latitude: 47.4669, longitude: 11.1166 },
+];
+
+const tripCall = (): ContentPart =>
+  mapsCall({
+    tool_call_id: "call-trip",
+    tool_name: "plan_trip",
+    input: {},
+    output: {
+      status: "success",
+      result: {
+        assumptions: { mode: "driving", date: "2026-12-26" },
+        tours: [
+          {
+            stops: [{ name: "Eibsee" }, { name: "Partnachklamm" }],
+            timetable: [
+              { event: "leave", at: "09:00", place: "Starnberg" },
+              { event: "stop", at: "10:10", until: "11:40", place: "Eibsee" },
+              { event: "break", at: "11:50", until: "12:05" },
+              {
+                event: "stop",
+                at: "12:20",
+                until: "13:20",
+                place: "Partnachklamm",
+              },
+              { event: "back", at: "14:30", place: "Starnberg" },
+            ],
+            drivingMinutes: 150,
+            km: 180,
+            backAt: "14:30",
+            warnings: [],
+          },
+        ],
+        left: [],
+        summary: "",
+      },
+    },
+    result_details: {
+      view_output: {
+        mode: "driving",
+        pins: tripPins,
+        path: [
+          [47.9988, 11.3399],
+          [47.4567, 10.9732],
+          [47.4669, 11.1166],
+          [47.9988, 11.3399],
+        ],
+      },
+    },
+  });
+
+describe("a day trip in its message", () => {
+  it("draws the best tour from the call's view and lists its timetable", async () => {
+    const request = installHostShell(
+      { maps: 2 },
+      shellAnswers({
+        "maps.render": {
+          image: IMAGE,
+          pins: [
+            { id: "o", x: 300, y: 40 },
+            { id: "c1", x: 100, y: 180 },
+            { id: "c2", x: 160, y: 170 },
+          ],
+        },
+      }),
+    );
+    renderMessage([tripCall()]);
+    expect(
+      await screen.findByRole("button", {
+        name: "Day trip from Starnberg to Eibsee and Partnachklamm: 2 hr 30 min driving · 180 km. Open it full screen.",
+      }),
+    ).toBeInTheDocument();
+    expect(request).toHaveBeenCalledWith(
+      "maps.render",
+      expect.objectContaining({
+        pins: tripPins,
+        path: expect.arrayContaining([[47.4567, 10.9732]]),
+      }),
+    );
+    const timetable = screen.getByRole("list", { name: "Timetable" });
+    expect(
+      Array.from(timetable.querySelectorAll("li")).map((row) =>
+        row.textContent.replace(/\s/g, " "),
+      ),
+    ).toEqual([
+      "9:00 AMLeave Starnberg",
+      "10:10 AM–11:40 AMEibsee",
+      "11:50 AM–12:05 PMBreak, 15 min",
+      "12:20 PM–1:20 PMPartnachklamm",
+      "2:30 PMBack in Starnberg",
+    ]);
+    await waitFor(() => {
+      expect(traceShown()).toBe(false);
+    });
+  });
+
+  it("keeps a travel_times call in the trace, with no card", () => {
+    renderMessage([
+      mapsCall({
+        tool_call_id: "call-times",
+        tool_name: "travel_times",
+        output: { status: "success", result: { rows: [], summary: "" } },
+      }),
+    ]);
+    expect(screen.queryByTestId("map-call-card")).not.toBeInTheDocument();
+    expect(traceShown()).toBe(true);
+  });
+});

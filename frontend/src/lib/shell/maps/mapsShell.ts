@@ -2,10 +2,16 @@
 import { hostShellWithCapability } from "@/lib/hostShell";
 import {
   MAPS_CAPABILITY,
+  MAPS_MAX_NOTICES,
   MAPS_MAX_PATH_POINTS,
   MAPS_MAX_PLACES,
+  MAPS_MAX_VIA,
   MAPS_METHOD,
+  MAPS_METHOD_2,
+  MAPS_NOTICE_MAX,
+  MAPS_TRAVEL_TIMES_PLACES,
   MAPS_VERSION,
+  MAPS_VERSION_2,
 } from "@/lib/shell/contract/maps";
 import {
   payloadField,
@@ -17,28 +23,36 @@ import { requestShell } from "@/lib/shell/contract/shellRequest";
 
 import type { HostShell } from "@/lib/hostShell";
 import type {
-  MapsFoundPlace,
+  Maps2FoundPlace,
+  Maps2PlaceQuery,
+  Maps2Request,
+  Maps2RouteParams,
+  Maps2RouteResult,
+  MapsLeg,
   MapsMode,
   MapsPath,
-  MapsPlaceQuery,
+  MapsPlaceKind,
   MapsPlacedPin,
   MapsRenderParams,
-  MapsRequest,
-  MapsRouteParams,
-  MapsRouteResult,
+  MapsRouteFacts,
   MapsShowParams,
+  MapsTravelTimesParams,
 } from "@/lib/shell/contract/maps";
 
-const call = requestShell<MapsRequest>();
+const call = requestShell<Maps2Request>();
 
 /** The app's maps, where it offers them. */
 export const mapsShell = (): HostShell | null =>
   hostShellWithCapability(MAPS_CAPABILITY, MAPS_VERSION);
 
-type Found = Extract<MapsFoundPlace, { found: true }>;
-type NotFound = Extract<MapsFoundPlace, { found: false }>;
-type FoundRoute = Extract<MapsRouteResult, { found: true }>;
-type MissedRoute = Extract<MapsRouteResult, { found: false }>;
+/** The app's maps where it offers version 2: travel times, stops, facts. */
+export const mapsShell2 = (): HostShell | null =>
+  hostShellWithCapability(MAPS_CAPABILITY, MAPS_VERSION_2);
+
+type Found = Extract<Maps2FoundPlace, { found: true }>;
+type NotFound = Extract<Maps2FoundPlace, { found: false }>;
+type FoundRoute = Extract<Maps2RouteResult, { found: true }>;
+type MissedRoute = Extract<Maps2RouteResult, { found: false }>;
 
 /**
  * A found place as the page reads it: an app's answer the contract rules
@@ -50,15 +64,27 @@ export type FoundPlaceRead =
   | (Omit<NotFound, "reason"> & Partial<Pick<NotFound, "reason">>);
 
 export type RouteRead =
-  | (Omit<FoundRoute, "from" | "to"> & {
+  | (Omit<FoundRoute, "from" | "to" | "via"> & {
       from: FoundPlaceRead;
       to: FoundPlaceRead;
+      via?: FoundPlaceRead[];
     })
-  | (Omit<MissedRoute, "from" | "to" | "reason"> &
+  | (Omit<MissedRoute, "from" | "to" | "via" | "reason"> &
       Partial<Pick<MissedRoute, "reason">> & {
         from: FoundPlaceRead;
         to: FoundPlaceRead;
+        via?: FoundPlaceRead[];
       });
+
+export type TravelTimeRead =
+  | { from: string; to: string; found: true; seconds: number; meters: number }
+  | { from: string; to: string; found: false; reason?: TravelReason };
+
+export interface TravelTimesRead {
+  places: FoundPlaceRead[];
+  times: TravelTimeRead[];
+  retryAfterSeconds?: number;
+}
 
 /** The app answered something this page cannot read. */
 export class MapsAnswerError extends Error {
@@ -87,6 +113,19 @@ const ROUTE_REASONS = [
   "timeout",
 ] as const;
 const MODES: readonly MapsMode[] = ["driving", "walking", "transit"];
+const KINDS: readonly MapsPlaceKind[] = [
+  "nature",
+  "food",
+  "lodging",
+  "culture",
+  "transport",
+  "town",
+  "shop",
+  "other",
+];
+export type TravelReason = (typeof ROUTE_REASONS)[number];
+const COUNTRY = /^[A-Z]{2}$/;
+const LANGUAGE = /^[A-Za-z]{2,8}(-[A-Za-z0-9]{1,8})*$/;
 
 const oneOf = <T extends string>(
   values: readonly T[],
@@ -126,6 +165,8 @@ export function foundPlaceOf(value: unknown): FoundPlaceRead | null {
     ["place", "address"],
     payloadField(value, "precision"),
   );
+  const kind = oneOf(KINDS, payloadField(value, "kind"));
+  const country = payloadText(value, "country");
   return {
     id,
     found,
@@ -134,7 +175,75 @@ export function foundPlaceOf(value: unknown): FoundPlaceRead | null {
     ...positionOf(value),
     ...(placeId ? { placeId } : {}),
     ...(precision ? { precision } : {}),
+    ...(kind ? { kind } : {}),
+    ...(country && COUNTRY.test(country) ? { country } : {}),
   };
+}
+
+/** A route's facts, or undefined when any of them is missing or wrong. */
+export function factsOf(value: unknown): MapsRouteFacts | undefined {
+  const hasTolls = payloadFlag(value, "hasTolls");
+  const hasHighways = payloadFlag(value, "hasHighways");
+  const walkMeters = nonNegative(value, "walkMeters");
+  const endGapMeters = nonNegative(value, "endGapMeters");
+  const countries = payloadField(value, "countries");
+  if (
+    hasTolls === undefined ||
+    hasHighways === undefined ||
+    walkMeters === undefined ||
+    endGapMeters === undefined ||
+    !Array.isArray(countries) ||
+    !countries.every(
+      (country) => typeof country === "string" && COUNTRY.test(country),
+    )
+  )
+    return undefined;
+  return {
+    hasTolls,
+    hasHighways,
+    walkMeters,
+    endGapMeters,
+    countries: [...new Set(countries as string[])],
+  };
+}
+
+function legsOf(value: unknown, ids: readonly string[]): MapsLeg[] | undefined {
+  if (!Array.isArray(value) || value.length !== ids.length - 1)
+    return undefined;
+  const legs: MapsLeg[] = [];
+  for (const [index, leg] of value.entries()) {
+    const from = payloadText(leg, "from");
+    const to = payloadText(leg, "to");
+    const meters = nonNegative(leg, "meters");
+    const seconds = nonNegative(leg, "seconds");
+    if (
+      from !== ids[index] ||
+      to !== ids[index + 1] ||
+      meters === undefined ||
+      seconds === undefined
+    )
+      return undefined;
+    const facts = factsOf(payloadField(leg, "facts"));
+    legs.push({ from, to, meters, seconds, ...(facts ? { facts } : {}) });
+  }
+  return legs;
+}
+
+function noticesOf(value: unknown) {
+  const notices = payloadField(value, "notices");
+  const language = payloadText(value, "noticesLanguage");
+  if (!Array.isArray(notices) || !language || !LANGUAGE.test(language))
+    return {};
+  const kept = notices
+    .filter(
+      (notice): notice is string =>
+        typeof notice === "string" &&
+        notice.trim().length > 0 &&
+        notice.length <= MAPS_NOTICE_MAX,
+    )
+    .map((notice) => notice.trim())
+    .slice(0, MAPS_MAX_NOTICES);
+  return kept.length > 0 ? { notices: kept, noticesLanguage: language } : {};
 }
 
 /** A route line, or undefined when any point of it is not a position. */
@@ -161,15 +270,15 @@ export function pathOf(value: unknown): MapsPath | undefined {
   return path;
 }
 
-const nonNegative = (value: unknown, key: string) => {
+function nonNegative(value: unknown, key: string) {
   const number = payloadNumber(value, key);
   return number !== undefined && number >= 0 ? number : undefined;
-};
+}
 
 /** Each asked place as the app found it, in the asked order. */
 export async function findPlaces(
   shell: HostShell,
-  places: MapsPlaceQuery[],
+  places: Maps2PlaceQuery[],
 ): Promise<FoundPlaceRead[]> {
   const answer = await call(shell, MAPS_METHOD.findPlaces, { places });
   const list = payloadField(answer, "places");
@@ -183,36 +292,143 @@ export async function findPlaces(
   return found as FoundPlaceRead[];
 }
 
+/** The stops as the app found them, in the asked order, or null. */
+function viaOf(
+  value: unknown,
+  asked: readonly Maps2PlaceQuery[],
+): FoundPlaceRead[] | null {
+  if (value === undefined) return asked.length === 0 ? [] : null;
+  if (!Array.isArray(value) || value.length > MAPS_MAX_VIA) return null;
+  const via = value.map(foundPlaceOf);
+  return via.length === asked.length &&
+    via.every((place, index) => place?.id === asked[index].id)
+    ? (via as FoundPlaceRead[])
+    : null;
+}
+
+/**
+ * The route through `params`' places; `maps: 2`'s stops, legs, facts and
+ * notices where the app sent them.
+ */
 export async function findRoute(
   shell: HostShell,
-  params: MapsRouteParams,
+  params: Maps2RouteParams,
 ): Promise<RouteRead> {
   const answer = await call(shell, MAPS_METHOD.route, params);
   const found = payloadFlag(answer, "found");
   const mode = oneOf(MODES, payloadField(answer, "mode")) ?? params.mode;
   const from = foundPlaceOf(payloadField(answer, "from"));
   const to = foundPlaceOf(payloadField(answer, "to"));
+  const asked = params.via ?? [];
+  const via = viaOf(payloadField(answer, "via"), asked);
   if (
     found === undefined ||
     from?.id !== params.from.id ||
-    to?.id !== params.to.id
+    to?.id !== params.to.id ||
+    !via
   )
     throw new MapsAnswerError(MAPS_METHOD.route);
+  const stops = asked.length > 0 ? { via } : {};
   if (!found) {
     const reason = oneOf(ROUTE_REASONS, payloadField(answer, "reason"));
-    return { found, mode, from, to, ...(reason ? { reason } : {}) };
+    return { found, mode, from, to, ...stops, ...(reason ? { reason } : {}) };
   }
   const meters = nonNegative(answer, "meters");
   const seconds = nonNegative(answer, "seconds");
   const path = pathOf(payloadField(answer, "path"));
+  const facts = factsOf(payloadField(answer, "facts"));
+  const legs =
+    asked.length > 0
+      ? legsOf(payloadField(answer, "legs"), [
+          from.id,
+          ...via.map(({ id }) => id),
+          to.id,
+        ])
+      : undefined;
   return {
     found,
     mode,
     from,
     to,
+    ...stops,
     ...(meters !== undefined ? { meters } : {}),
     ...(seconds !== undefined ? { seconds } : {}),
     ...(path ? { path } : {}),
+    ...(legs ? { legs } : {}),
+    ...(facts ? { facts } : {}),
+    ...noticesOf(answer),
+  };
+}
+
+function travelTimeOf(value: unknown): TravelTimeRead | null {
+  const from = payloadText(value, "from");
+  const to = payloadText(value, "to");
+  const found = payloadFlag(value, "found");
+  if (!from || !to || found === undefined) return null;
+  if (!found) {
+    const reason = oneOf(ROUTE_REASONS, payloadField(value, "reason"));
+    return { from, to, found, ...(reason ? { reason } : {}) };
+  }
+  const seconds = nonNegative(value, "seconds");
+  const meters = nonNegative(value, "meters");
+  return seconds !== undefined && meters !== undefined
+    ? { from, to, found, seconds, meters }
+    : { from, to, found: false };
+}
+
+/** The pairs `params` asks for, in the order the app answers them. */
+export function travelPairs(
+  params: Pick<MapsTravelTimesParams, "places" | "pairs">,
+): [string, string][] {
+  const ids = params.places.map(({ id }) => id);
+  if (params.pairs === "fromFirst")
+    return ids.slice(1).map((to): [string, string] => [ids[0], to]);
+  return ids.flatMap((from) =>
+    ids.flatMap((to): [string, string][] => (from === to ? [] : [[from, to]])),
+  );
+}
+
+/**
+ * Travel times between `params`' places: each place as found in the asked
+ * order, and one time for each pair asked, in its order.
+ */
+export async function travelTimes(
+  shell: HostShell,
+  params: MapsTravelTimesParams,
+): Promise<TravelTimesRead> {
+  const method = MAPS_METHOD_2.travelTimes;
+  const answer = await call(shell, method, params);
+  const list = payloadField(answer, "places");
+  const timesList = payloadField(answer, "times");
+  if (
+    !Array.isArray(list) ||
+    list.length > MAPS_TRAVEL_TIMES_PLACES.max ||
+    !Array.isArray(timesList)
+  )
+    throw new MapsAnswerError(method);
+  const places = list.map(foundPlaceOf);
+  if (
+    places.length !== params.places.length ||
+    !places.every((place, index) => place?.id === params.places[index].id)
+  )
+    throw new MapsAnswerError(method);
+  const pairs = travelPairs(params);
+  const times = timesList.map(travelTimeOf);
+  if (
+    times.length !== pairs.length ||
+    !times.every(
+      (time, index) =>
+        time?.from === pairs[index][0] && time.to === pairs[index][1],
+    )
+  )
+    throw new MapsAnswerError(method);
+  const retry = payloadNumber(answer, "retryAfterSeconds");
+  return {
+    places: places as FoundPlaceRead[],
+    times: times as TravelTimeRead[],
+    ...(retry !== undefined && retry >= 1 && retry <= 60
+      ? { retryAfterSeconds: Math.round(retry) }
+      : {}),
   };
 }
 

@@ -1185,17 +1185,20 @@ chat_provider_ids = ["test-token-limit"]
 # Places and routes on the phone's map, in the mobile app (its `maps`
 # capability). Nothing reaches the map provider unless these tools are
 # configured: the place texts and route ends the model names, and the map
-# tiles for the area. The web page draws maps of earlier calls only while the
-# `maps` namespace is configured. The parameter schemas are the web app's
-# showPlaces.parameters.json / showRoute.parameters.json, unchanged; the
-# descriptions and the model's instructions come from a configuration package.
+# tiles for the area; with `maps` 2 also every place a trip asks about, its
+# date and time, and sampled points of a route's line. The web page draws maps
+# of earlier calls only while the `maps` namespace is configured. The parameter
+# schemas are the web app's showPlaces / showRoute / travelTimes / planTrip
+# .parameters.json, unchanged; the descriptions, the model's instructions and
+# the page data (trip defaults, winter closures, car-free places, vignette
+# countries) come from a configuration package. travel_times and plan_trip are
+# offered only where the app offers `maps` 2.
 #
 # [client_tools.tools.maps_show_places]
 # name = "show_places"
 # namespace = "maps"
 # requires_client_registration = true
 # read_only = true
-# approval = "none"
 # timeout_ms = 40000
 # description = "<when to show places on a map>"
 # parameters = '''<showPlaces.parameters.json>'''
@@ -1209,10 +1212,19 @@ chat_provider_ids = ["test-token-limit"]
 # namespace = "maps"
 # requires_client_registration = true
 # read_only = true
-# approval = "none"
 # timeout_ms = 40000
 # description = "<when to show a route>"
 # parameters = '''<showRoute.parameters.json>'''
+#
+# [client_tools.tools.maps_plan_trip]
+# name = "plan_trip"
+# namespace = "maps"
+# requires_client_registration = true
+# read_only = true
+# timeout_ms = 180000
+# description = "<when to plan a day trip>"
+# parameters = '''<planTrip.parameters.json>'''
+# page_data = '''{ "defaults": { "stayMinutes": 60 }, "closures": [], "carFree": [], "vignettes": [] }'''
 
 # Facets feature configuration
 # [facets]
