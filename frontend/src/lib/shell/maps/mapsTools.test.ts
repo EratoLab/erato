@@ -6,6 +6,7 @@ import {
   shellAnswers,
 } from "@/test/hostShellStub";
 
+import { encodeLine } from "./encodedLine";
 import { mapsShell } from "./mapsShell";
 import { showPlaces, showRoute } from "./mapsTools";
 import { shownPlacesOf, shownRouteOf } from "./storedOutput";
@@ -219,11 +220,15 @@ describe("show_route", () => {
       to: { id: "to", name: "Ahoy" },
       mode: "walking",
     });
-    expect(result).toEqual({ ok: true, result: answer });
+    const { path, ...rest } = answer;
+    expect(result).toEqual({
+      ok: true,
+      result: { ...rest, line: encodeLine(path) },
+    });
     const read = showRouteInputOf(route);
     expect(
       shownRouteOf(
-        { status: "success", result: answer },
+        { status: "success", result: result.ok ? result.result : null },
         read.ok ? read.value : null,
       ),
     ).toMatchObject({

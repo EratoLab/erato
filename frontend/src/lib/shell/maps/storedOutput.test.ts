@@ -1,6 +1,14 @@
 import { describe, expect, it } from "vitest";
 
-import { placesSummary, shownPlacesOf, shownRouteOf } from "./storedOutput";
+import { encodeLine } from "./encodedLine";
+import {
+  placesSummary,
+  routeOutput,
+  shownPlacesOf,
+  shownRouteOf,
+} from "./storedOutput";
+
+import type { RouteRead } from "./mapsShell";
 
 const stored = (result: unknown) => ({ status: "success", result });
 const place = {
@@ -74,18 +82,30 @@ describe("a stored show_route output", () => {
     });
   });
 
+  it("reads its encoded line back", () => {
+    const path: [number, number][] = [
+      [52.5, 13.4],
+      [52.55123, 13.45678],
+      [52.6, 13.5],
+    ];
+    const output = routeOutput({ ...route, path } as RouteRead);
+    expect(output).not.toHaveProperty("path");
+    expect(shownRouteOf(stored(output), ends)?.path).toEqual(path);
+  });
+
   it.each<[string, unknown]>([
+    ["a line that is not one", { ...route, line: "not a line!" }],
+    ["a line of one point", { ...route, line: encodeLine([[1, 2]]) }],
     [
-      "a bad path",
+      "the points themselves",
       {
         ...route,
         path: [
           [1, 2],
-          ["x", 3],
+          [3, 4],
         ],
       },
     ],
-    ["a path of one point", { ...route, path: [[1, 2]] }],
     ["an unknown mode", { ...route, mode: "flying" }],
     ["one end twice", { ...route, to: route.from }],
     ["no ends", { found: true, mode: "driving" }],

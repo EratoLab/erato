@@ -1,5 +1,6 @@
 import { ChatInputControlsProvider } from "@/components/ui/Chat/ChatInputControlsContext";
 import { MessageContent } from "@/components/ui/Message/MessageContent";
+import { encodeLine } from "@/lib/shell/maps/encodedLine";
 import { StaticFeatureConfigProvider } from "@/providers/FeatureConfigProvider";
 
 import type { ChatInputControls } from "@/components/ui/Chat/ChatInputControlsContext";
@@ -197,7 +198,7 @@ const routeCall: ContentPart[] = [
         to: { id: "to", found: true, latitude: 52.5016, longitude: 13.3555 },
         meters: 3240,
         seconds: 2580,
-        path: PATH,
+        line: encodeLine(PATH),
       },
     },
   } as unknown as ContentPart,

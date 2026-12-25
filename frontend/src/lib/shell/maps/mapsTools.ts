@@ -8,7 +8,7 @@ import {
   rejectionCode,
   untilAborted,
 } from "./mapsShell";
-import { placesOutput } from "./storedOutput";
+import { placesOutput, routeOutput } from "./storedOutput";
 import { issuesText, showPlacesInputOf, showRouteInputOf } from "./toolInput";
 
 import type { PlaceAsked, ShowPlacesInput, ShowRouteInput } from "./toolInput";
@@ -94,7 +94,7 @@ export async function showPlaces(
   }
 }
 
-/** `show_route`: the result is the app's answer as it came. */
+/** `show_route`: the result is the app's answer, its line encoded. */
 export async function showRoute(
   shell: HostShell,
   input: unknown,
@@ -108,7 +108,7 @@ export async function showRoute(
       findRoute(shell, routeParams(read.value)),
       signal,
     );
-    return { ok: true, result: route };
+    return { ok: true, result: routeOutput(route) };
   } catch (error) {
     return failure(error, signal);
   }

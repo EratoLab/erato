@@ -6,10 +6,10 @@ import {
   MAPS_TITLE_MAX,
 } from "@/lib/shell/contract/maps";
 
-import { pathOf } from "./mapsShell";
+import { decodeLine, encodeLine } from "./encodedLine";
 import { NOTE_MAX, RATING_SOURCE_MAX } from "./toolInput";
 
-import type { FoundPlaceRead } from "./mapsShell";
+import type { FoundPlaceRead, RouteRead } from "./mapsShell";
 import type { PlaceAsked, ShowPlacesInput, ShowRouteInput } from "./toolInput";
 import type {
   MapsFoundPlace,
@@ -21,8 +21,8 @@ import type {
 /**
  * What a `show_places` or `show_route` call answers the model with, which the
  * server stores as `{ status, result }` and the card draws. `show_route`'s is
- * the app's answer as it came; the card takes the model's names from the
- * call's arguments. `show_places`'s `summary` is what a later turn's receipt
+ * the app's answer with its `path` as an encoded `line`; the card takes the
+ * model's names from the call's arguments. `show_places`'s `summary` is what a later turn's receipt
  * keeps, as array items are out of its reach.
  */
 
@@ -91,6 +91,13 @@ const placeJson = (asked: PlaceAsked, found: FoundPlaceRead): Json => {
 };
 
 const SUMMARY_MAX = 500;
+
+/** What `show_route` answers the model with: the app's answer, its line encoded. */
+export function routeOutput(route: RouteRead): Json {
+  if (!("path" in route) || route.path === undefined) return { ...route };
+  const { path, ...rest } = route;
+  return { ...rest, line: encodeLine(path) };
+}
 
 /** One line in English for a later turn's model: names by how they were found. */
 export function placesSummary(places: readonly Json[]): string {
@@ -272,8 +279,10 @@ export function shownRouteOf(
     const from = shownPlaceOf(result.from, input.from.name, result.from.name);
     const to = shownPlaceOf(result.to, input.to.name, result.to.name);
     if (from.id === to.id) return null;
-    const path = result.path === undefined ? undefined : pathOf(result.path);
-    if (result.path !== undefined && !path) return null;
+    if (result.path !== undefined) return null;
+    const path =
+      result.line === undefined ? undefined : decodeLine(result.line);
+    if (result.line !== undefined && !path) return null;
     return withoutUndefined<ShownRoute>({
       found: result.found,
       mode,

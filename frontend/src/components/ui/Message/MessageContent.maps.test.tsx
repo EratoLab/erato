@@ -14,6 +14,7 @@ import {
 
 import { ThemeProvider } from "@/components/providers/ThemeProvider";
 import { ChatInputControlsProvider } from "@/components/ui/Chat/ChatInputControlsContext";
+import { encodeLine } from "@/lib/shell/maps/encodedLine";
 import { messages as enMessages } from "@/locales/en/messages.json";
 import { StaticFeatureConfigProvider } from "@/providers/FeatureConfigProvider";
 import {
@@ -360,10 +361,10 @@ describe("a route in its message", () => {
           to: { id: "to", found: true, latitude: 52.5, longitude: 13.4 },
           meters: 3200,
           seconds: 2580,
-          path: [
+          line: encodeLine([
             [52.52, 13.37],
             [52.5, 13.4],
-          ],
+          ]),
         },
       },
     });
