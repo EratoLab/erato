@@ -2710,6 +2710,25 @@ impl AppConfig {
                     qualified
                 );
             }
+            if let Some(page_data) = &tool.page_data {
+                if page_data.len() > MAX_CLIENT_TOOL_PAGE_DATA_BYTES {
+                    panic!(
+                        "Client tool '{}' page_data is larger than {} bytes.",
+                        qualified, MAX_CLIENT_TOOL_PAGE_DATA_BYTES
+                    );
+                }
+                match serde_json::from_str::<serde_json::Value>(page_data) {
+                    Ok(value) if value.is_object() => {}
+                    Ok(_) => panic!(
+                        "Client tool '{}' page_data must be a JSON object.",
+                        qualified
+                    ),
+                    Err(error) => panic!(
+                        "Client tool '{}' has unparseable JSON page_data: {}",
+                        qualified, error
+                    ),
+                }
+            }
             // Every rendering of the tool's conditional sections must hold; a
             // tool without sections has one, the text as configured.
             let section_keys = refuse_bad_template_sections(
@@ -8957,6 +8976,15 @@ pub struct ClientToolConfig {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     #[facet(erato_config::introduced_in(version = "0.10.0"))]
     pub client_actions: Vec<String>,
+
+    /// Data for the page's executor of this tool, as a JSON object (as a JSON
+    /// string, like `parameters`): tables and defaults a configuration
+    /// package keeps beside the tool. Sent to the page with each call of the
+    /// tool, never to the model. At most 64 KiB; checked at load.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[facet(erato_config::introduced_in(version = "0.11.0"))]
+    #[facet(erato_config::stability(level = "beta"))]
+    pub page_data: Option<String>,
 }
 
 /// `client_tools.tools.<id>.called_by`.
@@ -9192,6 +9220,9 @@ pub enum ClientToolReplayMode {
 
 /// Upper bound on each receipt field list.
 pub const MAX_CLIENT_TOOL_RECEIPT_FIELDS: usize = 32;
+
+/// Longest `client_tools.tools.<id>.page_data`, in bytes.
+pub const MAX_CLIENT_TOOL_PAGE_DATA_BYTES: usize = 64 * 1024;
 
 fn is_field_key(key: &str) -> bool {
     !key.is_empty()

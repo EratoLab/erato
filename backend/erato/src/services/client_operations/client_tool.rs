@@ -489,7 +489,11 @@ mod tests {
         let id = Uuid::new_v4();
         let from_fast = from_fast_result(
             &request,
-            crate::services::client_tools::ClientToolOutcome::Result(json!({"busy":[]}), vec![id]),
+            crate::services::client_tools::ClientToolOutcome::Result(
+                json!({"busy":[]}),
+                vec![id],
+                None,
+            ),
         )
         .unwrap();
         assert_eq!(from_fast.outcome, OperationOutcome::Succeeded);

@@ -98,6 +98,56 @@ describe("handleClientToolCall", () => {
     });
   });
 
+  it("sends the result's view beside it and hands the executor the page data", async () => {
+    const execute = vi.fn().mockResolvedValue({
+      ok: true,
+      result: { minutes: 42 },
+      view: { line: "_p~iF~ps|U" },
+    });
+    registerClientToolExecutor("fetch_availability", execute);
+
+    await handleClientToolCall(
+      { ...makeEvent(), page_data: { defaults: { stayMinutes: 60 } } },
+      deps,
+    );
+
+    expect(execute.mock.calls[0][1]).toMatchObject({
+      pageData: { defaults: { stayMinutes: 60 } },
+    });
+    expect(lastPostBody(fetchMock)).toEqual({
+      chat_id: "chat-1",
+      message_id: "msg-1",
+      tool_call_id: "call-1",
+      result: { minutes: 42 },
+      view: { line: "_p~iF~ps|U" },
+    });
+  });
+
+  it.each([
+    ["not an object", ["a", "b"]],
+    ["larger than the server keeps", { line: "x".repeat(64 * 1024) }],
+  ])("sends the result without a view that is %s", async (_case, view) => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    registerClientToolExecutor("fetch_availability", async () => ({
+      ok: true,
+      result: { minutes: 42 },
+      view: view as Record<string, unknown>,
+    }));
+
+    await handleClientToolCall({ ...makeEvent(), page_data: [1] }, deps);
+
+    expect(lastPostBody(fetchMock)).toEqual({
+      chat_id: "chat-1",
+      message_id: "msg-1",
+      tool_call_id: "call-1",
+      result: { minutes: 42 },
+    });
+    expect(warn).toHaveBeenCalledWith(
+      expect.stringContaining('the view of "fetch_availability"'),
+    );
+    warn.mockRestore();
+  });
+
   it("takes the same call again after it asked for a decision on screen", async () => {
     const execute = vi
       .fn()

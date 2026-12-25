@@ -1127,7 +1127,9 @@ pub fn select_client_tools<'a>(
 pub enum ClientToolOutcome {
     /// JSON for the model plus separately authorized attachment IDs. Never
     /// infer attachments from arbitrary fields inside the tool's JSON result.
-    Result(Value, Vec<sea_orm::prelude::Uuid>),
+    /// The last field is the result's view part: for the page only, never
+    /// for the model (see [`client_tool_view`]).
+    Result(Value, Vec<sea_orm::prelude::Uuid>, Option<Value>),
     Error(String),
     ValidationFailed(
         Vec<ClientToolValidationIssue>,
@@ -1177,17 +1179,42 @@ impl ClientToolOutcome {
         if let Some(error) = payload.get("error") {
             return Self::Error(error.as_str().unwrap_or("client tool failed").into());
         }
+        let view = || client_tool_view(payload.get("view"));
         match payload.get("result") {
             Some(result) => match payload.get("file_upload_ids") {
                 Some(ids) => match serde_json::from_value(ids.clone()) {
-                    Ok(ids) => Self::Result(result.clone(), ids),
+                    Ok(ids) => Self::Result(result.clone(), ids, view()),
                     Err(_) => Self::Error("Invalid client tool file references".into()),
                 },
-                None => Self::Result(result.clone(), Vec::new()),
+                None => Self::Result(result.clone(), Vec::new(), view()),
             },
             None => Self::Error("client tool returned neither a result nor an error".into()),
         }
     }
+}
+
+/// Longest view part of a client tool's result, serialised.
+pub const MAX_CLIENT_TOOL_VIEW_BYTES: usize = 64 * 1024;
+
+/// A result's view part as the server keeps it: an object of at most
+/// `MAX_CLIENT_TOOL_VIEW_BYTES`, or nothing. The result itself is kept either
+/// way. Like an MCP result's `structuredContent` for its view, it is stored
+/// with the call for the page and never reaches a prompt or a receipt.
+pub fn client_tool_view(view: Option<&Value>) -> Option<Value> {
+    let view = view.filter(|view| !view.is_null())?;
+    if !view.is_object() {
+        tracing::warn!("a client tool result's view is not an object; it is kept without it");
+        return None;
+    }
+    let size = view.to_string().len();
+    if size > MAX_CLIENT_TOOL_VIEW_BYTES {
+        tracing::warn!(
+            size,
+            "a client tool result's view is larger than {MAX_CLIENT_TOOL_VIEW_BYTES} bytes; it is kept without it"
+        );
+        return None;
+    }
+    Some(view.clone())
 }
 
 /// Outcome of attempting to deliver a client-tool result into a parked loop.
@@ -1234,7 +1261,7 @@ mod tests {
         assert!(!issues[0].message.contains("large-artifact"));
         assert!(!policy.finish_after(&failure, 1));
         assert!(policy.finish_after(&failure, 3));
-        assert!(policy.finish_after(&ClientToolOutcome::Result(Value::Null, vec![]), 1));
+        assert!(policy.finish_after(&ClientToolOutcome::Result(Value::Null, vec![], None), 1));
         assert!(policy.finish_after(
             &ClientToolOutcome::Cancelled {
                 reason: "timeout".into()
@@ -2041,7 +2068,7 @@ mod tests {
         assert_eq!(issues[0].code, "unknown_reference");
         assert!(matches!(
             ClientToolOutcome::from_payload(&json!({"result":null})),
-            ClientToolOutcome::Result(Value::Null, _)
+            ClientToolOutcome::Result(Value::Null, ..)
         ));
         assert!(matches!(
             ClientToolOutcome::from_payload(&json!({})),
@@ -2100,10 +2127,36 @@ mod tests {
     }
 
     #[test]
+    fn a_result_keeps_its_view_only_as_a_bounded_object() {
+        let view_of = |payload: Value| match ClientToolOutcome::from_payload(&payload) {
+            ClientToolOutcome::Result(result, _, view) => {
+                assert_eq!(result, json!({"minutes": 42}));
+                view
+            }
+            other => panic!("expected a result, got {other:?}"),
+        };
+        let result = json!({"minutes": 42});
+        assert_eq!(view_of(json!({"result": result})), None);
+        assert_eq!(
+            view_of(json!({"result": result, "view": {"line": "abc"}})),
+            Some(json!({"line": "abc"}))
+        );
+        assert_eq!(view_of(json!({"result": result, "view": [1, 2]})), None);
+        assert_eq!(view_of(json!({"result": result, "view": null})), None);
+        let large = json!({"line": "x".repeat(MAX_CLIENT_TOOL_VIEW_BYTES)});
+        assert_eq!(view_of(json!({"result": result, "view": large})), None);
+        assert!(matches!(
+            ClientToolOutcome::from_payload(&json!({"error": "failed", "view": {"a": 1}})),
+            ClientToolOutcome::Error(_)
+        ));
+    }
+
+    #[test]
     fn attachment_transport_preserves_ids_and_error_precedence() {
         let id = sea_orm::prelude::Uuid::new_v4();
         let mut payload = json!({"result": null, "file_upload_ids": [id]});
-        let ClientToolOutcome::Result(Value::Null, ids) = ClientToolOutcome::from_payload(&payload)
+        let ClientToolOutcome::Result(Value::Null, ids, _) =
+            ClientToolOutcome::from_payload(&payload)
         else {
             panic!("explicit null can carry attachments")
         };
@@ -2113,7 +2166,7 @@ mod tests {
             ClientToolOutcome::from_payload(&payload),
             ClientToolOutcome::Error(_)
         ));
-        let ClientToolOutcome::Result(_, ids) =
+        let ClientToolOutcome::Result(_, ids, _) =
             ClientToolOutcome::from_payload(&json!({"result": {"file_upload_ids": [id]}}))
         else {
             panic!("JSON result")
@@ -2277,6 +2330,7 @@ mod tests {
             invalidated_read_tools: None,
             approval: Default::default(),
             client_actions: Vec::new(),
+            page_data: None,
         }
     }
 

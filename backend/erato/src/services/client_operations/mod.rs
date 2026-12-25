@@ -551,7 +551,7 @@ pub fn from_fast_result(
 ) -> Result<OperationResult, eyre::Report> {
     use crate::services::client_tools::ClientToolOutcome;
     let (outcome, result, error) = match outcome {
-        ClientToolOutcome::Result(value, file_upload_ids) => (
+        ClientToolOutcome::Result(value, file_upload_ids, _) => (
             OperationOutcome::Succeeded,
             Some(OperationValue::Value {
                 value,

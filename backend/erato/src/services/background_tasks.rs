@@ -2104,6 +2104,9 @@ pub enum StreamingEvent {
         tool_name: String,
         #[serde(skip_serializing_if = "Option::is_none")]
         input: Option<JsonValue>,
+        /// The tool's configured `page_data`, for the page's executor only.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        page_data: Option<JsonValue>,
         // Kept in the shared log so a superseded stream cannot mistake an old
         // owned call for a legacy call after its ownership row is replaced.
         #[serde(default, skip_serializing_if = "is_false")]
@@ -2736,12 +2739,12 @@ mod tests {
         let delivery = task
             .deliver_client_tool_result(
                 "call-1",
-                ClientToolOutcome::Result(serde_json::json!({ "ok": true }), vec![]),
+                ClientToolOutcome::Result(serde_json::json!({ "ok": true }), vec![], None),
             )
             .await;
         assert_eq!(delivery, ClientToolDelivery::Delivered);
         match rx.try_recv() {
-            Ok(ClientToolOutcome::Result(value, _)) => {
+            Ok(ClientToolOutcome::Result(value, ..)) => {
                 assert_eq!(value, serde_json::json!({ "ok": true }))
             }
             other => panic!("expected the delivered result, got {other:?}"),

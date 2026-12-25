@@ -1522,6 +1522,7 @@ async fn test_delegation_happy_path_runs_child_and_returns_envelope(pool: Pool<P
             invalidated_read_tools: None,
             approval: Default::default(),
             client_actions: Vec::new(),
+            page_data: None,
         },
     );
     app_config.facets.tool_call_allowlist = vec!["client/*".to_string()];
@@ -8506,6 +8507,7 @@ async fn a_task_planned_on_a_word_turn_gets_no_word_client_tools(pool: Pool<Post
                 invalidated_read_tools: None,
                 approval: Default::default(),
                 client_actions: Vec::new(),
+                page_data: None,
             },
         );
         let mut word_tools = config.facets.facets["files"].clone();
@@ -13521,6 +13523,7 @@ async fn react_offers_optional_client_tools_only_when_registered(pool: Pool<Post
                 invalidated_read_tools: None,
                 approval: Default::default(),
                 client_actions: Vec::new(),
+                page_data: None,
             },
         );
     }
