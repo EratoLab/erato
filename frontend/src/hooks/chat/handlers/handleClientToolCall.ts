@@ -8,6 +8,8 @@ import {
   answersNeedsDecision,
   answersScopeChanged,
   clientToolAcceptsGrantCalls,
+  clientToolPageDataOf,
+  clientToolViewOf,
   getClientToolExecutor,
   hasClientToolCallBeenAnswered,
   markClientToolCallAnswered,
@@ -48,7 +50,7 @@ interface HandleClientToolCallDeps {
 export type ClientToolCallEvent = Pick<
   MessageSubmitStreamingResponseClientToolCall,
   "message_id" | "tool_call_id" | "tool_name"
-> & { input?: unknown; message_type: "client_tool_call" };
+> & { input?: unknown; page_data?: unknown; message_type: "client_tool_call" };
 
 /**
  * Runs the registered executor for a `client_tool_call` and POSTs the outcome to
@@ -105,7 +107,13 @@ function unavailableForTask(
 }
 
 async function runAndPost(
-  { tool_call_id, tool_name, message_id, input }: ClientToolCallEvent,
+  {
+    tool_call_id,
+    tool_name,
+    message_id,
+    input,
+    page_data,
+  }: ClientToolCallEvent,
   deps: HandleClientToolCallDeps,
   base: { chat_id: string; message_id: string; tool_call_id: string },
   expired: () => boolean,
@@ -151,6 +159,7 @@ async function runAndPost(
         : undefined;
     try {
       let body: ClientToolResultRequest;
+      const pageData = clientToolPageDataOf(page_data);
       try {
         const outcome = await runClientToolCall(
           tool_name,
@@ -162,11 +171,15 @@ async function runAndPost(
             chatId,
             signal,
             ...(park ? { park } : {}),
+            ...(pageData ? { pageData } : {}),
           },
           deps.lineage,
         );
         // The turn stays parked for the user; there is nothing to send.
         if (!outcome.ok && outcome.stillWaiting && (await parked)) return;
+        const view = outcome.ok
+          ? clientToolViewOf(tool_name, outcome.view)
+          : undefined;
         body = outcome.ok
           ? // Coalesce to explicit null so an empty success is delivered as a
             // result, not treated by the backend as "no result → tool error".
@@ -174,6 +187,7 @@ async function runAndPost(
               ...base,
               result: (outcome.result ?? null) as unknown as Value,
               file_upload_ids: outcome.fileUploadIds,
+              ...(view ? { view: view as unknown as Value } : {}),
             }
           : {
               ...base,

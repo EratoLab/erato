@@ -9,6 +9,7 @@ mod client_operations;
 mod client_submissions;
 mod client_tool_decisions;
 mod client_tool_operations;
+mod client_tool_view;
 mod facet_sections;
 mod gemini_approval;
 mod generation_budget;
@@ -8889,6 +8890,7 @@ async fn test_denied_mcp_tool_does_not_promote_a_same_named_client_tool(pool: Po
             invalidated_read_tools: None,
             approval: Default::default(),
             client_actions: Vec::new(),
+            page_data: None,
         },
     );
     app_config.facets.tool_call_allowlist = vec!["outlook/read_file".to_string()];
@@ -9682,6 +9684,7 @@ async fn test_writes_off_withholds_client_actions_but_keeps_client_tools(pool: P
             invalidated_read_tools: None,
             approval: Default::default(),
             client_actions: Vec::new(),
+            page_data: None,
         },
     );
     app_config.facets.tool_call_allowlist = vec!["client/*".to_string()];
@@ -10245,6 +10248,7 @@ async fn test_disabled_mcp_server_does_not_promote_a_same_named_client_tool(pool
             invalidated_read_tools: None,
             approval: Default::default(),
             client_actions: Vec::new(),
+            page_data: None,
         },
     );
     app_config.facets.tool_call_allowlist = vec!["outlook/read_file".to_string()];
@@ -10847,6 +10851,7 @@ async fn test_disabled_mcp_tool_does_not_promote_a_same_named_client_tool(pool: 
             invalidated_read_tools: None,
             approval: Default::default(),
             client_actions: Vec::new(),
+            page_data: None,
         },
     );
     app_config.facets.tool_call_allowlist = vec!["outlook/read_file".to_string()];
@@ -12531,6 +12536,7 @@ async fn test_optional_client_tools_follow_registration_without_changing_legacy_
                 invalidated_read_tools: None,
                 approval: Default::default(),
                 client_actions: Vec::new(),
+                page_data: None,
             },
         );
     }
@@ -12610,6 +12616,7 @@ async fn test_never_allowed_client_tool_is_not_offered(pool: Pool<Postgres>) {
                 invalidated_read_tools: None,
                 approval: Default::default(),
                 client_actions: Vec::new(),
+                page_data: None,
             },
         );
     }

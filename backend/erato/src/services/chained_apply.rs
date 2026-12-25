@@ -669,7 +669,7 @@ pub struct ApplyReport {
 
 pub fn report(outcome: &ClientToolOutcome) -> ApplyReport {
     match outcome {
-        ClientToolOutcome::Result(result, _) => ApplyReport {
+        ClientToolOutcome::Result(result, ..) => ApplyReport {
             status: ApplyStatus::parse(result.get("status").and_then(Value::as_str)),
             reason: result
                 .get("reason")
@@ -1135,7 +1135,7 @@ mod tests {
     #[test]
     fn the_continue_rule_ends_only_a_clean_last_change() {
         let state = ChainedApplyState::default();
-        let result = |value: Value| report(&ClientToolOutcome::Result(value, vec![]));
+        let result = |value: Value| report(&ClientToolOutcome::Result(value, vec![], None));
         assert_eq!(
             after_apply(&result(json!({"status":"applied"})), &state),
             AfterApply::End
@@ -1422,7 +1422,7 @@ mod tests {
                 Some(status) => json!({ "status": status }),
                 None => json!({}),
             };
-            let report = report(&ClientToolOutcome::Result(result, vec![]));
+            let report = report(&ClientToolOutcome::Result(result, vec![], None));
             for ((more_steps, reparked), want) in
                 [(false, false), (true, false), (false, true), (true, true)]
                     .into_iter()

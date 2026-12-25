@@ -2566,6 +2566,13 @@
     "security_relevance": "unreviewed",
     "stability": "unreviewed"
   },
+  "client_tools.tools.<key>.page_data": {
+    "default_value_security": "unreviewed",
+    "introduced_in": "0.11.0",
+    "runtime_reloadable": "unreviewed",
+    "security_relevance": "unreviewed",
+    "stability": "beta"
+  },
   "client_tools.tools.<key>.parameters": {
     "default_value_security": "unreviewed",
     "introduced_in": "0.7.0",

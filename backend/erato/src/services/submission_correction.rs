@@ -573,7 +573,7 @@ mod tests {
         correction.charge_part("client/write", Some("1".into()), 1);
         correction.record_part(&ClientToolOutcome::ValidationFailed(Vec::new(), None));
         assert!(correction.pending());
-        correction.record_part(&ClientToolOutcome::Result(Value::Null, Vec::new()));
+        correction.record_part(&ClientToolOutcome::Result(Value::Null, Vec::new(), None));
         assert!(correction.pending());
         correction.record_part(&ClientToolOutcome::Cancelled {
             reason: "timeout".into(),

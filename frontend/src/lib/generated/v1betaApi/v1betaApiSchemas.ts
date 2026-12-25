@@ -1775,6 +1775,7 @@ export type ClientToolResultRequest = {
    * the backend retains at most 16 issues with bounded field lengths.
    */
   validation_errors?: ClientToolValidationIssue[];
+  view?: Value;
 };
 
 export type ClientToolResultResponse = {
@@ -3564,6 +3565,7 @@ export type MessageSubmitStreamingResponseClientToolCall = {
    * @format uuid
    */
   message_id: string;
+  page_data?: Value;
   tool_call_id: string;
   tool_name: string;
 };
@@ -6323,13 +6325,15 @@ export type ToolDisplayMetadata = {
 };
 
 /**
- * What a tool row keeps of an MCP result besides `output`: at most ten of its
- * links. Its structured content and embedded resources are not kept.
+ * What a tool row keeps of a result besides `output`, for the UI only: of an
+ * MCP result at most ten of its links (its structured content and embedded
+ * resources are not kept), of a client tool's its view part.
  */
 export type ToolResultDetails = {
   failure?: ToolCallFailure;
   links?: ToolResultLink[];
   view?: ToolResultView;
+  view_output?: Value;
   /**
    * Set instead of `view` when the tool declares a view and its server
    * enables `mcp_apps`, but the view was refused or could not be read.

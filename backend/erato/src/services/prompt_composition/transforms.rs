@@ -1431,6 +1431,7 @@ mod tests {
             })),
             view_unavailable: false,
             withheld: None,
+            view_output: Some(serde_json::json!({"line": "SYNTHETIC-VIEW-OUTPUT"})),
         });
 
         let replayed = replay_assistant_content(
@@ -1451,6 +1452,7 @@ mod tests {
         assert!(!snapshot.contains("SYNTHETIC-VIEW"), "{snapshot}");
         assert!(!snapshot.contains("SYNTHETIC-STRUCTURED"), "{snapshot}");
         assert!(!snapshot.contains("SYNTHETIC-RESULT-META"), "{snapshot}");
+        assert!(!snapshot.contains("SYNTHETIC-VIEW-OUTPUT"), "{snapshot}");
     }
 
     #[test]
