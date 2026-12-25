@@ -248,6 +248,8 @@ export const COMPOSER_BAR_FIXTURES = {
     canQueue: true,
   }),
   ...dictationFixtures,
+  // Its sound in place of the field (composerBar 6).
+  dictationWave: fixture({ microphone: "capturing", waveDrawn: true }),
   dictationDisabled: fixture({ dictationDisabled: true }),
   ...recordingFixtures,
   recordingDisabled: fixture({
@@ -384,6 +386,7 @@ export const COMPOSER_BAR_FIXTURES = {
 export const COMPOSER_BAR_STATE_KEYS = everyValue<keyof ComposerBarState>()(
   "webOnly",
   "muteDrawn",
+  "waveDrawn",
   "placeholder",
   "sendLimit",
   "locked",

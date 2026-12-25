@@ -12,8 +12,9 @@ import type {
  * `composerBar.v1.schema.json` next to this file (`pnpm shell:types`).
  * Normative is the schema; the catalogue tests check documents against it.
  * Versions 2 (the conversation's mute), 3 (the audio button's menu), 4
- * (highlighted text in the field) and 5 (the keyboard's move) only add, marked
- * "from version N" there; the page checks each with its own constant below.
+ * (highlighted text in the field), 5 (the keyboard's move) and 6 (dictation's
+ * sound in the field) only add, marked "from version N" there; the page checks
+ * each with its own constant below.
  */
 export const COMPOSER_BAR_CAPABILITY = "composerBar";
 /**
@@ -29,6 +30,8 @@ export const COMPOSER_BAR_AUDIO_MENU_VERSION = 3;
 export const COMPOSER_BAR_HIGHLIGHT_VERSION = 4;
 /** From this version the app tells the page as its keyboard starts to move. */
 export const COMPOSER_BAR_KEYBOARD_VERSION = 5;
+/** From this version the app draws dictation's sound in place of the field. */
+export const COMPOSER_BAR_WAVE_VERSION = 6;
 
 export const COMPOSER_BAR_METHOD = {
   set: "composerBar.set",
@@ -36,6 +39,7 @@ export const COMPOSER_BAR_METHOD = {
   setHighlights: "composerBar.setHighlights",
   focus: "composerBar.focus",
   hide: "composerBar.hide",
+  level: "composerBar.level",
 } as const satisfies Record<string, Request["method"]>;
 
 export const COMPOSER_BAR_EVENT = {
