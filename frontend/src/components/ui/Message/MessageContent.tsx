@@ -11,6 +11,7 @@ import "katex/dist/katex.min.css";
 
 import { toolCallFileIds } from "@/components/ui/Chat/messageAttachmentFileIds";
 import { Alert } from "@/components/ui/Feedback/Alert";
+import { MapCallCard } from "@/components/ui/Message/MapCallCard";
 import { ReminderConfirmationCard } from "@/components/ui/Scheduled/ReminderConfirmationCard";
 import { reminderConfirmationOf } from "@/components/ui/Scheduled/reminderConfirmation";
 import { McpAppView } from "@/components/ui/ToolCall/McpAppView";
@@ -53,6 +54,12 @@ import {
 } from "@/lib/desktopSidecar/sidecarReviewLinks";
 import { useSidecarReviewStore } from "@/lib/desktopSidecar/sidecarReviewStore";
 import { useChatDetail } from "@/lib/generated/v1betaApi/v1betaApiComponents";
+import {
+  MAPS_NAMESPACE,
+  isMapsToolPart,
+  mapCallOf,
+  onlyDrawnMaps,
+} from "@/lib/shell/maps/mapCalls";
 import { nothingToApplyCallsOf } from "@/lib/toolCallGist/nothingToApply";
 import { ownProposalOf } from "@/lib/toolCallGist/ownProposal";
 import {
@@ -68,6 +75,7 @@ import {
 import { useOptionalChatSession } from "@/providers/ChatProvider";
 import {
   useCitationsFeature,
+  useClientToolNamespace,
   useMessageTextActionsFeature,
   useTraceFeature,
 } from "@/providers/FeatureConfigProvider";
@@ -136,6 +144,7 @@ import type {
   ContentPartTaskResult,
   FileUploadItem,
 } from "@/lib/generated/v1betaApi/v1betaApiSchemas";
+import type { MapCall } from "@/lib/shell/maps/mapCalls";
 import type { HostArtifact } from "@/types/chat";
 import type { UiImagePart } from "@/utils/adapters/contentPartAdapter";
 import type { AssistantMention } from "@/utils/chat/assistantMentions";
@@ -2267,6 +2276,40 @@ export const MessageContent = memo(function MessageContent({
     chippedFileIds,
   ]);
 
+  // Each maps call's card by its tool call id, kept while its call reads the
+  // same, so a streamed chunk does not draw its map again.
+  const freshMapCalls = React.useMemo(() => {
+    const calls: Record<string, { call: MapCall; key: string }> = {};
+    content.forEach((part) => {
+      if (
+        part.content_type !== "tool_use" ||
+        !part.tool_call_id ||
+        !isMapsToolPart(part)
+      )
+        return;
+      const call = mapCallOf(part);
+      if (call)
+        calls[part.tool_call_id] = {
+          call,
+          key: JSON.stringify([part.tool_name, part.input, part.output]),
+        };
+    });
+    return calls;
+  }, [content]);
+  const mapCalls = useStableEntries(
+    freshMapCalls,
+    (previous, next) => previous.key === next.key,
+  );
+  const mapsConfigured = useClientToolNamespace(MAPS_NAMESPACE);
+  const [drawnMaps, setDrawnMaps] = React.useState<ReadonlySet<string>>(
+    () => new Set(),
+  );
+  const markMapDrawn = React.useCallback((toolCallId: string) => {
+    setDrawnMaps((drawn) =>
+      drawn.has(toolCallId) ? drawn : new Set(drawn).add(toolCallId),
+    );
+  }, []);
+
   // What a call draws after its trace, by the call's content index. The
   // trace keeps it in place by ending where such a call's stretch ends.
   const afterCluster = React.useMemo(() => {
@@ -2276,6 +2319,7 @@ export const MessageContent = memo(function MessageContent({
         reminder: ReturnType<typeof reminderConfirmationOf>;
         outcome: ChainedApplyOutcome | undefined;
         view: Extract<ContentPart, { content_type: "tool_use" }> | undefined;
+        map: string | undefined;
       }
     >();
     content.forEach((part, index) => {
@@ -2288,12 +2332,16 @@ export const MessageContent = memo(function MessageContent({
         part.result_details?.view || part.result_details?.view_unavailable
           ? part
           : undefined;
-      if (reminder || outcome || view) {
-        blocks.set(index, { reminder, outcome, view });
+      const map =
+        part.tool_call_id && part.tool_call_id in mapCalls
+          ? part.tool_call_id
+          : undefined;
+      if (reminder || outcome || view || map) {
+        blocks.set(index, { reminder, outcome, view, map });
       }
     });
     return blocks;
-  }, [content, chainedOutcomes]);
+  }, [content, chainedOutcomes, mapCalls]);
   const pinnedTraceIndices = React.useMemo(
     () =>
       new Set([
@@ -2435,25 +2483,34 @@ export const MessageContent = memo(function MessageContent({
             if (block) blocks.push(block);
           }
 
+          // A stretch of maps calls whose cards drew their maps says no more.
+          const onlyMaps = onlyDrawnMaps(
+            cluster.parts,
+            drawnMaps,
+            (toolCallId) => toolCallId in toolDecisions,
+          );
+
           return (
             <React.Fragment key={`trace-${cluster.startIndex}`}>
-              <WaitingHostsContext.Provider value={waitingHosts}>
-                <ToolCallFilesContext.Provider value={toolCallFiles}>
-                  <Trace
-                    parts={cluster.parts}
-                    isStreaming={!!isStreaming}
-                    hasLaterContent={hasLaterContent}
-                    renderMarkdown={renderMarkdown}
-                    durationMs={
-                      durationFromTraceParts(cluster.parts) ??
-                      (traceClusterCount === 1 ? traceDurationMs : null)
-                    }
-                    hasError={hasError}
-                    toolDecisions={toolDecisions}
-                    waitingCall={traceWaitingCall}
-                  />
-                </ToolCallFilesContext.Provider>
-              </WaitingHostsContext.Provider>
+              {!onlyMaps && (
+                <WaitingHostsContext.Provider value={waitingHosts}>
+                  <ToolCallFilesContext.Provider value={toolCallFiles}>
+                    <Trace
+                      parts={cluster.parts}
+                      isStreaming={!!isStreaming}
+                      hasLaterContent={hasLaterContent}
+                      renderMarkdown={renderMarkdown}
+                      durationMs={
+                        durationFromTraceParts(cluster.parts) ??
+                        (traceClusterCount === 1 ? traceDurationMs : null)
+                      }
+                      hasError={hasError}
+                      toolDecisions={toolDecisions}
+                      waitingCall={traceWaitingCall}
+                    />
+                  </ToolCallFilesContext.Provider>
+                </WaitingHostsContext.Provider>
+              )}
               {/* Outside the trace, which folds away once the turn ends. */}
               {blocks.map(({ reminder }) =>
                 reminder ? (
@@ -2470,6 +2527,18 @@ export const MessageContent = memo(function MessageContent({
                     key={`chained-outcome-${outcome.callId}`}
                     outcome={outcome}
                     messageId={messageId}
+                  />
+                ) : null,
+              )}
+              {blocks.map(({ map }) =>
+                map && map in mapCalls ? (
+                  <MapCallCard
+                    key={`map-${map}`}
+                    toolCallId={map}
+                    call={mapCalls[map].call}
+                    configured={mapsConfigured}
+                    readOnly={readOnly}
+                    onDrawn={markMapDrawn}
                   />
                 ) : null,
               )}

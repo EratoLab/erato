@@ -291,6 +291,9 @@ describe("FeatureConfigProvider", () => {
           enabled: false,
           teamsAppName: null,
         },
+        clientTools: {
+          namespaces: [],
+        },
       });
     });
 

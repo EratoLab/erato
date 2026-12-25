@@ -134,6 +134,7 @@ const FRONTEND_ENV_KEY_SIDEBAR_CHAT_HISTORY_SHOW_METADATA: &str =
 const FRONTEND_ENV_KEY_PINNED_CHATS_ENABLED: &str = "PINNED_CHATS_ENABLED";
 const FRONTEND_ENV_KEY_PINNED_CHATS_LIMIT: &str = "PINNED_CHATS_LIMIT";
 const FRONTEND_ENV_KEY_CHAT_CREATED_VIA_SOURCES: &str = "CHAT_CREATED_VIA_SOURCES";
+const FRONTEND_ENV_KEY_CLIENT_TOOL_NAMESPACES: &str = "CLIENT_TOOL_NAMESPACES";
 const FRONTEND_ENV_KEY_MSAL_CLIENT_ID: &str = "MSAL_CLIENT_ID";
 const FRONTEND_ENV_KEY_MSAL_AUTHORITY: &str = "MSAL_AUTHORITY";
 const FRONTEND_ENV_KEY_MASK_REASONING_TRACE_TEXT: &str = "MASK_REASONING_TRACE_TEXT";
@@ -1078,6 +1079,19 @@ fn build_frontend_environment_with(
                 .map(|via| Value::String(via.as_str().to_owned()))
                 .collect(),
         ),
+    );
+
+    // What the page may draw for a client tool's stored calls (a map) stays
+    // with the namespaces the server still configures.
+    let namespaces: std::collections::BTreeSet<&str> = config
+        .client_tools
+        .tools
+        .values()
+        .map(|tool| tool.namespace_or_default())
+        .collect();
+    env.additional_environment.insert(
+        FRONTEND_ENV_KEY_CLIENT_TOOL_NAMESPACES.to_string(),
+        Value::from(namespaces.into_iter().collect::<Vec<_>>()),
     );
 
     env.additional_environment.insert(
@@ -3323,6 +3337,39 @@ mod tests {
                 Some(&Value::Bool(true))
             );
         }
+    }
+
+    #[test]
+    fn client_tool_namespaces_list_each_configured_namespace_once() {
+        let namespaces = |config: &AppConfig| {
+            build_frontend_environment(config, FrontendKind::Web)
+                .additional_environment
+                .get(FRONTEND_ENV_KEY_CLIENT_TOOL_NAMESPACES)
+                .cloned()
+        };
+
+        let mut config = AppConfig::default();
+        assert_eq!(namespaces(&config), Some(serde_json::json!([])));
+
+        for (id, namespace) in [
+            ("show_places", Some("maps")),
+            ("show_route", Some("maps")),
+            ("fetch_availability", Some("outlook")),
+            ("plain", None),
+        ] {
+            config.client_tools.tools.insert(
+                id.to_string(),
+                crate::config::ClientToolConfig {
+                    name: id.to_string(),
+                    namespace: namespace.map(str::to_string),
+                    ..Default::default()
+                },
+            );
+        }
+        assert_eq!(
+            namespaces(&config),
+            Some(serde_json::json!(["client", "maps", "outlook"]))
+        );
     }
 
     #[test]
