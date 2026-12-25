@@ -4129,7 +4129,7 @@ describe("ChatInput", () => {
     );
   });
 
-  it("shows an audio-level dictation waveform that swaps to stop affordance", async () => {
+  it("runs the dictation wave through the composer beside a still stop button", async () => {
     const queryClient = new QueryClient({
       defaultOptions: {
         queries: { retry: false },
@@ -4138,6 +4138,11 @@ describe("ChatInput", () => {
     });
 
     mockUseUploadFeature.mockReturnValue({ enabled: false });
+    // jsdom draws no canvas.
+    const getContext = vi
+      .spyOn(HTMLCanvasElement.prototype, "getContext")
+      .mockReturnValue(null);
+    onTestFinished(() => getContext.mockRestore());
     mockUseAudioDictationFeature.mockReturnValue({ enabled: true });
     mockUseAudioDictationRecorder.mockReturnValue({
       isDictating: true,
@@ -4163,26 +4168,14 @@ describe("ChatInput", () => {
     );
 
     const button = screen.getByTestId("chat-input-record-audio");
-    const waveform = screen.getByTestId("chat-input-dictation-waveform");
-    const stopIcon = screen.getByTestId("chat-input-dictation-stop-icon");
+    const wave = screen.getByTestId("chat-input-dictation-waveform");
 
     expect(button).toHaveAccessibleName("Stop dictation");
-    expect(button).toHaveClass("group", "relative", "overflow-hidden");
-    expect(waveform).toHaveClass(
-      "group-hover:opacity-0",
-      "group-focus-visible:opacity-0",
-    );
-    expect(waveform.children[2]).toHaveClass(
-      "motion-safe:transition-[height]",
-      "motion-safe:duration-75",
-    );
-    expect(waveform.children[2]).not.toHaveClass("dictation-wave-bar");
-    expect(waveform.children[2]).toHaveStyle({ height: "14px" });
-    expect(stopIcon).toHaveClass(
-      "group-hover:opacity-100",
-      "group-focus-visible:opacity-100",
-    );
-    expect(stopIcon).toHaveTextContent("stop");
+    expect(button).not.toContainElement(wave);
+    expect(wave.tagName).toBe("CANVAS");
+    expect(wave).toHaveAttribute("aria-hidden", "true");
+    // The typed text stays in view beside the wave.
+    expect(screen.getByRole("textbox")).toBeInTheDocument();
 
     const statusNodes = screen
       .getAllByRole("status", { hidden: true })
