@@ -2291,7 +2291,12 @@ export const MessageContent = memo(function MessageContent({
       if (call)
         calls[part.tool_call_id] = {
           call,
-          key: JSON.stringify([part.tool_name, part.input, part.output]),
+          key: JSON.stringify([
+            part.tool_name,
+            part.input,
+            part.output,
+            part.result_details?.view_output,
+          ]),
         };
     });
     return calls;

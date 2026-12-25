@@ -6,6 +6,7 @@ import {
   MAPS_VERSION,
 } from "@/lib/shell/contract/maps";
 
+import { buildCatalogue2 } from "./catalogue2";
 import { renderParamsOf, showParamsOf } from "./mapCalls";
 import { placeQueries, routeParams } from "./mapsTools";
 
@@ -95,6 +96,7 @@ const ROUTE_CALL: MapCall = {
     mode: "walking",
     from: shown({ id: "from", name: "Berlin Hauptbahnhof", ...pointOf(0) }),
     to: shown({ id: "to", name: "Café Einstein Stammhaus", ...pointOf(2) }),
+    via: [],
     meters: 3200,
     seconds: 2580,
     path: PATH,
@@ -307,3 +309,6 @@ export function buildCatalogue(): MapsCatalogue {
     index: {},
   };
 }
+
+/** `maps: 1`, then `maps: 2`. */
+export const buildCatalogues = [buildCatalogue, buildCatalogue2];

@@ -5278,6 +5278,11 @@ msgstr "Itinéraire de {from} à {to}, {mode} : {measures}. L’ouvrir en plein 
 
 #. js-lingui-explicit-id
 #: src/lib/shell/maps/mapsTexts.ts
+msgid "maps.card.openTrip"
+msgstr "Excursion d’une journée depuis {origin} vers {stops} : {measures}. Ouvrir en plein écran."
+
+#. js-lingui-explicit-id
+#: src/lib/shell/maps/mapsTexts.ts
 msgid "maps.mode.driving"
 msgstr "En voiture"
 
@@ -5385,6 +5390,46 @@ msgstr "Lieux"
 #: src/lib/shell/maps/mapsTexts.ts
 msgid "maps.title.route"
 msgstr "{from} à {to}"
+
+#. js-lingui-explicit-id
+#: src/lib/shell/maps/mapsTexts.ts
+msgid "maps.title.trip"
+msgstr "Excursion d’une journée depuis {origin}"
+
+#. js-lingui-explicit-id
+#: src/lib/shell/maps/mapsTexts.ts
+msgid "maps.trip.back"
+msgstr "Retour à {place}"
+
+#. js-lingui-explicit-id
+#: src/lib/shell/maps/mapsTexts.ts
+msgid "maps.trip.break"
+msgstr "Pause, {length}"
+
+#. js-lingui-explicit-id
+#: src/lib/shell/maps/mapsTexts.ts
+msgid "maps.trip.leave"
+msgstr "Départ de {place}"
+
+#. js-lingui-explicit-id
+#: src/lib/shell/maps/mapsTexts.ts
+msgid "maps.trip.measures"
+msgstr "{duration} de conduite · {distance}"
+
+#. js-lingui-explicit-id
+#: src/lib/shell/maps/mapsTexts.ts
+msgid "maps.trip.measuresTransit"
+msgstr "{duration} de trajet · {distance}"
+
+#. js-lingui-explicit-id
+#: src/lib/shell/maps/mapsTexts.ts
+msgid "maps.trip.timeRange"
+msgstr "{at}–{until}"
+
+#. js-lingui-explicit-id
+#: src/lib/shell/maps/mapsTexts.ts
+msgid "maps.trip.timetable"
+msgstr "Horaires"
 
 #. js-lingui-explicit-id
 #: src/components/ui/Settings/McpAuthorizationNotice.tsx

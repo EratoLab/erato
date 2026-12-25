@@ -2,16 +2,40 @@
 import { MAPS_ERROR } from "@/lib/shell/contract/maps";
 
 import {
+  hasPosition,
+  routeResult,
+  routeView,
+  travelRow,
+  travelSummary,
+} from "./mapsResults";
+import {
   findPlaces,
   findRoute,
   MapsAnswerError,
   rejectionCode,
+  travelTimes,
   untilAborted,
 } from "./mapsShell";
+import { mapsPageDataOf } from "./pageData";
 import { placesOutput, routeOutput } from "./storedOutput";
-import { issuesText, showPlacesInputOf, showRouteInputOf } from "./toolInput";
+import {
+  issuesText,
+  planTripInputOf,
+  showPlacesInputOf,
+  showRouteInputOf,
+  travelTimesInputOf,
+} from "./toolInput";
+import { planTripResult, TripError } from "./tripTool";
+import { tripWarnings } from "./tripWarnings";
 
-import type { PlaceAsked, ShowPlacesInput, ShowRouteInput } from "./toolInput";
+import type { FoundPlaceRead } from "./mapsShell";
+import type {
+  PlaceAsked,
+  ShowPlacesInput,
+  ShowRouteInput,
+  TravelTimesInput,
+} from "./toolInput";
+import type { TripOptions } from "./tripTool";
 import type {
   ClientToolCallContext,
   ClientToolExecutionResult,
@@ -19,8 +43,11 @@ import type {
 } from "@/hooks/chat/clientToolExecutors";
 import type { HostShell } from "@/lib/hostShell";
 import type {
+  Maps2PlaceQuery,
+  Maps2RouteParams,
   MapsPlaceQuery,
   MapsRouteParams,
+  MapsTravelTimesParams,
 } from "@/lib/shell/contract/maps";
 
 const withoutUndefined = <T extends object>(value: T): T =>
@@ -43,6 +70,20 @@ export const routeParams = (input: ShowRouteInput): MapsRouteParams => ({
   mode: input.mode,
 });
 
+/** What `maps.route` asks under `maps: 2`: stops `v1`…, the time, what to avoid. */
+export const routeParams2 = (input: ShowRouteInput): Maps2RouteParams => ({
+  ...routeParams(input),
+  ...(input.via?.length
+    ? {
+        via: input.via.map(
+          (place, index): Maps2PlaceQuery => queryOf(place, `v${index + 1}`),
+        ),
+      }
+    : {}),
+  ...(input.departAt ? { departAt: input.departAt } : {}),
+  ...(input.avoid ? { avoid: input.avoid } : {}),
+});
+
 const invalidInput = (
   issues: ClientToolValidationIssue[],
 ): ClientToolExecutionResult => ({
@@ -52,7 +93,7 @@ const invalidInput = (
 });
 
 /** What the model reads when the app could not answer; it answers without the map. */
-function failure(
+export function failure(
   error: unknown,
   signal?: AbortSignal,
 ): ClientToolExecutionResult {
@@ -94,22 +135,188 @@ export async function showPlaces(
   }
 }
 
-/** `show_route`: the result is the app's answer, its line encoded. */
+/**
+ * `show_route`. Under `maps: 1` the result is the app's answer, its line
+ * encoded, and a call with stops or roads to avoid is refused. Under
+ * `maps: 2` the model gets the places, times, facts, notices and warnings,
+ * and the card its pins and line as the view.
+ */
 export async function showRoute(
   shell: HostShell,
   input: unknown,
   context?: ClientToolCallContext,
+  version: 1 | 2 = 1,
 ): Promise<ClientToolExecutionResult> {
   const read = showRouteInputOf(input);
   if (!read.ok) return invalidInput(read.issues);
   const signal = context?.signal;
+  if (version === 1 && (read.value.via?.length || read.value.avoid))
+    return {
+      ok: false,
+      error:
+        "The map on this device takes no stops (via) and no roads to avoid. Show the way between two places only, or answer without the map.",
+    };
   try {
+    if (version === 1) {
+      const route = await untilAborted(
+        findRoute(shell, routeParams(read.value)),
+        signal,
+      );
+      return { ok: true, result: routeOutput(route) };
+    }
     const route = await untilAborted(
-      findRoute(shell, routeParams(read.value)),
+      findRoute(shell, routeParams2(read.value)),
       signal,
     );
-    return { ok: true, result: routeOutput(route) };
+    const asked = {
+      from: read.value.from.name,
+      to: read.value.to.name,
+      via: (read.value.via ?? []).map(({ name }) => name),
+    };
+    const places = [route.from, ...(route.via ?? []), route.to];
+    const named = places.flatMap((place, index) =>
+      hasPosition(place)
+        ? [
+            {
+              name: [asked.from, ...asked.via, asked.to][index],
+              latitude: place.latitude,
+              longitude: place.longitude,
+            },
+          ]
+        : [],
+    );
+    const legNames = [...asked.via, asked.to];
+    const warnings = route.found
+      ? tripWarnings({
+          pageData: mapsPageDataOf(context?.pageData),
+          month: monthOf(read.value.departAt),
+          stops: named.slice(1, -1),
+          ends: [named[0], named[named.length - 1]].filter(Boolean),
+          ...(route.path ? { path: route.path } : {}),
+          ...(route.facts ? { facts: route.facts } : {}),
+          legs: route.legs
+            ? route.legs.map((leg, index) => ({
+                place: legNames[index],
+                ...(leg.facts ? { facts: leg.facts } : {}),
+              }))
+            : route.facts
+              ? [{ place: asked.to, facts: route.facts }]
+              : [],
+          countries: places.flatMap((place: FoundPlaceRead) =>
+            place.found && place.country ? [place.country] : [],
+          ),
+        })
+      : [];
+    return {
+      ok: true,
+      result: routeResult(asked, route, warnings),
+      view: routeView(asked, route),
+    };
   } catch (error) {
+    return failure(error, signal);
+  }
+}
+
+/** The month of a departure as its own clock reads it, else this month. */
+function monthOf(departAt: string | undefined): number {
+  return departAt ? Number(departAt.slice(5, 7)) : new Date().getMonth() + 1;
+}
+
+/** What `maps.travelTimes` asks for a `travel_times` call: `o`, then `p1`…. */
+export const travelTimesParams = (
+  input: TravelTimesInput,
+): MapsTravelTimesParams => ({
+  places: [
+    queryOf(input.origin, "o"),
+    ...input.places.map((place, index) => queryOf(place, `p${index + 1}`)),
+  ],
+  pairs: "fromFirst",
+  mode: input.mode,
+  ...(input.departAt ? { departAt: input.departAt } : {}),
+  ...(input.avoid ? { avoid: input.avoid } : {}),
+});
+
+/** `travel_times` (`maps: 2`): the time from the origin to each place; no card. */
+export async function travelTimesTool(
+  shell: HostShell,
+  input: unknown,
+  context?: ClientToolCallContext,
+): Promise<ClientToolExecutionResult> {
+  const read = travelTimesInputOf(input);
+  if (!read.ok) return invalidInput(read.issues);
+  const signal = context?.signal;
+  const { origin, places, mode } = read.value;
+  try {
+    const answer = await untilAborted(
+      travelTimes(shell, travelTimesParams(read.value)),
+      signal,
+    );
+    const [from, ...to] = answer.places;
+    const rows = places.map((place, index) =>
+      from.found
+        ? travelRow(place.name, to[index], answer.times[index])
+        : travelRow(place.name, to[index], {
+            from: "o",
+            to: to[index].id,
+            found: false,
+            reason: "notFound",
+          }),
+    );
+    return {
+      ok: true,
+      result: {
+        origin: from.found
+          ? {
+              name: origin.name,
+              found: true,
+              ...(from.kind ? { kind: from.kind } : {}),
+              ...(from.country ? { country: from.country } : {}),
+            }
+          : {
+              name: origin.name,
+              found: false,
+              reason: from.reason ?? "notFound",
+            },
+        mode,
+        rows,
+        summary: from.found
+          ? travelSummary(origin.name, mode, rows)
+          : `The origin ${origin.name} was not found on the map (${from.reason ?? "notFound"}).`,
+        ...(answer.retryAfterSeconds
+          ? { retryAfterSeconds: answer.retryAfterSeconds }
+          : {}),
+      },
+    };
+  } catch (error) {
+    return failure(error, signal);
+  }
+}
+
+/** `plan_trip` (`maps: 2`): the best day tours, timed in code; one card. */
+export async function planTrip(
+  shell: HostShell,
+  input: unknown,
+  context?: ClientToolCallContext,
+  options: Omit<TripOptions, "signal"> = {},
+): Promise<ClientToolExecutionResult> {
+  const read = planTripInputOf(input);
+  if (!read.ok) return invalidInput(read.issues);
+  const signal = context?.signal;
+  try {
+    const { result, view } = await planTripResult(
+      shell,
+      read.value,
+      context?.pageData,
+      {
+        timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+        ...options,
+        ...(signal ? { signal } : {}),
+      },
+    );
+    return { ok: true, result, view };
+  } catch (error) {
+    if (error instanceof TripError && !signal?.aborted)
+      return { ok: false, error: error.message };
     return failure(error, signal);
   }
 }

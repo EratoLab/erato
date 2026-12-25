@@ -7,6 +7,7 @@ import {
 } from "@/lib/shell/contract/maps";
 
 import { decodeLine, encodeLine } from "./encodedLine";
+import { pathOf } from "./mapsShell";
 import { NOTE_MAX, RATING_SOURCE_MAX } from "./toolInput";
 
 import type { FoundPlaceRead, RouteRead } from "./mapsShell";
@@ -15,6 +16,7 @@ import type {
   MapsFoundPlace,
   MapsMode,
   MapsPath,
+  MapsPin,
   MapsRouteResult,
 } from "@/lib/shell/contract/maps";
 
@@ -57,10 +59,30 @@ export interface ShownRoute {
   mode: MapsMode;
   from: ShownPlace;
   to: ShownPlace;
+  /** `maps: 2`'s stops, in order; empty without. */
+  via: ShownPlace[];
   meters?: number;
   seconds?: number;
   path?: MapsPath;
   reason?: NonNullable<RouteReason>;
+}
+
+export type TripEntry =
+  | { event: "leave" | "back"; at: string; place: string }
+  | { event: "stop"; at: string; until: string; place: string }
+  | { event: "break"; at: string; until: string };
+
+/** A `plan_trip` call's best tour, as its card draws it. */
+export interface ShownTrip {
+  mode: "driving" | "transit";
+  origin: string;
+  stops: string[];
+  timetable: TripEntry[];
+  drivingMinutes: number;
+  km: number;
+  backAt: string;
+  pins: MapsPin[];
+  path?: MapsPath;
 }
 
 const MODES: readonly MapsMode[] = ["driving", "walking", "transit"];
@@ -262,13 +284,40 @@ export function shownPlacesOf(output: unknown): ShownPlaces | null {
   });
 }
 
+/** A view's pins by id, where they read whole. */
+function viewPinsOf(view: unknown): Map<string, MapsPin> | null {
+  if (!isRecord(view) || !Array.isArray(view.pins)) return null;
+  const pins = new Map<string, MapsPin>();
+  for (const pin of view.pins) {
+    if (!isRecord(pin)) return null;
+    const id = typeof pin.id === "string" && ID.test(pin.id) ? pin.id : "";
+    const name = text(pin.name, MAPS_PLACE_NAME_MAX);
+    const latitude = number(pin.latitude, -90, 90);
+    const longitude = number(pin.longitude, -180, 180);
+    if (!id || !name || latitude === undefined || longitude === undefined)
+      return null;
+    const placeId = text(pin.placeId, 500);
+    pins.set(id, {
+      id,
+      name,
+      latitude,
+      longitude,
+      ...(placeId ? { placeId } : {}),
+    });
+  }
+  return pins;
+}
+
 /**
  * A stored `show_route` output, read whole with the call's arguments for
- * the names the model gave, or null for anything else.
+ * the names the model gave, or null for anything else. A `maps: 1` output
+ * holds the positions and the encoded line; a `maps: 2` one leaves them to
+ * the call's view.
  */
 export function shownRouteOf(
   output: unknown,
   input: ShowRouteInput | null,
+  view?: unknown,
 ): ShownRoute | null {
   if (!input) return null;
   return reading(() => {
@@ -276,24 +325,126 @@ export function shownRouteOf(
     if (!isRecord(result) || typeof result.found !== "boolean") return null;
     const mode = oneOf<MapsMode>(MODES, result.mode);
     if (!mode || !isRecord(result.from) || !isRecord(result.to)) return null;
-    const from = shownPlaceOf(result.from, input.from.name, result.from.name);
-    const to = shownPlaceOf(result.to, input.to.name, result.to.name);
-    if (from.id === to.id) return null;
     if (result.path !== undefined) return null;
-    const path =
-      result.line === undefined ? undefined : decodeLine(result.line);
-    if (result.line !== undefined && !path) return null;
+    const pins = result.line === undefined ? viewPinsOf(view) : undefined;
+    const placed = (value: Record<string, unknown>) => {
+      const pin =
+        typeof value.id === "string" ? pins?.get(value.id) : undefined;
+      return pin
+        ? { ...value, latitude: pin.latitude, longitude: pin.longitude }
+        : value;
+    };
+    const systemName = (value: Record<string, unknown>) =>
+      result.line === undefined ? value.systemName : value.name;
+    const from = shownPlaceOf(
+      placed(result.from),
+      input.from.name,
+      systemName(result.from),
+    );
+    const to = shownPlaceOf(
+      placed(result.to),
+      input.to.name,
+      systemName(result.to),
+    );
+    const asked = input.via ?? [];
+    const viaList = result.via === undefined ? [] : result.via;
+    if (!Array.isArray(viaList) || viaList.length !== asked.length) return null;
+    const via = viaList.map((value, index) => {
+      if (!isRecord(value)) return invalid();
+      return shownPlaceOf(placed(value), asked[index].name, value.systemName);
+    });
+    const ids = [from.id, ...via.map(({ id }) => id), to.id];
+    if (new Set(ids).size !== ids.length) return null;
+    let path: MapsPath | undefined;
+    if (result.line !== undefined) {
+      path = decodeLine(result.line);
+      if (!path) return null;
+    } else if (isRecord(view) && view.path !== undefined) {
+      path = pathOf(view.path);
+      if (!path) return null;
+    }
     return withoutUndefined<ShownRoute>({
       found: result.found,
       mode,
       from,
       to,
+      via,
       meters: number(result.meters, 0, Number.MAX_SAFE_INTEGER),
       seconds: number(result.seconds, 0, Number.MAX_SAFE_INTEGER),
       path: result.found ? path : undefined,
       reason: result.found
         ? undefined
         : oneOf<NonNullable<RouteReason>>(ROUTE_REASONS, result.reason),
+    });
+  });
+}
+
+const CLOCK = /^([01]\d|2[0-3]):[0-5]\d$/;
+const clock = (value: unknown) =>
+  typeof value === "string" && CLOCK.test(value) ? value : invalid();
+
+function tripEntryOf(value: unknown): TripEntry {
+  if (!isRecord(value)) return invalid();
+  const at = clock(value.at);
+  switch (value.event) {
+    case "leave":
+    case "back":
+      return {
+        event: value.event,
+        at,
+        place: text(value.place, MAPS_PLACE_NAME_MAX) ?? invalid(),
+      };
+    case "stop":
+      return {
+        event: "stop",
+        at,
+        until: clock(value.until),
+        place: text(value.place, MAPS_PLACE_NAME_MAX) ?? invalid(),
+      };
+    case "break":
+      return { event: "break", at, until: clock(value.until) };
+    default:
+      return invalid();
+  }
+}
+
+/** A stored `plan_trip` output's best tour with its view, or null. */
+export function shownTripOf(output: unknown, view: unknown): ShownTrip | null {
+  return reading(() => {
+    const result = resultOf(output);
+    if (!isRecord(result) || !Array.isArray(result.tours)) return null;
+    const [tour] = result.tours as unknown[];
+    const assumptions = result.assumptions;
+    if (!isRecord(tour) || !isRecord(assumptions)) return null;
+    const mode = oneOf<"driving" | "transit">(
+      ["driving", "transit"],
+      assumptions.mode,
+    );
+    if (!mode || !Array.isArray(tour.stops) || !Array.isArray(tour.timetable))
+      return null;
+    const stops = tour.stops.map((stop) =>
+      isRecord(stop)
+        ? (text(stop.name, MAPS_PLACE_NAME_MAX) ?? invalid())
+        : invalid(),
+    );
+    const timetable = tour.timetable.map(tripEntryOf);
+    const first = timetable.at(0);
+    if (stops.length === 0 || first?.event !== "leave") return null;
+    const pins = viewPinsOf(view);
+    if (!pins || pins.size === 0) return null;
+    const path =
+      isRecord(view) && view.path !== undefined ? pathOf(view.path) : undefined;
+    if (isRecord(view) && view.path !== undefined && !path) return null;
+    return withoutUndefined<ShownTrip>({
+      mode,
+      origin: first.place,
+      stops,
+      timetable,
+      drivingMinutes: number(tour.drivingMinutes, 0, 24 * 60) ?? invalid(),
+      km: number(tour.km, 0, 100_000) ?? invalid(),
+      backAt: clock(tour.backAt),
+      pins: [...pins.values()],
+      path,
     });
   });
 }

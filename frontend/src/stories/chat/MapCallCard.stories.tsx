@@ -204,6 +204,86 @@ const routeCall: ContentPart[] = [
   } as unknown as ContentPart,
 ];
 
+const TRIP_PINS = [
+  { id: "o", name: "Starnberg", latitude: 47.9988, longitude: 11.3399 },
+  { id: "c1", name: "Partnachklamm", latitude: 47.4669, longitude: 11.1166 },
+  { id: "c2", name: "Eibsee", latitude: 47.4567, longitude: 10.9732 },
+  {
+    id: "c3",
+    name: "Schloss Neuschwanstein",
+    latitude: 47.5576,
+    longitude: 10.7498,
+  },
+];
+
+/** A `plan_trip` call: the best tour in the result, its map in the view. */
+const tripCall: ContentPart[] = [
+  {
+    content_type: "tool_use",
+    status: "success",
+    tool_call_id: "trip",
+    tool_name: "plan_trip",
+    display: { client_namespace: "maps", description_truncated: false },
+    input: {},
+    output: {
+      status: "success",
+      result: {
+        assumptions: { date: "2026-12-26", mode: "driving" },
+        tours: [
+          {
+            stops: [
+              { name: "Partnachklamm" },
+              { name: "Eibsee" },
+              { name: "Schloss Neuschwanstein" },
+            ],
+            timetable: [
+              { event: "leave", at: "09:00", place: "Starnberg" },
+              {
+                event: "stop",
+                at: "10:06",
+                until: "11:06",
+                place: "Partnachklamm",
+              },
+              { event: "stop", at: "11:19", until: "12:49", place: "Eibsee" },
+              {
+                event: "stop",
+                at: "13:10",
+                until: "15:10",
+                place: "Schloss Neuschwanstein",
+              },
+              { event: "break", at: "15:55", until: "16:10" },
+              { event: "back", at: "16:19", place: "Starnberg" },
+            ],
+            drivingMinutes: 169,
+            km: 206,
+            backAt: "16:19",
+            warnings: [],
+          },
+        ],
+        left: [],
+        summary: "",
+      },
+    },
+    result_details: {
+      view_output: {
+        mode: "driving",
+        pins: TRIP_PINS,
+        path: [
+          ...TRIP_PINS.map(({ latitude, longitude }): [number, number] => [
+            latitude,
+            longitude,
+          ]),
+          [47.9988, 11.3399],
+        ],
+      },
+    },
+  } as unknown as ContentPart,
+  {
+    content_type: "text",
+    text: "The first tour fits before sunset with an hour to spare.",
+  },
+];
+
 const TWO = [
   place("p1", "Café Einstein Stammhaus", 52.5016, 13.3555),
   place("p2", "Zum Wildschütz", 52.4986, 13.4183, { precision: "address" }),
@@ -218,7 +298,7 @@ const meta = {
     docs: {
       description: {
         component:
-          "A maps call (`show_places`, `show_route`) in its message, with a stand-in for the mobile app's `maps` capability. The app draws the still map; the page draws pins, labels and badges over it, and opens the map full screen on a tap. Without the app, or when the app cannot draw, the card lists links.",
+          "A maps call (`show_places`, `show_route`, `plan_trip`) in its message, with a stand-in for the mobile app's `maps` capability. The app draws the still map; the page draws pins, labels and badges over it, and opens the map full screen on a tap. Without the app, or when the app cannot draw, the card lists links.",
       },
     },
   },
@@ -277,6 +357,19 @@ export const RouteBadge: Story = { args: { content: routeCall } };
 export const RouteBadgeDark: Story = {
   args: { content: routeCall },
   globals: { theme: "dark" },
+};
+
+/** `plan_trip`: the best tour's map and its timetable. */
+export const DayTrip: Story = { args: { content: tripCall } };
+
+export const DayTripDark: Story = {
+  args: { content: tripCall },
+  globals: { theme: "dark" },
+};
+
+export const DayTripInTheBrowser: Story = {
+  args: { content: tripCall },
+  parameters: { fakeShell: "none" },
 };
 
 export const RenderFailure: Story = { parameters: { fakeShell: "fails" } };
