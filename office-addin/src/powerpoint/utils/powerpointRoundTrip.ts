@@ -704,6 +704,15 @@ export function queueRoundTripFinish(
   if (!trip.copyId || trip.lost === null) return 0;
   const copy = context.presentation.slides.getItem(trip.copyId);
   if (!tripApplied(trip)) {
+    // Onto the original's layout first, which keeps the original: a copy that came in on a layout
+    // of its own would take that layout along (powerpointKeepLayouts).
+    if (trip.copyLayoutId !== trip.layoutId) {
+      copy.applyLayout(
+        layoutProxy({ id: trip.layoutId, masterId: trip.masterId }),
+      );
+      copy.delete();
+      return 2;
+    }
     copy.delete();
     return 1;
   }

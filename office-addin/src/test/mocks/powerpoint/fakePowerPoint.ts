@@ -107,6 +107,13 @@ export interface FakeLayout {
   id: string;
   name: string;
   shapes: FakeShape[];
+  /**
+   * `false`: goes with the last slide deleted from it, as a layout without `preserve="1"` does; a
+   * slide moving off it (applyLayout) leaves it (measured on Windows 2026-12-24). Absent: kept, as
+   * the layouts of a deck's own masters are. An insert with source formatting brings its master's
+   * layouts in with `false`.
+   */
+  preserve?: boolean;
   /** Loading the layout's shapes fails its batch. */
   shapesRefused?: boolean;
 }
@@ -174,8 +181,10 @@ export interface FakeDeck {
         options?: PowerPoint.InsertSlideOptions,
       ) => FakeSlide[]);
   /**
-   * An insert that keeps source formatting also brings this master in, unless the deck has one
-   * of its id, as PowerPoint reuses a master it already holds (measured 2026-12-18).
+   * An insert that keeps source formatting also brings a copy of this master in, with no layout
+   * `preserve`d, unless the deck has one of its id: PowerPoint then reuses that master and puts a
+   * layout it lost back at its place (measured 2026-12-18 and 2026-12-24; the id it gets back is
+   * not measured).
    */
   insertAddsMaster?: FakeMaster;
   /** A master no slide sits on goes with the last slide deleted from it (measured 2026-12-18). */
@@ -195,7 +204,7 @@ export interface FakeDeck {
    * A sync that carries a write of this kind fails there: as in Office.js, which does not roll a
    * batch back, the writes queued before it stay applied.
    */
-  failWrite?: FakeWriteKind;
+  failWrite?: FakeWriteKind | FakeWriteKind[];
   /** A slide's shapes.getItemOrNullObject also finds shapes inside groups (unmeasured either way). */
   nestedLookup?: boolean;
   /** Cells and new text boxes take a \n as a line break (\v), not as a new paragraph. */
@@ -1027,9 +1036,19 @@ export function installFakePowerPoint(deck: FakeDeck): FakePowerPointHost {
   const removeSlide = (slideId: string) => {
     const at = deck.slides.findIndex((slide) => slide.id === slideId);
     if (at < 0) return;
+    const on = layoutOfSlide(deck.slides[at]);
     const [removed] = deck.slides.splice(at, 1);
     slides.splice(at, 1);
-    const masterId = removed.masterId ?? layoutOfSlide(removed)?.master.id;
+    const masterId = removed.masterId ?? on?.master.id;
+    if (
+      on &&
+      on.layout.preserve === false &&
+      !deck.slides.some((slide) => layoutOfSlide(slide)?.layout === on.layout)
+    ) {
+      const index = on.master.layouts.indexOf(on.layout);
+      on.master.layouts.splice(index, 1);
+      layoutProxies.get(on.master)?.splice(index, 1);
+    }
     if (
       deck.dropsUnusedMasters &&
       masterId &&
@@ -1477,12 +1496,13 @@ export function installFakePowerPoint(deck: FakeDeck): FakePowerPointHost {
         });
       }
       const writes = state.writes;
-      const refused = writes.findIndex(({ kind }) => kind === deck.failWrite);
+      const failing = [deck.failWrite ?? []].flat();
+      const refused = writes.findIndex(({ kind }) => failing.includes(kind));
       const [poison, stop] =
         state.poison && (refused < 0 || state.poisonAt <= refused)
           ? [state.poison, state.poisonAt]
           : refused >= 0
-            ? [hostError(`${deck.failWrite} refused`), refused]
+            ? [hostError(`${writes[refused].kind} refused`), refused]
             : [null, writes.length];
       const pending = state.pending;
       state.poison = null;
@@ -1553,13 +1573,32 @@ export function installFakePowerPoint(deck: FakeDeck): FakePowerPointHost {
               }),
             );
             const brought = deck.insertAddsMaster;
-            if (
-              brought &&
-              options?.formatting === "KeepSourceFormatting" &&
-              !(deck.masters ?? []).some((master) => master.id === brought.id)
-            ) {
-              (deck.masters ??= []).push(brought);
-              masters.push(masterProxy(brought));
+            const held = (deck.masters ?? []).find(
+              (master) => master.id === brought?.id,
+            );
+            if (brought && options?.formatting === "KeepSourceFormatting") {
+              const unpreserved = (layout: FakeLayout): FakeLayout => ({
+                ...layout,
+                preserve: false,
+              });
+              if (!held) {
+                const copy = {
+                  ...brought,
+                  layouts: brought.layouts.map(unpreserved),
+                };
+                (deck.masters ??= []).push(copy);
+                masters.push(masterProxy(copy));
+              } else
+                brought.layouts.forEach((layout, i) => {
+                  if (held.layouts.some((item) => item.id === layout.id))
+                    return;
+                  const back = unpreserved(layout);
+                  const at = Math.min(i, held.layouts.length);
+                  held.layouts.splice(at, 0, back);
+                  layoutProxies
+                    .get(held)
+                    ?.splice(at, 0, layoutProxy(back, held));
+                });
             }
             added.forEach((slide, i) => placeSlide(at + i, slide));
             const extra = deck.insertAddsLayout;

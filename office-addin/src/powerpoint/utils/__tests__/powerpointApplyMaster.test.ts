@@ -1487,3 +1487,408 @@ describe("which masters go, by id", () => {
     expect(deck.slides.map((slide) => slide.id)).toContain("300#9");
   });
 });
+
+describe("the master keeps every layout when slides go", () => {
+  /** A deck already on the Nordwind master, as an apply_master leaves it: no layout preserved. */
+  async function onNordwind(slides: [string, string][]) {
+    const deck: FakeDeck = {
+      masters: [
+        {
+          id: NW_ID,
+          name: "Fictive Nordwind",
+          layouts: liveLayouts(NORDWIND).map((layout) => ({
+            ...layout,
+            preserve: false,
+          })),
+        },
+      ],
+      slides: slides.map(
+        ([id, layout]): FakeSlide => ({
+          id,
+          layout,
+          layoutId: live(
+            NORDWIND.find((item) => item.name === layout)!.sldLayoutId,
+          ),
+          masterId: NW_ID,
+          shapes: [titleShape(`Slide ${id}`)],
+        }),
+      ),
+      file: { bytes: await masterFile(NORDWIND) },
+      dropsUnusedMasters: true,
+    };
+    return deck;
+  }
+  const layoutNames = (deck: FakeDeck, masterId = NW_ID) =>
+    deck
+      .masters!.find((master) => master.id === masterId)!
+      .layouts.map((layout) => layout.name);
+  async function stageAndApply(changes: Record<string, unknown>[]) {
+    const receipt = await createPowerPointSubmissionExecutor({
+      support: PC,
+      readEnabled: () => true,
+      download: async () => ({ ok: false, notFound: true, reason: "none" }),
+      presentationName: () => "Fictive board",
+      identity: () => "https://files.example/fictive.pptx",
+      mac: () => false,
+    })(
+      { intent: "Tidy the deck", changes },
+      { toolCallId: "call-2", messageId: "m2", chatId: "c1" },
+    );
+    expect(receipt).toMatchObject({ ok: true });
+    const answer = await createPowerPointApplyExecutor({
+      readEnabled: () => true,
+      identity: () => "https://files.example/fictive.pptx",
+    })(
+      { proposal_call_id: "call-2", draft_id: "call-2", confirmation: null },
+      { toolCallId: "call-2.apply", messageId: "m2", chatId: "c1" },
+    );
+    expect(answer).toMatchObject({ ok: true });
+    return (answer as { result: PowerPointApplyResult }).result;
+  }
+
+  it("keeps the master's first layout where no slide goes on it: the carrier moves off it first", async () => {
+    const { deck, download } = await openDeck({
+      slides: [{ id: "256#1", layout: "Title and Content", shapes: [] }],
+    });
+    const host = installFakePowerPoint(deck);
+    const receipt = (await submit(download, change())) as {
+      ok: true;
+      result: { undo_steps: number };
+    };
+    expect(receipt.ok).toBe(true);
+    const result = await apply();
+    expect(result).toMatchObject({ status: "applied", changes_left_out: 0 });
+    expect(layoutNames(deck)).toEqual(NORDWIND.map((layout) => layout.name));
+    expect(deck.slides.map((slide) => slide.layout)).toEqual(["NW Inhalt"]);
+    // The carrier went onto the slide's layout in the sync that deleted it: no Undo step more.
+    const carrier = host.deletes.find((id) => id !== "256#1");
+    expect(host.layoutApplies).toContainEqual({
+      slideId: carrier,
+      layoutId: live(NORDWIND[1].sldLayoutId),
+    });
+    expect(result.undo_steps).toBe(receipt.result.undo_steps);
+  });
+
+  it("deletes the last slide on a layout without PowerPoint taking the layout along, in one Undo step", async () => {
+    const deck = await onNordwind([
+      ["256#1", "NW Titel"],
+      ["257#2", "NW Inhalt"],
+      ["258#3", "NW Abschluss"],
+    ]);
+    const host = installFakePowerPoint(deck);
+    const result = await stageAndApply([
+      { op: "delete_slide", slideId: "256#1" },
+      { op: "delete_slide", slideId: "258#3" },
+    ]);
+    expect(result).toMatchObject({ status: "applied", undo_steps: 1 });
+    expect(result.warnings ?? []).toEqual([]);
+    expect(deck.slides.map((slide) => slide.id)).toEqual(["257#2"]);
+    expect(layoutNames(deck)).toEqual(NORDWIND.map((layout) => layout.name));
+    expect(host.layoutApplies).toEqual([
+      { slideId: "256#1", layoutId: live(NORDWIND[1].sldLayoutId) },
+      { slideId: "258#3", layoutId: live(NORDWIND[1].sldLayoutId) },
+    ]);
+  });
+
+  it("moves a deleted slide onto the layout a slide takes in the same call", async () => {
+    const deck = await onNordwind([
+      ["256#1", "NW Titel"],
+      ["257#2", "NW Inhalt"],
+    ]);
+    const host = installFakePowerPoint(deck);
+    const result = await stageAndApply([
+      {
+        op: "change_layout",
+        slideId: "257#2",
+        layoutId: live(NORDWIND[2].sldLayoutId),
+      },
+      { op: "delete_slide", slideId: "256#1" },
+    ]);
+    expect(result).toMatchObject({ status: "applied", undo_steps: 1 });
+    // Onto "NW Inhalt", which slide 2 leaves in the same sync, it would take that layout along.
+    expect(host.layoutApplies).toContainEqual({
+      slideId: "256#1",
+      layoutId: live(NORDWIND[2].sldLayoutId),
+    });
+    expect(layoutNames(deck)).toEqual(NORDWIND.map((layout) => layout.name));
+    expect(deck.slides.map((slide) => slide.layout)).toEqual(["NW Kapitel"]);
+  });
+
+  it("names the master PowerPoint removes with its last slide, which no move keeps", async () => {
+    const deck = await onNordwind([["300#9", "NW Titel"]]);
+    deck.masters!.unshift({
+      id: OFFICE_ID,
+      name: "Office Theme",
+      layouts: liveLayouts(DEFAULT_LAYOUTS),
+    });
+    deck.slides.unshift({
+      id: "256#1",
+      layout: "Title Slide",
+      layoutId: live(DEFAULT_LAYOUTS[0].sldLayoutId),
+      masterId: OFFICE_ID,
+      shapes: [titleShape("Fictive board")],
+    });
+    deck.file = { bytes: await masterFile(DEFAULT_LAYOUTS) };
+    installFakePowerPoint(deck);
+    const result = await stageAndApply([
+      { op: "delete_slide", slideId: "300#9" },
+    ]);
+    expect(deck.masters!.map((master) => master.id)).toEqual([OFFICE_ID]);
+    expect(result.warnings).toContain(
+      'PowerPoint removed the master "Fictive Nordwind" with its last slide; new slides cannot use its layouts any more. Tell the user.',
+    );
+  });
+
+  it("deletes a slide plainly where PowerPoint refuses its move, and names the layout it took along", async () => {
+    const deck = await onNordwind([
+      ["256#1", "NW Titel"],
+      ["257#2", "NW Inhalt"],
+    ]);
+    deck.failWrite = "applyLayout";
+    const host = installFakePowerPoint(deck);
+    const result = await stageAndApply([
+      { op: "delete_slide", slideId: "256#1" },
+    ]);
+    // The final batch stopped at the move; one more write deleted the slide, as before the moves.
+    expect(host.writeSyncs).toEqual([["delete"]]);
+    expect(deck.slides.map((slide) => slide.id)).toEqual(["257#2"]);
+    expect(layoutNames(deck)).not.toContain("NW Titel");
+    expect(result).toMatchObject({
+      status: "partial",
+      undo_steps: 1,
+      changed: ["slide 1: deleted"],
+      left_out: [],
+      warnings: [
+        "The write stopped before it deleted slide 1; it was deleted in one more write, with an Undo step of its own.",
+        "Slide 1 went without first moving off its layout, after PowerPoint refused such a move.",
+        'PowerPoint removed the layout "NW Titel" from the master "Fictive Nordwind" with the last slide on it; new slides cannot use it any more. Tell the user.',
+      ],
+    });
+  });
+
+  it("names the move of a slide whose delete PowerPoint refused, with its Undo step", async () => {
+    const deck = await onNordwind([
+      ["256#1", "NW Titel"],
+      ["257#2", "NW Inhalt"],
+    ]);
+    deck.failWrite = "delete";
+    const host = installFakePowerPoint(deck);
+    const result = await stageAndApply([
+      { op: "delete_slide", slideId: "256#1" },
+    ]);
+    // No second write: the slide moved, so PowerPoint refused the delete itself.
+    expect(host.writeSyncs).toEqual([["applyLayout"]]);
+    expect(deck.slides.map((slide) => slide.layout)).toEqual([
+      "NW Inhalt",
+      "NW Inhalt",
+    ]);
+    expect(layoutNames(deck)).toEqual(NORDWIND.map((layout) => layout.name));
+    expect(result).toMatchObject({
+      status: "partial",
+      undo_steps: 1,
+      left_out: ["slide 1: not deleted"],
+      warnings: [
+        'Slide 1 was not deleted, but it went from the layout "NW Titel" onto "NW Inhalt" first, so that PowerPoint would keep "NW Titel"; undo_steps counts that move. Tell the user.',
+      ],
+    });
+  });
+
+  it("tries no delete again where every move landed: PowerPoint refused a delete itself", async () => {
+    const deck = await onNordwind([
+      ["256#1", "NW Titel"],
+      ["257#2", "NW Inhalt"],
+      ["258#3", "NW Inhalt"],
+    ]);
+    deck.failWrite = "delete";
+    const host = installFakePowerPoint(deck);
+    const result = await stageAndApply([
+      { op: "delete_slide", slideId: "256#1" },
+      { op: "delete_slide", slideId: "257#2" },
+    ]);
+    expect(host.failedSyncs).toBe(1);
+    expect(deck.slides.map((slide) => slide.id)).toEqual([
+      "256#1",
+      "257#2",
+      "258#3",
+    ]);
+    expect(result).toMatchObject({
+      status: "partial",
+      undo_steps: 1,
+      left_out: ["slide 1: not deleted", "slide 2: not deleted"],
+    });
+  });
+
+  it("names a slide whose delete PowerPoint refused when it was tried again after its move", async () => {
+    const deck = await onNordwind([
+      ["256#1", "NW Titel"],
+      ["257#2", "NW Inhalt"],
+    ]);
+    deck.failWrite = ["text", "delete"];
+    const host = installFakePowerPoint(deck);
+    const result = await stageAndApply([
+      {
+        op: "replace_text",
+        slideId: "257#2",
+        shapeId: "2",
+        find: "Slide",
+        replace: "Page",
+        occurrence: null,
+      },
+      { op: "delete_slide", slideId: "256#1" },
+    ]);
+    // The second try moved the slide and stopped at its delete: no plain delete after it.
+    expect(host.writeSyncs).toEqual([["applyLayout"]]);
+    expect(host.failedSyncs).toBe(2);
+    expect(layoutNames(deck)).toEqual(NORDWIND.map((layout) => layout.name));
+    expect(result).toMatchObject({ status: "partial", undo_steps: 1 });
+    expect(result.left_out).toContain("slide 1: not deleted");
+    expect(result.warnings).toEqual([
+      'Slide 1 was not deleted, but it went from the layout "NW Titel" onto "NW Inhalt" first, so that PowerPoint would keep "NW Titel"; undo_steps counts that move. Tell the user.',
+    ]);
+  });
+
+  it("counts each later write, and names a slide that went without its move", async () => {
+    const deck = await onNordwind([
+      ["256#1", "NW Inhalt"],
+      ["257#2", "NW Inhalt"],
+      ["258#3", "NW Abschluss"],
+    ]);
+    deck.failWrite = ["text", "applyLayout"];
+    const host = installFakePowerPoint(deck);
+    const result = await stageAndApply([
+      {
+        op: "replace_text",
+        slideId: "257#2",
+        shapeId: "2",
+        find: "Slide",
+        replace: "Page",
+        occurrence: null,
+      },
+      { op: "delete_slide", slideId: "256#1" },
+      { op: "delete_slide", slideId: "258#3" },
+    ]);
+    // The second try deleted slide 1 and stopped at slide 3's move; a third deleted slide 3.
+    expect(host.writeSyncs).toEqual([["delete"], ["delete"]]);
+    expect(deck.slides.map((slide) => slide.id)).toEqual(["257#2"]);
+    expect(result).toMatchObject({ status: "partial", undo_steps: 2 });
+    expect(result.warnings).toEqual([
+      "The write stopped before it deleted slides 1, 3; they were deleted in two more writes, each with an Undo step of its own.",
+      "Slide 3 went without first moving off its layout, after PowerPoint refused such a move.",
+      'PowerPoint removed the layout "NW Abschluss" from the master "Fictive Nordwind" with the last slide on it; new slides cannot use it any more. Tell the user.',
+    ]);
+  });
+
+  it("deletes the slides a batch stopped short of with their moves, so the layout stays", async () => {
+    const deck = await onNordwind([
+      ["256#1", "NW Titel"],
+      ["257#2", "NW Inhalt"],
+    ]);
+    // A text write PowerPoint refuses stops the final batch before the move and the delete.
+    deck.failWrite = "text";
+    const host = installFakePowerPoint(deck);
+    const result = await stageAndApply([
+      {
+        op: "replace_text",
+        slideId: "257#2",
+        shapeId: "2",
+        find: "Slide",
+        replace: "Page",
+        occurrence: null,
+      },
+      { op: "delete_slide", slideId: "256#1" },
+    ]);
+    expect(host.writeSyncs).toEqual([["applyLayout", "delete"]]);
+    expect(deck.slides.map((slide) => slide.id)).toEqual(["257#2"]);
+    expect(layoutNames(deck)).toEqual(NORDWIND.map((layout) => layout.name));
+    expect(result).toMatchObject({ status: "partial", undo_steps: 1 });
+    expect(result.changed).toContain("slide 1: deleted");
+    expect(result.warnings).toEqual([
+      "The write stopped before it deleted slide 1; it was deleted in one more write, with an Undo step of its own.",
+    ]);
+  });
+
+  it("moves an empty slide a stopped change left off the master's first layout before it goes", async () => {
+    const { deck, download } = await openDeck();
+    // A stopped apply brought the master in, moved a slide onto it and left its carrier behind.
+    const nordwind = deck.insertAddsMaster!;
+    deck.masters!.push({
+      ...nordwind,
+      layouts: nordwind.layouts.map((layout) => ({
+        ...layout,
+        preserve: false,
+      })),
+    });
+    deck.slides.push(
+      {
+        id: "257#2",
+        layout: NORDWIND[1].name,
+        layoutId: live(NORDWIND[1].sldLayoutId),
+        masterId: NW_ID,
+        shapes: [titleShape("Fictive figures")],
+      },
+      {
+        id: "300#9",
+        layout: NORDWIND[0].name,
+        layoutId: live(NORDWIND[0].sldLayoutId),
+        masterId: NW_ID,
+        shapes: [],
+        tags: { [CARRIER_TAG]: "1" },
+      },
+    );
+    const host = installFakePowerPoint(deck);
+    const receipt = await submit(download, change());
+    expect(receipt.ok).toBe(true);
+    const result = await apply();
+    expect(host.layoutApplies).toContainEqual({
+      slideId: "300#9",
+      layoutId: live(NORDWIND[1].sldLayoutId),
+    });
+    expect(host.deletes).toContain("300#9");
+    expect(layoutNames(deck)).toEqual(NORDWIND.map((layout) => layout.name));
+    expect((result.warnings ?? []).join(" ")).not.toContain("lacks");
+  });
+
+  it("brings back a layout an earlier delete took out of the master, when the master is applied again", async () => {
+    const { deck, download } = await openDeck();
+    // The deck is on the applied master already, and lost its cover layout with its last slide.
+    const nordwind = deck.insertAddsMaster!;
+    deck.masters!.push({
+      ...nordwind,
+      layouts: nordwind.layouts
+        .filter((layout) => layout.name !== "NW Titel")
+        .map((layout) => ({ ...layout, preserve: false })),
+    });
+    deck.slides.push({
+      id: "257#2",
+      layout: NORDWIND[1].name,
+      layoutId: live(NORDWIND[1].sldLayoutId),
+      masterId: NW_ID,
+      shapes: [titleShape("Fictive figures")],
+    });
+    installFakePowerPoint(deck);
+    const receipt = await submit(download, change());
+    expect(receipt.ok).toBe(true);
+    const result = await apply();
+    // As measured (RA): the carrier's insert puts the layout back in its place.
+    expect(layoutNames(deck)).toEqual(NORDWIND.map((layout) => layout.name));
+    expect((result.warnings ?? []).join(" ")).not.toContain("lacks");
+  });
+
+  it("names a layout of the file the master in the presentation lacks", async () => {
+    const { deck, download } = await openDeck();
+    // An insert that brought the master without one of its layouts.
+    deck.insertAddsMaster = {
+      ...deck.insertAddsMaster!,
+      layouts: deck.insertAddsMaster!.layouts.filter(
+        (layout) => layout.name !== "NW Zwei Spalten",
+      ),
+    };
+    installFakePowerPoint(deck);
+    const receipt = await submit(download, change());
+    expect(receipt.ok).toBe(true);
+    const result = await apply();
+    expect(result.warnings).toContain(
+      'The master "Fictive Nordwind" in the presentation lacks the layout "NW Zwei Spalten" of its file; new slides cannot use it. Tell the user.',
+    );
+  });
+});
