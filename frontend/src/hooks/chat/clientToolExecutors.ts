@@ -31,6 +31,13 @@ export type ClientToolExecutionResult =
        * Upload through the ordinary files API before returning these IDs.
        */
       fileUploadIds?: string[];
+      /**
+       * What the call's card draws beside `result`, which the model never
+       * reads: the server stores it with the call and returns it as the tool
+       * part's `result_details.view_output`. A JSON object of at most
+       * `CLIENT_TOOL_VIEW_MAX_BYTES` serialised; anything else is left out.
+       */
+      view?: Record<string, unknown>;
     }
   | {
       ok: false;
@@ -116,7 +123,47 @@ export interface ClientToolCallContext {
    * without a durable operation stays live and keeps its timeout.
    */
   park?: () => void;
+  /**
+   * The tool's configured `page_data` (tables and defaults a configuration
+   * package keeps for its executor), as the call's event carried it. Never
+   * the model's.
+   */
+  pageData?: Record<string, unknown>;
 }
+
+/** Longest `view` the server keeps, serialised. */
+export const CLIENT_TOOL_VIEW_MAX_BYTES = 64 * 1024;
+
+const isJsonObject = (value: unknown): value is Record<string, unknown> =>
+  typeof value === "object" && value !== null && !Array.isArray(value);
+
+/**
+ * A result's `view` as the server keeps it, or undefined with a console
+ * warning for one it would refuse.
+ */
+export function clientToolViewOf(
+  toolName: string,
+  view: unknown,
+): Record<string, unknown> | undefined {
+  if (view === undefined) return undefined;
+  const bytes = isJsonObject(view)
+    ? new TextEncoder().encode(JSON.stringify(view)).length
+    : undefined;
+  if (bytes !== undefined && bytes <= CLIENT_TOOL_VIEW_MAX_BYTES)
+    return view as Record<string, unknown>;
+  console.warn(
+    `[client_tool_call] the view of "${toolName}" is ${
+      bytes === undefined ? "not an object" : `${bytes} bytes`
+    }; its result is sent without it`,
+  );
+  return undefined;
+}
+
+/** A call event's `page_data`, when it is a JSON object. */
+export const clientToolPageDataOf = (
+  pageData: unknown,
+): Record<string, unknown> | undefined =>
+  isJsonObject(pageData) ? pageData : undefined;
 
 export type ClientToolExecutor = (
   input: unknown,

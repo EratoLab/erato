@@ -1422,6 +1422,11 @@ pub struct MessageSubmitStreamingResponseClientToolCall {
     tool_call_id: String,
     tool_name: String,
     input: Option<JsonValue>,
+    /// The tool's configured `page_data`, a JSON object for the page's
+    /// executor; the model never sees it. Absent when none is configured.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schema(nullable = false)]
+    page_data: Option<JsonValue>,
 }
 
 #[derive(Serialize, ToSchema, Clone, Debug, PartialEq)]
@@ -2554,16 +2559,21 @@ fn streaming_event_to_sse(event: &StreamingEvent) -> Result<Event, Report> {
             tool_call_id,
             tool_name,
             input,
+            page_data,
             ..
         } => {
-            let data = serde_json::to_string(&serde_json::json!({
+            let mut data = serde_json::json!({
                 "message_type": "client_tool_call",
                 "message_id": message_id.to_string(),
                 "content_index": content_index,
                 "tool_call_id": tool_call_id,
                 "tool_name": tool_name,
                 "input": input
-            }))?;
+            });
+            if let Some(page_data) = page_data {
+                data["page_data"] = page_data.clone();
+            }
+            let data = serde_json::to_string(&data)?;
             ("client_tool_call", data)
         }
         StreamingEvent::AssistantMessageCompleted {
@@ -3630,6 +3640,13 @@ pub struct ClientToolResultRequest {
     /// Only meaningful with nonempty validation_errors.
     #[serde(default)]
     submission_feedback: Option<crate::services::client_tools::ClientToolSubmissionFeedback>,
+    /// What the call's card draws beside `result`, which the model never
+    /// reads: stored with the call and returned as the tool part's
+    /// `result_details.view_output`. A JSON object of at most 64 KiB; anything
+    /// else is dropped and the result kept without it. Only with `result`.
+    #[serde(default)]
+    #[schema(nullable = false)]
+    view: Option<JsonValue>,
 }
 
 #[derive(Serialize, ToSchema)]
@@ -7919,15 +7936,18 @@ mod generation_event_wire_format_tests {
                     input: input.clone(),
                 }
             });
-            assert_same_wire_format("client_tool_call", || {
-                MessageSubmitStreamingResponseClientToolCall {
-                    message_id,
-                    content_index: 3,
-                    tool_call_id: "call-1".into(),
-                    tool_name: "search".into(),
-                    input: input.clone(),
-                }
-            });
+            for page_data in [None, Some(json!({ "defaults": { "stayMinutes": 60 } }))] {
+                assert_same_wire_format("client_tool_call", || {
+                    MessageSubmitStreamingResponseClientToolCall {
+                        message_id,
+                        content_index: 3,
+                        tool_call_id: "call-1".into(),
+                        tool_name: "search".into(),
+                        input: input.clone(),
+                        page_data: page_data.clone(),
+                    }
+                });
+            }
         }
         for status in [
             ToolCallStatus::Preparing,
@@ -10716,6 +10736,9 @@ async fn stream_generate_chat_completion<'a>(
                     // chat path at all.
                     let grant_unavailable = live_grant.is_some() && handed_over.is_none();
                     if !inbox_only && handed_over.is_none() && grant.is_none() {
+                        let page_data = tool_policy
+                            .and_then(|policy| policy.config.page_data.as_deref())
+                            .and_then(|data| serde_json::from_str::<JsonValue>(data).ok());
                         // Signal the client to execute: broadcast (submit path + resume
                         // replay) AND the typed tx stream (regenerate/edit path).
                         send_background_event(
@@ -10728,6 +10751,7 @@ async fn stream_generate_chat_completion<'a>(
                                 tool_call_id: call_id.clone(),
                                 tool_name: tool_name.clone(),
                                 input: Some(tool_input.clone()),
+                                page_data: page_data.clone(),
                             },
                             "broadcast client tool call",
                         )
@@ -10738,6 +10762,7 @@ async fn stream_generate_chat_completion<'a>(
                             tool_call_id: call_id.clone(),
                             tool_name: tool_name.clone(),
                             input: Some(tool_input.clone()),
+                            page_data,
                         };
                         let call_message: GenerationStreamingMessage = call_event.into();
                         // Best-effort on the typed stream: the client is, by design,
@@ -11000,7 +11025,7 @@ async fn stream_generate_chat_completion<'a>(
                 };
                 let (status, bg_status, message_status, mut output_value, mut response_text) =
                     match &outcome {
-                        ClientToolOutcome::Result(result, _) => (
+                        ClientToolOutcome::Result(result, ..) => (
                             ToolCallStatus::Success,
                             BgToolCallStatus::Success,
                             MessageToolCallStatus::Success,
@@ -11192,7 +11217,7 @@ async fn stream_generate_chat_completion<'a>(
                 // goes on to tell the user what to change.
                 let nothing_to_apply = matches!(
                     (&outcome, submission_correction.as_ref()),
-                    (ClientToolOutcome::Result(result, _), Some(correction))
+                    (ClientToolOutcome::Result(result, ..), Some(correction))
                         if submission.is_some()
                             && correction.outcome.status
                                 == crate::services::submission_correction::SubmissionStatus::Accepted
@@ -11209,7 +11234,7 @@ async fn stream_generate_chat_completion<'a>(
                 // applies it next, through the apply tool's approval, instead
                 // of ending the answer.
                 let chain = match (&outcome, tool_policy, submission_correction.as_ref()) {
-                    (ClientToolOutcome::Result(result, _), Some(policy), Some(correction))
+                    (ClientToolOutcome::Result(result, ..), Some(policy), Some(correction))
                         if submission.is_some()
                             && !is_delegated_run
                             && correction.outcome.status
@@ -11287,6 +11312,15 @@ async fn stream_generate_chat_completion<'a>(
                 persist_correction!();
                 let tool_error =
                     matches!(status, ToolCallStatus::Error).then(|| response_text.clone());
+                let result_details = match &outcome {
+                    ClientToolOutcome::Result(_, _, Some(view)) => {
+                        Some(crate::models::message::ToolResultDetails {
+                            view_output: Some(view.clone()),
+                            ..Default::default()
+                        })
+                    }
+                    _ => None,
+                };
 
                 // In-band resolution: write the outcome into history so a resume
                 // replay is self-consistent (the client sees the call answered
@@ -11305,7 +11339,7 @@ async fn stream_generate_chat_completion<'a>(
                         progress: None,
                         total: None,
                         output: Some(output_value.clone()),
-                        result_details: None,
+                        result_details: result_details.clone(),
                         allowed_by: None,
                     },
                     "broadcast client tool result",
@@ -11323,7 +11357,7 @@ async fn stream_generate_chat_completion<'a>(
                     progress: None,
                     total: None,
                     output: Some(output_value.clone()),
-                    result_details: None,
+                    result_details: result_details.clone(),
                     allowed_by: None,
                 };
                 let update_message: GenerationStreamingMessage = update_event.into();
@@ -11346,14 +11380,14 @@ async fn stream_generate_chat_completion<'a>(
                         progress: None,
                         total: None,
                         output: Some(output_value.clone()),
-                        result_details: None,
+                        result_details,
                         allowed_by: None,
                         budget_usage: None,
                         started_at: Some(tool_call_started),
                         ended_at: Some(now_timestamp()),
                     },
                 );
-                if let ClientToolOutcome::Result(_, file_ids) = &outcome {
+                if let ClientToolOutcome::Result(_, file_ids, _) = &outcome {
                     current_message_content.extend(
                         super::file_resolution::attach_client_tool_files(
                             app_state, policy, subject, &chat_id, file_ids,
@@ -23494,6 +23528,9 @@ pub async fn client_tool_result(
     }
     if let Some(result) = request.result {
         payload["result"] = result;
+    }
+    if let Some(view) = request.view {
+        payload["view"] = view;
     }
 
     if app_state.config.client_tools.durable_operations_enabled {

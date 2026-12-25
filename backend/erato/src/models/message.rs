@@ -636,8 +636,9 @@ pub struct ToolUse {
     pub ended_at: Option<String>,
 }
 
-/// What a tool row keeps of an MCP result besides `output`: at most ten of its
-/// links. Its structured content and embedded resources are not kept.
+/// What a tool row keeps of a result besides `output`, for the UI only: of an
+/// MCP result at most ten of its links (its structured content and embedded
+/// resources are not kept), of a client tool's its view part.
 #[derive(
     Debug, Clone, Default, Serialize, Deserialize, PartialEq, ToSchema, erato_memory::HeapSize,
 )]
@@ -667,6 +668,12 @@ pub struct ToolResultDetails {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schema(nullable = false)]
     pub withheld: Option<ToolResultWithheld>,
+    /// The view part a client tool's executor returned beside its result:
+    /// what the call's card draws and the model never reads, parallel to
+    /// `output`. A JSON object of at most 64 KiB.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schema(nullable = false)]
+    pub view_output: Option<JsonValue>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, ToSchema, erato_memory::HeapSize)]

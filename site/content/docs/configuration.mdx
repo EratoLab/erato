@@ -7981,6 +7981,35 @@ tool result reports unavailable or truncated contents. Error and rejected
 validation results do not attach files. IDs nested inside arbitrary result JSON
 are not treated as attachments.
 
+An executor can also return a view part beside its result, for its card only:
+
+```ts
+return { ok: true, result: { minutes: 42 }, view: { line: "…", pins: [] } };
+```
+
+The client sends it as `view` beside `result`. The backend stores it with the
+call and returns it to the page as the tool part's `result_details.view_output`;
+it never reaches the model, now or on a later turn, nor a replay receipt. It must
+be a JSON object of at most 64 KiB serialised; anything else is dropped (the
+client logs it) and the result is kept without it.
+
+{/* erato_toml_config_key: client_tools.tools.<key>.page_data */}
+
+`page_data` hands a tool's executor data a configuration package keeps beside the
+tool, such as defaults and lookup tables, as a JSON object in a string (like
+`parameters`). The page receives it with each call of the tool (the
+`client_tool_call` event's `page_data`) and the executor reads it as
+`context.pageData`; the model never sees it. Startup rejects page data that is no
+JSON object or larger than 64 KiB.
+
+```toml
+[client_tools.tools.plan_trip]
+name = "plan_trip"
+namespace = "maps"
+# description and parameters as usual
+page_data = '''{ "defaults": { "stayMinutes": 60 } }'''
+```
+
 #### `client_tools.durable_operations_enabled`
 
 {/* erato_toml_config_key: client_tools.durable_operations_enabled */}

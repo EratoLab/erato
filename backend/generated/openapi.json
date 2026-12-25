@@ -9160,6 +9160,10 @@
               "$ref": "#/components/schemas/ClientToolValidationIssue"
             },
             "description": "Parser diagnostics for a rejected submission. Nonempty diagnostics are\na failure even if a result is also supplied. Messages should be concise;\nthe backend retains at most 16 issues with bounded field lengths."
+          },
+          "view": {
+            "$ref": "#/components/schemas/Value",
+            "description": "What the call's card draws beside `result`, which the model never\nreads: stored with the call and returned as the tool part's\n`result_details.view_output`. A JSON object of at most 64 KiB; anything\nelse is dropped and the result kept without it. Only with `result`."
           }
         }
       },
@@ -12703,6 +12707,10 @@
           "message_id": {
             "type": "string",
             "format": "uuid"
+          },
+          "page_data": {
+            "$ref": "#/components/schemas/Value",
+            "description": "The tool's configured `page_data`, a JSON object for the page's\nexecutor; the model never sees it. Absent when none is configured."
           },
           "tool_call_id": {
             "type": "string"
@@ -17368,7 +17376,7 @@
       },
       "ToolResultDetails": {
         "type": "object",
-        "description": "What a tool row keeps of an MCP result besides `output`: at most ten of its\nlinks. Its structured content and embedded resources are not kept.",
+        "description": "What a tool row keeps of a result besides `output`, for the UI only: of an\nMCP result at most ten of its links (its structured content and embedded\nresources are not kept), of a client tool's its view part.",
         "properties": {
           "failure": {
             "$ref": "#/components/schemas/ToolCallFailure",
@@ -17383,6 +17391,10 @@
           "view": {
             "$ref": "#/components/schemas/ToolResultView",
             "description": "The interactive view (MCP Apps) the tool declares, set when its server\nenables `mcp_apps` and the view was read and accepted for this call."
+          },
+          "view_output": {
+            "$ref": "#/components/schemas/Value",
+            "description": "The view part a client tool's executor returned beside its result:\nwhat the call's card draws and the model never reads, parallel to\n`output`. A JSON object of at most 64 KiB."
           },
           "view_unavailable": {
             "type": "boolean",

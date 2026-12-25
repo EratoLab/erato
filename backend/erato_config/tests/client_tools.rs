@@ -171,3 +171,36 @@ fn a_writing_client_tool_cannot_be_read_only() {
         );
     }
 }
+
+#[test]
+fn a_client_tool_keeps_its_page_data_as_configured() {
+    assert_eq!(
+        migrate_client_tool("").client_tools.tools["read"].page_data,
+        None
+    );
+    let tool = &migrate_client_tool(r#"page_data = '{"defaults":{"stayMinutes":60}}'"#)
+        .client_tools
+        .tools["read"];
+    let data: serde_json::Value = serde_json::from_str(tool.page_data.as_deref().unwrap()).unwrap();
+    assert_eq!(data["defaults"]["stayMinutes"], 60);
+}
+
+#[test]
+fn page_data_that_is_no_json_object_or_too_large_is_rejected() {
+    let large = format!(r#"page_data = '{{"text":"{}"}}'"#, "x".repeat(64 * 1024));
+    for (settings, expected) in [
+        ("page_data = '[1, 2]'", "page_data must be a JSON object"),
+        ("page_data = '{'", "has unparseable JSON page_data"),
+        (large.as_str(), "page_data is larger than 65536 bytes"),
+    ] {
+        let result = std::panic::catch_unwind(|| migrate_client_tool(settings));
+        let message = result
+            .err()
+            .and_then(|panic| panic.downcast::<String>().ok())
+            .unwrap_or_else(|| panic!("{settings} loaded"));
+        assert!(
+            message.contains(&format!("Client tool 'desktop/get_x' {expected}")),
+            "{message}"
+        );
+    }
+}

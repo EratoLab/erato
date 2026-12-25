@@ -179,12 +179,13 @@ pub(crate) fn delivered_result_for_storage(
 ) -> crate::services::client_tools::ClientToolOutcome {
     use crate::services::client_tools::ClientToolOutcome;
     match outcome {
-        ClientToolOutcome::Result(serde_json::Value::Object(mut wrapper), file_ids)
+        ClientToolOutcome::Result(serde_json::Value::Object(mut wrapper), file_ids, view)
             if !file_ids.is_empty() =>
         {
             ClientToolOutcome::Result(
                 wrapper.remove("result").unwrap_or(serde_json::Value::Null),
                 file_ids,
+                view,
             )
         }
         outcome => outcome,
