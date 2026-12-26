@@ -24,7 +24,7 @@ export type Longitude = number;
  */
 export type Mode = "driving" | "walking" | "transit";
 /**
- * When the trip starts, ISO 8601 with its offset: traffic for that time. Driving only; ignored otherwise.
+ * When the trip starts, ISO 8601 with its offset: traffic for that time when driving; for transit the usual ride on that day, without timetable or wait; ignored for walking.
  */
 export type DepartAt = string;
 /**
