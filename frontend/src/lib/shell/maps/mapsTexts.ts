@@ -236,9 +236,21 @@ export const openRouteLabel = (route: ShownRoute, measures?: string) => {
       });
 };
 
+/** How many days the trip's timetable spans. */
+export const tripDays = (trip: ShownTrip) =>
+  Math.max(1, ...trip.timetable.map((entry) => entry.day ?? 1));
+
 export const tripTitle = (trip: ShownTrip) => {
   const origin = trip.origin;
-  return t({ id: "maps.title.trip", message: `Day trip from ${origin}` });
+  const days = tripDays(trip);
+  if (trip.mode === "walking")
+    return t({ id: "maps.title.walk", message: `Walk from ${origin}` });
+  return days > 1
+    ? t({
+        id: "maps.title.tripDays",
+        message: `Trip of ${days} days from ${origin}`,
+      })
+    : t({ id: "maps.title.trip", message: `Day trip from ${origin}` });
 };
 
 /** "16:20" or "4:20 PM", as the locale writes a time of day. */
@@ -256,6 +268,11 @@ export function clockText(locale: string, clock: string): string {
 export function tripMeasures(locale: string, trip: ShownTrip): string {
   const duration = durationText(locale, trip.drivingMinutes * 60);
   const distance = distanceText(locale, trip.km * 1000);
+  if (trip.mode === "walking")
+    return t({
+      id: "maps.trip.measuresWalking",
+      message: `${duration} walking · ${distance}`,
+    });
   return trip.mode === "transit"
     ? t({
         id: "maps.trip.measuresTransit",
@@ -278,8 +295,16 @@ export function entryTime(locale: string, entry: TripEntry): string {
   return t({ id: "maps.trip.timeRange", message: `${at}–${until}` });
 }
 
-/** A timetable row's words. */
-export function entryText(locale: string, entry: TripEntry): string {
+/** A trip's day heading over its timetable. */
+export const dayHeading = (day: number) =>
+  t({ id: "maps.trip.day", message: `Day ${day}` });
+
+/** A timetable row's words; `origin` tells a return from an arrival elsewhere. */
+export function entryText(
+  locale: string,
+  entry: TripEntry,
+  origin?: string,
+): string {
   switch (entry.event) {
     case "leave": {
       const place = entry.place;
@@ -287,7 +312,13 @@ export function entryText(locale: string, entry: TripEntry): string {
     }
     case "back": {
       const place = entry.place;
-      return t({ id: "maps.trip.back", message: `Back in ${place}` });
+      return origin !== undefined && place !== origin
+        ? t({ id: "maps.trip.arrive", message: `Arrive in ${place}` })
+        : t({ id: "maps.trip.back", message: `Back in ${place}` });
+    }
+    case "night": {
+      const place = entry.place;
+      return t({ id: "maps.trip.night", message: `Night in ${place}` });
     }
     case "stop":
       return entry.place;
@@ -308,10 +339,10 @@ export const openTripLabel = (
   trip: ShownTrip,
   measures: string,
 ) => {
-  const origin = trip.origin;
+  const title = tripTitle(trip);
   const stops = nameList(locale, trip.stops);
   return t({
-    id: "maps.card.openTrip",
-    message: `Day trip from ${origin} to ${stops}: ${measures}. Open it full screen.`,
+    id: "maps.card.openTripTitled",
+    message: `${title} to ${stops}: ${measures}. Open it full screen.`,
   });
 };

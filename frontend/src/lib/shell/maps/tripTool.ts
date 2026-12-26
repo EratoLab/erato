@@ -2,10 +2,12 @@
 /**
  * `plan_trip`, in code: locate the start and the candidates and measure the
  * drive to each (one `maps.travelTimes` call), drop what cannot be reached
- * and left again in the day, measure the travel times among the best-ranked
- * rest, try every order of every subset, and route the best tour through
- * its stops. The model reads the question and words the answer; it never
- * adds up times itself.
+ * in the trip's days, measure the travel times among the best-ranked rest,
+ * try every order of every subset with the nights at every possible stop,
+ * and route the best tour through its stops. With `order: asGiven` the
+ * model's own order is timed as it is: only its legs are measured and only
+ * the nights' places are chosen. The model reads the question and words the
+ * answer; it never adds up times itself.
  */
 import { MAPS_GRID_MAX_PLACES, MAPS_MAX_VIA } from "@/lib/shell/contract/maps";
 
@@ -24,7 +26,7 @@ import {
 import { findRoute, travelTimes, untilAborted } from "./mapsShell";
 import { mapsPageDataOf } from "./pageData";
 import { sunsetUtc } from "./sunset";
-import { bestTours } from "./tripPlanner";
+import { bestTours, keepsRules, timetableOf } from "./tripPlanner";
 import { tripWarnings } from "./tripWarnings";
 
 import type { Positioned } from "./mapsResults";
@@ -57,6 +59,8 @@ const DAY_END = 23 * 60 + 59;
 
 export interface TripOptions {
   signal?: AbortSignal;
+  /** The device's date (YYYY-MM-DD) and minutes after midnight now; tests replace it. */
+  now?: () => { date: string; minutes: number };
   /** Waits `seconds`; tests replace it. */
   sleep?: (seconds: number, signal?: AbortSignal) => Promise<void>;
   /** Minutes east of UTC on this device at a local date and time. */
@@ -89,6 +93,12 @@ const deviceOffset = (date: string, minutes: number) => {
     Math.floor(minutes / 60),
     minutes % 60,
   ).getTimezoneOffset();
+};
+
+const deviceNow = () => {
+  const now = new Date();
+  const date = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
+  return { date, minutes: now.getHours() * 60 + now.getMinutes() };
 };
 
 export const clockOf = (minutes: number) => {
@@ -323,17 +333,16 @@ interface Settings {
 
 function settingsOf(
   input: PlanTripInput,
+  when: { date: string; start: string },
   pageData: MapsPageData,
   origin: Positioned,
   options: TripOptions,
 ): Settings {
   const { defaults } = pageData;
-  const start = minutesOfClock(input.start ?? DEFAULT_START);
-  const sunset = sunsetUtc(input.date, origin.latitude, origin.longitude);
-  const offset = (options.utcOffsetMinutes ?? deviceOffset)(
-    input.date,
-    12 * 60,
-  );
+  const start = minutesOfClock(when.start);
+  const days = input.days ?? 1;
+  const sunset = sunsetUtc(when.date, origin.latitude, origin.longitude);
+  const offset = (options.utcOffsetMinutes ?? deviceOffset)(when.date, 12 * 60);
   const sunsetLocal =
     "minutes" in sunset ? Math.round(sunset.minutes + offset) : null;
   const backByRule =
@@ -348,11 +357,16 @@ function settingsOf(
       backByMinutes: Math.min(backBy, DAY_END),
       maxDrivingMinutes: input.maxDrivingMinutes ?? defaults.maxDrivingMinutes,
       breakEveryMinutes:
-        input.mode === "transit"
-          ? null
-          : (input.breakEveryMinutes ?? defaults.breakEveryMinutes),
+        input.mode === "driving"
+          ? (input.breakEveryMinutes ?? defaults.breakEveryMinutes)
+          : null,
       breakMinutes: input.breakMinutes ?? defaults.breakMinutes,
-      maxStops: Math.min(input.maxStops ?? defaults.maxStops, MEASURED_MAX),
+      // A trip of more days has room for more stops.
+      maxStops: Math.min(
+        input.maxStops ?? defaults.maxStops * days,
+        MEASURED_MAX,
+      ),
+      days,
     },
     backByRule,
     sunset:
@@ -381,15 +395,29 @@ export async function planTripResult(
 ): Promise<{ result: Json; view: Json }> {
   const pageData = mapsPageDataOf(pageDataValue);
   const returnsElsewhere = input.returnTo !== undefined;
-  const start = input.start ?? DEFAULT_START;
+  const fixed = input.order === "asGiven";
+  const days = input.days ?? 1;
+  // Today on the device, from now (rounded up to five minutes) when the
+  // usual start has passed or the model asked for now.
+  const now = (options.now ?? deviceNow)();
+  const date = input.date ?? now.date;
+  const fromNow = clockOf(Math.min(Math.ceil(now.minutes / 5) * 5, DAY_END));
+  const start =
+    input.start === "now"
+      ? fromNow
+      : (input.start ??
+        (date === now.date && now.minutes > minutesOfClock(DEFAULT_START)
+          ? fromNow
+          : DEFAULT_START));
+  const when = { date, start };
   const offset = (options.utcOffsetMinutes ?? deviceOffset)(
-    input.date,
+    date,
     minutesOfClock(start),
   );
   const common: Common = {
     mode: input.mode,
     ...(input.mode === "driving"
-      ? { departAt: `${input.date}T${start}:00${offsetText(offset)}` }
+      ? { departAt: `${date}T${start}:00${offsetText(offset)}` }
       : {}),
     ...(input.avoid ? { avoid: input.avoid } : {}),
   };
@@ -452,7 +480,7 @@ export async function planTripResult(
       );
     back = end;
   }
-  const settings = settingsOf(input, pageData, origin, options);
+  const settings = settingsOf(input, when, pageData, origin, options);
   const { rules } = settings;
   const left: { name: string; reason: string }[] = [];
 
@@ -474,7 +502,18 @@ export async function planTripResult(
     }
     candidate.place = place;
     candidate.drive = drive;
+    // The model's own order is timed as it is, however far.
+    if (fixed) continue;
     const outAndBack = minutesOf(drive.seconds);
+    if (days > 1 || returnsElsewhere) {
+      // Somewhere on the way, or a night away: out of reach only when the
+      // drive there alone is more than all the days allow.
+      if (outAndBack > days * rules.maxDrivingMinutes) {
+        left.push({ name: candidate.asked.name, reason: "tooFar" });
+        candidate.place = undefined;
+      }
+      continue;
+    }
     const driving = 2 * outAndBack;
     const withBreaks =
       rules.breakEveryMinutes === null
@@ -493,15 +532,15 @@ export async function planTripResult(
   }
 
   // 3. The best-ranked rest: rank first, the unranked last, then the shorter drive.
-  const reachable = candidates
-    .filter((candidate) => candidate.place)
-    .sort(
+  const reachable = candidates.filter((candidate) => candidate.place);
+  if (!fixed)
+    reachable.sort(
       (a, b) =>
         (a.asked.rank ?? Infinity) - (b.asked.rank ?? Infinity) ||
         (a.drive?.seconds ?? 0) - (b.drive?.seconds ?? 0),
     );
-  const chosen = reachable.slice(0, MEASURED_MAX);
-  for (const candidate of reachable.slice(MEASURED_MAX))
+  const chosen = fixed ? reachable : reachable.slice(0, MEASURED_MAX);
+  for (const candidate of reachable.slice(chosen.length))
     left.push({ name: candidate.asked.name, reason: "lowerRank" });
 
   // 4. Measure among them and try every order of every subset.
@@ -522,14 +561,27 @@ export async function planTripResult(
       : []),
   ]);
   const ids = chosen.map(({ id }) => id);
-  const needed: [string, string][] = [
-    ...ids.flatMap((from) =>
-      [...ids, backId].flatMap((to): [string, string][] =>
-        from === to ? [] : [[from, to]],
-      ),
-    ),
-  ];
-  if (chosen.length > 0) {
+  const needed: [string, string][] = fixed
+    ? [...ids, backId]
+        .slice(1)
+        .map((to, position): [string, string] => [ids[position], to])
+    : [
+        ...ids.flatMap((from) =>
+          [...ids, backId].flatMap((to): [string, string][] =>
+            from === to ? [] : [[from, to]],
+          ),
+        ),
+      ];
+  if (fixed && chosen.length > 0) {
+    await measure(
+      shell,
+      [...references.values()],
+      needed,
+      common,
+      options,
+      times,
+    );
+  } else if (chosen.length > 0) {
     // The grid holds the start too, so the app can answer in one call.
     const gridPlaces = [...references.values()];
     const all = gridPlaces.length <= MAPS_GRID_MAX_PLACES;
@@ -559,13 +611,27 @@ export async function planTripResult(
   const ranked: TripStop[] = chosen.map((candidate, position) => ({
     place: position + 1,
     stayMinutes: candidate.stayMinutes,
+    ...(candidate.asked.overnight ? { overnight: true } : {}),
   }));
   const backIndex = returnsElsewhere ? index.length - 1 : 0;
-  const tours = bestTours(ranked, 0, backIndex, legOf, rules, 3);
+  let tours = bestTours(ranked, 0, backIndex, legOf, rules, 3, fixed);
+  // The model's own order that breaks the rules is still timed, so it can
+  // say which day does not work.
+  let broken = false;
+  if (fixed && tours.length === 0 && ranked.length > 0) {
+    const timed = timetableOf(ranked, 0, backIndex, legOf, rules);
+    if (timed) {
+      tours = [timed];
+      broken = !keepsRules(timed, rules);
+    }
+  }
   const used = new Set(tours.flatMap(({ stops }) => stops));
   chosen.forEach((candidate, position) => {
     if (!used.has(position + 1))
-      left.push({ name: candidate.asked.name, reason: "noFit" });
+      left.push({
+        name: candidate.asked.name,
+        reason: fixed ? "notMeasured" : "noFit",
+      });
   });
 
   // 5. Route the best tour for its line, facts and notices.
@@ -593,9 +659,12 @@ export async function planTripResult(
     ];
     route = await routeThrough(shell, points, common, options.signal);
   }
-  const month = Number(input.date.slice(5, 7));
+  const month = Number(date.slice(5, 7));
   const result = tripResultOf({
     input,
+    when,
+    now,
+    broken,
     settings,
     tours,
     left,
@@ -627,6 +696,10 @@ export async function planTripResult(
 
 interface ResultParts {
   input: PlanTripInput;
+  when: { date: string; start: string };
+  now: { date: string; minutes: number };
+  /** The model's own order, which breaks the rules somewhere. */
+  broken: boolean;
   settings: Settings;
   tours: Tour[];
   left: { name: string; reason: string }[];
@@ -645,16 +718,20 @@ function timetableForModel(
   nameAt: (position: number) => string,
 ) {
   return timetable.map((entry) => {
+    const day = entry.day !== undefined ? { day: entry.day } : {};
     switch (entry.event) {
       case "leave":
       case "back":
+      case "night":
         return {
+          ...day,
           event: entry.event,
           at: clockOf(entry.at),
           place: nameAt(entry.place),
         };
       case "stop":
         return {
+          ...day,
           event: "stop",
           at: clockOf(entry.at),
           until: clockOf(entry.until),
@@ -662,6 +739,7 @@ function timetableForModel(
         };
       case "break":
         return {
+          ...day,
           event: "break",
           at: clockOf(entry.at),
           until: clockOf(entry.until),
@@ -731,13 +809,25 @@ function tripResultOf(parts: ResultParts): Json {
       stops,
       timetable: timetableForModel(tour.timetable, nameAt),
       drivingMinutes: tour.drivingMinutes,
+      ...(tour.drivingByDay
+        ? {
+            days: tour.drivingByDay.length,
+            drivingMinutesByDay: tour.drivingByDay,
+            nights: (tour.nights ?? []).map(nameAt),
+          }
+        : {}),
       km: kilometersOf(tour.meters),
       backAt: clockOf(tour.backAt),
+      ...(tourIndex === 0 && parts.broken ? { keepsRules: false } : {}),
       warnings,
     };
   });
   const assumptions = {
-    date: input.date,
+    today: parts.now.date,
+    now: clockOf(parts.now.minutes),
+    date: parts.when.date,
+    days: rules.days ?? 1,
+    order: input.order ?? "best",
     start: clockOf(rules.startMinutes),
     backBy: clockOf(rules.backByMinutes),
     backByRule: settings.backByRule,
@@ -752,17 +842,22 @@ function tripResultOf(parts: ResultParts): Json {
     maxStops: rules.maxStops,
   };
   const best = toursForModel.at(0);
+  const travel = input.mode === "driving" ? "driving" : input.mode;
+  const nightsText =
+    best && "nights" in best && best.nights && best.nights.length > 0
+      ? `, nights in ${best.nights.join(", ")}`
+      : "";
   const leftText =
     left.length > 0
       ? ` Left out: ${left.map(({ name, reason }) => `${name} (${reasonForModel(reason)})`).join(", ")}.`
       : "";
   const summary = best
-    ? `Best of ${toursForModel.length}: ${[input.origin.name, ...best.stops.map(({ name }) => name), assumptions.returnTo].join(" → ")}, ${englishDuration(best.drivingMinutes)} ${input.mode === "transit" ? "travel" : "driving"}, ${best.km} km, back ${best.backAt} (latest ${assumptions.backBy}).${
+    ? `${parts.broken ? "Your order breaks the rules (see keepsRules and the timetable)" : `Best of ${toursForModel.length}`}: ${[input.origin.name, ...best.stops.map(({ name }) => name), assumptions.returnTo].join(" → ")}, ${englishDuration(best.drivingMinutes)} ${travel}${nightsText}, ${best.km} km, ${(rules.days ?? 1) > 1 ? "arrives" : "back"} ${best.backAt} (latest ${assumptions.backBy} each day).${
         best.warnings.length > 0
           ? ` Warnings: ${[...new Set(best.warnings.map(({ type }) => type))].join(", ")}.`
           : ""
       }${leftText}`
-    : `No tour fits from ${input.origin.name} on ${input.date} between ${assumptions.start} and ${assumptions.backBy} with at most ${englishDuration(rules.maxDrivingMinutes)} ${input.mode === "transit" ? "travel" : "driving"}.${leftText}`;
+    : `No tour fits from ${input.origin.name} on ${parts.when.date} in ${rules.days ?? 1} day(s) between ${assumptions.start} and ${assumptions.backBy} with at most ${englishDuration(rules.maxDrivingMinutes)} ${travel} a day.${leftText}`;
   return {
     assumptions,
     tours: toursForModel,

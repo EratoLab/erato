@@ -5278,8 +5278,13 @@ msgstr "Route from {from} to {to}, {mode}: {measures}. Open it full screen."
 
 #. js-lingui-explicit-id
 #: src/lib/shell/maps/mapsTexts.ts
-msgid "maps.card.openTrip"
-msgstr "Day trip from {origin} to {stops}: {measures}. Open it full screen."
+#~ msgid "maps.card.openTrip"
+#~ msgstr "Day trip from {origin} to {stops}: {measures}. Open it full screen."
+
+#. js-lingui-explicit-id
+#: src/lib/shell/maps/mapsTexts.ts
+msgid "maps.card.openTripTitled"
+msgstr "{title} to {stops}: {measures}. Open it full screen."
 
 #. js-lingui-explicit-id
 #: src/lib/shell/maps/mapsTexts.ts
@@ -5398,6 +5403,21 @@ msgstr "Day trip from {origin}"
 
 #. js-lingui-explicit-id
 #: src/lib/shell/maps/mapsTexts.ts
+msgid "maps.title.tripDays"
+msgstr "Trip of {days} days from {origin}"
+
+#. js-lingui-explicit-id
+#: src/lib/shell/maps/mapsTexts.ts
+msgid "maps.title.walk"
+msgstr "Walk from {origin}"
+
+#. js-lingui-explicit-id
+#: src/lib/shell/maps/mapsTexts.ts
+msgid "maps.trip.arrive"
+msgstr "Arrive in {place}"
+
+#. js-lingui-explicit-id
+#: src/lib/shell/maps/mapsTexts.ts
 msgid "maps.trip.back"
 msgstr "Back in {place}"
 
@@ -5405,6 +5425,11 @@ msgstr "Back in {place}"
 #: src/lib/shell/maps/mapsTexts.ts
 msgid "maps.trip.break"
 msgstr "Break, {length}"
+
+#. js-lingui-explicit-id
+#: src/lib/shell/maps/mapsTexts.ts
+msgid "maps.trip.day"
+msgstr "Day {day}"
 
 #. js-lingui-explicit-id
 #: src/lib/shell/maps/mapsTexts.ts
@@ -5420,6 +5445,16 @@ msgstr "{duration} driving · {distance}"
 #: src/lib/shell/maps/mapsTexts.ts
 msgid "maps.trip.measuresTransit"
 msgstr "{duration} travelling · {distance}"
+
+#. js-lingui-explicit-id
+#: src/lib/shell/maps/mapsTexts.ts
+msgid "maps.trip.measuresWalking"
+msgstr "{duration} walking · {distance}"
+
+#. js-lingui-explicit-id
+#: src/lib/shell/maps/mapsTexts.ts
+msgid "maps.trip.night"
+msgstr "Night in {place}"
 
 #. js-lingui-explicit-id
 #: src/lib/shell/maps/mapsTexts.ts

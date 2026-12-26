@@ -424,6 +424,7 @@ describe("plan_trip", () => {
   };
   const options = {
     utcOffsetMinutes: () => 60,
+    now: () => ({ date: "2026-12-20", minutes: 8 * 60 }),
     timeZone: "Europe/Berlin",
     sleep: vi.fn(() => Promise.resolve()),
   };
@@ -622,7 +623,7 @@ describe("plan_trip", () => {
     );
     expect(answer).toMatchObject({ ok: true, result: { tours: [] } });
     expect(answer.ok && (answer.result as { summary: string }).summary).toMatch(
-      /^No tour fits from Starnberg on 2026-12-26 between 09:00 and 09:30/,
+      /^No tour fits from Starnberg on 2026-12-26 in 1 day\(s\) between 09:00 and 09:30/,
     );
   });
 });

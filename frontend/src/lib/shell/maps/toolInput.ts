@@ -62,16 +62,22 @@ export interface TripCandidateAsked {
   address?: string;
   rank?: number;
   stayMinutes?: number;
+  /** The night after this stop is spent here (trips of more days). */
+  overnight?: boolean;
 }
 
 export interface PlanTripInput {
   origin: PlaceAsked;
   returnTo?: PlaceAsked;
   candidates: TripCandidateAsked[];
-  /** YYYY-MM-DD. */
-  date: string;
-  /** HH:MM. */
+  /** YYYY-MM-DD; the device's today when left out. */
+  date?: string;
+  /** HH:MM, or `now`. */
   start?: string;
+  /** The most days, with a night at a stop between two; 1 when left out. */
+  days?: number;
+  /** `best`: the tool picks the stops and their order; `asGiven`: all candidates, in their order. */
+  order?: "best" | "asGiven";
   maxStops?: number;
   maxDrivingMinutes?: number;
   breakEveryMinutes?: number;
@@ -79,7 +85,7 @@ export interface PlanTripInput {
   /** `sunset` or HH:MM. */
   backBy?: string;
   avoid?: MapsAvoid;
-  mode: "driving" | "transit";
+  mode: "driving" | "transit" | "walking";
 }
 
 export type InputReading<T> =
@@ -98,6 +104,7 @@ export const TRIP_LIMITS = {
   maxDrivingMinutes: [30, 900],
   breakEveryMinutes: [30, 600],
   breakMinutes: [0, 120],
+  days: [1, 5],
 } as const;
 const DEPART_AT =
   /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-]\d{2}:\d{2})$/;
@@ -397,8 +404,17 @@ const TRIP_KEYS = [
   "backBy",
   "avoid",
   "mode",
+  "days",
+  "order",
 ];
-const CANDIDATE_KEYS = ["name", "near", "address", "rank", "stayMinutes"];
+const CANDIDATE_KEYS = [
+  "name",
+  "near",
+  "address",
+  "rank",
+  "stayMinutes",
+  "overnight",
+];
 
 export function planTripInputOf(input: unknown): InputReading<PlanTripInput> {
   const read = new Reader();
@@ -442,6 +458,11 @@ export function planTripInputOf(input: unknown): InputReading<PlanTripInput> {
         `${path}.stayMinutes`,
         TRIP_LIMITS.stayMinutes,
       );
+      if (
+        candidate.overnight !== undefined &&
+        typeof candidate.overnight !== "boolean"
+      )
+        read.fail(`${path}.overnight`, "must be true or false");
       if (!name) return null;
       return {
         name,
@@ -449,13 +470,15 @@ export function planTripInputOf(input: unknown): InputReading<PlanTripInput> {
         ...(address ? { address } : {}),
         ...(rank !== undefined ? { rank } : {}),
         ...(stayMinutes !== undefined ? { stayMinutes } : {}),
+        ...(candidate.overnight === true ? { overnight: true } : {}),
       } satisfies TripCandidateAsked;
     });
   const date = read.pattern(root.date, "$.date", DATE, "a date as YYYY-MM-DD");
-  if (root.date === undefined) read.fail("$.date", "is required");
-  else if (date && !isCalendarDate(date))
-    read.fail("$.date", "must be a real date");
-  const start = read.pattern(root.start, "$.start", CLOCK, "a time as HH:MM");
+  if (date && !isCalendarDate(date)) read.fail("$.date", "must be a real date");
+  const start =
+    root.start === "now"
+      ? "now"
+      : read.pattern(root.start, "$.start", CLOCK, "now or a time as HH:MM");
   const backBy =
     root.backBy === "sunset"
       ? "sunset"
@@ -482,15 +505,20 @@ export function planTripInputOf(input: unknown): InputReading<PlanTripInput> {
       "$.breakMinutes",
       TRIP_LIMITS.breakMinutes,
     ),
+    days: read.integer(root.days, "$.days", TRIP_LIMITS.days),
   };
+  const order = read.mode(root.order, "$.order", ["best", "asGiven"] as const);
   const avoid = read.avoid(root.avoid, "$.avoid");
-  const mode = read.mode(root.mode, "$.mode", ["driving", "transit"] as const);
+  const mode = read.mode(root.mode, "$.mode", [
+    "driving",
+    "transit",
+    "walking",
+  ] as const);
   if (
     read.issues.length > 0 ||
     !origin ||
     (root.returnTo !== undefined && !returnTo) ||
-    candidates.some((candidate) => !candidate) ||
-    !date
+    candidates.some((candidate) => !candidate)
   )
     return { ok: false, issues: read.issues };
   return {
@@ -499,13 +527,14 @@ export function planTripInputOf(input: unknown): InputReading<PlanTripInput> {
       origin,
       ...(returnTo ? { returnTo } : {}),
       candidates: candidates as TripCandidateAsked[],
-      date,
+      ...(date ? { date } : {}),
       ...(start ? { start } : {}),
       ...Object.fromEntries(
         Object.entries(numbers).filter(([, value]) => value !== undefined),
       ),
       ...(backBy ? { backBy } : {}),
       ...(avoid ? { avoid } : {}),
+      ...(root.order !== undefined ? { order } : {}),
       mode,
     },
   };

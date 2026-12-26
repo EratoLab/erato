@@ -317,3 +317,101 @@ function permutations(items: number[]): number[][] {
     ),
   );
 }
+
+describe("trips of more days", () => {
+  // 0 home; 1 and 2 four hours out, close to each other; 3 near home.
+  const far = legsOf([
+    [0, 240, 250, 30],
+    [240, 0, 20, 230],
+    [250, 20, 0, 240],
+    [30, 230, 240, 0],
+  ]);
+  const ranked = [stop(1), stop(2), stop(3)];
+
+  it("finds no far tour in one day and sleeps at a stop on two", () => {
+    const one = bestTours(ranked, 0, 0, far, rules({ backByMinutes: 16 * 60 }));
+    expect(one.map(({ stops }) => stops)).toEqual([[3]]);
+    const two = bestTours(
+      ranked,
+      0,
+      0,
+      far,
+      rules({ backByMinutes: 16 * 60, days: 2 }),
+    );
+    expect(two[0].stops).toEqual(expect.arrayContaining([1, 2]));
+    expect(two[0].nights).toHaveLength(1);
+    expect(two[0].drivingByDay).toHaveLength(2);
+    expect(two[0].drivingByDay?.every((minutes) => minutes <= 300)).toBe(
+      true,
+    );
+    const nightAt = two[0].timetable.findIndex(
+      ({ event }) => event === "night",
+    );
+    expect(two[0].timetable[nightAt + 1]).toMatchObject({
+      event: "leave",
+      at: 9 * 60,
+      day: 2,
+    });
+    expect(two[0].timetable.at(-1)).toMatchObject({ event: "back", day: 2 });
+    expect(keepsRules(two[0], rules({ backByMinutes: 16 * 60, days: 2 }))).toBe(
+      true,
+    );
+  });
+
+  it("numbers no days on a trip of one day", () => {
+    const [tour] = bestTours(ranked, 0, 0, far, rules());
+    expect(tour.timetable.every((entry) => entry.day === undefined)).toBe(true);
+    expect(tour.nights).toBeUndefined();
+  });
+
+  it("sleeps where the plan says", () => {
+    const [tour] = bestTours(
+      [stop(3), { ...stop(1), overnight: true }, stop(2)],
+      0,
+      0,
+      far,
+      rules({ backByMinutes: 20 * 60, days: 2, maxDrivingMinutes: 600 }),
+      3,
+      true,
+    );
+    expect(tour.stops).toEqual([3, 1, 2]);
+    expect(tour.nights).toEqual([1]);
+  });
+
+  it("keeps a given order and only picks where to sleep", () => {
+    const tours = bestTours(
+      [stop(2), stop(1)],
+      0,
+      0,
+      far,
+      rules({ backByMinutes: 16 * 60, days: 2 }),
+      3,
+      true,
+    );
+    expect(tours).toHaveLength(1);
+    expect(tours[0].stops).toEqual([2, 1]);
+  });
+
+  it("times a given order that breaks the rules, so the model can say where", () => {
+    const tour = timetableOf(
+      [stop(1), stop(2)],
+      0,
+      0,
+      far,
+      rules({ backByMinutes: 16 * 60 }),
+    );
+    expect(tour).not.toBeNull();
+    expect(keepsRules(tour as NonNullable<typeof tour>, rules())).toBe(false);
+  });
+
+  it("sleeps when going on would break the day, timing a given order", () => {
+    const tour = timetableOf(
+      [stop(1), stop(2)],
+      0,
+      0,
+      far,
+      rules({ backByMinutes: 16 * 60, days: 2 }),
+    );
+    expect(tour?.nights).toHaveLength(1);
+  });
+});

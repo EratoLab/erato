@@ -5278,8 +5278,13 @@ msgstr "Itinéraire de {from} à {to}, {mode} : {measures}. L’ouvrir en plein 
 
 #. js-lingui-explicit-id
 #: src/lib/shell/maps/mapsTexts.ts
-msgid "maps.card.openTrip"
-msgstr "Excursion d’une journée depuis {origin} vers {stops} : {measures}. Ouvrir en plein écran."
+#~ msgid "maps.card.openTrip"
+#~ msgstr "Excursion d’une journée depuis {origin} vers {stops} : {measures}. Ouvrir en plein écran."
+
+#. js-lingui-explicit-id
+#: src/lib/shell/maps/mapsTexts.ts
+msgid "maps.card.openTripTitled"
+msgstr "{title} vers {stops} : {measures}. L’ouvrir en plein écran."
 
 #. js-lingui-explicit-id
 #: src/lib/shell/maps/mapsTexts.ts
@@ -5398,6 +5403,21 @@ msgstr "Excursion d’une journée depuis {origin}"
 
 #. js-lingui-explicit-id
 #: src/lib/shell/maps/mapsTexts.ts
+msgid "maps.title.tripDays"
+msgstr "Voyage de {days} jours depuis {origin}"
+
+#. js-lingui-explicit-id
+#: src/lib/shell/maps/mapsTexts.ts
+msgid "maps.title.walk"
+msgstr "Promenade depuis {origin}"
+
+#. js-lingui-explicit-id
+#: src/lib/shell/maps/mapsTexts.ts
+msgid "maps.trip.arrive"
+msgstr "Arrivée à {place}"
+
+#. js-lingui-explicit-id
+#: src/lib/shell/maps/mapsTexts.ts
 msgid "maps.trip.back"
 msgstr "Retour à {place}"
 
@@ -5405,6 +5425,11 @@ msgstr "Retour à {place}"
 #: src/lib/shell/maps/mapsTexts.ts
 msgid "maps.trip.break"
 msgstr "Pause, {length}"
+
+#. js-lingui-explicit-id
+#: src/lib/shell/maps/mapsTexts.ts
+msgid "maps.trip.day"
+msgstr "Jour {day}"
 
 #. js-lingui-explicit-id
 #: src/lib/shell/maps/mapsTexts.ts
@@ -5420,6 +5445,16 @@ msgstr "{duration} de conduite · {distance}"
 #: src/lib/shell/maps/mapsTexts.ts
 msgid "maps.trip.measuresTransit"
 msgstr "{duration} de trajet · {distance}"
+
+#. js-lingui-explicit-id
+#: src/lib/shell/maps/mapsTexts.ts
+msgid "maps.trip.measuresWalking"
+msgstr "{duration} à pied · {distance}"
+
+#. js-lingui-explicit-id
+#: src/lib/shell/maps/mapsTexts.ts
+msgid "maps.trip.night"
+msgstr "Nuit à {place}"
 
 #. js-lingui-explicit-id
 #: src/lib/shell/maps/mapsTexts.ts
