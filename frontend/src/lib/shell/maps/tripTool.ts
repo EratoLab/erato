@@ -101,6 +101,13 @@ const deviceNow = () => {
   return { date, minutes: now.getHours() * 60 + now.getMinutes() };
 };
 
+/** The day after a YYYY-MM-DD date. */
+export const nextDay = (date: string) => {
+  const [year, month, day] = date.split("-").map(Number);
+  const next = new Date(Date.UTC(year, month - 1, day + 1));
+  return next.toISOString().slice(0, 10);
+};
+
 export const clockOf = (minutes: number) => {
   const whole = Math.round(minutes);
   return `${String(Math.floor(whole / 60)).padStart(2, "0")}:${String(whole % 60).padStart(2, "0")}`;
@@ -397,10 +404,15 @@ export async function planTripResult(
   const returnsElsewhere = input.returnTo !== undefined;
   const fixed = input.order === "asGiven";
   const days = input.days ?? 1;
-  // Today on the device, from now (rounded up to five minutes) when the
-  // usual start has passed or the model asked for now.
+  // Without a date: today from now when the model asked for now, or while
+  // the usual start is still ahead; else tomorrow. A date of today starts
+  // now (rounded up to five minutes) once the usual start has passed.
   const now = (options.now ?? deviceNow)();
-  const date = input.date ?? now.date;
+  const date =
+    input.date ??
+    (input.start === "now" || now.minutes <= minutesOfClock(DEFAULT_START)
+      ? now.date
+      : nextDay(now.date));
   const fromNow = clockOf(Math.min(Math.ceil(now.minutes / 5) * 5, DAY_END));
   const start =
     input.start === "now"
@@ -416,7 +428,8 @@ export async function planTripResult(
   );
   const common: Common = {
     mode: input.mode,
-    ...(input.mode === "driving"
+    // The traffic when driving, the timetable on transit.
+    ...(input.mode !== "walking"
       ? { departAt: `${date}T${start}:00${offsetText(offset)}` }
       : {}),
     ...(input.avoid ? { avoid: input.avoid } : {}),

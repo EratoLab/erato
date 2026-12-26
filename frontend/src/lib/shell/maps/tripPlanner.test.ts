@@ -341,9 +341,7 @@ describe("trips of more days", () => {
     expect(two[0].stops).toEqual(expect.arrayContaining([1, 2]));
     expect(two[0].nights).toHaveLength(1);
     expect(two[0].drivingByDay).toHaveLength(2);
-    expect(two[0].drivingByDay?.every((minutes) => minutes <= 300)).toBe(
-      true,
-    );
+    expect(two[0].drivingByDay?.every((minutes) => minutes <= 300)).toBe(true);
     const nightAt = two[0].timetable.findIndex(
       ({ event }) => event === "night",
     );

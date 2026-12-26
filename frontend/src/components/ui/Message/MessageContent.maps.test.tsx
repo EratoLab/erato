@@ -506,6 +506,68 @@ describe("a day trip in its message", () => {
     });
   });
 
+  it("shows only the answer's last plan when it planned again", async () => {
+    installHostShell(
+      { maps: 2 },
+      shellAnswers({
+        "maps.render": { image: IMAGE, pins: [{ id: "o", x: 300, y: 40 }] },
+      }),
+    );
+    const second = tripCall() as Extract<
+      ContentPart,
+      { content_type: "tool_use" }
+    >;
+    renderMessage([tripCall(), { ...second, tool_call_id: "call-trip-2" }]);
+    await waitFor(() => {
+      expect(screen.getAllByTestId("map-call-card")).toHaveLength(1);
+    });
+    expect(screen.getAllByTestId("trip-timetable")).toHaveLength(1);
+  });
+
+  it("numbers the days and names the night of a trip of two days", () => {
+    installHostShell({ maps: 2 }, shellAnswers({}));
+    const trip = tripCall() as Extract<
+      ContentPart,
+      { content_type: "tool_use" }
+    >;
+    const output = trip.output as unknown as {
+      result: { tours: Record<string, unknown>[] };
+    };
+    output.result.tours[0] = {
+      ...output.result.tours[0],
+      timetable: [
+        { day: 1, event: "leave", at: "09:00", place: "Starnberg" },
+        { day: 1, event: "stop", at: "10:10", until: "11:40", place: "Eibsee" },
+        { day: 1, event: "night", at: "11:40", place: "Eibsee" },
+        { day: 2, event: "leave", at: "09:00", place: "Eibsee" },
+        {
+          day: 2,
+          event: "stop",
+          at: "09:20",
+          until: "10:20",
+          place: "Partnachklamm",
+        },
+        { day: 2, event: "back", at: "11:30", place: "Venice" },
+      ],
+    };
+    renderMessage([trip]);
+    const timetable = screen.getByRole("list", { name: "Timetable" });
+    expect(
+      Array.from(timetable.querySelectorAll("li")).map((row) =>
+        row.textContent.replace(/\s/g, " "),
+      ),
+    ).toEqual([
+      "Day 1",
+      "9:00 AMLeave Starnberg",
+      "10:10 AM–11:40 AMEibsee",
+      "11:40 AMNight in Eibsee",
+      "Day 2",
+      "9:00 AMLeave Eibsee",
+      "9:20 AM–10:20 AMPartnachklamm",
+      "11:30 AMArrive in Venice",
+    ]);
+  });
+
   it("keeps a travel_times call in the trace, with no card", () => {
     renderMessage([
       mapsCall({

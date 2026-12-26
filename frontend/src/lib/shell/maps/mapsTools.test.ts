@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import {
   installHostShell,
@@ -8,7 +8,7 @@ import {
 
 import { encodeLine } from "./encodedLine";
 import { mapsShell } from "./mapsShell";
-import { showPlaces, showRoute } from "./mapsTools";
+import { BUSY_RETRY_SECONDS, showPlaces, showRoute } from "./mapsTools";
 import { shownPlacesOf, shownRouteOf } from "./storedOutput";
 import { showRouteInputOf } from "./toolInput";
 
@@ -57,6 +57,50 @@ const found = {
 };
 
 describe("show_places", () => {
+  it("asks once more for the places the map service was busy for", async () => {
+    let calls = 0;
+    const request = installHostShell(
+      { maps: 1 },
+      vi.fn((_method: string, params?: unknown) => {
+        calls += 1;
+        const asked = (params as { places: { id: string }[] }).places;
+        return Promise.resolve({
+          places: asked.map(({ id }) =>
+            calls === 1 && id !== "p1"
+              ? { id, found: false, reason: "busy" }
+              : {
+                  id,
+                  found: true,
+                  latitude: 48,
+                  longitude: 11,
+                  precision: "place",
+                },
+          ),
+        });
+      }),
+    );
+    const sleep = vi.fn(() => Promise.resolve());
+    const answer = await showPlaces(
+      mapsShell() as HostShell,
+      input,
+      undefined,
+      { sleep },
+    );
+    expect(sleep).toHaveBeenCalledWith(BUSY_RETRY_SECONDS);
+    expect(request).toHaveBeenLastCalledWith("maps.findPlaces", {
+      places: [
+        { id: "p2", name: "Ahoy" },
+        { id: "p3", name: "Seehaus" },
+      ],
+    });
+    expect(
+      answer.ok &&
+        (answer.result as { places: { found: boolean }[] }).places.every(
+          (place) => place.found,
+        ),
+    ).toBe(true);
+  });
+
   it("asks the app for the places and answers with what the card draws", async () => {
     const { shell, request } = shellWith({ "maps.findPlaces": found });
     const answer = await showPlaces(shell, input);

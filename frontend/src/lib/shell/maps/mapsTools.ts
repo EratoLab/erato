@@ -92,6 +92,15 @@ const invalidInput = (
   validationErrors: issues,
 });
 
+/** How long `show_places` waits before asking again for places the map service was busy for. */
+export const BUSY_RETRY_SECONDS = 12;
+
+const isBusy = (place: FoundPlaceRead | undefined) =>
+  place !== undefined && !place.found && place.reason === "busy";
+
+const pause = (seconds: number) =>
+  new Promise<void>((resolve) => setTimeout(resolve, seconds * 1000));
+
 /** What the model reads when the app could not answer; it answers without the map. */
 export function failure(
   error: unknown,
@@ -120,15 +129,23 @@ export async function showPlaces(
   shell: HostShell,
   input: unknown,
   context?: ClientToolCallContext,
+  options: { sleep?: (seconds: number) => Promise<void> } = {},
 ): Promise<ClientToolExecutionResult> {
   const read = showPlacesInputOf(input);
   if (!read.ok) return invalidInput(read.issues);
   const signal = context?.signal;
   try {
-    const found = await untilAborted(
-      findPlaces(shell, placeQueries(read.value)),
-      signal,
-    );
+    const queries = placeQueries(read.value);
+    let found = await untilAborted(findPlaces(shell, queries), signal);
+    // The app's share of the map service ran out for the minute: ask once
+    // more for what it left, after the share has partly come back.
+    const busy = queries.filter((_, index) => isBusy(found[index]));
+    if (busy.length > 0) {
+      await untilAborted((options.sleep ?? pause)(BUSY_RETRY_SECONDS), signal);
+      const again = await untilAborted(findPlaces(shell, busy), signal);
+      const byId = new Map(again.map((place) => [place.id, place]));
+      found = found.map((place) => byId.get(place.id) ?? place);
+    }
     return { ok: true, result: placesOutput(read.value, found) };
   } catch (error) {
     return failure(error, signal);

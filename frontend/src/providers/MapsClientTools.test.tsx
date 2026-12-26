@@ -84,7 +84,7 @@ describe("MapsClientTools", () => {
       { maps: 1 },
       shellAnswers({
         "maps.findPlaces": {
-          places: [{ id: "p1", found: false, reason: "busy" }],
+          places: [{ id: "p1", found: false, reason: "notFound" }],
         },
       }),
     );
@@ -94,7 +94,7 @@ describe("MapsClientTools", () => {
       execute?.({ places: [{ name: "Ahoy" }] }),
     ).resolves.toMatchObject({
       ok: true,
-      result: { summary: "Not found: Ahoy (busy)." },
+      result: { summary: "Not found: Ahoy (notFound)." },
     });
   });
 });
