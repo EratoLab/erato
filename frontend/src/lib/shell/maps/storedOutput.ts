@@ -67,14 +67,16 @@ export interface ShownRoute {
   reason?: NonNullable<RouteReason>;
 }
 
-export type TripEntry =
-  | { event: "leave" | "back"; at: string; place: string }
+/** A trip of more days numbers each entry with its day, from 1. */
+export type TripEntry = (
+  | { event: "leave" | "back" | "night"; at: string; place: string }
   | { event: "stop"; at: string; until: string; place: string }
-  | { event: "break"; at: string; until: string };
+  | { event: "break"; at: string; until: string }
+) & { day?: number };
 
 /** A `plan_trip` call's best tour, as its card draws it. */
 export interface ShownTrip {
-  mode: "driving" | "transit";
+  mode: "driving" | "transit" | "walking";
   origin: string;
   stops: string[];
   timetable: TripEntry[];
@@ -383,26 +385,36 @@ const CLOCK = /^([01]\d|2[0-3]):[0-5]\d$/;
 const clock = (value: unknown) =>
   typeof value === "string" && CLOCK.test(value) ? value : invalid();
 
+/** The most days a trip's card numbers. */
+const TRIP_DAYS_MAX = 5;
+
 function tripEntryOf(value: unknown): TripEntry {
   if (!isRecord(value)) return invalid();
   const at = clock(value.at);
+  const day =
+    value.day === undefined
+      ? {}
+      : { day: number(value.day, 1, TRIP_DAYS_MAX) ?? invalid() };
   switch (value.event) {
     case "leave":
     case "back":
+    case "night":
       return {
+        ...day,
         event: value.event,
         at,
         place: text(value.place, MAPS_PLACE_NAME_MAX) ?? invalid(),
       };
     case "stop":
       return {
+        ...day,
         event: "stop",
         at,
         until: clock(value.until),
         place: text(value.place, MAPS_PLACE_NAME_MAX) ?? invalid(),
       };
     case "break":
-      return { event: "break", at, until: clock(value.until) };
+      return { ...day, event: "break", at, until: clock(value.until) };
     default:
       return invalid();
   }
@@ -416,8 +428,8 @@ export function shownTripOf(output: unknown, view: unknown): ShownTrip | null {
     const [tour] = result.tours as unknown[];
     const assumptions = result.assumptions;
     if (!isRecord(tour) || !isRecord(assumptions)) return null;
-    const mode = oneOf<"driving" | "transit">(
-      ["driving", "transit"],
+    const mode = oneOf<"driving" | "transit" | "walking">(
+      ["driving", "transit", "walking"],
       assumptions.mode,
     );
     if (!mode || !Array.isArray(tour.stops) || !Array.isArray(tour.timetable))
@@ -440,7 +452,8 @@ export function shownTripOf(output: unknown, view: unknown): ShownTrip | null {
       origin: first.place,
       stops,
       timetable,
-      drivingMinutes: number(tour.drivingMinutes, 0, 24 * 60) ?? invalid(),
+      drivingMinutes:
+        number(tour.drivingMinutes, 0, TRIP_DAYS_MAX * 24 * 60) ?? invalid(),
       km: number(tour.km, 0, 100_000) ?? invalid(),
       backAt: clock(tour.backAt),
       pins: [...pins.values()],

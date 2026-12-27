@@ -144,9 +144,10 @@ const reasonText = (reason: string) =>
     busy: "map busy",
     offline: "offline",
     timeout: "timed out",
-    tooFar: "too far for the day",
+    tooFar: "too far for the trip",
     lowerRank: "ranked lower",
     noFit: "fits no tour",
+    notMeasured: "not measured",
   })[reason] ?? reason;
 
 export interface AskedRoute {

@@ -2,6 +2,7 @@ import { useLingui } from "@lingui/react";
 import clsx from "clsx";
 import { Car, Expand, StarSolid, Train, Walking } from "iconoir-react";
 import {
+  Fragment,
   memo,
   useCallback,
   useEffect,
@@ -24,6 +25,7 @@ import {
 } from "@/lib/shell/maps/mapCalls";
 import { mapsShell, renderMap, showMap } from "@/lib/shell/maps/mapsShell";
 import {
+  dayHeading,
   entryText,
   entryTime,
   openPlacesLabel,
@@ -154,20 +156,29 @@ function TripTimetable({ trip }: { trip: ShownTrip }) {
         className="mt-1 space-y-0.5 text-sm text-theme-fg-secondary"
       >
         {trip.timetable.map((entry, index) => (
-          <li
-            key={`${entry.event}-${entry.at}-${index}`}
-            className={clsx(
-              "flex gap-3",
-              entry.event === "break" && "text-theme-fg-muted",
-            )}
+          <Fragment
+            key={`${entry.event}-${entry.day ?? 1}-${entry.at}-${index}`}
           >
-            <span className="shrink-0 tabular-nums">
-              {entryTime(locale, entry)}
-            </span>
-            <span className="min-w-0 break-words">
-              {entryText(locale, entry)}
-            </span>
-          </li>
+            {entry.day !== undefined &&
+              entry.day !== trip.timetable.at(index - 1)?.day && (
+                <li className="pt-1 font-medium text-theme-fg-primary">
+                  {dayHeading(entry.day)}
+                </li>
+              )}
+            <li
+              className={clsx(
+                "flex gap-3",
+                entry.event === "break" && "text-theme-fg-muted",
+              )}
+            >
+              <span className="shrink-0 tabular-nums">
+                {entryTime(locale, entry)}
+              </span>
+              <span className="min-w-0 break-words">
+                {entryText(locale, entry, trip.origin)}
+              </span>
+            </li>
+          </Fragment>
         ))}
       </ol>
     </div>

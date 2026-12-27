@@ -2299,6 +2299,12 @@ export const MessageContent = memo(function MessageContent({
           ]),
         };
     });
+    // One plan on the map per answer: a later tour or drawn route replaces
+    // the earlier ones, so the card shows what the answer settled on.
+    const plans = Object.entries(calls).filter(([, { call }]) =>
+      isDrawnPlan(call),
+    );
+    for (const [id] of plans.slice(0, -1)) delete calls[id];
     return calls;
   }, [content]);
   const mapCalls = useStableEntries(
@@ -2776,3 +2782,8 @@ export const MessageContent = memo(function MessageContent({
     </article>
   );
 });
+
+/** A tour, or a route that was found: what the map of an answer settles on. */
+function isDrawnPlan(call: MapCall): boolean {
+  return call.kind === "trip" || (call.kind === "route" && !call.shown.reason);
+}

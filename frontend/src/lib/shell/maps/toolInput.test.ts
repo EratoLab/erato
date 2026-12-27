@@ -206,7 +206,27 @@ const tripInputs: [string, unknown][] = [
   ],
   [
     "an unknown field",
-    { origin: { name: "A" }, candidates, date: "2026-12-26", days: 2 },
+    { origin: { name: "A" }, candidates, date: "2026-12-26", zoom: 3 },
+  ],
+  ["three days", { origin: { name: "A" }, candidates, days: 3 }],
+  ["six days", { origin: { name: "A" }, candidates, days: 6 }],
+  ["a start now", { origin: { name: "A" }, candidates, start: "now" }],
+  ["an order asGiven", { origin: { name: "A" }, candidates, order: "asGiven" }],
+  ["a random order", { origin: { name: "A" }, candidates, order: "random" }],
+  [
+    "a night at a stop",
+    {
+      origin: { name: "A" },
+      candidates: [{ name: "B", overnight: true }, { name: "C" }],
+      days: 2,
+    },
+  ],
+  [
+    "a night as words",
+    {
+      origin: { name: "A" },
+      candidates: [{ name: "B", overnight: "yes" }, { name: "C" }],
+    },
   ],
 ];
 

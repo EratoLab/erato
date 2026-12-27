@@ -4973,8 +4973,13 @@ msgstr "从 {from} 到 {to} 的路线，{mode}：{measures}。全屏打开。"
 
 #. js-lingui-explicit-id
 #: src/lib/shell/maps/mapsTexts.ts
-msgid "maps.card.openTrip"
-msgstr "从 {origin} 出发的一日游，途经 {stops}：{measures}。全屏打开。"
+#~ msgid "maps.card.openTrip"
+#~ msgstr "从 {origin} 出发的一日游，途经 {stops}：{measures}。全屏打开。"
+
+#. js-lingui-explicit-id
+#: src/lib/shell/maps/mapsTexts.ts
+msgid "maps.card.openTripTitled"
+msgstr "{title}，前往 {stops}：{measures}。全屏打开。"
 
 #. js-lingui-explicit-id
 #: src/lib/shell/maps/mapsTexts.ts
@@ -5093,6 +5098,21 @@ msgstr "从 {origin} 出发的一日游"
 
 #. js-lingui-explicit-id
 #: src/lib/shell/maps/mapsTexts.ts
+msgid "maps.title.tripDays"
+msgstr "从 {origin} 出发的 {days} 天行程"
+
+#. js-lingui-explicit-id
+#: src/lib/shell/maps/mapsTexts.ts
+msgid "maps.title.walk"
+msgstr "从 {origin} 出发的步行"
+
+#. js-lingui-explicit-id
+#: src/lib/shell/maps/mapsTexts.ts
+msgid "maps.trip.arrive"
+msgstr "抵达 {place}"
+
+#. js-lingui-explicit-id
+#: src/lib/shell/maps/mapsTexts.ts
 msgid "maps.trip.back"
 msgstr "返回 {place}"
 
@@ -5100,6 +5120,11 @@ msgstr "返回 {place}"
 #: src/lib/shell/maps/mapsTexts.ts
 msgid "maps.trip.break"
 msgstr "休息，{length}"
+
+#. js-lingui-explicit-id
+#: src/lib/shell/maps/mapsTexts.ts
+msgid "maps.trip.day"
+msgstr "第 {day} 天"
 
 #. js-lingui-explicit-id
 #: src/lib/shell/maps/mapsTexts.ts
@@ -5115,6 +5140,16 @@ msgstr "驾车 {duration} · {distance}"
 #: src/lib/shell/maps/mapsTexts.ts
 msgid "maps.trip.measuresTransit"
 msgstr "行程 {duration} · {distance}"
+
+#. js-lingui-explicit-id
+#: src/lib/shell/maps/mapsTexts.ts
+msgid "maps.trip.measuresWalking"
+msgstr "步行 {duration} · {distance}"
+
+#. js-lingui-explicit-id
+#: src/lib/shell/maps/mapsTexts.ts
+msgid "maps.trip.night"
+msgstr "在 {place} 过夜"
 
 #. js-lingui-explicit-id
 #: src/lib/shell/maps/mapsTexts.ts

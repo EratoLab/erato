@@ -9,6 +9,7 @@ import {
 import { mapsShell2 } from "./mapsShell";
 import { planTrip, showRoute, travelTimesTool } from "./mapsTools";
 import { shownRouteOf, shownTripOf } from "./storedOutput";
+import { nextDay } from "./tripTool";
 import { metersBetween } from "./tripWarnings";
 
 import type { HostShell } from "@/lib/hostShell";
@@ -424,6 +425,7 @@ describe("plan_trip", () => {
   };
   const options = {
     utcOffsetMinutes: () => 60,
+    now: () => ({ date: "2026-12-20", minutes: 8 * 60 }),
     timeZone: "Europe/Berlin",
     sleep: vi.fn(() => Promise.resolve()),
   };
@@ -622,7 +624,14 @@ describe("plan_trip", () => {
     );
     expect(answer).toMatchObject({ ok: true, result: { tours: [] } });
     expect(answer.ok && (answer.result as { summary: string }).summary).toMatch(
-      /^No tour fits from Starnberg on 2026-12-26 between 09:00 and 09:30/,
+      /^No tour fits from Starnberg on 2026-12-26 in 1 day\(s\) between 09:00 and 09:30/,
     );
+  });
+});
+
+describe("plan_trip's day", () => {
+  it("plans tomorrow when no date is given and the day has started", () => {
+    expect(nextDay("2026-12-31")).toBe("2027-01-01");
+    expect(nextDay("2028-02-28")).toBe("2028-02-29");
   });
 });
