@@ -2,6 +2,7 @@ import { powerpointApprovalPreview } from "./powerpointApprovalPreview";
 import { cardChangeCount } from "./powerpointCardItems";
 import { POWERPOINT_CHANGE_ACTIONS } from "./powerpointChanges";
 import { bytesToBase64, plainFileId } from "./powerpointGeneratedFile";
+import { layoutKeepers, missingLayoutWarning } from "./powerpointKeepLayouts";
 import { layoutRoles } from "./powerpointLayoutRoles";
 import { fillKeys, placeholdersOf, readShapes } from "./powerpointLayouts";
 import { powerpointLimit } from "./powerpointLimits";
@@ -48,6 +49,9 @@ import type { TemplateCopyLayout } from "./powerpointTemplateTool";
  * - a master no slide sits on goes with the last slide that did, preserve or not, so the carrier
  *   is deleted only once the deck's slides sit on the new master;
  * - an old master stays while unused; adding and deleting a slide on it makes PowerPoint drop it;
+ * - the insert drops every layout's `preserve`, so a layout goes with the last slide deleted from
+ *   it, the carrier's included; slides leave a layout by moving off it (2026-12-24,
+ *   powerpointKeepLayouts);
  * - applyLayout across masters keeps text, notes and the hidden state, but brings back the
  *   placeholders a slide's user had deleted, empty;
  * - pageSetup applies width and height as two "ensure fit" steps: slide-level shapes with their
@@ -1007,8 +1011,34 @@ export async function writeApplyMaster(
         if (signal?.aborted) return { status: "failed", reason: "stopped" };
         beforeWrite();
 
-        for (const id of op.leftovers) p.slides.getItem(id).delete();
-        if (op.leftovers.length > 0) await sync("leftovers");
+        // A leftover that is the last on its layout goes onto a kept slide's layout first, as every
+        // slide the pane deletes does (powerpointKeepLayouts).
+        if (op.leftovers.length > 0) {
+          const onLayouts = p.slides.load(
+            "items/id,items/layout/id,items/slideMaster/id",
+          );
+          await context.sync();
+          const keepers = layoutKeepers(
+            onLayouts.items.map((slide) => ({
+              id: slide.id,
+              layoutId: slide.layout.id,
+              masterId: slide.slideMaster.id,
+            })),
+            new Set(op.leftovers),
+          );
+          for (const id of op.leftovers) {
+            const slide = p.slides.getItem(id);
+            const keeper = keepers.get(id);
+            if (keeper)
+              slide.applyLayout(
+                p.slideMasters
+                  .getItem(keeper.masterId)
+                  .layouts.getItem(keeper.layoutId),
+              );
+            slide.delete();
+          }
+          await sync("leftovers");
+        }
         const kept = live.filter((id) => !op.leftovers.includes(id));
 
         // Size, then everything PowerPoint shrank twice back to one scale.
@@ -1108,6 +1138,9 @@ export async function writeApplyMaster(
         const shapesAfter = kept.map((id) =>
           p.slides.getItem(id).shapes.load("items/id,items/type,items/name"),
         );
+        const onLayouts = p.slides.load(
+          "items/id,items/layout/id,items/slideMaster/id",
+        );
         await context.sync();
         const frames = kept.flatMap((id, i) =>
           shapesAfter[i].items
@@ -1139,6 +1172,22 @@ export async function writeApplyMaster(
             await sync("keep");
           }
         }
+        // The carrier sits on the master's first layout, which PowerPoint would take along with
+        // it where no slide went there: it goes onto a slide's layout first (powerpointKeepLayouts).
+        const keeper = layoutKeepers(
+          onLayouts.items.map((slide) => ({
+            id: slide.id,
+            layoutId: slide.layout.id,
+            masterId: slide.slideMaster.id,
+          })),
+          new Set([carrier.id]),
+        ).get(carrier.id);
+        if (keeper)
+          carrier.applyLayout(
+            p.slideMasters
+              .getItem(keeper.masterId)
+              .layouts.getItem(keeper.layoutId),
+          );
         carrier.delete();
         await sync("carrier");
 
@@ -1217,6 +1266,14 @@ export async function writeApplyMaster(
           warnings.push(
             `${count(removed, "empty placeholder", "empty placeholders")} the new layouts brought back ${removed === 1 ? "was" : "were"} removed.`,
           );
+        // The master as the file has it, every layout included: one a write lost cannot be used.
+        warnings.push(
+          ...missingLayoutWarning(
+            masterName,
+            op.file.layouts.map((layout) => layout.name),
+            finalLayouts.items.map((layout) => layout.name),
+          ),
+        );
         const remaining = finalMasters.items.filter(
           (master) => master.id !== masterId,
         );
