@@ -239,6 +239,7 @@ import { DelegationRunModePopover } from "./DelegationRunModePopover";
 import { FacetSelector } from "./FacetSelector";
 import { McpToolsBrowserModal } from "./McpToolsBrowserModal";
 import { ModelSelector } from "./ModelSelector";
+import { ScrollingWaveform } from "./ScrollingWaveform";
 import { VoiceActivityHint } from "./VoiceActivityHint";
 import { WaveformButton } from "./WaveformButton";
 import { buildAssistantMentionSection } from "./assistantMentionSection";
@@ -3372,6 +3373,16 @@ export const ChatInput = ({
   });
   // eslint-disable-next-line lingui/no-unlocalized-strings -- a button's name
   const audioBesideStop = controls.includes("audioWhileReply");
+  // What the microphone picks up runs through the composer while dictating,
+  // so its stop button can stay still.
+  const dictationWave = controls.includes("dictation") &&
+    microphonePhase === "capturing" && (
+      <ScrollingWaveform
+        bars={dictationBars}
+        className="text-theme-fg-secondary"
+        testId="chat-input-dictation-waveform"
+      />
+    );
   // Beside the button that ends a conversation: its microphone off and on
   // again while it goes on, filled while off.
   const muteButton = controls.includes("mute") && (
@@ -5324,7 +5335,19 @@ export const ChatInput = ({
                 )}
             </div>
 
-            {oneLineComposer && (textareaField || audioModeStatusField)}
+            {oneLineComposer &&
+              (dictationWave ? (
+                <div className="chat-input-textarea-geometry flex min-w-0 flex-1 items-center">
+                  {dictationWave}
+                </div>
+              ) : (
+                textareaField || audioModeStatusField
+              ))}
+            {!oneLineComposer && dictationWave && (
+              <div className="flex min-w-24 flex-1 items-center self-center px-2">
+                {dictationWave}
+              </div>
+            )}
             <div
               className={clsx(
                 "relative flex min-w-0 flex-wrap items-center gap-[var(--theme-spacing-control-gap)]",
@@ -5433,21 +5456,27 @@ export const ChatInput = ({
                   />
                 )}
               {controls.includes("dictation") &&
-                // Spinner until capture is live; the waveform appears only
-                // once real audio is flowing.
+                // Spinner until capture is live; the wave in the composer
+                // appears only once real audio is flowing.
                 (microphonePhase === "capturing" ? (
-                  <WaveformButton
-                    onClick={toggleDictationByHand}
-                    bars={dictationBars}
-                    disabled={dictationDisabled}
-                    ariaLabel={dictationButtonLabel(microphonePhase)}
-                    statusLabel={t`Dictating audio`}
-                    testIds={{
-                      root: "chat-input-record-audio",
-                      waveform: "chat-input-dictation-waveform",
-                      stopIcon: "chat-input-dictation-stop-icon",
-                    }}
-                  />
+                  <>
+                    <Button
+                      type="button"
+                      variant="secondary"
+                      size="sm"
+                      geometry="icon"
+                      iconClassName="text-[var(--theme-fg-primary)]"
+                      icon={<COMPOSER_ICONS.stop className="size-4" />}
+                      onClick={toggleDictationByHand}
+                      disabled={dictationDisabled}
+                      data-testid="chat-input-record-audio"
+                      aria-label={dictationButtonLabel(microphonePhase)}
+                      title={dictationButtonLabel(microphonePhase)}
+                    />
+                    <span role="status" className="sr-only">
+                      {t`Dictating audio`}
+                    </span>
+                  </>
                 ) : (
                   <Button
                     type="button"
