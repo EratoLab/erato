@@ -156,7 +156,9 @@ function TripTimetable({ trip }: { trip: ShownTrip }) {
         className="mt-1 space-y-0.5 text-sm text-theme-fg-secondary"
       >
         {trip.timetable.map((entry, index) => (
-          <Fragment key={`${entry.event}-${entry.day ?? 1}-${entry.at}-${index}`}>
+          <Fragment
+            key={`${entry.event}-${entry.day ?? 1}-${entry.at}-${index}`}
+          >
             {entry.day !== undefined &&
               entry.day !== trip.timetable.at(index - 1)?.day && (
                 <li className="pt-1 font-medium text-theme-fg-primary">
