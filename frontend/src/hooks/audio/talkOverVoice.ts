@@ -19,6 +19,20 @@ export const OVER_VOICE_MAX_DIP_MS = 100;
  * One alone is often the voice's own echo.
  */
 export const OVER_VOICE_PAUSE_MS = 64;
+/**
+ * A stretch that paused the voice and ended before it was confirmed, after
+ * this much confident speech, is a word whose words decide: a short
+ * "Stopp" said over the voice is no longer than this. On the phone app's
+ * loudspeaker, the system lets through only its loudest 160-190 ms while
+ * the voice plays (2026-12-02); so are the voice's own echo bursts.
+ */
+export const OVER_VOICE_BURST_MS = 96;
+/**
+ * After such a word the voice stays silent this much longer for the person
+ * to go on ("Nein, das andere Projekt"); only then do the word's words
+ * decide alone.
+ */
+export const OVER_VOICE_BURST_QUIET_MS = 300;
 export const DEFAULT_OVER_VOICE_MIN_SPEECH_MS = 300;
 // Same range the backend accepts; anything else falls back to the default.
 const MIN_OVER_VOICE_SPEECH_MS = 200;
@@ -57,6 +71,12 @@ export interface OverVoiceStep {
   paused: boolean;
   /** Speech lasted long enough: it is a turn, not only a sound. */
   confirmed: boolean;
+  /**
+   * A stretch that paused the voice ended unconfirmed after at least
+   * `OVER_VOICE_BURST_MS` of speech: how long it lasted, its dips included;
+   * 0 otherwise. Its words decide whether it stops the voice.
+   */
+  burstMs: number;
 }
 
 export function overVoiceStep(
@@ -82,10 +102,16 @@ export function overVoiceStep(
   } else {
     next = overVoiceGate();
   }
+  const ended =
+    next.speechMs === 0 &&
+    gate.paused &&
+    gate.speechMs >= OVER_VOICE_BURST_MS &&
+    gate.speechMs < minSpeechMs;
   return {
     gate: next,
     paused: next.paused,
     confirmed: next.speechMs >= minSpeechMs,
+    burstMs: ended ? gate.speechMs + gate.dipMs + frameMs : 0,
   };
 }
 

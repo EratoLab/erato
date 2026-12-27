@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 
+import bursts from "./fixtures/overVoiceBursts.json";
 import {
+  OVER_VOICE_BURST_MS,
   OVER_VOICE_PAUSE_MS,
   OVER_VOICE_SPEECH_PROBABILITY,
   overVoiceGate,
@@ -138,4 +140,67 @@ describe("speech going on once the voice paused", () => {
   it("is not known before the voice paused", () => {
     expect(spokeOn(null)).toBe(false);
   });
+});
+
+describe("a word too short to confirm over the voice", () => {
+  it("is released for its words once it ends, after pausing the voice", () => {
+    // 160 ms of speech, then quiet: as a short "Stopp" comes through.
+    const steps = run([...repeat(0.95, 160), ...repeat(0.05, 200)], 300);
+    expect(steps.some((step) => step.confirmed)).toBe(false);
+    const ended = steps.findIndex((step) => step.burstMs > 0);
+    // Five frames of speech (0-4); the stretch ends once the dip outlasts
+    // 100 ms, at its fourth quiet frame.
+    expect(ended).toBe(8);
+    expect(steps[ended].burstMs).toBe(160 + 128);
+    expect(steps.filter((step) => step.burstMs > 0)).toHaveLength(1);
+  });
+
+  it("is not a sound too short to pause the voice, nor one under the word's length", () => {
+    expect(
+      run([...repeat(0.95, 32), ...repeat(0.05, 300)], 300).some(
+        (step) => step.burstMs > 0,
+      ),
+    ).toBe(false);
+    expect(
+      run(
+        [...repeat(0.95, OVER_VOICE_BURST_MS - FRAME_MS), ...repeat(0.05, 300)],
+        300,
+      ).some((step) => step.burstMs > 0),
+    ).toBe(false);
+  });
+
+  it("is not speech that was confirmed", () => {
+    expect(
+      run([...repeat(0.95, 352), ...repeat(0.05, 300)], 300).some(
+        (step) => step.burstMs > 0,
+      ),
+    ).toBe(false);
+  });
+
+  /**
+   * The level-person2 run (test iPhone 15, full volume): the microphone's
+   * level per frame around each time the gate paused the voice. It logged
+   * levels, not the detector's scores, so a level stands for a score here:
+   * speech the detector is sure of at -35 dBFS and louder, unsure down to
+   * -45, quiet below.
+   */
+  const scores = (levels: number[]) =>
+    levels.map((db) => (db >= -35 ? 0.9 : db >= -45 ? 0.5 : 0.05));
+
+  it.each(
+    bursts.traces.map((trace) => [trace.at, trace.what, trace.levels] as const),
+  )(
+    "at %s on the phone (%s): a word for its words, or a confirmed turn",
+    (_at, what, levels) => {
+      const steps = run(scores(levels), 300);
+      expect(steps.some((step) => step.paused)).toBe(true);
+      if (what === "sentence") {
+        expect(steps.some((step) => step.confirmed)).toBe(true);
+      } else {
+        // Echo and "Stopp" alike: too short to confirm, released for words.
+        expect(steps.some((step) => step.confirmed)).toBe(false);
+        expect(steps.some((step) => step.burstMs > 0)).toBe(true);
+      }
+    },
+  );
 });

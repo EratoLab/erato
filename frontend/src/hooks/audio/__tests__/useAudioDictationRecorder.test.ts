@@ -1006,7 +1006,7 @@ describe("useAudioDictationRecorder over the voice", () => {
     expect(hook.result.current.isListeningOverVoice).toBe(false);
   });
 
-  it("pauses the voice on the second sure frame and lets it go on once a short sound ended, without ending a turn", async () => {
+  it("pauses the voice on the second sure frame and lets it go on once a sound too short to be a word ended, without ending a turn", async () => {
     const hook = renderOverVoice();
     await startHeld(hook);
 
@@ -1016,7 +1016,8 @@ describe("useAudioDictationRecorder over the voice", () => {
     });
     expect(hook.onVoicePaused).not.toHaveBeenCalled();
     act(() => {
-      emitFrames(0.95, 288);
+      // Two sure frames: under a word's length (OVER_VOICE_BURST_MS).
+      emitFrames(0.95, 32);
     });
     expect(hook.onVoicePaused).toHaveBeenCalledTimes(1);
     expect(hook.onVoicePaused).toHaveBeenLastCalledWith(true);
@@ -1088,6 +1089,81 @@ describe("useAudioDictationRecorder over the voice", () => {
       });
     });
     expect(hook.onVadAutoStop).toHaveBeenCalledTimes(1);
+  });
+
+  it("ends the turn on a word too short to confirm once the person did not go on, with only that word, the voice left paused", async () => {
+    const hook = renderOverVoice(true, 300);
+    await startHeld(hook);
+    expect(hook.result.current.burstOverVoice()).toBe(false);
+
+    act(() => {
+      // Three seconds over the voice, then a "Stopp" as the phone's
+      // loudspeaker lets it through: 160 ms, then quiet.
+      for (let second = 0; second < 3; second += 1)
+        emitAudioSamples(new Float32Array(SAMPLES_PER_SECOND).fill(0.2));
+      emitFrames(0.95, 160);
+      emitFrames(0.05, 128);
+    });
+    // The person may go on: nothing decided yet, the voice silent.
+    expect(hook.onSpeechOverVoice).not.toHaveBeenCalled();
+    expect(hook.onVoicePaused.mock.calls).toEqual([[true]]);
+    act(() => {
+      emitFrames(0.05, 320);
+    });
+    expect(hook.onVoicePaused.mock.calls).toEqual([[true]]);
+    expect(hook.onSpeechOverVoice).toHaveBeenCalledTimes(1);
+    expect(hook.result.current.burstOverVoice()).toBe(true);
+    // Its words decide now: no wait for the detector's end of turn.
+    await waitFor(() => expect(hook.onVadAutoStop).toHaveBeenCalledTimes(1));
+
+    await openSession();
+    await waitFor(() =>
+      expect(MockWebSocket.instances[0].sentJsonFrames).toContainEqual(
+        expect.objectContaining({ type: "finish" }),
+      ),
+    );
+    // The word (160 ms and its 128 ms of quiet), the 320 ms waited for
+    // more, and 500 ms before it.
+    const held = sentSamples().reduce((sum, bytes) => sum + bytes / 2, 0);
+    expect(held).toBe(Math.floor(1.108 * SAMPLES_PER_SECOND));
+  });
+
+  it("keeps the turn going when the person goes on after a short word: 'Nein, das andere Projekt'", async () => {
+    const hook = renderOverVoice(true, 300);
+    await startHeld(hook);
+
+    act(() => {
+      emitAudioSamples(new Float32Array(SAMPLES_PER_SECOND).fill(0.2));
+      // "Nein", a breath, then the rest.
+      emitFrames(0.95, 160);
+      emitFrames(0.05, 192);
+      emitFrames(0.95, 352);
+    });
+
+    expect(hook.onSpeechOverVoice).toHaveBeenCalledTimes(1);
+    expect(hook.result.current.burstOverVoice()).toBe(false);
+    expect(hook.onVoicePaused.mock.calls).toEqual([[true]]);
+    // A turn as any confirmed one: it ends when the person stops.
+    expect(hook.onVadAutoStop).not.toHaveBeenCalled();
+  });
+
+  it("takes no short word over the voice for a card's answer: the voice goes on", async () => {
+    const hook = renderOverVoice(true, 300);
+    await act(async () => {
+      hook.result.current.toggleDictation({ burstsOverVoice: false });
+    });
+    await waitFor(() =>
+      expect(hook.result.current.isListeningOverVoice).toBe(true),
+    );
+
+    act(() => {
+      emitFrames(0.95, 160);
+      emitFrames(0.05, 448);
+    });
+
+    expect(hook.onVoicePaused.mock.calls).toEqual([[true], [false]]);
+    expect(hook.onSpeechOverVoice).not.toHaveBeenCalled();
+    expect(hook.result.current.burstOverVoice()).toBe(false);
   });
 
   it.each([
@@ -1166,8 +1242,8 @@ describe("useAudioDictationRecorder over the voice", () => {
     await startHeld(hook);
     act(() => {
       emitAudioSamples(new Float32Array(SAMPLES_PER_SECOND).fill(0.2));
-      // A short sound that ended before the voice did.
-      emitFrames(0.95, 200);
+      // A sound too short to be a word that ended before the voice did.
+      emitFrames(0.95, 64);
       emitFrames(0.1, 200);
     });
 
@@ -1273,8 +1349,8 @@ describe("useAudioDictationRecorder over the voice", () => {
     await startHeld(hook);
     expect(hook.result.current.speechOverVoiceMs()).toBeUndefined();
     act(() => {
-      // A sound that ends early is not counted.
-      emitFrames(0.95, 96);
+      // A sound too short to be a word, ended, is not counted.
+      emitFrames(0.95, 64);
       emitFrames(0.1, 160);
     });
     expect(hook.result.current.speechOverVoiceMs()).toBeUndefined();

@@ -635,6 +635,14 @@ impl CommandWords {
     }
 }
 
+/// One language's words that stop the voice: see
+/// [`CommandWordsByLanguage::stop_words_by_language`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct StopWords {
+    pub stop: Vec<String>,
+    pub fillers: Vec<String>,
+}
+
 /// The lists by card language: German and English with what packages add
 /// for them, and for each other configured language those plus its own.
 pub struct CommandWordsByLanguage {
@@ -810,6 +818,37 @@ impl CommandWordsByLanguage {
     /// The lists for a card in `language` ("fr", "fr-CA", …).
     pub fn for_language(&self, language: &str) -> &CommandWords {
         by_tag(language, |tag| self.by_language.get(tag)).unwrap_or(&self.shared)
+    }
+
+    /// What stops the voice said over it, by language, for the web app: the
+    /// `stop` phrases (folded, their fillers left out) and the fillers said
+    /// with them. German and English share one set, given under `de` and
+    /// `en`; each configured language has its own.
+    pub fn stop_words_by_language(&self) -> BTreeMap<String, StopWords> {
+        let of = |words: &CommandWords| {
+            let sorted = |set: &HashSet<String>| {
+                let mut list: Vec<String> = set
+                    .iter()
+                    .filter(|entry| !entry.is_empty())
+                    .cloned()
+                    .collect();
+                list.sort();
+                list
+            };
+            StopWords {
+                stop: sorted(&words.stop),
+                fillers: sorted(&words.fillers),
+            }
+        };
+        ["de", "en"]
+            .into_iter()
+            .map(|language| (language.to_string(), of(&self.shared)))
+            .chain(
+                self.by_language
+                    .iter()
+                    .map(|(language, words)| (language.clone(), of(words))),
+            )
+            .collect()
     }
 
     /// The phrase each language approves with, as shown: German, English
