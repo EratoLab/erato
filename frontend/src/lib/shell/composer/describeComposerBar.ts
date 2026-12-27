@@ -100,6 +100,8 @@ export interface ComposerBarState extends ComposerControlsState {
   webOnly?: ComposerWebOnly;
   /** The app draws a mute button (`composerBar` 2). */
   muteDrawn?: boolean;
+  /** The app draws dictation's sound in place of the field (`composerBar` 6). */
+  waveDrawn?: boolean;
   /** As the empty field shows it, a limit's message included. */
   placeholder: string;
   /** Why the draft cannot be sent as it is. */
@@ -359,6 +361,16 @@ const queuedNotice = (
 });
 
 /**
+ * Dictation's sound runs through the field once audio flows, as in the web
+ * composer; the shared recorder in audio mode has its status there instead.
+ */
+const dictationWave = (state: ComposerBarState): boolean =>
+  state.waveDrawn === true &&
+  state.dictation &&
+  state.microphone === "capturing" &&
+  state.audioMode?.on !== true;
+
+/**
  * The composer as the app's bar draws it, or `null` while it is in a state
  * the bar does not cover; the page then shows its web composer. Texts are the
  * web composer's own, in the active locale.
@@ -408,6 +420,7 @@ export function describeComposerBar(
         : {}),
     },
     ...(status ? { status } : {}),
+    ...(dictationWave(state) ? { wave: true } : {}),
     ...(state.add && entries && entries.length > 0
       ? {
           add: {

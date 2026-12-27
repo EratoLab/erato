@@ -26,6 +26,7 @@ vi.mock("@/lib/shell/icons/drawShellIcon", () => ({
 
 const checks = schemaChecks(schema);
 const typed = describeComposerBar(COMPOSER_BAR_FIXTURES.typed);
+const dictating = describeComposerBar(COMPOSER_BAR_FIXTURES.dictationWave);
 const streaming = describeComposerBar(COMPOSER_BAR_FIXTURES.streaming);
 
 const handlers = (): ComposerBarHandlers => ({
@@ -488,5 +489,50 @@ describe("useComposerBar", () => {
       draftId: "chat-1",
     });
     expect(calls(request, "composerBar.setHighlights")).toEqual([]);
+  });
+
+  it("sends the microphone's level on its own as it changes, only while the bar draws the wave", async () => {
+    const request = installHostShell(
+      { composerBar: 6, systemMenus: 1 },
+      shellAnswers({
+        "composerBar.set": { set: true },
+        "composerBar.setText": { set: true },
+        "composerBar.level": null,
+        "composerBar.hide": null,
+      }),
+    );
+    const levels = () =>
+      calls(request, "composerBar.level").map(([, params]) => params);
+    const options = {
+      bar: dictating,
+      text: "",
+      draftId: "chat-1",
+      handlers: handlers(),
+    };
+    const { result, rerender } = render({ ...options, level: 0 });
+    await waitFor(() => expect(result.current.active).toBe(true));
+    await waitFor(() => expect(levels()).toEqual([{ level: 0 }]));
+    for (const level of [0.5, 0.501, 2, 0.333333]) {
+      rerender({ ...options, level });
+    }
+    await waitFor(() => expect(levels()).toHaveLength(4));
+    expect(levels()).toEqual([
+      { level: 0 },
+      { level: 0.5 },
+      { level: 1 },
+      { level: 0.33 },
+    ]);
+    for (const level of levels()) {
+      expect(
+        checks.errors({ method: "composerBar.level", params: level }),
+      ).toEqual([]);
+    }
+    expect(calls(request, "composerBar.set")).toHaveLength(1);
+
+    rerender({ ...options, bar: typed, level: 0.8 });
+    await waitFor(() =>
+      expect(calls(request, "composerBar.set")).toHaveLength(2),
+    );
+    expect(levels()).toHaveLength(4);
   });
 });

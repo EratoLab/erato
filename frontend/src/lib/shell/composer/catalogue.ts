@@ -105,6 +105,13 @@ const calls = (): CatalogueDocument[] => [
     },
   },
   ...requestDocuments(COMPOSER_BAR_METHOD.focus, COMPOSER_BAR_METHOD.hide),
+  // The microphone's level for the bar's wave, from silence to its loudest.
+  ...Object.entries({ silent: 0, speaking: 0.42, loudest: 1 }).map(
+    ([kase, level]) => ({
+      name: documentName.request(COMPOSER_BAR_METHOD.level, kase),
+      document: { method: COMPOSER_BAR_METHOD.level, params: { level } },
+    }),
+  ),
 ];
 
 /** Results and events in every shape the page accepts from the app. */

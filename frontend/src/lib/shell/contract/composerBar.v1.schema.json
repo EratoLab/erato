@@ -12,7 +12,8 @@
         { "$ref": "#/$defs/SetTextRequest" },
         { "$ref": "#/$defs/SetHighlightsRequest" },
         { "$ref": "#/$defs/FocusRequest" },
-        { "$ref": "#/$defs/HideRequest" }
+        { "$ref": "#/$defs/HideRequest" },
+        { "$ref": "#/$defs/LevelRequest" }
       ]
     },
     "AppMessage": {
@@ -80,6 +81,16 @@
       "required": ["method"],
       "additionalProperties": false,
       "properties": { "method": { "const": "composerBar.hide" } }
+    },
+    "LevelRequest": {
+      "description": "From version 6. Resolves with null.",
+      "type": "object",
+      "required": ["method", "params"],
+      "additionalProperties": false,
+      "properties": {
+        "method": { "const": "composerBar.level" },
+        "params": { "$ref": "#/$defs/LevelParams" }
+      }
     },
 
     "SetResultMessage": {
@@ -288,6 +299,10 @@
           "description": "Shown in place of the field while audio mode runs (\"Listening\", \"Speaking\", \"Thinking\").",
           "$ref": "systemMenus.v1.schema.json#/$defs/Text"
         },
+        "wave": {
+          "description": "From version 6: dictation is capturing. The field gives way to the sound the microphone picks up, drawn as bars that enter at the right and move to the left, as the page's composer draws it: a 2-point bar with a 2-point gap, a new bar every 50 ms with the latest `composerBar.level`, the row sliding smoothly between them, and a row of dots before any sound. The buttons stay where they are. The field's text stays, unseen, and shows again with the next bar without `wave`. Not with `status`.",
+          "const": true
+        },
         "add": { "$ref": "#/$defs/Add" },
         "chips": {
           "description": "What goes with the next message, above the field: files, and the modes it runs in. Each id once.",
@@ -315,7 +330,8 @@
           "description": "Where the page's own composer is, which the bar takes in its stead. The page keeps that box in every layout (centered on an empty chat, at the foot of a conversation) and sends it again when it moves; the bar spans its width with its bottom edge on the box's, and while the keyboard is up it stays above the keyboard. Without it the bar sits at the foot of the page.",
           "$ref": "shapes.v1.schema.json#/$defs/Box"
         }
-      }
+      },
+      "dependentSchemas": { "wave": { "not": { "required": ["status"] } } }
     },
     "Field": {
       "type": "object",
@@ -544,6 +560,15 @@
         "draftId": { "$ref": "shapes.v1.schema.json#/$defs/Id" },
         "selection": { "$ref": "#/$defs/Selection" },
         "highlights": { "$ref": "#/$defs/Highlights" }
+      }
+    },
+    "LevelParams": {
+      "description": "From version 6: how loud the microphone is now, from 0 (silence) to 1, for the bar's `wave`. The page sends it as the level changes, up to about 30 times a second; the bar draws the latest each 50 ms. Ignored while no bar with `wave` is shown.",
+      "type": "object",
+      "required": ["level"],
+      "additionalProperties": false,
+      "properties": {
+        "level": { "type": "number", "minimum": 0, "maximum": 1 }
       }
     },
     "SetHighlightsParams": {

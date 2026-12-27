@@ -19,6 +19,7 @@ import {
   COMPOSER_BAR_METHOD,
   COMPOSER_BAR_MUTE_VERSION,
   COMPOSER_BAR_VERSION,
+  COMPOSER_BAR_WAVE_VERSION,
   requestComposerBar,
 } from "@/lib/shell/contract/composerBar";
 import {
@@ -87,6 +88,11 @@ export interface ComposerBarOptions {
    * `@Name`; only for an app that draws them (`drawsComposerBarHighlights`).
    */
   highlights?: ShellComposerHighlights;
+  /**
+   * How loud the microphone is, 0 to 1, while the bar draws dictation's sound
+   * (its `wave`); sent as it changes.
+   */
+  level?: number;
   handlers: ComposerBarHandlers;
 }
 
@@ -142,6 +148,16 @@ export const tellsComposerBarKeyboard = (): boolean =>
     COMPOSER_BAR_KEYBOARD_VERSION,
   ) !== null;
 
+/** The app's bar draws dictation's sound in place of its field. */
+export const drawsComposerBarWave = (): boolean =>
+  hostShellWithCapability(
+    COMPOSER_BAR_CAPABILITY,
+    COMPOSER_BAR_WAVE_VERSION,
+  ) !== null;
+
+/** Levels in hundredths: closer ones draw the same bar, so none is sent. */
+const LEVEL_STEPS = 100;
+
 /**
  * The bar's colours from the page's theme: the accent, and with `highlights`
  * the marks' fill and line, as the page's composer draws a picked `@Name`.
@@ -194,6 +210,7 @@ export function useComposerBar({
   text,
   draftId,
   highlights,
+  level,
   handlers,
 }: ComposerBarOptions): ComposerBar {
   // The same description while nothing in it changed.
@@ -319,6 +336,24 @@ export function useComposerBar({
     marked.current = null;
     appMayMark.current = false;
   }, [drawn]);
+
+  // The microphone's level for the bar's wave: a small call of its own each
+  // time it changes, never the whole description again.
+  const waving = drawn && described?.wave === true;
+  const sentLevel = useRef<number | null>(null);
+  const shownLevel =
+    level === undefined
+      ? undefined
+      : Math.round(Math.min(1, Math.max(0, level)) * LEVEL_STEPS) / LEVEL_STEPS;
+  useEffect(() => {
+    if (!waving) sentLevel.current = null;
+    if (!shell || !waving || shownLevel === undefined) return;
+    if (sentLevel.current === shownLevel) return;
+    sentLevel.current = shownLevel;
+    void requestComposerBar(shell, COMPOSER_BAR_METHOD.level, {
+      level: shownLevel,
+    }).catch(() => {});
+  }, [shell, waving, shownLevel]);
 
   /** Sends text or marks for it; an empty set the app took clears its marks. */
   const sendMarked = useCallback(

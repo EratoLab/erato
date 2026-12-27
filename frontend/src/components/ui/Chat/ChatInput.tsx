@@ -163,6 +163,7 @@ import {
   drawsComposerBarAudioMenu,
   drawsComposerBarHighlights,
   drawsComposerBarMute,
+  drawsComposerBarWave,
   offersComposerBar,
   tellsComposerBarKeyboard,
   useComposerBar,
@@ -239,6 +240,7 @@ import { DelegationRunModePopover } from "./DelegationRunModePopover";
 import { FacetSelector } from "./FacetSelector";
 import { McpToolsBrowserModal } from "./McpToolsBrowserModal";
 import { ModelSelector } from "./ModelSelector";
+import { barsToLevel } from "./ScrollingWaveform";
 import { VoiceActivityHint } from "./VoiceActivityHint";
 import { WaveformButton } from "./WaveformButton";
 import { buildAssistantMentionSection } from "./assistantMentionSection";
@@ -4289,6 +4291,7 @@ export const ChatInput = ({
   const barDrawsMute = barOffered && drawsComposerBarMute();
   const barDrawsAudioMenu = barOffered && drawsComposerBarAudioMenu();
   const barDrawsHighlights = barOffered && drawsComposerBarHighlights();
+  const barDrawsWave = barOffered && drawsComposerBarWave();
   const barColors = useComposerBarColors(barOffered, barDrawsHighlights);
   // The picked `@Name`s, marked in the bar's field as the backdrop marks them
   // behind the textarea.
@@ -4543,6 +4546,7 @@ export const ChatInput = ({
       ? describeComposerBar({
           webOnly: barWebOnly,
           muteDrawn: barDrawsMute,
+          waveDrawn: barDrawsWave,
           placeholder: fieldPlaceholder,
           sendLimit,
           locked: composeLocked ? {} : undefined,
@@ -4698,6 +4702,7 @@ export const ChatInput = ({
     text: message,
     draftId: composeSessionId,
     highlights: barHighlights,
+    level: barDrawsWave ? barsToLevel(dictationBars) : undefined,
     handlers: barHandlers,
   });
   useLayoutEffect(() => {

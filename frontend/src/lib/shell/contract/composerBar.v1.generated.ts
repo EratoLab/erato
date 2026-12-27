@@ -22,7 +22,8 @@ export type Request =
   | SetTextRequest
   | SetHighlightsRequest
   | FocusRequest
-  | HideRequest;
+  | HideRequest
+  | LevelRequest;
 /**
  * What the field holds, as the person typed it; may be empty.
  */
@@ -70,6 +71,10 @@ export interface Bar {
    * Shown in place of the field while audio mode runs ("Listening", "Speaking", "Thinking").
    */
   status?: Text;
+  /**
+   * From version 6: dictation is capturing. The field gives way to the sound the microphone picks up, drawn as bars that enter at the right and move to the left, as the page's composer draws it: a 2-point bar with a 2-point gap, a new bar every 50 ms with the latest `composerBar.level`, the row sliding smoothly between them, and a row of dots before any sound. The buttons stay where they are. The field's text stays, unseen, and shows again with the next bar without `wave`. Not with `status`.
+   */
+  wave?: true;
   add?: Add;
   /**
    * What goes with the next message, above the field: files, and the modes it runs in. Each id once.
@@ -277,6 +282,19 @@ export interface FocusRequest {
  */
 export interface HideRequest {
   method: "composerBar.hide";
+}
+/**
+ * From version 6. Resolves with null.
+ */
+export interface LevelRequest {
+  method: "composerBar.level";
+  params: LevelParams;
+}
+/**
+ * From version 6: how loud the microphone is now, from 0 (silence) to 1, for the bar's `wave`. The page sends it as the level changes, up to about 30 times a second; the bar draws the latest each 50 ms. Ignored while no bar with `wave` is shown.
+ */
+export interface LevelParams {
+  level: number;
 }
 export interface SetResultMessage {
   result: "composerBar.set";

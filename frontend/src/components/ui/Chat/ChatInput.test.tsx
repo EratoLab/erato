@@ -2007,7 +2007,8 @@ describe("ChatInput", () => {
       );
       const view = render(composer(audioMode));
       const setAudioMode = (next: boolean) => view.rerender(composer(next));
-      return { ...view, onModelChange, setAudioMode };
+      const redraw = () => view.rerender(composer(audioMode));
+      return { ...view, onModelChange, setAudioMode, redraw };
     };
 
     const addControlsProps = () =>
@@ -2760,6 +2761,63 @@ describe("ChatInput", () => {
           selection: { start: 16, end: 16 },
         }),
       );
+    });
+
+    it("runs dictation's sound through an app's bar of composerBar 6, its level on its own", async () => {
+      mockUseAudioDictationFeature.mockReturnValue({
+        enabled: true,
+        maxRecordingDurationSeconds: 1200,
+      });
+      const recorder = (bars: number[]) => ({
+        isDictating: true,
+        isDictationStarting: false,
+        isDictationCompleting: false,
+        isCapturingAudio: true,
+        dictationError: null,
+        setDictationError: vi.fn(),
+        dictationBars: bars,
+        toggleDictation: vi.fn(),
+      });
+      mockUseAudioDictationRecorder.mockReturnValue(recorder([2, 2, 2]));
+      const request = installHostShell(
+        { composerBar: 6, systemMenus: 1 },
+        shellAnswers({
+          "composerBar.set": { set: true },
+          "composerBar.setText": { set: true },
+          "composerBar.level": null,
+          "composerBar.hide": null,
+        }),
+      );
+      onTestFinished(removeHostShell);
+      const levels = () =>
+        request.mock.calls
+          .filter(([method]) => method === "composerBar.level")
+          .map(([, params]) => params);
+
+      const { redraw } = await renderPhoneComposer({ touch: true });
+      offerBarMenu();
+
+      await waitFor(() => {
+        expect(lastBar(request)).toEqual(
+          expect.objectContaining({ wave: true }),
+        );
+      });
+      expect(
+        lastBar(request)?.buttons.find(({ kind }) => kind === "dictation"),
+      ).toEqual(expect.objectContaining({ on: true }));
+      await waitFor(() => expect(levels()).toEqual([{ level: 0 }]));
+      const bars = request.mock.calls.filter(
+        ([method]) => method === "composerBar.set",
+      ).length;
+
+      mockUseAudioDictationRecorder.mockReturnValue(recorder([2, 9, 16]));
+      redraw();
+      await waitFor(() =>
+        expect(levels()).toEqual([{ level: 0 }, { level: 1 }]),
+      );
+      expect(
+        request.mock.calls.filter(([method]) => method === "composerBar.set"),
+      ).toHaveLength(bars);
     });
 
     describe("choosing the audio mode in an app's bar", () => {
