@@ -7,6 +7,7 @@ import {
   DEFAULT_MAX_FILES_PER_MESSAGE,
 } from "@/utils/fileUploadLimits";
 
+import type { WrittenGivingWay } from "@/hooks/audio/givingWay";
 import type {
   ConfirmationPhrases,
   SpokenCardLanguage,
@@ -151,6 +152,7 @@ export type Env = {
   audioConversationalTalkOverVoice?: boolean;
   /** Speech over the voice that counts as a turn, in milliseconds. */
   audioConversationalTalkOverVoiceMinSpeechMs?: number;
+  audioConversationalGivingWay?: WrittenGivingWay;
   /**
    * While a microphone with echo cancellation is open, the voice plays as a
    * media stream, so the browser's echo canceller removes it.
@@ -289,6 +291,7 @@ declare global {
     AUDIO_CONVERSATIONAL_LISTENING_WORDS?: Partial<Record<string, string[]>>;
     AUDIO_CONVERSATIONAL_TALK_OVER_VOICE?: boolean;
     AUDIO_CONVERSATIONAL_TALK_OVER_VOICE_MIN_SPEECH_MS?: number;
+    AUDIO_CONVERSATIONAL_GIVING_WAY?: WrittenGivingWay;
     /** From frontend.additional_environment; only false turns it off. */
     AUDIO_CONVERSATIONAL_VOICE_MEDIA_STREAM_OUTPUT?: boolean | string;
     /** From frontend.additional_environment; only false turns it off. */
@@ -879,6 +882,7 @@ export const env = (): Env => {
       window.AUDIO_CONVERSATIONAL_LISTENING_WORDS,
     audioConversationalTalkOverVoice,
     audioConversationalTalkOverVoiceMinSpeechMs,
+    audioConversationalGivingWay: window.AUDIO_CONVERSATIONAL_GIVING_WAY,
     audioConversationalVoiceMediaStreamOutput:
       voiceMediaStreamOutput !== false && voiceMediaStreamOutput !== "false",
     audioConversationalShellVoice:

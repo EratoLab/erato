@@ -46,9 +46,9 @@ const spoken = (ms: number) =>
 
 const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
 
-function voiceShell(answers: Record<string, unknown> = {}) {
+function voiceShell(answers: Record<string, unknown> = {}, version = 1) {
   return installHostShell(
-    { voiceAudio: 1 },
+    { voiceAudio: version },
     shellAnswers({
       "voiceAudio.open": OPENED,
       "voiceAudio.play": null,
@@ -60,8 +60,8 @@ function voiceShell(answers: Record<string, unknown> = {}) {
   );
 }
 
-async function opened(answers: Record<string, unknown> = {}) {
-  const request = voiceShell(answers);
+async function opened(answers: Record<string, unknown> = {}, version = 1) {
+  const request = voiceShell(answers, version);
   const voice = await openShellVoiceAudio(START);
   if (!voice) throw new Error("the shell's voice audio did not open");
   return { request, voice };
@@ -580,6 +580,258 @@ describe("the voice through the app shell", () => {
     expect(voice.bufferMs).toBe(90);
     emitHostShellEvent("voiceAudio.input", { seq: 0, at: 1400, samples: "" });
     expect(voice.bufferMs).toBe(100);
+  });
+});
+
+describe("a voice that gives way in the app", () => {
+  const MID_SOUND = { silentInMs: 300, endsAt: "sound" };
+  const speaking = async (gave: unknown = MID_SOUND, version = 2) => {
+    const { request, voice } = await opened(
+      {
+        "voiceAudio.giveWay": (params: { givingWay: boolean }) =>
+          params.givingWay ? gave : { inMs: 50, goesOn: null },
+      },
+      version,
+    );
+    const scheduled = vi.fn();
+    const queue = createShellVoiceQueue(vi.fn(), scheduled);
+    const chunks = [spoken(300), pcm(200), spoken(300), spoken(300)].map(
+      (audio, at) => ({
+        audio,
+        sampleRate: RATE,
+        ...(at === 0 ? { text: "Erster Satz. Zweiter." } : {}),
+      }),
+    );
+    for (const chunk of chunks) queue.enqueue(voice, chunk);
+    await settle();
+    const ids = played(request).map(({ id }) => id);
+    return { request, voice, queue, chunks, ids, scheduled };
+  };
+  const gaveWay = (request: ReturnType<typeof voiceShell>) =>
+    asked(request, "voiceAudio.giveWay").map(([, params]) => params);
+  /** The clock runs on by `ms` without the test waiting. */
+  const later = (ms: number) => {
+    const now = Date.now() + ms;
+    return vi.spyOn(Date, "now").mockImplementation(() => now);
+  };
+
+  it("pauses in an app that cannot", async () => {
+    const { request, queue } = await speaking(MID_SOUND, 1);
+
+    expect(queue.giveWay(300)).toBe(false);
+    await settle();
+    expect(gaveWay(request)).toEqual([]);
+  });
+
+  it("trails off, and goes on in place while it still sounds", async () => {
+    const { request, queue } = await speaking();
+
+    expect(queue.giveWay(300)).toBe(true);
+    await settle();
+    expect(queue.silentInMs()).toBeGreaterThan(200);
+    expect(await queue.comeBack(100)).toBe(true);
+
+    expect(gaveWay(request)).toEqual([
+      { givingWay: true, overMs: 300 },
+      { givingWay: false },
+    ]);
+    expect(asked(request, "voiceAudio.stop")).toEqual([]);
+    expect(queue.active).toBe(true);
+    expect(queue.silentInMs()).toBe(0);
+  });
+
+  it("trails off as fast as it is asked to", async () => {
+    const { request, queue } = await speaking();
+
+    queue.giveWay(150);
+    await settle();
+
+    expect(gaveWay(request)).toEqual([{ givingWay: true, overMs: 150 }]);
+  });
+
+  it("goes on in place only while enough of the trail-off is left to rise from", async () => {
+    const { request, queue } = await speaking();
+    queue.giveWay(300);
+    await settle();
+    const clock = later(230);
+
+    expect(queue.silentInMs()).toBeGreaterThan(0);
+    expect(await queue.comeBack(100)).toBe(false);
+    clock.mockRestore();
+
+    expect(gaveWay(request)).toEqual([{ givingWay: true, overMs: 300 }]);
+  });
+
+  it("does not go on in place once it fell silent in the middle of a sound", async () => {
+    const { request, queue } = await speaking();
+    queue.giveWay(300);
+    await settle();
+    const clock = later(400);
+
+    expect(await queue.comeBack(100)).toBe(false);
+    clock.mockRestore();
+
+    expect(gaveWay(request)).toEqual([{ givingWay: true, overMs: 300 }]);
+    // The pause that follows ends it in the app.
+    queue.pause();
+    await settle();
+    expect(asked(request, "voiceAudio.stop")).toHaveLength(1);
+  });
+
+  it("goes on in place after it fell silent at a gap in its own sound", async () => {
+    const { queue } = await speaking({ silentInMs: 120, endsAt: "gap" });
+    queue.giveWay(300);
+    await settle();
+    const clock = later(900);
+
+    expect(await queue.comeBack(100)).toBe(true);
+    clock.mockRestore();
+  });
+
+  it("goes on where the app had nothing to do", async () => {
+    const { request, queue } = await speaking(null);
+    queue.giveWay(300);
+    await settle();
+    const clock = later(900);
+
+    expect(await queue.comeBack(100)).toBe(true);
+    clock.mockRestore();
+    expect(gaveWay(request)).toHaveLength(2);
+  });
+
+  it("pauses instead where another voice sounds with it", async () => {
+    const { request, voice, queue } = await speaking();
+    const other = createShellVoiceQueue(vi.fn());
+    other.enqueue(voice, { audio: spoken(100), sampleRate: RATE });
+    await settle();
+
+    expect(queue.giveWay(300)).toBe(false);
+    expect(gaveWay(request)).toEqual([]);
+  });
+
+  it("gives way once until it is ended", async () => {
+    const { request, queue } = await speaking();
+
+    expect(queue.giveWay(300)).toBe(true);
+    expect(queue.giveWay(300)).toBe(false);
+    await settle();
+    expect(gaveWay(request)).toHaveLength(1);
+  });
+
+  it("paused, says again also a piece the trail-off got through", async () => {
+    let unplayed: string[] = [];
+    const { request, voice } = await opened(
+      {
+        "voiceAudio.giveWay": MID_SOUND,
+        "voiceAudio.stop": () => ({ unplayed }),
+      },
+      2,
+    );
+    const queue = createShellVoiceQueue(vi.fn());
+    const chunks = [pcm(100), pcm(200), pcm(300)].map((audio) => ({
+      audio,
+      sampleRate: RATE,
+    }));
+    for (const chunk of chunks) queue.enqueue(voice, chunk);
+    await settle();
+    const ids = played(request).map(({ id }) => id);
+    queue.giveWay(300);
+    await settle();
+    // Heard only as it trailed off, under the person's own voice.
+    unplayed = [ids[1], ids[2]];
+    const clock = later(450);
+
+    const held = queue.pause().chunks;
+    clock.mockRestore();
+    for (const chunk of held) queue.enqueue(voice, chunk);
+    await settle();
+
+    expect(held).toEqual(chunks);
+    expect(
+      played(request)
+        .slice(3)
+        .map(({ audio }) => audio),
+    ).toEqual(chunks.map(({ audio }) => audio));
+    expect(queue.silentInMs()).toBe(0);
+  });
+
+  it("paused, looks for its phrase from where it began to trail off", async () => {
+    const { queue, chunks, ids } = await speaking();
+    // The third piece has played for 100 ms.
+    const start = Date.now() - 600;
+    const ends = [300, 500];
+    emitHostShellEvent("voiceAudio.started", { id: ids[0], at: start });
+    for (const [at, end] of ends.entries()) {
+      emitHostShellEvent("voiceAudio.played", {
+        id: ids[at],
+        at: start + end,
+        durationMs: end - (ends[at - 1] ?? 0),
+      });
+      emitHostShellEvent("voiceAudio.started", {
+        id: ids[at + 1],
+        at: start + end,
+      });
+    }
+    queue.giveWay(300);
+    await settle();
+    const clock = later(450);
+
+    const paused = queue.pause();
+    clock.mockRestore();
+
+    expect(paused.chunks).toEqual([
+      { ...chunks[1], audio: slicePcm16(chunks[1].audio, (RATE * 160) / 1000) },
+      chunks[2],
+      chunks[3],
+    ]);
+    expect(paused.playedAt).toBeCloseTo((start + 300 + 160) / 1000, 6);
+  });
+
+  it("counts a piece the voice comes back into as begun that much earlier", async () => {
+    const { queue, ids, scheduled } = await speaking();
+    const start = Date.now() - 200;
+    emitHostShellEvent("voiceAudio.started", { id: ids[0], at: start });
+    queue.giveWay(300);
+    await settle();
+    await queue.comeBack(100);
+
+    emitHostShellEvent("voiceAudio.started", {
+      id: ids[0],
+      at: start + 900,
+      fromMs: 220,
+    });
+
+    expect(scheduled.mock.calls).toEqual([
+      ["Erster Satz. Zweiter.", start / 1000, start / 1000 + 0.3],
+      [
+        "Erster Satz. Zweiter.",
+        (start + 680) / 1000,
+        (start + 680) / 1000 + 0.3,
+        true,
+      ],
+    ]);
+  });
+
+  it("is ended in the app by a stop that silences nothing", async () => {
+    const { request, queue, ids } = await speaking();
+    queue.giveWay(300);
+    await settle();
+    // Every piece is refused or done before the stop: none is left to stop.
+    for (const id of ids)
+      emitHostShellEvent("voiceAudio.played", {
+        id,
+        at: Date.now(),
+        durationMs: 300,
+      });
+
+    queue.stop();
+    await settle();
+
+    expect(asked(request, "voiceAudio.stop")).toEqual([]);
+    expect(gaveWay(request)).toEqual([
+      { givingWay: true, overMs: 300 },
+      { givingWay: false },
+    ]);
   });
 });
 

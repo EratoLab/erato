@@ -1945,6 +1945,7 @@ impl AppConfig {
         warn_misshaped_approval_speech(&schema);
         warn_misshaped_reply_speech(&schema);
         warn_misshaped_spoken_language(&schema);
+        warn_misshaped_giving_way(&schema);
         warn_misshaped_wait_lines(&schema);
         warn_misshaped_language_data(&schema);
         // You can deserialize (and thus freeze) the entire configuration as
@@ -1969,6 +1970,7 @@ impl AppConfig {
         warn_misshaped_approval_speech(&schema);
         warn_misshaped_reply_speech(&schema);
         warn_misshaped_spoken_language(&schema);
+        warn_misshaped_giving_way(&schema);
         warn_misshaped_wait_lines(&schema);
         warn_misshaped_language_data(&schema);
         let config: Self = schema.try_deserialize::<Self>()?.migrate();
@@ -4085,6 +4087,27 @@ mod audio_config_tests {
         let set = settings.wait_lines.set_for("de");
         assert_eq!(set.lines.len(), 1);
         assert_eq!(set.list.as_deref(), Some("Ich sehe mir die {table} an."));
+    }
+
+    #[test]
+    fn giving_way_times_are_read_from_the_file_with_a_language_of_their_own() {
+        let settings = load_conversational("enabled = true");
+        assert_eq!(
+            settings.giving_way,
+            crate::giving_way::GivingWayConfig::default()
+        );
+
+        let settings = load_conversational(
+            "giving_way = { trail_off_ms = 250, pause_at_once_for_ms = 500000, \
+             languages = { de = { trail_off_ms = 350 } } }",
+        );
+        assert_eq!(settings.giving_way.trail_off_ms, 250);
+        assert_eq!(settings.giving_way.pause_at_once_for_ms, 10_000);
+        assert_eq!(settings.giving_way.languages["de"].trail_off_ms, Some(350));
+        assert_eq!(
+            settings.giving_way.languages["de"].quiet_before_going_on_ms,
+            None
+        );
     }
 
     #[test]
@@ -10763,6 +10786,16 @@ pub struct AudioConversationalConfig {
     #[serde(default = "default_talk_over_voice_min_speech_ms")]
     #[facet(erato_config::introduced_in(version = "0.9.0"))]
     pub talk_over_voice_min_speech_ms: u32,
+    /// The times by which the voice gives way to a sound over it and takes
+    /// the floor back, where the app the page runs in can let a voice trail
+    /// off.
+    #[serde(
+        default,
+        deserialize_with = "crate::giving_way::deserialize_giving_way"
+    )]
+    #[facet(erato_config::introduced_in(version = "0.11.0"))]
+    #[facet(erato_config::stability(level = "alpha"))]
+    pub giving_way: crate::giving_way::GivingWayConfig,
     /// What the voice says while the user waits for an answer: an opener,
     /// a line per slow tool call, and lines for long waits.
     ///
@@ -10924,6 +10957,7 @@ impl Default for AudioConversationalConfig {
             listening_words: HashMap::new(),
             talk_over_voice: false,
             talk_over_voice_min_speech_ms: default_talk_over_voice_min_speech_ms(),
+            giving_way: crate::giving_way::GivingWayConfig::default(),
             wait_lines: Box::default(),
             reply_speech: crate::reply_speech::ReplySpeechConfig::default(),
             spoken_language: crate::spoken_language::SpokenLanguageConfig::default(),
@@ -11205,6 +11239,12 @@ fn warn_misshaped_reply_speech(schema: &Config) {
 fn warn_misshaped_spoken_language(schema: &Config) {
     for warning in crate::spoken_language::misshaped_spoken_language(schema) {
         tracing::warn!("Spoken language setting dropped: {warning}.");
+    }
+}
+
+fn warn_misshaped_giving_way(schema: &Config) {
+    for warning in crate::giving_way::misshaped_giving_way(schema) {
+        tracing::warn!("Giving way setting dropped: {warning}.");
     }
 }
 

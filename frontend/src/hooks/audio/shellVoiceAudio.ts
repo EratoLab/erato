@@ -24,6 +24,10 @@ const logger = createLogger("HOOK", "shellVoiceAudio");
 const EVENT_JITTER_MS = 30;
 
 const CAPABILITY = "voiceAudio";
+/** From this version the shell's voice gives way: trails off, comes back. */
+const GIVES_WAY_VERSION = 2;
+/** The trail-off takes over this long after it is asked for. */
+export const GIVE_WAY_HANDOVER_S = 0.05;
 /** The largest piece the shell plays. */
 const MAX_PIECE_BYTES = 960_000;
 /** A system buffer counted at most, and the frame gaps it is measured over. */
@@ -77,6 +81,19 @@ interface Piece {
   /** When the shell last began to play it. */
   startsAt?: number;
   opensVoice: boolean;
+}
+
+/** A voice trailing off in the shell for a sound over it. */
+interface Yielding {
+  owner: Owner;
+  /** When it was asked for, on the clock of the shell's events. */
+  askedAt: number;
+  silentInMs: number;
+  /**
+   * Going on after it leaves no hole in a word: it ends at a gap in the
+   * voice's own sound, or the shell made none.
+   */
+  whole: boolean;
 }
 
 const voicePiece = (piece: Piece): VoicePiece => {
@@ -136,8 +153,12 @@ export class ShellVoiceAudio {
   private detach: (() => void)[] = [];
   private lastInputAt: number | undefined;
   private readonly gaps: number[] = [];
+  private yielding: Yielding | null = null;
 
-  constructor(private readonly shell: HostShell) {
+  constructor(
+    private readonly shell: HostShell,
+    private readonly givesWay = false,
+  ) {
     this.bufferMs = (this.frameSamples / this.sampleRate) * 1000;
   }
 
@@ -225,15 +246,83 @@ export class ShellVoiceAudio {
   }
 
   /**
+   * `owner`'s voice trails off instead of stopping, for a sound over it that
+   * may be the person talking; `overMs` as the shell's `giveWay` takes it.
+   * False where it cannot: an older app, another voice sounding with it,
+   * nothing of it in the shell. The caller pauses it then. A voice that
+   * gave way is always ended by {@link comeBack} or {@link silence}.
+   */
+  giveWay(owner: Owner, overMs: number): boolean {
+    if (
+      !this.givesWay ||
+      this.state === "closed" ||
+      this.interrupted ||
+      this.yielding ||
+      !owner.pieces.some((piece) => piece.sent) ||
+      [...this.pieces.values()].some((piece) => piece.owner !== owner)
+    )
+      return false;
+    const yielding: Yielding = {
+      owner,
+      askedAt: this.currentTime,
+      silentInMs: overMs,
+      whole: false,
+    };
+    this.yielding = yielding;
+    const asked = this.ask("giveWay", { givingWay: true, overMs }, (answer) => {
+      const gave = record(answer);
+      const silentInMs = finite(gave.silentInMs);
+      // Refused or nothing to do: the voice never fell silent.
+      yielding.whole = silentInMs === undefined || gave.endsAt === "gap";
+      yielding.silentInMs = silentInMs ?? 0;
+    });
+    quietly(asked);
+    return true;
+  }
+
+  /** How long until `owner`'s voice that gave way is silent, in ms. */
+  silentInMs(owner: Owner): number {
+    const yielding = this.yielding;
+    if (yielding?.owner !== owner) return 0;
+    const since = (this.currentTime - yielding.askedAt) * 1000;
+    return Math.max(0, yielding.silentInMs - since);
+  }
+
+  /**
+   * `owner`'s voice goes on from where it trailed off. Resolves false where
+   * that would leave a hole in a word (it is silent in the middle of a
+   * sound, or will be by the time it could go on) or it no longer gives
+   * way: the caller pauses it once it is silent and plays from the start of
+   * its phrase.
+   */
+  comeBack(owner: Owner, minLeftMs: number): Promise<boolean> {
+    const yielding = this.yielding;
+    if (yielding?.owner !== owner) return Promise.resolve(false);
+    return inLine(async () => {
+      if (this.yielding !== yielding) return false;
+      if (!yielding.whole && this.silentInMs(owner) < minLeftMs) return false;
+      this.yielding = null;
+      await this.request("giveWay", { givingWay: false });
+      return true;
+    });
+  }
+
+  /**
    * Silences what `owner` queued and returns it, the piece playing first; a
    * pause goes back to the start of its phrase in what had played. After a
    * pause that goes on from the piece playing, what the shell answers it
    * heard to its end meanwhile is not played again; what the stop silenced of
-   * other owners plays again before anything queued after the stop.
+   * other owners plays again before anything queued after the stop. A voice
+   * that gave way was heard as it is up to where it began to trail off: the
+   * phrase is looked for from there, and all of it is said again.
    */
   silence(owner: Owner, pausing: boolean, ended = false): PausedVoice {
     const stopped = owner.pieces;
-    if (stopped.length === 0) return { chunks: [], playedAt: null };
+    const yielded = this.yielding?.owner === owner ? this.yielding : null;
+    if (stopped.length === 0) {
+      this.letGoOn(yielded);
+      return { chunks: [], playedAt: null };
+    }
     const heard = owner.played;
     owner.played = [];
     owner.pieces = [];
@@ -241,8 +330,11 @@ export class ShellVoiceAudio {
     owner.heard = null;
     const queued = [...heard, ...stopped];
     // Only the shell knows whether the piece playing was heard to its end.
+    const now = yielded
+      ? yielded.askedAt + GIVE_WAY_HANDOVER_S
+      : this.currentTime;
     const { from, ...paused } = pausing
-      ? replayFromPhrase(queued.map(voicePiece), this.currentTime, {
+      ? replayFromPhrase(queued.map(voicePiece), now, {
           resumed: owner.resumed,
           ended,
           jitterMs: EVENT_JITTER_MS,
@@ -260,12 +352,17 @@ export class ShellVoiceAudio {
     };
     const pause = owner.pauses;
     for (const piece of stopped) this.pieces.delete(piece.id);
-    if (!stopped.some((piece) => piece.sent)) return paused;
+    if (!stopped.some((piece) => piece.sent)) {
+      this.letGoOn(yielded);
+      return paused;
+    }
+    // The shell's stop ends a voice giving way too, whoever asks.
+    this.yielding = null;
     const stop = this.ask("stop", undefined, (answer) => {
       const ids = record(answer).unplayed;
       if (!Array.isArray(ids) || this.state === "closed") return;
       const unplayed = new Set<unknown>(ids);
-      if (pausing && owner.pauses === pause) {
+      if (pausing && owner.pauses === pause && !yielded) {
         const heard: string[] = [];
         for (const piece of stopped) {
           if (!piece.sent || unplayed.has(piece.id)) break;
@@ -287,6 +384,13 @@ export class ShellVoiceAudio {
     });
     quietly(stop);
     return paused;
+  }
+
+  /** No stop goes to the shell: a voice that gave way must not stay silent. */
+  private letGoOn(yielded: Yielding | null) {
+    if (!yielded || this.yielding !== yielded) return;
+    this.yielding = null;
+    quietly(this.ask("giveWay", { givingWay: false }));
   }
 
   /**
@@ -437,9 +541,15 @@ export class ShellVoiceAudio {
   }
 
   private started(payload: unknown) {
-    const { id, at } = record(payload);
+    const { id, at, fromMs } = record(payload);
     const piece = typeof id === "string" ? this.pieces.get(id) : undefined;
-    if (piece) this.log(piece, (finite(at) ?? Date.now()) / 1000);
+    // A voice coming back is heard from `fromMs` into the piece: the piece
+    // counts as begun that long before.
+    if (piece)
+      this.log(
+        piece,
+        ((finite(at) ?? Date.now()) - (finite(fromMs) ?? 0)) / 1000,
+      );
   }
 
   private played(payload: unknown) {
@@ -474,6 +584,7 @@ export class ShellVoiceAudio {
   private end(byShell = false, reason?: unknown) {
     if (this.state === "closed") return;
     this.state = "closed";
+    this.yielding = null;
     // After `interrupted` the system advises against going on by itself.
     this.reopens = reason === "mediaServicesReset" || reason === "failed";
     if (current === this) {
@@ -555,7 +666,10 @@ export function openShellVoiceAudio(start: {
   }
   const shell = hostShellWithCapability(CAPABILITY, 1);
   if (!shell) return Promise.resolve(null);
-  const voice = new ShellVoiceAudio(shell);
+  const voice = new ShellVoiceAudio(
+    shell,
+    hostShellWithCapability(CAPABILITY, GIVES_WAY_VERSION) !== null,
+  );
   const attempt: Opening = {
     letGo: false,
     promise: voice
@@ -609,6 +723,10 @@ export interface ShellVoiceQueue {
   /** What had not been heard to its end, from the start of its phrase. */
   pause(ended?: boolean): PausedVoice;
   stop(): void;
+  /** As {@link ShellVoiceAudio.giveWay}, for this queue's voice. */
+  giveWay(overMs: number): boolean;
+  silentInMs(): number;
+  comeBack(minLeftMs: number): Promise<boolean>;
   readonly active: boolean;
 }
 
@@ -668,5 +786,9 @@ export function createShellVoiceQueue(
       restart();
       silence(false);
     },
+    giveWay: (overMs) => session?.giveWay(owner, overMs) ?? false,
+    silentInMs: () => session?.silentInMs(owner) ?? 0,
+    comeBack: (minLeftMs) =>
+      session?.comeBack(owner, minLeftMs) ?? Promise.resolve(false),
   };
 }
