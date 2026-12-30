@@ -3385,7 +3385,7 @@ Whether the user can start speaking while the voice still reads a reply, a wait 
 
 Three cases let the voice go on from the start of the phrase it was cut in, once the turn's end-of-turn silence has passed: a turn with no words, or only a hesitation ("äh", see `hesitation_words`); short talk over the voice, a word or two said briefly that are all listening words ("ja", "genau", see `listening_words`); and words that only repeat what the voice was saying at that moment, which are its own echo. A question, or longer talk, is always a turn, and the Stop button always stops the voice. The echo check compares runs of at least three words, leaves numbers out on both sides (the recognizer writes "48.500" as "48500" or in words), and looks only at the stretch of the passage the voice had reached. A shorter echo is not recognised, and a person who repeats three or more of the voice's last words and stops at once is taken for its echo. Speech that goes on once the voice has paused always counts as the user's, since an echo stops with the voice.
 
-A sound shorter than `talk_over_voice_min_speech_ms` pauses the voice only for a moment: it goes on once the sound has ended. An approval card is not talked over: while it is read the microphone stays closed, and the card listens for its voice commands once its voice is quiet.
+A sound shorter than `talk_over_voice_min_speech_ms` pauses the voice only for a moment: it goes on once the sound has ended. Where an app that shows the page plays the voice and can let it trail off (see [Voice and microphone through the app](#voice-and-microphone-through-the-app)), the reply's own voice trails off instead of pausing at once: it gets quieter and slower, and after a sound that was no speech it goes on from where it was, not from the start of its phrase, as long as it still sounds. If it had fallen silent, or nearly, it goes on only once no further sound has followed for a moment, so that a pause inside a sentence does not start it again: from where it stopped if that was a gap in its own words, otherwise from the start of its phrase. A sound that comes again just after its going on, or while it still waits, makes it trail off once more and leave the floor: it then waits for a longer quiet and goes on from the start of its phrase. Where sounds that are no speech keep coming, it pauses at once for a while, as in a browser. The times are set in `giving_way`. An approval card is not talked over: while it is read the microphone stays closed, and the card listens for its voice commands once its voice is quiet.
 
 A recording that starts while the voice plays asks the browser for echo cancellation, so the voice does not hear itself, and keeps it until that turn ends (switching it off in the middle of the user's words would change the sound mid-sentence). Turns that start while the voice is quiet use the microphone as before. On speakers echo cancellation depends on the browser and the device and cannot be guaranteed; with headphones there is no echo. Check it on the devices your users have before switching it on.
 
@@ -3430,6 +3430,109 @@ hesitation_words = []
 hesitation_words_replace_base = false
 talk_over_voice = false
 talk_over_voice_min_speech_ms = 300
+```
+
+#### `audio_conversational.giving_way`
+
+{/* erato_toml_config_key: audio_conversational.giving_way */}
+
+How the voice gives way to a sound over it and takes the floor back; the times are in milliseconds. It applies where `talk_over_voice` is on and an app that shows the page plays the voice and can let it trail off (see [Voice and microphone through the app](#voice-and-microphone-through-the-app)); a browser pauses the voice at once and reads none of it. The defaults work in any language. Values tuned for a language usually come from a content package, in `languages`. A value of the wrong kind or outside its range keeps its default, and an unknown key is ignored, each with a warning at startup.
+
+**Type:** `object`
+
+#### `audio_conversational.giving_way.enabled`
+
+{/* erato_toml_config_key: audio_conversational.giving_way.enabled */}
+
+Whether the voice trails off for a sound over it where it can. With `false` it pauses at once everywhere, as in a browser, and says its phrase again after a sound that was no speech.
+
+**Type:** `boolean` · **Default:** `true`
+
+#### `audio_conversational.giving_way.trail_off_ms`
+
+{/* erato_toml_config_key: audio_conversational.giving_way.trail_off_ms */}
+
+How long the voice takes at most to trail off. A shorter time leaves less of the voice over the person. A longer one lets more short sounds end while the voice still sounds, so that it goes on in place. Where the device plays the voice more than 50 ms late (Bluetooth, a car), the trail-off is shortened by the rest of that delay, down to 100.
+
+**Type:** `integer`, from `100` to `2000` · **Default:** `300`
+
+#### `audio_conversational.giving_way.in_place_min_left_ms`
+
+{/* erato_toml_config_key: audio_conversational.giving_way.in_place_min_left_ms */}
+
+The voice goes on from where it is only when at least this much of its trail-off is left once the sound is known to be over. With less it would come out of silence in the middle of a word; it falls silent instead and goes on after `quiet_before_going_on_ms`. A value at or above `trail_off_ms` means it never goes on in place while it still sounds; the startup log says so.
+
+**Type:** `integer`, from `0` to `1000` · **Default:** `100`
+
+#### `audio_conversational.giving_way.quiet_before_going_on_ms`
+
+{/* erato_toml_config_key: audio_conversational.giving_way.quiet_before_going_on_ms */}
+
+Quiet after one sound before a voice that fell silent goes on. A shorter time has the voice back sooner after a cough; a longer one keeps it out of more pauses inside the person's sentence.
+
+**Type:** `integer`, from `0` to `5000` · **Default:** `400`
+
+#### `audio_conversational.giving_way.quiet_after_second_sound_ms`
+
+{/* erato_toml_config_key: audio_conversational.giving_way.quiet_after_second_sound_ms */}
+
+Quiet after a second sound in a row before the voice goes on, from the start of its phrase. A person who made two sounds is more likely about to speak, so this is longer; a shorter time has the voice back sooner after two coughs, a longer one waits out a longer search for words.
+
+**Type:** `integer`, from `0` to `5000` · **Default:** `900`
+
+#### `audio_conversational.giving_way.second_sound_within_ms`
+
+{/* erato_toml_config_key: audio_conversational.giving_way.second_sound_within_ms */}
+
+A sound that begins within this time of the voice going on is a second sound in a row: the voice trails off again and does not go on in place. With `0`, only a sound that comes while the voice still waits is one.
+
+**Type:** `integer`, from `0` to `10000` · **Default:** `2000`
+
+#### `audio_conversational.giving_way.went_on_twice_within_ms`
+
+{/* erato_toml_config_key: audio_conversational.giving_way.went_on_twice_within_ms */}
+
+When the voice went on twice within this time, sounds that are no speech keep coming (a keyboard, a colleague). It then pauses at once for a sound, without trailing off, for `pause_at_once_for_ms`, so that it does not waver. `0` never does.
+
+**Type:** `integer`, from `0` to `60000` · **Default:** `5000`
+
+#### `audio_conversational.giving_way.pause_at_once_for_ms`
+
+{/* erato_toml_config_key: audio_conversational.giving_way.pause_at_once_for_ms */}
+
+How long the voice pauses at once for a sound after it went on twice within `went_on_twice_within_ms`. A longer time keeps the voice steadier in a noisy room; a shorter one has it trail off again sooner.
+
+**Type:** `integer`, from `0` to `120000` · **Default:** `10000`
+
+#### `audio_conversational.giving_way.languages`
+
+{/* erato_toml_config_key: audio_conversational.giving_way.languages.<language>.trail_off_ms */}
+{/* erato_toml_config_key: audio_conversational.giving_way.languages.<language>.in_place_min_left_ms */}
+{/* erato_toml_config_key: audio_conversational.giving_way.languages.<language>.quiet_before_going_on_ms */}
+{/* erato_toml_config_key: audio_conversational.giving_way.languages.<language>.quiet_after_second_sound_ms */}
+{/* erato_toml_config_key: audio_conversational.giving_way.languages.<language>.second_sound_within_ms */}
+{/* erato_toml_config_key: audio_conversational.giving_way.languages.<language>.went_on_twice_within_ms */}
+{/* erato_toml_config_key: audio_conversational.giving_way.languages.<language>.pause_at_once_for_ms */}
+
+Times that differ while the user speaks a language, by lowercase language tag (`de`, `en-gb`; a tag with a region is looked up first, then its language). Each table takes the seven times above with their ranges. A time not set for a language is the one of all languages.
+
+**Type:** `object`
+
+All defaults, and one language with a time of its own:
+
+```toml
+[audio_conversational.giving_way]
+enabled = true
+trail_off_ms = 300
+in_place_min_left_ms = 100
+quiet_before_going_on_ms = 400
+quiet_after_second_sound_ms = 900
+second_sound_within_ms = 2000
+went_on_twice_within_ms = 5000
+pause_at_once_for_ms = 10000
+
+[audio_conversational.giving_way.languages.fr]
+quiet_before_going_on_ms = 500
 ```
 
 #### Voice as conversation audio

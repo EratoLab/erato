@@ -126,6 +126,7 @@ const FRONTEND_ENV_KEY_AUDIO_CONVERSATIONAL_TALK_OVER_VOICE: &str =
     "AUDIO_CONVERSATIONAL_TALK_OVER_VOICE";
 const FRONTEND_ENV_KEY_AUDIO_CONVERSATIONAL_TALK_OVER_VOICE_MIN_SPEECH_MS: &str =
     "AUDIO_CONVERSATIONAL_TALK_OVER_VOICE_MIN_SPEECH_MS";
+const FRONTEND_ENV_KEY_AUDIO_CONVERSATIONAL_GIVING_WAY: &str = "AUDIO_CONVERSATIONAL_GIVING_WAY";
 const FRONTEND_ENV_KEY_SIDEBAR_COLLAPSED_MODE: &str = "SIDEBAR_COLLAPSED_MODE";
 const FRONTEND_ENV_KEY_SIDEBAR_LOGO_PATH: &str = "SIDEBAR_LOGO_PATH";
 const FRONTEND_ENV_KEY_SIDEBAR_LOGO_DARK_PATH: &str = "SIDEBAR_LOGO_DARK_PATH";
@@ -1001,6 +1002,12 @@ fn build_frontend_environment_with(
                 .into(),
         ),
     );
+    if let Ok(giving_way) = serde_json::to_value(&config.audio_conversational.giving_way) {
+        env.additional_environment.insert(
+            FRONTEND_ENV_KEY_AUDIO_CONVERSATIONAL_GIVING_WAY.to_string(),
+            giving_way,
+        );
+    }
     if let Some(phrases) = approval_voice_phrases {
         env.additional_environment
             .insert("APPROVAL_VOICE_PHRASES".to_string(), phrases.clone());
@@ -2274,6 +2281,31 @@ mod tests {
                 Some(&Value::Number(min_speech_ms.into()))
             );
         }
+    }
+
+    #[test]
+    fn giving_way_times_reach_the_page_with_what_a_language_changes() {
+        let mut config = AppConfig::default();
+        config.audio_conversational.giving_way.trail_off_ms = 250;
+        config.audio_conversational.giving_way.languages.insert(
+            "de".to_string(),
+            erato_config::giving_way::GivingWayLanguageConfig {
+                trail_off_ms: Some(350),
+                ..Default::default()
+            },
+        );
+        let environment = build_frontend_environment(&config, FrontendKind::Web);
+        let giving_way = environment
+            .additional_environment
+            .get(FRONTEND_ENV_KEY_AUDIO_CONVERSATIONAL_GIVING_WAY)
+            .expect("the giving way times");
+        assert_eq!(giving_way["enabled"], true);
+        assert_eq!(giving_way["trail_off_ms"], 250);
+        assert_eq!(giving_way["quiet_before_going_on_ms"], 400);
+        assert_eq!(
+            giving_way["languages"],
+            serde_json::json!({ "de": { "trail_off_ms": 350 } })
+        );
     }
 
     #[test]

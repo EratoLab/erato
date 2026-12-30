@@ -37,6 +37,7 @@ const KEYED_BY_LANGUAGE: &[&[&str]] = &[
     &["audio_conversational", "hesitations"],
     &["audio_conversational", "listening_words"],
     &["audio_conversational", "wait_lines", "phrases"],
+    &["audio_conversational", "giving_way", "languages"],
     &["approval_speech", "sentences"],
     &["spoken_number_words"],
 ];

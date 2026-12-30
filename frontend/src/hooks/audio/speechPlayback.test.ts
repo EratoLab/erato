@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { DEFAULT_GIVING_WAY_TIMES } from "@/hooks/audio/givingWay";
 import {
   emitHostShellEvent,
   installHostShell,
@@ -913,5 +914,453 @@ describe("what was heard of a reply the app shell's voice played", () => {
 
     p.stopSpeechPlaybackByUser();
     expect(p.takeInterruptedReply("m")).toBe("Morgen um zwei.");
+  });
+});
+
+describe("a reply's voice that gives way in the app", () => {
+  const RATE = 24000;
+  const pcm = (ms: number) => pcm16(new Array((RATE * ms) / 1000).fill(0));
+  const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
+  afterEach(async () => {
+    const shell = await import("./shellVoiceAudio");
+    shell.closeShellVoiceAudio();
+    removeHostShell();
+    vi.useRealTimers();
+  });
+
+  const speaking = async (
+    gave: unknown = { silentInMs: 300, endsAt: "sound" },
+  ) => {
+    const request = installHostShell(
+      { voiceAudio: 2 },
+      shellAnswers({
+        "voiceAudio.open": { sampleRate: 16000, frameSamples: 512 },
+        "voiceAudio.play": null,
+        "voiceAudio.stop": { unplayed: [] },
+        "voiceAudio.flush": null,
+        "voiceAudio.close": null,
+        "voiceAudio.giveWay": (params: { givingWay: boolean }) =>
+          params.givingWay ? gave : { inMs: 50, goesOn: null },
+      }),
+    );
+    const shell = await import("./shellVoiceAudio");
+    await shell.openShellVoiceAudio({ bufferMs: 400, maxWaitMs: 350 });
+    const p = await import("./speechPlayback");
+    p.useSpeechPlayback.setState({ conversational: true, enabled: true });
+    await p.unlockSpeechPlayback();
+    p.beginSpeechResponse("s");
+    p.playSpeechChunk(
+      "m",
+      0,
+      pcm(3000),
+      RATE,
+      "s",
+      "Morgen um zwei. Soll ich ihn eintragen?",
+    );
+    p.playSpeechChunk("m", 1, pcm(500), RATE, "s");
+    await settle();
+    const asked = (method: string) =>
+      request.mock.calls
+        .filter(([called]) => called === `voiceAudio.${method}`)
+        .map(([, params]) => params);
+    const [{ id }] = asked("play") as { id: string }[];
+    emitHostShellEvent("voiceAudio.started", { id, at: Date.now() - 1000 });
+    return { p, asked };
+  };
+
+  it("trails off for a sound, and goes on in place when that was no speech", async () => {
+    const { p, asked } = await speaking();
+    const hushed = vi.fn();
+    p.onSpeechHushed(hushed);
+
+    p.hushVoice(true);
+    await settle();
+    expect(asked("giveWay")).toEqual([{ givingWay: true, overMs: 300 }]);
+    expect(asked("stop")).toEqual([]);
+    expect(p.voiceSilentInMs()).toBeGreaterThan(200);
+    expect(p.useSpeechPlayback.getState()).toMatchObject({
+      playing: true,
+      paused: false,
+    });
+
+    p.hushVoice(false);
+    await settle();
+    expect(asked("giveWay")).toEqual([
+      { givingWay: true, overMs: 300 },
+      { givingWay: false },
+    ]);
+    expect(asked("stop")).toEqual([]);
+    expect(asked("play")).toHaveLength(2);
+    expect(hushed.mock.calls).toEqual([[true], [false]]);
+    expect(p.voiceSilentInMs()).toBe(0);
+  });
+
+  it("pauses for speech only once it has trailed off, and then says its phrase again", async () => {
+    const { p, asked } = await speaking();
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+
+    p.hushVoice(true);
+    p.pauseSpeechPlayback();
+    await vi.advanceTimersByTimeAsync(100);
+    expect(asked("stop")).toEqual([]);
+    expect(p.useSpeechPlayback.getState()).toMatchObject({
+      playing: false,
+      paused: true,
+    });
+    // What arrives meanwhile is kept in the app, still paused.
+    p.playSpeechChunk("m", 2, pcm(500), RATE, "s");
+    expect(p.useSpeechPlayback.getState().playing).toBe(false);
+
+    await vi.advanceTimersByTimeAsync(250);
+    expect(asked("stop")).toHaveLength(1);
+    expect(asked("giveWay")).toEqual([{ givingWay: true, overMs: 300 }]);
+
+    p.resumeSpeechPlayback();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(asked("play")).toHaveLength(6);
+    expect(p.useSpeechPlayback.getState()).toMatchObject({
+      playing: true,
+      paused: false,
+    });
+  });
+
+  it("says its phrase again where going on in place would leave a hole in a word, once it stays quiet", async () => {
+    const { p, asked } = await speaking({ silentInMs: 0, endsAt: "sound" });
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+
+    p.hushVoice(true);
+    await vi.advanceTimersByTimeAsync(0);
+    p.hushVoice(false);
+    await vi.advanceTimersByTimeAsync(350);
+
+    expect(asked("giveWay")).toEqual([{ givingWay: true, overMs: 300 }]);
+    expect(asked("play")).toHaveLength(2);
+    expect(p.speechHushed()).toBe(true);
+
+    await vi.advanceTimersByTimeAsync(100);
+    expect(asked("giveWay")).toEqual([{ givingWay: true, overMs: 300 }]);
+    expect(asked("stop")).toHaveLength(1);
+    expect(asked("play")).toHaveLength(4);
+    expect(p.speechHushed()).toBe(false);
+  });
+
+  it("silent at a gap in its own sound, goes on from there once it stays quiet", async () => {
+    const { p, asked } = await speaking({ silentInMs: 0, endsAt: "gap" });
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+
+    p.hushVoice(true);
+    await vi.advanceTimersByTimeAsync(0);
+    p.hushVoice(false);
+    await vi.advanceTimersByTimeAsync(350);
+    expect(asked("giveWay")).toEqual([{ givingWay: true, overMs: 300 }]);
+    expect(p.speechHushed()).toBe(true);
+
+    await vi.advanceTimersByTimeAsync(100);
+    expect(asked("giveWay")).toEqual([
+      { givingWay: true, overMs: 300 },
+      { givingWay: false },
+    ]);
+    // Nothing is said again.
+    expect(asked("stop")).toEqual([]);
+    expect(asked("play")).toHaveLength(2);
+    expect(p.speechHushed()).toBe(false);
+  });
+
+  it("silent at a gap, stays silent when the person goes on within that quiet", async () => {
+    const { p, asked } = await speaking({ silentInMs: 0, endsAt: "gap" });
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+
+    p.hushVoice(true);
+    await vi.advanceTimersByTimeAsync(0);
+    p.hushVoice(false);
+    await vi.advanceTimersByTimeAsync(300);
+    p.hushVoice(true);
+    p.pauseSpeechPlayback();
+    await vi.advanceTimersByTimeAsync(1000);
+
+    expect(asked("giveWay")).toEqual([{ givingWay: true, overMs: 300 }]);
+    expect(asked("stop")).toHaveLength(1);
+    expect(asked("play")).toHaveLength(2);
+  });
+
+  it("stays silent when the person goes on within that quiet", async () => {
+    const { p, asked } = await speaking({ silentInMs: 0, endsAt: "sound" });
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+
+    // "Wait," and a pause that ends the sound.
+    p.hushVoice(true);
+    await vi.advanceTimersByTimeAsync(0);
+    p.hushVoice(false);
+    await vi.advanceTimersByTimeAsync(200);
+    // The sentence goes on, and is speech.
+    p.hushVoice(true);
+    p.pauseSpeechPlayback();
+    await vi.advanceTimersByTimeAsync(1000);
+
+    expect(asked("play")).toHaveLength(2);
+    expect(asked("stop")).toHaveLength(1);
+    expect(p.useSpeechPlayback.getState()).toMatchObject({
+      playing: false,
+      paused: true,
+    });
+
+    // Those words were no turn: nothing is left to wait for.
+    p.resumeSpeechPlayback();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(asked("play")).toHaveLength(4);
+  });
+
+  it("waits longer after a second sound that comes within that quiet", async () => {
+    const { p, asked } = await speaking({ silentInMs: 0, endsAt: "sound" });
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+
+    p.hushVoice(true);
+    await vi.advanceTimersByTimeAsync(0);
+    p.hushVoice(false);
+    await vi.advanceTimersByTimeAsync(300);
+    p.hushVoice(true);
+    // While the sound lasts nothing counts down.
+    await vi.advanceTimersByTimeAsync(1000);
+    p.hushVoice(false);
+    await vi.advanceTimersByTimeAsync(850);
+    expect(asked("play")).toHaveLength(2);
+
+    await vi.advanceTimersByTimeAsync(100);
+    expect(asked("play")).toHaveLength(4);
+    expect(asked("stop")).toHaveLength(1);
+  });
+
+  it("lets a trail-off with too little left to rise from end, then says its phrase again", async () => {
+    const { p, asked } = await speaking({ silentInMs: 60, endsAt: "sound" });
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+
+    p.hushVoice(true);
+    await vi.advanceTimersByTimeAsync(0);
+    p.hushVoice(false);
+    await vi.advanceTimersByTimeAsync(30);
+    // Not cut short, and not asked to come back out of silence.
+    expect(asked("giveWay")).toEqual([{ givingWay: true, overMs: 300 }]);
+    expect(asked("stop")).toEqual([]);
+
+    await vi.advanceTimersByTimeAsync(60);
+    expect(asked("stop")).toHaveLength(1);
+    expect(asked("play")).toHaveLength(2);
+
+    await vi.advanceTimersByTimeAsync(350);
+    expect(asked("play")).toHaveLength(4);
+    expect(p.speechHushed()).toBe(false);
+  });
+
+  it("takes its trail-off and what must be left of it from the deployment", async () => {
+    const { p, asked } = await speaking({ silentInMs: 60, endsAt: "sound" });
+    p.configureGivingWay({
+      ...DEFAULT_GIVING_WAY_TIMES,
+      trailOffMs: 450,
+      inPlaceMinLeftMs: 40,
+    });
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+
+    p.hushVoice(true);
+    await vi.advanceTimersByTimeAsync(0);
+    p.hushVoice(false);
+    await vi.advanceTimersByTimeAsync(0);
+
+    expect(asked("giveWay")).toEqual([
+      { givingWay: true, overMs: 450 },
+      { givingWay: false },
+    ]);
+  });
+
+  it("waits as long as the deployment says before it says its phrase again", async () => {
+    const { p, asked } = await speaking({ silentInMs: 0, endsAt: "sound" });
+    p.configureGivingWay({
+      ...DEFAULT_GIVING_WAY_TIMES,
+      quietBeforeGoingOnMs: 700,
+    });
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+
+    p.hushVoice(true);
+    await vi.advanceTimersByTimeAsync(0);
+    p.hushVoice(false);
+    await vi.advanceTimersByTimeAsync(650);
+    expect(asked("play")).toHaveLength(2);
+
+    await vi.advanceTimersByTimeAsync(100);
+    expect(asked("play")).toHaveLength(4);
+  });
+
+  it("stopped during that quiet, says nothing again", async () => {
+    const { p, asked } = await speaking({ silentInMs: 0, endsAt: "sound" });
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+
+    p.hushVoice(true);
+    await vi.advanceTimersByTimeAsync(0);
+    p.hushVoice(false);
+    await vi.advanceTimersByTimeAsync(100);
+    p.stopSpeechPlayback();
+    await vi.advanceTimersByTimeAsync(1000);
+
+    expect(asked("play")).toHaveLength(2);
+    expect(p.speechHushed()).toBe(false);
+  });
+
+  it("trails off again for a sound that follows its going on closely, and then leaves the floor", async () => {
+    const { p, asked } = await speaking();
+    p.hushVoice(true);
+    await settle();
+    p.hushVoice(false);
+    await settle();
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+
+    p.hushVoice(true);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(asked("giveWay")).toEqual([
+      { givingWay: true, overMs: 300 },
+      { givingWay: false },
+      { givingWay: true, overMs: 300 },
+    ]);
+    expect(asked("stop")).toEqual([]);
+
+    // No speech this time either, but it does not go on in place again.
+    p.hushVoice(false);
+    await vi.advanceTimersByTimeAsync(350);
+    expect(asked("giveWay")).toHaveLength(3);
+    expect(asked("stop")).toHaveLength(1);
+    expect(asked("play")).toHaveLength(2);
+
+    await vi.advanceTimersByTimeAsync(500);
+    expect(asked("play")).toHaveLength(2);
+    await vi.advanceTimersByTimeAsync(100);
+    expect(asked("play")).toHaveLength(4);
+    expect(p.speechHushed()).toBe(false);
+  });
+
+  it("pauses for speech that follows its going on closely, once it has trailed off", async () => {
+    const { p, asked } = await speaking();
+    p.hushVoice(true);
+    await settle();
+    p.hushVoice(false);
+    await settle();
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+
+    // "Wait," was the first sound; the sentence goes on.
+    p.hushVoice(true);
+    p.pauseSpeechPlayback();
+    await vi.advanceTimersByTimeAsync(100);
+    expect(asked("stop")).toEqual([]);
+
+    await vi.advanceTimersByTimeAsync(1500);
+    expect(asked("stop")).toHaveLength(1);
+    expect(asked("play")).toHaveLength(2);
+    expect(p.useSpeechPlayback.getState()).toMatchObject({
+      playing: false,
+      paused: true,
+    });
+  });
+
+  it("trails off again for a sound that begins while it is coming back", async () => {
+    const { p, asked } = await speaking();
+    p.hushVoice(true);
+    await settle();
+
+    p.hushVoice(false);
+    p.hushVoice(true);
+    await settle();
+
+    expect(asked("giveWay")).toEqual([
+      { givingWay: true, overMs: 300 },
+      { givingWay: false },
+      { givingWay: true, overMs: 300 },
+    ]);
+    expect(asked("stop")).toEqual([]);
+    expect(p.speechHushed()).toBe(true);
+  });
+
+  it("pauses for speech confirmed while it is coming back, once it has trailed off again", async () => {
+    const { p, asked } = await speaking();
+    p.hushVoice(true);
+    await settle();
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+
+    p.hushVoice(false);
+    p.hushVoice(true);
+    p.pauseSpeechPlayback();
+    await vi.advanceTimersByTimeAsync(100);
+    expect(asked("giveWay")).toHaveLength(3);
+    expect(asked("stop")).toEqual([]);
+
+    await vi.advanceTimersByTimeAsync(1500);
+    expect(asked("stop")).toHaveLength(1);
+    expect(asked("play")).toHaveLength(2);
+    expect(p.useSpeechPlayback.getState()).toMatchObject({
+      playing: false,
+      paused: true,
+    });
+  });
+
+  it("pauses at once for a sound after it went on twice in a few seconds", async () => {
+    const { p, asked } = await speaking();
+    const times = { ...DEFAULT_GIVING_WAY_TIMES, secondSoundWithinMs: 0 };
+    p.configureGivingWay(times);
+    for (let round = 0; round < 2; round++) {
+      p.hushVoice(true);
+      await settle();
+      p.hushVoice(false);
+      await settle();
+    }
+    expect(asked("giveWay")).toHaveLength(4);
+    expect(asked("stop")).toEqual([]);
+
+    p.hushVoice(true);
+    await settle();
+    expect(asked("giveWay")).toHaveLength(4);
+    expect(asked("stop")).toHaveLength(1);
+    p.configureGivingWay(DEFAULT_GIVING_WAY_TIMES);
+  });
+
+  it("pauses at once where the deployment switched giving way off", async () => {
+    const { p, asked } = await speaking();
+    p.configureGivingWay(DEFAULT_GIVING_WAY_TIMES, false);
+
+    p.hushVoice(true);
+    await settle();
+    expect(asked("giveWay")).toEqual([]);
+    expect(asked("stop")).toHaveLength(1);
+    p.configureGivingWay(DEFAULT_GIVING_WAY_TIMES);
+  });
+
+  it("goes on unbroken for a sound where the app refuses to give way, and still pauses for speech", async () => {
+    const { p, asked } = await speaking(null);
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+
+    p.hushVoice(true);
+    await vi.advanceTimersByTimeAsync(0);
+    p.hushVoice(false);
+    await vi.advanceTimersByTimeAsync(450);
+    expect(asked("stop")).toEqual([]);
+    expect(asked("play")).toHaveLength(2);
+    expect(p.speechHushed()).toBe(false);
+
+    p.hushVoice(true);
+    p.pauseSpeechPlayback();
+    await vi.advanceTimersByTimeAsync(350);
+    expect(asked("stop")).toHaveLength(1);
+    expect(p.useSpeechPlayback.getState()).toMatchObject({
+      playing: false,
+      paused: true,
+    });
+  });
+
+  it("stopped by the user while it trails off, says what was heard until then", async () => {
+    const { p, asked } = await speaking();
+
+    p.hushVoice(true);
+    p.pauseSpeechPlayback();
+    p.stopSpeechPlaybackByUser();
+    await settle();
+
+    expect(asked("stop")).toHaveLength(1);
+    expect(p.takeInterruptedReply("m")).toBe("Morgen um zwei.");
+    expect(p.voiceSilentInMs()).toBe(0);
   });
 });

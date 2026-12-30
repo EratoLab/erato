@@ -1,15 +1,29 @@
 import { create } from "zustand";
 
 import {
+  claimsEnd,
+  DEFAULT_GIVING_WAY_TIMES,
+  type GivingWayTimes,
+  givesWay,
+  goesOnInPlace,
+  openFloor,
+  quietBeforeSayingAgainMs,
+  soundBegins,
+  soundEnds,
+  trailOffMs,
+  voiceGoesOn,
+} from "./givingWay";
+import {
   createPcmQueue,
   fadeVoices,
   playbackContext,
+  playbackOutputDelayMs,
   playbackPlays,
   resumePlaybackContext,
 } from "./pcmPlayback";
-import { ShellVoiceAudio } from "./shellVoiceAudio";
+import { GIVE_WAY_HANDOVER_S, ShellVoiceAudio } from "./shellVoiceAudio";
 
-import type { OnScheduled, PcmChunk } from "./pcmPlayback";
+import type { OnScheduled, PcmChunk, VoicePlayback } from "./pcmPlayback";
 
 interface SpeechState {
   conversational: boolean;
@@ -246,6 +260,40 @@ let acceptingStream: string | undefined;
  * not said yet, and what arrives meanwhile.
  */
 let held: PcmChunk[] | null = null;
+/**
+ * The reply's voice trails off in the app for a sound over it, and keeps its
+ * place there until it is known whether that was speech. `pausing`: it was,
+ * and the voice pauses as soon as it has fallen silent. `returning`: it was
+ * not, and the app is being asked to let the voice go on. `fallsSilent`: it
+ * was not, and the voice goes on only from the start of its phrase.
+ */
+let yielding: {
+  pausing: boolean;
+  returning: boolean;
+  fallsSilent: boolean;
+  timer?: ReturnType<typeof setTimeout>;
+} | null = null;
+let floor = openFloor();
+let floorTimes = DEFAULT_GIVING_WAY_TIMES;
+let trailsOff = true;
+/** The deployment's giving way, with its times for the language now spoken. */
+export function configureGivingWay(times: GivingWayTimes, enabled = true) {
+  floorTimes = times;
+  trailsOff = enabled;
+}
+/** Heard as it is until the trail-off takes over, and well enough as long again. */
+const HEARD_WHILE_GIVING_WAY_S = 2 * GIVE_WAY_HANDOVER_S;
+/**
+ * The voice falls or fell silent in a trail-off, and goes on only after some
+ * quiet: a pause inside the person's sentence ends the sound over it as
+ * well, and a voice that began again there would be cut off at the next word.
+ */
+let afterTrailOff = false;
+let sayAgainTimer: ReturnType<typeof setTimeout> | undefined;
+const clearSayAgain = () => {
+  clearTimeout(sayAgainTimer);
+  sayAgainTimer = undefined;
+};
 /** The answer's audio held back while a wait line finishes. */
 let gate: PcmChunk[] | null = null;
 /**
@@ -439,7 +487,7 @@ let interruptedReply: { messageId: string; heard: string } | null = null;
 function noteInterruptedReply() {
   const context = playbackContext();
   if (!accepting || activeMessage === undefined || !context) return;
-  const at = held === null ? context.currentTime : pausedAt;
+  const at = held === null && !yielding ? context.currentTime : pausedAt;
   const unsaid =
     held === null ? queue.active || Boolean(gate?.length) : held.length > 0;
   if (at === null || (!unsaid && audioEnded)) return;
@@ -488,6 +536,11 @@ export function stopSpeechPlayback(streamKey?: string) {
   replayFrom = null;
   gate = null;
   clearUnderrun();
+  clearTimeout(yielding?.timer);
+  yielding = null;
+  clearSayAgain();
+  afterTrailOff = false;
+  floor = claimsEnd(floor);
   queue.stop();
   useSpeechPlayback.setState({ playing: false, paused: false });
   settleQuiet();
@@ -495,13 +548,25 @@ export function stopSpeechPlayback(streamKey?: string) {
   setHushed(false);
 }
 
+/** The reply's voice stops, and keeps what it says again and has not said. */
+function holdReply(context: VoicePlayback) {
+  const paused = queue.pause(context, audioEnded);
+  held = paused.chunks;
+  replayFrom = paused.playedAt;
+  if (gate) held.push(...gate);
+  gate = null;
+}
+
 /**
  * The user may be talking over the voice: every voice fades out at once,
  * but what the reply has not said yet is kept, and so is what still arrives
  * for it. It still counts as speaking until the speech is confirmed
  * ({@link pauseSpeechPlayback}) or was only a sound ({@link hushVoice}).
+ * Where the app plays the reply's voice and can, the voice trails off there
+ * instead and keeps its place ({@link yielding}).
  */
 function hushSpeechPlayback() {
+  clearSayAgain();
   // Already silent: the moment it fell silent is the one that counts.
   if (hushed) return;
   const context = playbackContext();
@@ -513,19 +578,45 @@ function hushSpeechPlayback() {
   fadeVoices();
   if (accepting && context) {
     clearUnderrun();
-    const paused = queue.pause(context, audioEnded);
-    held = paused.chunks;
-    replayFrom = paused.playedAt;
-    if (gate) held.push(...gate);
-    gate = null;
+    if (
+      gate === null &&
+      trailsOff &&
+      givesWay(floor, Date.now()) &&
+      queue.giveWay(context, trailOffMs(playbackOutputDelayMs(), floorTimes))
+    ) {
+      yielding = { pausing: false, returning: false, fallsSilent: false };
+      if (pausedAt !== null) pausedAt += HEARD_WHILE_GIVING_WAY_S;
+    } else holdReply(context);
   }
   setHushed(true);
 }
 
+/**
+ * How long until a voice that gave way is silent, in ms: its own sound, and
+ * so its echo, lasts that much longer than a voice that paused.
+ */
+export const voiceSilentInMs = (): number =>
+  yielding ? queue.silentInMs() : 0;
+
+/** The voice that gave way has fallen silent: it pauses like any other. */
+function pauseYielded() {
+  if (!yielding) return;
+  clearTimeout(yielding.timer);
+  yielding = null;
+  const context = playbackContext();
+  if (context) holdReply(context);
+  else queue.stop();
+}
+
 /** Speech over the voice may be starting, or it was only a sound. */
 export function hushVoice(paused: boolean) {
-  if (paused) hushSpeechPlayback();
-  else resumeSpeechPlayback();
+  if (paused) {
+    floor = soundBegins(floor, Date.now(), floorTimes);
+    hushSpeechPlayback();
+  } else {
+    floor = soundEnds(floor, hushed);
+    resumeSpeechPlayback();
+  }
 }
 
 /**
@@ -536,6 +627,17 @@ export function hushVoice(paused: boolean) {
  */
 export function pauseSpeechPlayback() {
   hushSpeechPlayback();
+  // Speech: the voice goes on only once its words are known to be no turn.
+  afterTrailOff = false;
+  floor = claimsEnd(floor);
+  if (yielding) {
+    yielding.pausing = true;
+    yielding.fallsSilent = false;
+    // A come-back on its way is settled first, and pauses the voice then.
+    if (!yielding.returning) holdOnceSilent(yielding);
+    useSpeechPlayback.setState({ playing: false, paused: true });
+    return;
+  }
   if (held !== null)
     useSpeechPlayback.setState({ playing: false, paused: true });
 }
@@ -546,12 +648,107 @@ export function pauseSpeechPlayback() {
  */
 export function resumeSpeechPlayback() {
   if (!hushed) return;
+  if (yielding) comeBackOrSayAgain(yielding);
+  else if (afterTrailOff) goOnAfterQuiet();
+  else sayAgain();
+}
+
+/** Stopped before it has trailed off, the voice would be cut short. */
+function holdOnceSilent(mine: NonNullable<typeof yielding>) {
+  mine.timer ??= setTimeout(pauseYielded, queue.silentInMs());
+}
+
+function goOnAfterQuiet() {
+  clearSayAgain();
+  // The sound that follows ends first, or is speech.
+  if (floor.sound) return;
+  sayAgainTimer = setTimeout(
+    takeFloorBack,
+    quietBeforeSayingAgainMs(floor, floorTimes),
+  );
+}
+
+/** The person stayed quiet: from a gap the voice stopped at, or its phrase. */
+function takeFloorBack() {
+  clearSayAgain();
+  const mine = yielding;
+  if (mine && !mine.fallsSilent && !mine.returning)
+    comeBackInPlace(mine, sayAgain);
+  else sayAgain();
+}
+
+/** The voice goes on after a sound that was no turn. */
+function noteWentOn() {
+  if (floor.waiting) floor = voiceGoesOn(floor, Date.now(), floorTimes);
+}
+
+function sayAgain() {
+  clearSayAgain();
+  pauseYielded();
+  afterTrailOff = false;
+  noteWentOn();
   const chunks = held;
   held = null;
   const from = replayFrom ?? pausedAt;
   replayFrom = null;
   if (chunks !== null) goOn(chunks, from);
   setHushed(false);
+}
+
+/**
+ * A voice that gave way goes on in place after a first sound, at once while
+ * it still sounds and the app can let it without a hole in a word. Silent
+ * already, it waits for the person to stay quiet; with too little left to
+ * rise from, or after a second sound, it trails off to its end and says its
+ * phrase again then.
+ */
+function comeBackOrSayAgain(mine: NonNullable<typeof yielding>) {
+  if (mine.returning) return;
+  if (mine.fallsSilent || !goesOnInPlace(floor)) fallSilentAndSayAgain(mine);
+  else if (queue.silentInMs() <= 0) {
+    afterTrailOff = true;
+    goOnAfterQuiet();
+  } else comeBackInPlace(mine, () => fallSilentAndSayAgain(mine));
+}
+
+function comeBackInPlace(
+  mine: NonNullable<typeof yielding>,
+  otherwise: () => void,
+) {
+  clearTimeout(mine.timer);
+  mine.timer = undefined;
+  mine.returning = true;
+  const settle = (back: boolean) => {
+    // Stopped meanwhile.
+    if (yielding !== mine) return;
+    mine.returning = false;
+    // What began while the app was asked is answered now.
+    const speech = mine.pausing;
+    const sound = floor.sound;
+    if (!back) {
+      if (speech) holdOnceSilent(mine);
+      else if (sound) fallSilentAndSayAgain(mine);
+      else otherwise();
+      return;
+    }
+    yielding = null;
+    afterTrailOff = false;
+    noteWentOn();
+    useSpeechPlayback.setState({ paused: false, playing: true });
+    if (!queue.active) voiceDrained();
+    setHushed(false);
+    if (speech) pauseSpeechPlayback();
+    else if (sound) hushSpeechPlayback();
+  };
+  queue.comeBack(floorTimes.inPlaceMinLeftMs).then(settle, () => settle(false));
+}
+
+function fallSilentAndSayAgain(mine: NonNullable<typeof yielding>) {
+  mine.fallsSilent = true;
+  afterTrailOff = true;
+  if (queue.silentInMs() > 0) holdOnceSilent(mine);
+  else pauseYielded();
+  goOnAfterQuiet();
 }
 
 function goOn(chunks: PcmChunk[], from: number | null) {
@@ -746,5 +943,6 @@ export function playSpeechChunk(
     return;
   }
   clearUnderrun();
-  useSpeechPlayback.setState({ playing: true });
+  // A voice that gave way to speech keeps it in the app, still paused.
+  if (!yielding?.pausing) useSpeechPlayback.setState({ playing: true });
 }

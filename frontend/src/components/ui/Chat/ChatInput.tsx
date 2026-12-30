@@ -32,6 +32,7 @@ import {
   noteDictatedTranscript,
   settleDictation,
 } from "@/hooks/audio/dictatedTurns";
+import { givingWayTimes } from "@/hooks/audio/givingWay";
 import {
   hesitationMatcher,
   hesitationWordsFor,
@@ -50,6 +51,7 @@ import {
 import { setReadAloudAudioModeActive } from "@/hooks/audio/readAloud";
 import { takeSpeechEnd } from "@/hooks/audio/speechEnd";
 import {
+  configureGivingWay,
   unlockSpeechPlayback,
   hushVoice,
   pauseSpeechPlayback,
@@ -797,6 +799,7 @@ export const ChatInput = ({
     listeningWordsByLanguage,
     talkOverVoice,
     talkOverVoiceMinSpeechMs,
+    givingWay,
     voiceMediaStreamOutput,
     shellVoice,
   } = useAudioConversationalFeature();
@@ -829,6 +832,12 @@ export const ChatInput = ({
       maxWaitMs: voiceStartMaxWaitMs,
     });
   }, [voiceStartBufferMs, voiceStartMaxWaitMs]);
+  useEffect(() => {
+    configureGivingWay(
+      givingWayTimes(givingWay, hesitationLanguage),
+      givingWay?.enabled !== false,
+    );
+  }, [givingWay, hesitationLanguage]);
   useEffect(() => {
     configureVoiceOutput({ mediaStream: voiceMediaStreamOutput, shellVoice });
   }, [voiceMediaStreamOutput, shellVoice]);

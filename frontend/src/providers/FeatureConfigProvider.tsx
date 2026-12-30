@@ -17,6 +17,7 @@ import {
 } from "@/utils/fileUploadLimits";
 
 import type { AssistantToolsMenuDescriptionDisplay } from "@/app/env";
+import type { WrittenGivingWay } from "@/hooks/audio/givingWay";
 import type { ReactNode } from "react";
 
 /**
@@ -104,6 +105,8 @@ interface AudioConversationalFeatureConfig {
   talkOverVoice?: boolean;
   /** Speech over the voice that counts as a turn, in milliseconds; 300 when omitted. */
   talkOverVoiceMinSpeechMs?: number;
+  /** The times by which the voice gives way to a sound; defaults when omitted. */
+  givingWay?: WrittenGivingWay;
   /** The voice is conversation audio while the microphone listens; on when omitted. */
   voiceMediaStreamOutput?: boolean;
   /** The app shell's voice audio takes a conversation where offered; on when omitted. */
@@ -537,6 +540,7 @@ function createFeatureConfig(
       talkOverVoice: environment.audioConversationalTalkOverVoice ?? false,
       talkOverVoiceMinSpeechMs:
         environment.audioConversationalTalkOverVoiceMinSpeechMs,
+      givingWay: environment.audioConversationalGivingWay,
       voiceMediaStreamOutput:
         environment.audioConversationalVoiceMediaStreamOutput,
       shellVoice: environment.audioConversationalShellVoice,

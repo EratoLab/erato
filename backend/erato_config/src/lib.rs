@@ -6,6 +6,7 @@ pub mod config;
 pub mod config_facet_attrs;
 pub mod config_reference;
 pub mod confirmation_phrases;
+pub mod giving_way;
 pub mod language_words;
 pub mod reply_speech;
 pub mod spoken;

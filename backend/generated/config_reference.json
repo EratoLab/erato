@@ -830,6 +830,111 @@
     "security_relevance": "unreviewed",
     "stability": "unreviewed"
   },
+  "audio_conversational.giving_way.enabled": {
+    "default_value_security": "unreviewed",
+    "introduced_in": "0.11.0",
+    "runtime_reloadable": "unreviewed",
+    "security_relevance": "unreviewed",
+    "stability": "alpha"
+  },
+  "audio_conversational.giving_way.in_place_min_left_ms": {
+    "default_value_security": "unreviewed",
+    "introduced_in": "0.11.0",
+    "runtime_reloadable": "unreviewed",
+    "security_relevance": "unreviewed",
+    "stability": "alpha"
+  },
+  "audio_conversational.giving_way.languages.<language>.in_place_min_left_ms": {
+    "default_value_security": "unreviewed",
+    "introduced_in": "0.11.0",
+    "runtime_reloadable": "unreviewed",
+    "security_relevance": "unreviewed",
+    "stability": "alpha"
+  },
+  "audio_conversational.giving_way.languages.<language>.pause_at_once_for_ms": {
+    "default_value_security": "unreviewed",
+    "introduced_in": "0.11.0",
+    "runtime_reloadable": "unreviewed",
+    "security_relevance": "unreviewed",
+    "stability": "alpha"
+  },
+  "audio_conversational.giving_way.languages.<language>.quiet_after_second_sound_ms": {
+    "default_value_security": "unreviewed",
+    "introduced_in": "0.11.0",
+    "runtime_reloadable": "unreviewed",
+    "security_relevance": "unreviewed",
+    "stability": "alpha"
+  },
+  "audio_conversational.giving_way.languages.<language>.quiet_before_going_on_ms": {
+    "default_value_security": "unreviewed",
+    "introduced_in": "0.11.0",
+    "runtime_reloadable": "unreviewed",
+    "security_relevance": "unreviewed",
+    "stability": "alpha"
+  },
+  "audio_conversational.giving_way.languages.<language>.second_sound_within_ms": {
+    "default_value_security": "unreviewed",
+    "introduced_in": "0.11.0",
+    "runtime_reloadable": "unreviewed",
+    "security_relevance": "unreviewed",
+    "stability": "alpha"
+  },
+  "audio_conversational.giving_way.languages.<language>.trail_off_ms": {
+    "default_value_security": "unreviewed",
+    "introduced_in": "0.11.0",
+    "runtime_reloadable": "unreviewed",
+    "security_relevance": "unreviewed",
+    "stability": "alpha"
+  },
+  "audio_conversational.giving_way.languages.<language>.went_on_twice_within_ms": {
+    "default_value_security": "unreviewed",
+    "introduced_in": "0.11.0",
+    "runtime_reloadable": "unreviewed",
+    "security_relevance": "unreviewed",
+    "stability": "alpha"
+  },
+  "audio_conversational.giving_way.pause_at_once_for_ms": {
+    "default_value_security": "unreviewed",
+    "introduced_in": "0.11.0",
+    "runtime_reloadable": "unreviewed",
+    "security_relevance": "unreviewed",
+    "stability": "alpha"
+  },
+  "audio_conversational.giving_way.quiet_after_second_sound_ms": {
+    "default_value_security": "unreviewed",
+    "introduced_in": "0.11.0",
+    "runtime_reloadable": "unreviewed",
+    "security_relevance": "unreviewed",
+    "stability": "alpha"
+  },
+  "audio_conversational.giving_way.quiet_before_going_on_ms": {
+    "default_value_security": "unreviewed",
+    "introduced_in": "0.11.0",
+    "runtime_reloadable": "unreviewed",
+    "security_relevance": "unreviewed",
+    "stability": "alpha"
+  },
+  "audio_conversational.giving_way.second_sound_within_ms": {
+    "default_value_security": "unreviewed",
+    "introduced_in": "0.11.0",
+    "runtime_reloadable": "unreviewed",
+    "security_relevance": "unreviewed",
+    "stability": "alpha"
+  },
+  "audio_conversational.giving_way.trail_off_ms": {
+    "default_value_security": "unreviewed",
+    "introduced_in": "0.11.0",
+    "runtime_reloadable": "unreviewed",
+    "security_relevance": "unreviewed",
+    "stability": "alpha"
+  },
+  "audio_conversational.giving_way.went_on_twice_within_ms": {
+    "default_value_security": "unreviewed",
+    "introduced_in": "0.11.0",
+    "runtime_reloadable": "unreviewed",
+    "security_relevance": "unreviewed",
+    "stability": "alpha"
+  },
   "audio_conversational.hesitation_words.[]": {
     "default_value_security": "unreviewed",
     "introduced_in": "0.9.0",

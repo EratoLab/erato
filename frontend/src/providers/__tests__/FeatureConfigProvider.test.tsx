@@ -898,6 +898,7 @@ describe("FeatureConfigProvider", () => {
         approvalVoiceCommandsEnabled: true,
         audioConversationalTalkOverVoice: true,
         audioConversationalTalkOverVoiceMinSpeechMs: 700,
+        audioConversationalGivingWay: { trail_off_ms: 250 },
       });
 
       const { result } = renderHook(() => useAudioConversationalFeature(), {
@@ -912,6 +913,7 @@ describe("FeatureConfigProvider", () => {
         maxRecordingDurationSeconds: 600,
         talkOverVoice: true,
         talkOverVoiceMinSpeechMs: 700,
+        givingWay: { trail_off_ms: 250 },
       });
     });
   });

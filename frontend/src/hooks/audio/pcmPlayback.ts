@@ -461,6 +461,20 @@ export interface PcmQueue {
    * with nothing playing or waiting is left as it is.
    */
   pause(context: VoicePlayback, ended?: boolean): PausedVoice;
+  /**
+   * The voice trails off instead of stopping, where the app shell plays it
+   * and can (see `ShellVoiceAudio.giveWay`); false where not, and the caller
+   * pauses. It is then ended by `comeBack`, `pause` or `stop`.
+   */
+  giveWay(context: VoicePlayback, overMs: number): boolean;
+  /** How long until a voice that gave way is silent, in ms. */
+  silentInMs(): number;
+  /**
+   * A voice that gave way goes on from where it was; false where that would
+   * leave a hole in a word (less than `minLeftMs` of its trail-off is left),
+   * and the caller pauses and plays it again.
+   */
+  comeBack(minLeftMs: number): Promise<boolean>;
   /** Whether a chunk is playing, scheduled, or waits for the start buffer. */
   readonly active: boolean;
 }
@@ -527,10 +541,20 @@ export function createPcmQueue(
       onShell.stop();
       return onContext.pause(playback, ended);
     },
+    giveWay: (playback, overMs) =>
+      playback instanceof ShellVoiceAudio &&
+      !onContext.active &&
+      onShell.giveWay(overMs),
+    silentInMs: () => onShell.silentInMs(),
+    comeBack: (minLeftMs) => onShell.comeBack(minLeftMs),
   };
 }
 
-interface ContextQueue extends Omit<PcmQueue, "enqueue" | "pause"> {
+interface ContextQueue
+  extends Omit<
+    PcmQueue,
+    "enqueue" | "pause" | "giveWay" | "silentInMs" | "comeBack"
+  > {
   enqueue(
     context: AudioContext,
     audio: string,

@@ -73,6 +73,7 @@ import {
   settledShellVoiceAudio,
 } from "./shellVoiceAudio";
 import { markSpeechEnded, microphoneOpened } from "./speechEnd";
+import { voiceSilentInMs } from "./speechPlayback";
 import {
   overVoiceGate,
   overVoiceStep,
@@ -1866,16 +1867,17 @@ export function useAudioDictationRecorder({
                   overVoiceMinSpeechMsRef.current,
                 );
                 current.gate = step.gate;
-                if ((step.paused || step.confirmed) && !spokeOnRef.current)
-                  spokeOnRef.current = spokeOnStart(
-                    playbackOutputDelayMs(),
-                    (recordingSignalsRef.current?.speechMs ?? 0) -
-                      step.gate.speechMs,
-                  );
                 if (step.paused && !current.paused) {
                   current.paused = true;
                   onVoicePausedRef.current?.(true);
                 }
+                // After the pause: a voice that gives way sounds on a while.
+                if ((step.paused || step.confirmed) && !spokeOnRef.current)
+                  spokeOnRef.current = spokeOnStart(
+                    playbackOutputDelayMs() + voiceSilentInMs(),
+                    (recordingSignalsRef.current?.speechMs ?? 0) -
+                      step.gate.speechMs,
+                  );
                 if (current.paused) {
                   clearTimeout(current.watchdog);
                   current.watchdog = setTimeout(

@@ -194,6 +194,7 @@ describe("env audioConversationalTalkOverVoice", () => {
   afterEach(() => {
     delete window.AUDIO_CONVERSATIONAL_TALK_OVER_VOICE;
     delete window.AUDIO_CONVERSATIONAL_TALK_OVER_VOICE_MIN_SPEECH_MS;
+    delete window.AUDIO_CONVERSATIONAL_GIVING_WAY;
     vi.unstubAllEnvs();
   });
 
@@ -220,6 +221,16 @@ describe("env audioConversationalTalkOverVoice", () => {
       "300",
     );
     expect(env().audioConversationalTalkOverVoiceMinSpeechMs).toBe(300);
+  });
+
+  it("reads the times for giving way as the backend sends them", () => {
+    expect(env().audioConversationalGivingWay).toBeUndefined();
+    const written = {
+      trail_off_ms: 250,
+      languages: { de: { trail_off_ms: 450 } },
+    };
+    window.AUDIO_CONVERSATIONAL_GIVING_WAY = written;
+    expect(env().audioConversationalGivingWay).toEqual(written);
   });
 });
 
